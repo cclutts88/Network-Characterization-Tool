@@ -86,6 +86,41 @@ remain local evidence only: the package is not
 sealed, Range-accepted or deployed, and exact final-commit packaging plus the complete
 operator/backend/reviewer gate still remains before this closeout can finish.
 
+Post-R26 capture-security gate halted the first exact candidate (2026-11-08): the
+novice workflow and backend observer completed their functional checks, but inspection
+of the disposable scan accountability file found NCT session cookies in the packet
+capture. The scan path had retained unrestricted interface traffic, unlike the already
+corrected device-collection capture. The staged candidate and all of its disposable
+operator receipts are invalidated for release qualification; neither exercise Range was
+changed. Development now derives the scan capture from the reviewed targets after
+Global and scan-specific No-Strike exclusions, rebuilds that boundary immediately before
+contact so older queued manifests cannot execute an unrestricted command, and fails
+before contact when a safe boundary cannot be constructed. Traffic where the scanner
+address is serving local NCT, proxy, recovery or management ports is intentionally
+omitted even when a broad reviewed network contains that address; scans to those same
+ports on other authorized targets remain eligible evidence. The built-in guide must
+state this coverage limit. Clearance requires a new exact committed image, real
+concurrent TCP, UDP and discovery traffic beside cookie-bearing NCT requests, inspection
+of both the run file and canonical registered copy, complete Linux regression, repeated
+fresh and R26-retained package acceptance, repeated novice/backend qualification and an
+Independent Reviewer result of CLEAR or CLEAR — DOCUMENTED DEVIATION. Until then no
+post-R26 package is Range-ready.
+
+Capture-security implementation gate cleared in development (2026-11-08): the
+final runtime boundary requires the scanner and an authorized target to be opposite
+packet endpoints, discovers every IPv4 address plus wildcard and IPv4-mapped local
+service listener, rejects nonlocal configured exclusions, caps unsafe filter size, and
+keeps the bounded fail-closed queue recovery behavior. An isolated real scan retained
+legitimate TCP, UDP and ICMP traffic while retaining zero NCT application, secondary
+control-service, credential-marker or No-Strike packets; the run and canonical registry
+copies matched exactly. The supported Debian qualification completed with 2,790 passed
+tests and 25 expected skips, source compilation passed, and the pinned browser-runtime
+suite passed. Backend review returned PASS FOR COMMIT and the Independent Reviewer
+returned CLEAR — DOCUMENTED DEVIATION for the intentional local-control omission.
+This clears the development implementation only. Exact committed-image rebuild,
+fresh and R26-retained package acceptance, repeated novice/backend workflow and final
+package review remain required before any new package can be called Range-ready.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted

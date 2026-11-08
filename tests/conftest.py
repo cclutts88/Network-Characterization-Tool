@@ -26,6 +26,20 @@ def reset_process_worker_admission_fences():
     yield
 
 
+@pytest.fixture(autouse=True)
+def deterministic_scan_capture_boundary(monkeypatch):
+    """Keep unit scan workers independent of the test container's live sockets."""
+    monkeypatch.setattr(
+        "app.poc.interface_ipv4_addresses",
+        lambda _interface: ["198.51.100.5"],
+    )
+    monkeypatch.setattr(
+        "app.poc.runtime_accountability_local_services",
+        lambda _addresses: [("tcp", "198.51.100.5", 8080)],
+    )
+    yield
+
+
 @pytest.fixture
 def bypass_collection_safety_gate(monkeypatch):
     """Keep older focused tests isolated from the new shared setup prerequisite."""

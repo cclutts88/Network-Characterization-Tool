@@ -72,6 +72,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "does not open or rehash source files" in html
     assert "A dry run reports only" in html
     assert "Nmap scan — active network contact" in html
+    assert "rebuilds its capture boundary immediately before contact" in html
+    assert "omits traffic where the scanner is serving the NCT application" in html
+    assert "fails before network contact instead of starting an unrestricted capture" in html
     assert "password is used only for the short-lived SSH session" in html
     assert "queues a new local calculation from the retained source" in html
     assert "keeping the older saved result as historical evidence" in html

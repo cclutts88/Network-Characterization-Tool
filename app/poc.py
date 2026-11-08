@@ -1628,10 +1628,238 @@ def apply_fping_fallback(manifest: dict) -> None:
     manifest["discovery_fallback_used"] = True
 
 
-def build_tcpdump_argv(interface: str) -> list[str]:
+MAX_ACCOUNTABILITY_CAPTURE_NETWORKS = 512
+MAX_ACCOUNTABILITY_LOCAL_SERVICES = 512
+
+
+def interface_ipv4_addresses(interface: str) -> list[str]:
+    """Return every IPv4 address assigned to the selected capture interface."""
+    try:
+        result = subprocess.run(
+            ["ip", "-j", "-4", "address", "show", "dev", interface],
+            check=True, capture_output=True, text=True, timeout=5,
+        )
+        payload = json.loads(result.stdout)
+        addresses = sorted({
+            str(ipaddress.ip_address(item["local"]))
+            for record in payload
+            for item in record.get("addr_info", [])
+            if item.get("family") == "inet" and item.get("local")
+        })
+        if not addresses:
+            raise ValueError("the interface has no IPv4 address")
+        return addresses
+    except (
+        FileNotFoundError, OSError, subprocess.SubprocessError,
+        json.JSONDecodeError, KeyError, TypeError, ValueError,
+    ) as exc:
+        raise ValueError(
+            f"Cannot establish a safe accountability boundary on {interface!r}"
+        ) from exc
+
+
+def _proc_ipv4(value: str) -> str:
+    packed = bytes.fromhex(value)
+    if len(packed) != 4:
+        raise ValueError("invalid IPv4 socket address")
+    return socket.inet_ntoa(packed[::-1])
+
+
+def _proc_ipv4_mapped_ipv6(value: str) -> str | None:
+    """Decode one Linux /proc IPv4-mapped IPv6 address, if present."""
+    normalized = value.strip().upper()
+    if len(normalized) != 32:
+        raise ValueError("invalid IPv6 socket address")
+    # Linux exposes ::ffff:a.b.c.d as the fixed mapped prefix followed by the
+    # same little-endian IPv4 word used in /proc/net/tcp and /proc/net/udp.
+    if not normalized.startswith("0000000000000000FFFF0000"):
+        return None
+    return _proc_ipv4(normalized[-8:])
+
+
+def runtime_accountability_local_services(
+    scanner_ipv4_addresses: list[str], *, proc_root: Path = Path("/proc/net")
+) -> list[tuple[str, str, int]]:
+    """Discover every local TCP/UDP service endpoint visible to this process."""
+    scanner_addresses = {
+        str(ipaddress.ip_address(value)) for value in scanner_ipv4_addresses
+    }
+    if not scanner_addresses:
+        raise ValueError("No scanner IPv4 address is available for safe capture")
+    endpoints: set[tuple[str, str, int]] = set()
+    sources = (("tcp", "tcp", True), ("udp", "udp", False),
+               ("tcp", "tcp6", True), ("udp", "udp6", False))
+    for protocol, filename, listening_only in sources:
+        try:
+            lines = (proc_root / filename).read_text(encoding="ascii").splitlines()[1:]
+        except OSError as exc:
+            raise ValueError("Cannot inspect local service endpoints safely") from exc
+        for line in lines:
+            columns = line.split()
+            if len(columns) < 4 or (listening_only and columns[3] != "0A"):
+                continue
+            address_hex, port_hex = columns[1].split(":", 1)
+            port = int(port_hex, 16)
+            if port < 1 or port > 65535:
+                continue
+            if filename.endswith("6"):
+                # Wildcard and IPv4-mapped IPv6 sockets can both accept IPv4.
+                # Other specific IPv6 addresses cannot receive IPv4 target traffic
+                # and do not belong in this IPv4-only boundary.
+                if set(address_hex) == {"0"}:
+                    addresses = scanner_addresses
+                else:
+                    mapped = _proc_ipv4_mapped_ipv6(address_hex)
+                    addresses = {mapped} if mapped else set()
+            else:
+                bound = _proc_ipv4(address_hex)
+                addresses = scanner_addresses if bound == "0.0.0.0" else {bound}
+            for address in addresses & scanner_addresses:
+                endpoints.add((protocol, address, port))
+
+    configured = os.environ.get("NCT_ACCOUNTABILITY_CONTROL_ENDPOINTS", "").strip()
+    if configured:
+        try:
+            for raw in configured.split(","):
+                protocol, endpoint = raw.strip().lower().split("@", 1)
+                address, port_text = endpoint.rsplit(":", 1)
+                address = str(ipaddress.ip_address(address))
+                port = int(port_text)
+                if (
+                    protocol not in {"tcp", "udp"}
+                    or address not in scanner_addresses
+                    or not 1 <= port <= 65535
+                ):
+                    raise ValueError
+                endpoints.add((protocol, address, port))
+        except (ValueError, TypeError) as exc:
+            raise ValueError(
+                "NCT_ACCOUNTABILITY_CONTROL_ENDPOINTS is invalid"
+            ) from exc
+
+    # The running NCT HTTP port must be present. This proves that the actual app
+    # service boundary was discovered instead of trusting a partial static list.
+    expected_http_ports: set[int] = set()
+    try:
+        command = Path("/proc/self/cmdline").read_bytes().split(b"\0")
+        if b"--port" in command:
+            position = command.index(b"--port")
+            expected_http_ports.add(int(command[position + 1]))
+    except (OSError, ValueError, IndexError):
+        pass
+    configured_http = os.environ.get("NCT_HTTP_PORT", "").strip()
+    if configured_http:
+        try:
+            expected_http_ports.add(int(configured_http))
+        except ValueError as exc:
+            raise ValueError("NCT_HTTP_PORT is invalid") from exc
+    if not expected_http_ports:
+        raise ValueError("The running NCT HTTP service port cannot be established")
+    if any(not 1 <= port <= 65535 for port in expected_http_ports):
+        raise ValueError("The running NCT HTTP service port is invalid")
+    if not all(
+        any(item == ("tcp", address, port) for item in endpoints)
+        for address in scanner_addresses
+        for port in expected_http_ports
+    ):
+        raise ValueError("The running NCT HTTP service boundary is incomplete")
+    if len(endpoints) > MAX_ACCOUNTABILITY_LOCAL_SERVICES:
+        raise ValueError(
+            "The local service boundary is too large for a safe accountability capture"
+        )
+    return sorted(endpoints)
+
+
+def build_tcpdump_argv(
+    interface: str,
+    targets: list[str],
+    no_strike: list[str],
+    *,
+    scanner_ipv4_addresses: list[str] | None = None,
+    local_service_endpoints: list[tuple[str, str, int]] | None = None,
+) -> list[str]:
+    """Capture authorized scan traffic without retaining local NCT service traffic.
+
+    The target expression is deliberately broad enough to retain legitimate scans of
+    common service ports.  The control-plane exclusion is directional: it removes
+    traffic where the selected scanner address is acting as the local service
+    endpoint, while still retaining a scan from that address to the same port on an
+    authorized remote target.
+    """
+    networks = compact_discovery_targets(targets, no_strike)
+    if not networks:
+        raise ValueError("No authorized targets remain for accountability capture")
+    if len(networks) > MAX_ACCOUNTABILITY_CAPTURE_NETWORKS:
+        raise ValueError(
+            "The reviewed target and No-Strike combination is too fragmented for a "
+            "safe accountability capture"
+        )
+    authorized_network_filter: list[str] = ["("]
+    for index, network in enumerate(networks):
+        if index:
+            authorized_network_filter.append("or")
+        authorized_network_filter.extend(["net", network])
+    authorized_network_filter.append(")")
+    target_filter = list(authorized_network_filter)
+    if scanner_ipv4_addresses is not None:
+        scanners = sorted({
+            str(ipaddress.ip_address(value)) for value in scanner_ipv4_addresses
+        })
+        endpoints = sorted(set(
+            local_service_endpoints
+            if local_service_endpoints is not None
+            else runtime_accountability_local_services(scanners)
+        ))
+        if not scanners or not endpoints:
+            raise ValueError("No local service boundary is available for safe capture")
+        # Require the scanner and an authorized target to be opposite endpoints.
+        # A simple ``host scanner and net target`` expression also matches ARP
+        # for an excluded destination because the scanner address itself can
+        # satisfy the authorized-net half of the expression.
+        directional_filter: list[str] = ["("]
+        for scanner_index, scanner in enumerate(scanners):
+            if scanner_index:
+                directional_filter.append("or")
+            destination_networks: list[str] = ["("]
+            source_networks: list[str] = ["("]
+            for network_index, network in enumerate(networks):
+                if network_index:
+                    destination_networks.append("or")
+                    source_networks.append("or")
+                destination_networks.extend(["dst", "net", network])
+                source_networks.extend(["src", "net", network])
+            destination_networks.append(")")
+            source_networks.append(")")
+            directional_filter.extend([
+                "(", "src", "host", scanner, "and",
+                *destination_networks, ")",
+                "or",
+                "(", "dst", "host", scanner, "and",
+                *source_networks, ")",
+            ])
+        directional_filter.append(")")
+        target_filter = directional_filter
+        control_filter: list[str] = ["("]
+        for index, (protocol, address, port) in enumerate(endpoints):
+            address = str(ipaddress.ip_address(address))
+            if protocol not in {"tcp", "udp"}:
+                raise ValueError("Accountability service protocol is invalid")
+            if port < 1 or port > 65535:
+                raise ValueError("Accountability service port is invalid")
+            if index:
+                control_filter.append("or")
+            control_filter.extend([
+                "(", "src", "host", address, "and", protocol,
+                "src", "port", str(port), ")",
+                "or",
+                "(", "dst", "host", address, "and", protocol,
+                "dst", "port", str(port), ")",
+            ])
+        control_filter.append(")")
+        target_filter.extend(["and", "not", *control_filter])
     return [
         "tcpdump", "-i", interface, "-p", "-nn", "-U", "-s", "0",
-        "-w", "capture.pcap",
+        "-w", "capture.pcap", *target_filter,
     ]
 
 
@@ -1705,7 +1933,10 @@ def build_scan_run_manifest(
         if use_fping
         else build_nmap_execution_argv(discovery_argv)
     )
-    capture_argv = build_tcpdump_argv(plan.interface) if capture else None
+    # The capture command is deliberately not executable at planning time. Its
+    # scanner addresses and complete local-service boundary are bound again at the
+    # final pre-contact transition inside the actual runtime namespace.
+    capture_argv = None
     created_at = utc_now()
     creator = plan.created_by or plan.operator
     if plan.scheduled and not plan.scheduled_by:
@@ -1800,6 +2031,9 @@ def build_scan_run_manifest(
         "no_strike_certifications": [],
         "coverage": coverage,
         "capture_requested": capture,
+        "capture_boundary_status": (
+            "runtime_binding_required" if capture else "not_requested"
+        ),
         "discovery_mode": settings.get("discovery_mode", "nmap"),
         "discovery_command_argv": discovery_argv,
         "exact_discovery_command": shlex.join(discovery_argv) if discovery_argv else None,
@@ -5964,6 +6198,39 @@ def execute_scan_run(
             ACTIVE_RUNS.pop(run_id, None)
         dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
         return
+    if manifest.get("capture_requested"):
+        # Rebuild the boundary at the last pre-contact moment.  This prevents a
+        # previously queued or imported manifest from executing an older,
+        # unrestricted capture command and binds local control-port exclusions
+        # to the interface that will actually scan.
+        scanner_ipv4 = interface_ipv4_addresses(manifest["interface"])
+        local_services = runtime_accountability_local_services(scanner_ipv4)
+        authorized_networks = compact_discovery_targets(
+            manifest["targets"], manifest["no_strike"]
+        )
+        capture_argv = build_tcpdump_argv(
+            manifest["interface"], manifest["targets"], manifest["no_strike"],
+            scanner_ipv4_addresses=scanner_ipv4,
+            local_service_endpoints=local_services,
+        )
+        manifest["capture_command_argv"] = capture_argv
+        manifest["exact_capture_command"] = shlex.join(capture_argv)
+        manifest["capture_boundary"] = {
+            "version": 1,
+            "authorized_networks": authorized_networks,
+            "scanner_ipv4_addresses": scanner_ipv4,
+            "local_service_endpoints_excluded": [
+                {"protocol": protocol, "address": address, "port": port}
+                for protocol, address, port in local_services
+            ],
+            "coverage_note": (
+                "The accountability capture retains only traffic involving reviewed "
+                "targets after No-Strike exclusions. Traffic where the scanner address "
+                "is the local NCT, proxy, recovery, or management service endpoint is "
+                "omitted, even when that address is inside a reviewed target network."
+            ),
+        }
+        manifest["capture_boundary_status"] = "runtime_bound"
     if not publish_scan_contact_starting(manifest, db_path=db_path):
         write_manifest_file(manifest, data_dir)
         with ACTIVE_RUNS_LOCK:
