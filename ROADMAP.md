@@ -121,6 +121,19 @@ This clears the development implementation only. Exact committed-image rebuild,
 fresh and R26-retained package acceptance, repeated novice/backend workflow and final
 package review remain required before any new package can be called Range-ready.
 
+Exact post-R26 package qualification found and corrected a disposable-harness layout
+mismatch (2026-11-08): all three retained-source rehearsals, the empty installation and
+the interrupted recovery-helper replacement passed their functional checks, but the
+R26 rollback receipt initially selected compatible recovery even though its source
+contract requires direct version-9 restore. The rehearsal had provisioned the source
+retirement guard below `persist/` while the installed helper correctly uses the
+protected sibling guard beside its state folder. That created two guard locations and
+made the helper correctly refuse to restart the original runtime. The acceptance runner
+now provisions the source guard in the same protected sibling location used by a real
+installation. The first staged package remains unsealed; because its receipts bind the
+old manifest and harness result, the exact images, stage and every package acceptance
+must be regenerated before sealing. Neither exercise Range was touched.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted

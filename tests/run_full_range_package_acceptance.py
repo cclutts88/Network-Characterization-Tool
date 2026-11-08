@@ -51,7 +51,10 @@ def main():
     persist, installed = root / "persist", root / "installed"
     data = persist / "data"
     data.mkdir(parents=True)
-    retirement_guard = persist / "retirement-guard"
+    # Match the installed helper's protected sibling layout exactly.  Keeping
+    # this under persist/ would create a second guard during installation and
+    # falsely force an otherwise compatible version-9 source through recovery.
+    retirement_guard = root / "retirement-guard"
     if source_version == 9:
         retirement_guard.mkdir()
         engine.command(
