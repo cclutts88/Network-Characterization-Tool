@@ -68,6 +68,24 @@ requests, failed worker shutdown containment and credential exclusion. Results b
 application, recovery console, package manifest and source commit. Simulated service
 fixtures remain explicitly separate from real-host acceptance.
 
+The first exact local candidate pass reached the full retained-data gate on
+2026-11-08. The complete supported Debian suite passed with 2,776 tests, 25 supported
+skips and one existing dependency warning; all 26 supported Node runtime scripts and
+73 focused package/preflight tests passed. A staged, unsealed package tied to commit
+`878f59855095c5ea28bf37eb66ab49790d925dbb` passed fresh-install acceptance and an
+actual R26 retained update, protected rollback, compatible recovery, backup boot,
+existing-account sign-in and retained-evidence download. The first two retained runs
+also found a qualification-harness gap: schema-9 sources and separately restored
+schema-9 backups require the same retirement guard that the real R26 deployment uses.
+The harness now provisions and mounts that guard with the exact disposable data
+identity. This was a test-environment correction, not an application or evidence
+migration failure. The separately restored pre-retirement backup receives a new guard
+only for its disposable isolated data identity; this does not qualify restoring a
+database with retirement history or replacing a production guard. These receipts
+remain local evidence only: the package is not
+sealed, Range-accepted or deployed, and exact final-commit packaging plus the complete
+operator/backend/reviewer gate still remains before this closeout can finish.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted

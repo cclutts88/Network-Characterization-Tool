@@ -51,6 +51,16 @@ def main():
     persist, installed = root / "persist", root / "installed"
     data = persist / "data"
     data.mkdir(parents=True)
+    retirement_guard = persist / "retirement-guard"
+    if source_version == 9:
+        retirement_guard.mkdir()
+        engine.command(
+            "run", "--rm", "--read-only", "--network", "none",
+            "-v", f"{retirement_guard}:/retirement-guard:rw",
+            args.source_image, "python", "-m", "app.retirement_guard_cli",
+            "provision", "--guard-dir", "/retirement-guard",
+            "--installation-id", name, "--data-identity", f"bind:{data}",
+        )
     tls = persist / "tls-material"
     subprocess.run(["sh", str(package / "scripts/setup-lab-https.sh"), gateway, str(tls)], check=True)
     password = secrets.token_urlsafe(20)
@@ -64,14 +74,25 @@ def main():
         "-e", "NCT_BOOTSTRAP_PASSWORD_FILE=/run/retained-bootstrap", "-e", "NCT_PACKAGE_PRESERVE_ME=retained-setting",
         args.source_image, "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8445",
         "--ssl-certfile", "/run/tls/nct-server.crt", "--ssl-keyfile", "/run/tls/nct-server.key"]
+    if source_version == 9:
+        position = launch.index(args.source_image)
+        launch[position:position] = [
+            "-v", f"{retirement_guard}:/run/nct-retirement-guard:rw",
+            "-e", "NCT_RETIREMENT_GUARD_MODE=required",
+            "-e", "NCT_RETIREMENT_GUARD_DIR=/run/nct-retirement-guard",
+            "-e", f"NCT_RETIREMENT_DATA_IDENTITY=bind:{data}",
+        ]
     initial = list(launch)
     if source_version == 8:
         initial[initial.index(args.source_image)] = "network-characterization-tool:0.16.0-range-test-20261025-phase5-r1"
     original_id = engine.command(*initial).strip()
     original_image_id = engine.inspect(original_id)["Image"]
     app_url, console_url = f"https://{gateway}:18159", f"https://{gateway}:18160"
-    probe = Host({"state_dir": str(root / "probe"), "data_dir": str(data), "application_url": app_url,
-        "ca_file": str(tls / "certs/nct-lab-root.crt")})
+    probe_config = {"state_dir": str(root / "probe"), "data_dir": str(data),
+        "application_url": app_url, "ca_file": str(tls / "certs/nct-lab-root.crt")}
+    if source_version == 9:
+        probe_config["retirement_guard_dir"] = str(retirement_guard)
+    probe = Host(probe_config)
     probe.wait_url(app_url + "/health/readiness", lambda value: value.get("healthy") is True)
     context = ssl.create_default_context(cafile=str(tls / "certs/nct-lab-root.crt"))
     cookies = http.cookiejar.CookieJar()
@@ -261,8 +282,27 @@ def main():
     with tarfile.open(archive_path) as archive:
         archive.extractall(restored_data, filter="data")
     restored_name = name + "-restored"
-    engine.command("run", "-d", "--name", restored_name, "--network", "none", "-e", "NCT_AUTH_MODE=local", "-v", f"{restored / 'data'}:/data",
-        args.source_image)
+    restored_launch = ["run", "-d", "--name", restored_name, "--network", "none",
+        "-e", "NCT_AUTH_MODE=local", "-v", f"{restored_data}:/data"]
+    if source_version == 9:
+        restored_guard = restored / "retirement-guard"
+        restored_guard.mkdir()
+        engine.command(
+            "run", "--rm", "--read-only", "--network", "none",
+            "-v", f"{restored_guard}:/retirement-guard:rw",
+            args.source_image, "python", "-m", "app.retirement_guard_cli",
+            "provision", "--guard-dir", "/retirement-guard",
+            "--installation-id", restored_name,
+            "--data-identity", f"bind:{restored_data}",
+        )
+        restored_launch.extend([
+            "-v", f"{restored_guard}:/run/nct-retirement-guard:rw",
+            "-e", "NCT_RETIREMENT_GUARD_MODE=required",
+            "-e", "NCT_RETIREMENT_GUARD_DIR=/run/nct-retirement-guard",
+            "-e", f"NCT_RETIREMENT_DATA_IDENTITY=bind:{restored_data}",
+        ])
+    restored_launch.append(args.source_image)
+    engine.command(*restored_launch)
     isolated_ready(restored_name)
     engine.command("exec", restored_name, "python", "-c", "import sqlite3; d=sqlite3.connect('/data/analyzer.db'); assert d.execute('select schema_version from nct_schema_state').fetchone()[0]==" + str(source_version) + "; assert d.execute('select count(*) from artifact_registry').fetchone()[0]>=1; assert d.execute('select count(*) from analyst_users').fetchone()[0]>=1")
     engine.command("stop", restored_name)
