@@ -89,23 +89,24 @@ host service and browser trust acceptance remain separate Range checks.
   does not fall back to another interpreter. System Python is never replaced. Runtime
   paths under home directories are refused because the protected service cannot read
   them. The package does not provide the offline vendor Python installation.
-- The retained-data upgrade is qualified from the exact Phase 5 R1 build
-  `0.16.0-range-test-20261025-phase5-r1` at
-  `be92fb78e938adc3fced581629d4609ac0a43f6a`, with its schema-7 data and a dedicated
-  `/var/lib/nct/data` bind folder, or Recovery R1 build
+- The retained-data upgrade accepts only the exact sources listed in the package
+  manifest: Recovery R1 build
   `0.16.0-range-test-20261027-recovery-r1` at
-  `0bd11969ffd81aad7cbc8335af755b80c9af0639` with intact schema-8 data.
+  `0bd11969ffd81aad7cbc8335af755b80c9af0639`, Fresh R2 build
+  `0.16.0-range-test-20261102-fresh-r2` at
+  `ba2124aad40dc9f4f718c2799db35d9703a5f89d` with intact schema-8 data, and
+  Stability R26 build `0.16.0-range-test-20261106-stability-r26` at
+  `6fd589030a54cb94b99c5c43f97943b95b4bbe6f` with intact schema-9 data. Each source
+  must use its dedicated `/var/lib/nct/data` bind folder.
   Other versions, named-volume migrations and failed
   installations need their reviewed bridge/recovery procedure. This package never
   turns an unsupported upgrade into an empty installation.
-  A version-7 source receives an explicit **version-7 to version-8** migration for the
-  corrected Scan History grouping rules. It preserves migrations 1–7 and records
-  the new step separately. Unknown or already-drifted schemas are refused. An older
-  image must use the preserved version-7 backup for rollback, never the version-8
-  database. A version-8 source receives a read-only compatibility check on a
-  disposable copy, with no additional schema migration or fingerprint reset.
-  Version-6 sources need a separately qualified Phase 5 staging path;
-  this package does not perform that bridge.
+  A version-8 source receives the reviewed **version-8 to version-9** retirement
+  migration on a disposable copy before the live update is allowed. A version-9
+  source receives the same read-only origin, integrity, ledger and fingerprint checks
+  on a disposable copy but no migration or fingerprint reset. Unknown, drifted or
+  uncheckpointed schemas are refused. Older sources need a separately qualified
+  staging path; this package does not guess or skip a bridge.
 - The ordinary full-package installer assumes the independent recovery helper is not
   already installed. The exact mixed controller state named at the start of this
   guide instead uses the reviewed helper/console upgrade, followed by the included

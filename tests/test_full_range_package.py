@@ -82,7 +82,7 @@ def test_gui_update_accepts_every_supported_full_package_source():
         {"build_id": source["build_id"], "build_commit": source["commit"]}
         for source in supported
     ]
-    assert len(package.gui_update_sources(supported)) == len(supported) == 2
+    assert len(package.gui_update_sources(supported)) == len(supported) == 3
 
 
 def staged(tmp_path):
@@ -373,6 +373,48 @@ def test_schema_adapter_refuses_unknown_source_without_touching_data(tmp_path):
     with pytest.raises(ValueError, match="exact source listed in its tested source registry"):
         gate.audit(db, "unknown", "b" * 40)
     assert db.read_bytes() == b"preserve exact bytes"
+
+
+@pytest.mark.parametrize("damage", [None, "origin", "ledger", "drift", "version", "wal"])
+def test_schema9_gate_accepts_only_exact_r26_without_migrating_or_changing_source(tmp_path, monkeypatch, damage):
+    import app.schema_compatibility as schema
+    from app.poc import init_poc_storage
+
+    source = next(
+        item for item in json.loads((SCRIPTS / "nct-package-sources.json").read_text())
+        if item["schema_version"] == 9
+    )
+    monkeypatch.setattr(schema, "BUILD_ID", source["build_id"])
+    monkeypatch.setattr(schema, "BUILD_COMMIT", source["commit"])
+    db = tmp_path / "analyzer.db"
+    attempt = schema.begin_schema_migration(db)
+    init_poc_storage(db)
+    schema.complete_schema_migration(db, attempt)
+    if damage in {"origin", "ledger", "drift", "version"}:
+        with __import__("sqlite3").connect(db) as connection:
+            if damage == "origin":
+                connection.execute("UPDATE nct_schema_state SET originating_build_commit='unrecognized'")
+            elif damage == "ledger":
+                connection.execute("DELETE FROM nct_schema_migrations WHERE target_schema_version=4")
+            elif damage == "drift":
+                connection.execute("CREATE TABLE unrelated(id)")
+            else:
+                connection.execute("UPDATE nct_schema_state SET schema_version=8")
+    if damage == "wal":
+        db.with_name(db.name + "-wal").write_bytes(b"uncheckpointed")
+    before = db.read_bytes()
+
+    spec = importlib.util.spec_from_file_location("schema9_package_gate", SCRIPTS / "nct-package-schema-preflight.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    if damage:
+        with pytest.raises((ValueError, schema.SchemaCompatibilityError)):
+            gate.audit(db, source["build_id"], source["commit"], 9)
+    else:
+        result = gate.audit(db, source["build_id"], source["commit"], 9)
+        assert result["schema_version"] == 9
+        assert result["compatibility"] == "exact-source-v9-to-v9-disposable-image-gate"
+    assert db.read_bytes() == before
 
 
 def test_bootstrap_checks_before_loading_or_replacing_application():

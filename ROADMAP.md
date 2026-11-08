@@ -42,6 +42,32 @@ exercise has ended; feature deployment resumes only after the user states that i
 ended or explicitly authorizes a named exception. The durable operating contract is in
 `docs/NCT_PROJECT_OPERATING_RULES.md`.
 
+Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
+candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
+and the new architecture-reuse/exercise-change-control rules. Keep both participating
+exercise Ranges frozen and untouched. Run the complete supported Linux and browser
+runtime suites, build images tied to the exact source commit, exercise clean-install and
+retained-data paths on disposable storage, and repeat the complete novice workflow from
+Mission Environment through Saved Networks, manual and scheduled scans, invalid and
+unreachable targets, fallback, cancellation, Emergency recovery, device evidence,
+retained evidence, Analyze, Hunt, Reach, Map, history and restart. Observe worker/queue
+ownership, duplicate requests, SQLite locks, resource pressure and artifact integrity
+throughout. Require novice, backend and Independent Reviewer clearance. This gate may
+prepare and hold a local candidate, but it must not transfer or deploy a feature package
+to an exercise Range. Post-exercise Range acceptance remains a separate later action.
+The retained-data source for this gate is the exact locally preserved R26 image and
+release identity (`0.16.0-range-test-20261106-stability-r26`, commit
+`6fd589030a54cb94b99c5c43f97943b95b4bbe6f`, schema 9), exercised only against
+disposable local storage. The package source registry and read-only preflight now admit
+that exact current-schema source without inventing a migration: it verifies the stopped
+database origin, integrity, foreign keys, ledger, fingerprint and unchanged bytes on a
+copy before replacement. Older exact schema-8 sources retain their reviewed migration
+path. Qualification must prove existing account, evidence, settings, schedules, queued
+work, backup/restore, interruption recovery, stale-scope refusal, overlapping Emergency
+requests, failed worker shutdown containment and credential exclusion. Results bind the
+application, recovery console, package manifest and source commit. Simulated service
+fixtures remain explicitly separate from real-host acceptance.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted

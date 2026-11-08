@@ -163,7 +163,7 @@ def stage(source, output, image, console, commit, build_id, existing_r4=False, f
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(text, encoding="utf-8", newline="\n")
         bindings.append({"source": name, "source_sha256": hashlib.sha256(data).hexdigest(), "package": package_name, "sha256": digest(destination)})
-    # This full release accepts only its explicitly tested schema-8 sources. Keep
+    # This full release accepts only its explicitly tested schema-8/9 sources. Keep
     # the legacy public preflight beside the adapter for traceability/fallback.
     (output / "scripts/nct-schema-preflight.py").write_bytes((output / "scripts/nct-package-schema-preflight.py").read_bytes())
     (output / "START-HERE.md").write_bytes((output / "docs/RANGE_UPDATER_PACKAGE.md").read_bytes())
@@ -181,7 +181,7 @@ def stage(source, output, image, console, commit, build_id, existing_r4=False, f
     (archive.with_suffix(".tar.sha256")).write_text(digest(archive) + "  nct-range-images.tar\n", encoding="utf-8")
     release = {"contract": "nct-full-range-package-v1", "build_id": build_id, "commit": commit,
         "branch": "foundation/evidence-engine-v2", "application_image": image, "console_image": console,
-        "images": images, "source_bindings": bindings, "schema_gate": "exact-supported-v8-to-v9-disposable-image-gate",
+        "images": images, "source_bindings": bindings, "schema_gate": "exact-supported-v8-v9-to-v9-disposable-image-gate",
         "supported_sources": json.loads((output / "scripts/nct-package-sources.json").read_text()),
         "known_deferred_work": KNOWN_DEFERRED_WORK,
         "retirement_complete": True,
@@ -271,7 +271,7 @@ def seal(root, acceptance, output):
         raise ValueError("Release must declare its supported upgrade sources")
     if release["supported_sources"]:
         expected = {(s["build_id"], s["commit"], s["schema_version"]) for s in release["supported_sources"]}
-        if len(expected) != len(release["supported_sources"]) or any(not b or len(c) != 40 or v not in (7, 8) for b, c, v in expected):
+        if len(expected) != len(release["supported_sources"]) or any(not b or len(c) != 40 or v not in (7, 8, 9) for b, c, v in expected):
             raise ValueError("Invalid or duplicate supported upgrade sources")
         seen = set()
         for proof in result.get("source_results", []):

@@ -14,6 +14,7 @@ from app.schema_compatibility import WRITABLE_SCHEMA_VERSION
 SOURCES = {
     ("0.16.0-range-test-20261027-recovery-r1", "0bd11969ffd81aad7cbc8335af755b80c9af0639"): 8,
     ("0.16.0-range-test-20261102-fresh-r2", "ba2124aad40dc9f4f718c2799db35d9703a5f89d"): 8,
+    ("0.16.0-range-test-20261106-stability-r26", "6fd589030a54cb94b99c5c43f97943b95b4bbe6f"): 9,
 }
 
 
@@ -43,11 +44,15 @@ def audit(db_path, build_id, commit, required=8):
         shutil.copyfile(db_path, copied)
         # Exact current ledger/fingerprint validation, on a disposable copy only.
         attempt = begin_schema_migration(copied)
-        if attempt is None or attempt.target_schema_version != WRITABLE_SCHEMA_VERSION:
+        if required == WRITABLE_SCHEMA_VERSION:
+            if attempt is not None:
+                raise ValueError("The exact current-schema source unexpectedly requires migration")
+        elif attempt is None or attempt.target_schema_version != WRITABLE_SCHEMA_VERSION:
             raise ValueError(
                 "Expected the reviewed version-8 to version-9 retirement migration"
             )
-        complete_schema_migration(copied, attempt)
+        else:
+            complete_schema_migration(copied, attempt)
         if begin_schema_migration(copied) is not None:
             raise ValueError("Replacement schema did not remain verified after migration")
     if digest(db_path) != original_hash:
