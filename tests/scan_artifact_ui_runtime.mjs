@@ -14,6 +14,25 @@ const esc = value => String(value ?? "");
 const scanArtifactLabel = eval(`(${handler("scanArtifactLabel")})`);
 const scanArtifactNote = eval(`(${handler("scanArtifactNote")})`);
 const scanArtifactMarkup = eval(`(${handler("scanArtifactMarkup")})`);
+const scanRunStateLabel = eval(`(${handler("scanRunStateLabel")})`);
+const scanRunStateClass = eval(`(${handler("scanRunStateClass")})`);
+assert.match(scanRunStateLabel({status:"failed", partial_results:true}), /^failed/i);
+assert.match(scanRunStateLabel({status:"failed", partial_results:true, scan_results_retained:true}), /^Failed/);
+assert.equal(scanRunStateClass({status:"failed", partial_results:true}), "failed");
+assert.equal(scanArtifactLabel("discovery_pcap"), "Initial discovery packet capture (PCAP)");
+for (const retained of [false, true]) {
+  const messages = [];
+  const context = {activeScanWorkspace:()=>true, currentId:"failed-run", activeViewRevision:1,
+    activeDetailRequestRevision:0, scanDataLoaded:new Set(), lastFinishedRun:null,
+    fetch:async()=>({ok:true,json:async()=>({status:"failed",partial_results:true,scan_results_retained:retained})}),
+    status:(...args)=>messages.push(args), maybePromptManualAttribution(){}, renderLiveDiscoveryFinal(){},
+    showActiveEmpty(){}, loadQueue:async()=>{}};
+  vm.createContext(context);
+  vm.runInContext(handler("poll"), context);
+  await context.poll("failed-run", 1);
+  assert.equal(messages[0][1], "bad");
+  assert.doesNotMatch(messages[0][0], /completed/i);
+}
 
 assert.match(
   scanArtifactMarkup({name: "xml", download_url: "/aggregate"}),

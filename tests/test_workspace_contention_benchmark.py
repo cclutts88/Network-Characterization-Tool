@@ -7,7 +7,10 @@ def test_workspace_contention_suite_compares_serial_and_concurrent_runs(tmp_path
         workers=2,
         cycles=8,
         payload_bytes=128,
-        recursive_items=100,
+        # Keep real recursive work active long enough to sample every ordinary
+        # family; a 100-item branch intermittently ended before layout overlapped.
+        # All overlap, correctness and latency guardrails remain unchanged.
+        recursive_items=1000,
         reader_workers=1,
         reads_per_worker=10,
         repeats=1,
@@ -33,7 +36,7 @@ def test_workspace_contention_suite_compares_serial_and_concurrent_runs(tmp_path
             "ordinary_layouts": 2,
             "ordinary_working_views": 2,
             "ordinary_filter_presets": 2,
-            "recursive_notes": 101,
+            "recursive_notes": 1001,
         }
         assert [item["action"] for item in run["recursive_operations"]] == [
             "share",

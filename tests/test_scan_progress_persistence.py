@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import struct
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,10 @@ def test_long_scan_coalesces_clock_progress_and_retries_one_failed_write(
     def fake_popen(argv, *, cwd: Path, **_kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return PollingProcess(10_000)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
@@ -172,6 +177,10 @@ def test_cancellation_between_progress_publications_is_immediate(tmp_path, monke
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return PollingProcess(10_000)
         if "discovery.xml" in command:
             return PollingProcess(10_000)
@@ -224,6 +233,10 @@ def test_timeout_between_progress_publications_is_immediate(tmp_path, monkeypatc
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return PollingProcess(10_000)
         if "discovery.xml" in command:
             return PollingProcess(10_000)
@@ -324,6 +337,10 @@ def test_non_busy_progress_database_error_fails_the_scan(tmp_path, monkeypatch):
     def fake_popen(argv, *, cwd: Path, **_kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return PollingProcess(10_000)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
@@ -360,6 +377,10 @@ def test_progress_manifest_file_error_propagates_after_terminal_save(
     def fake_popen(argv, *, cwd: Path, **_kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return PollingProcess(10_000)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)

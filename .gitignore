@@ -28,6 +28,10 @@
 /.pytest_cache/
 /.coverage
 /.tmp-*/
+# Preserved, invalidated local R4 rehearsal receipts (never package inputs).
+/.tmp-r4-acceptance-*.json
+/.tmp-post-r26-r4-acceptance.json
+/.tmp-compose-r4-acceptance.py
 __pycache__/
 *.py[cod]
 .DS_Store

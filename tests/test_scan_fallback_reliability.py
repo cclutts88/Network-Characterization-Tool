@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from datetime import datetime, timezone
 import threading
+import struct
 import time
 
 import pytest
@@ -165,6 +166,10 @@ def test_fallback_wait_renews_ownership_and_reads_durable_delayed_approval(
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)
@@ -228,6 +233,10 @@ def test_scheduled_fallback_wait_renews_scan_and_schedule_ownership(
     def fake_popen(argv, *, cwd: Path, **_kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)
@@ -281,6 +290,10 @@ def test_delayed_fallback_decline_finishes_without_starting_nmap(
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)
@@ -338,6 +351,10 @@ def test_scheduled_delayed_cancellation_renews_both_owners_and_starts_no_nmap(
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)
@@ -386,6 +403,10 @@ def test_saved_cancellation_wins_race_with_saved_fallback_approval(tmp_path):
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)
@@ -437,6 +458,10 @@ def test_cancellation_between_protocols_preserves_tcp_without_starting_udp(tmp_p
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"pkt"
+            )
             return ImmediateProcess(None)
         if command.startswith("fping"):
             return ImmediateProcess(1)

@@ -13,6 +13,7 @@ import signal
 import secrets
 import socket
 import sqlite3
+import struct
 import subprocess
 import shutil
 import tempfile
@@ -218,6 +219,7 @@ ARTIFACT_FILES = {
     "stdout": ("stdout.txt", "text/plain"),
     "stderr": ("stderr.txt", "text/plain"),
     "pcap": ("capture.pcap", "application/vnd.tcpdump.pcap"),
+    "discovery_pcap": ("discovery-capture.pcap", "application/vnd.tcpdump.pcap"),
     "capture_stderr": ("capture-stderr.txt", "text/plain"),
     "fping_alive": ("fping-alive.txt", "text/plain"),
     "fping_stderr": ("fping-stderr.txt", "text/plain"),
@@ -790,6 +792,7 @@ class RunControl:
     discovery_process: object | None = None
     nmap_process: object | None = None
     capture_process: object | None = None
+    capture_exit_code: int | None = None
     fallback_decision_event: threading.Event = field(default_factory=threading.Event)
     fallback_decision: Literal["approve", "decline"] | None = None
     fallback_decided_by: str | None = None
@@ -5801,6 +5804,10 @@ def list_stored_files(data_dir: Path = DATA_DIR, db_path: Path = DB_PATH,
                 if not child.is_file() or child.name not in {value[0] for value in ARTIFACT_FILES.values()}:
                     continue
                 artifact_name = next((key for key, value in ARTIFACT_FILES.items() if value[0] == child.name), None)
+                if artifact_name == "pcap" and manifest.get("capture_status") not in {None, "captured_packets"}:
+                    continue
+                if artifact_name == "discovery_pcap" and manifest.get("discovery_accountability_capture", {}).get("status") != "captured_packets":
+                    continue
                 location["files"].append(_stored_file_record(child, f"/api/scan-runs/{run_dir.name}/artifacts/{artifact_name}" if artifact_name else None))
             locations.append(location)
     config_root = (data_dir / "device-configs").resolve()
@@ -5893,9 +5900,9 @@ def refresh_nmap_progress(
     return changed
 
 
-def terminate_process(process: object | None, grace_seconds: float = 3.0) -> None:
+def terminate_process(process: object | None, grace_seconds: float = 3.0) -> bool:
     if process is None or process.poll() is not None:
-        return
+        return True
     try:
         os.killpg(process.pid, signal.SIGTERM)
     except (AttributeError, OSError, ProcessLookupError):
@@ -5905,7 +5912,7 @@ def terminate_process(process: object | None, grace_seconds: float = 3.0) -> Non
             pass
     try:
         process.wait(timeout=grace_seconds)
-        return
+        return process.poll() is not None
     except (subprocess.TimeoutExpired, OSError):
         pass
     try:
@@ -5919,6 +5926,206 @@ def terminate_process(process: object | None, grace_seconds: float = 3.0) -> Non
         process.wait(timeout=1)
     except (subprocess.TimeoutExpired, OSError):
         pass
+    return process.poll() is not None
+
+
+def scan_control_has_live_processes(control: RunControl) -> bool:
+    """Unknown process state is live ownership, never permission to dispatch."""
+    for process in (control.discovery_process, control.nmap_process, control.capture_process):
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    return True
+            except Exception:
+                return True
+    return False
+
+
+def hold_scan_process_ownership(run_id: str, control: RunControl) -> None:
+    """Fence admission before any fallible diagnostic or database operation."""
+    _SCAN_WORKER_SHUTDOWN.set()
+    block_scan_admission()
+    with ACTIVE_RUNS_LOCK:
+        ACTIVE_RUNS[run_id] = control
+
+
+def stop_scan_accountability_capture(
+    control: RunControl,
+    *,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    drain_seconds: float = 1.0,
+) -> bool:
+    """Stop tcpdump after a bounded libpcap drain window."""
+    process = control.capture_process
+    if process is None:
+        return True
+    if process.poll() is None and drain_seconds > 0:
+        sleep_fn(drain_seconds)
+    stopped = terminate_process(process)
+    if stopped:
+        control.capture_exit_code = process.poll()
+        control.capture_process = None
+    return stopped
+
+
+def inspect_scan_accountability_capture(
+    path: Path,
+    *,
+    cancel_event: threading.Event | None = None,
+    max_seconds: float | None = None,
+    monotonic_fn: Callable[[], float] = time.monotonic,
+) -> tuple[int, str | None]:
+    """Return the number of complete classic-PCAP packet records, or an error."""
+    if not path.is_file():
+        return 0, "The accountability capture file was not created."
+    byte_orders = {
+        b"\xd4\xc3\xb2\xa1": "<",
+        b"\xa1\xb2\xc3\xd4": ">",
+        b"\x4d\x3c\xb2\xa1": "<",
+        b"\xa1\xb2\x3c\x4d": ">",
+    }
+    try:
+        validation_deadline = (
+            monotonic_fn() + max_seconds if max_seconds is not None else None
+        )
+        file_size = path.stat().st_size
+        with path.open("rb") as handle:
+            header = handle.read(24)
+            if len(header) < 24:
+                return 0, "The accountability capture is missing its complete PCAP header."
+            byte_order = byte_orders.get(header[:4])
+            if byte_order is None:
+                return 0, "The accountability capture is not a supported classic PCAP file."
+            major, minor, _zone, _accuracy, snaplen, _linktype = struct.unpack(
+                f"{byte_order}HHiIII", header[4:]
+            )
+            if (major, minor) != (2, 4) or snaplen == 0:
+                return 0, "The accountability capture has an invalid PCAP version or snapshot length."
+            packet_count = 0
+            while True:
+                if packet_count % 1024 == 0:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return packet_count, "Accountability capture validation was cancelled."
+                    if (
+                        validation_deadline is not None
+                        and monotonic_fn() > validation_deadline
+                    ):
+                        return packet_count, "Accountability capture validation exceeded its time limit."
+                record_header = handle.read(16)
+                if not record_header:
+                    break
+                if len(record_header) != 16:
+                    return packet_count, "The accountability capture has a truncated packet header."
+                _seconds, _fraction, captured_length, _wire_length = struct.unpack(
+                    f"{byte_order}IIII", record_header
+                )
+                if captured_length < 1:
+                    return packet_count, "The accountability capture contains an empty packet record."
+                remaining = file_size - handle.tell()
+                if captured_length > remaining:
+                    return packet_count, "The accountability capture has a truncated packet payload."
+                if captured_length > snaplen or captured_length > _wire_length:
+                    return packet_count, "The accountability capture has an invalid packet length."
+                handle.seek(captured_length, os.SEEK_CUR)
+                packet_count += 1
+    except OSError as exc:
+        return 0, f"The accountability capture could not be read: {exc}"
+    if packet_count == 0:
+        return 0, "The accountability capture contains no packet records."
+    return packet_count, None
+
+
+def finalize_scan_accountability_capture(
+    manifest: dict,
+    run_dir: Path,
+    control: RunControl,
+    *,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> None:
+    """Close, inspect, and classify the requested scan-accountability capture."""
+    if not manifest.get("capture_requested"):
+        manifest["capture_status"] = "not_requested"
+        manifest["capture_shutdown_confirmed"] = True
+        manifest["accountability_capture"] = {
+            "requested": False,
+            "status": "not_requested",
+            "packet_count": 0,
+        }
+        return
+
+    shutdown_confirmed = stop_scan_accountability_capture(
+        control, sleep_fn=sleep_fn
+    )
+    capture_path = run_dir / "capture.pcap"
+    size_bytes = capture_path.stat().st_size if capture_path.is_file() else 0
+    if not shutdown_confirmed:
+        packet_count = 0
+        capture_error = (
+            "The accountability capture process did not stop within the bounded shutdown window."
+        )
+    else:
+        # Scan cancellation has already stopped contact. Final validation must still
+        # retain a clean capture from a cancelled run; the closed file bounds this
+        # constant-memory record walk.
+        packet_count, capture_error = inspect_scan_accountability_capture(capture_path)
+    # tcpdump's signal handlers flush and exit 0. A negative Popen code means
+    # unhandled signal death, not evidence that those handlers completed.
+    shutdown_clean = shutdown_confirmed and control.capture_exit_code in {None, 0}
+    if not shutdown_confirmed:
+        capture_status = "failed"
+    elif not shutdown_clean:
+        capture_status = "not_completed"
+        capture_error = (
+            f"The accountability capture exited abnormally (status {control.capture_exit_code}); "
+            "surviving packet records do not prove that buffered packets were flushed."
+        )
+    elif packet_count and capture_error is None:
+        capture_status = "captured_packets"
+    elif (
+        capture_path.is_file()
+        and size_bytes == 24
+        and capture_error == "The accountability capture contains no packet records."
+    ):
+        capture_status = "empty"
+    elif manifest.get("status") in {"cancelled", "timed_out", "stopped_no_targets"}:
+        capture_status = "not_completed"
+    else:
+        capture_status = "failed"
+    diagnostic = ""
+    capture_error_path = run_dir / "capture-stderr.txt"
+    if capture_error_path.is_file():
+        diagnostic = capture_error_path.read_text(
+            encoding="utf-8", errors="replace"
+        ).strip()[-2000:]
+    manifest["capture_status"] = capture_status
+    manifest["capture_shutdown_confirmed"] = shutdown_confirmed
+    manifest["accountability_capture"] = {
+        "requested": True,
+        "status": capture_status,
+        "packet_count": packet_count,
+        "size_bytes": size_bytes,
+        "process_exit_code": control.capture_exit_code,
+        "shutdown_clean": shutdown_clean,
+        "error": capture_error,
+        "diagnostic": diagnostic or None,
+    }
+    if (
+        capture_status != "captured_packets"
+        and manifest.get("status") in {"completed", "completed_without_nmap"}
+    ):
+        scan_result_status = manifest["status"]
+        manifest["scan_result_status"] = scan_result_status
+        manifest["scan_results_retained"] = (run_dir / "scan.xml").is_file()
+        manifest["status"] = "failed"
+        detail = capture_error or "The accountability capture did not retain packets."
+        manifest["error"] = (
+            "The network scan finished, but its requested accountability capture failed: "
+            f"{detail} Scan result files and capture diagnostics were retained for review."
+        )
+        manifest["execution_note"] = manifest["error"]
+    if not shutdown_confirmed:
+        _SCAN_WORKER_SHUTDOWN.set()
+        block_scan_admission()
 
 
 def collect_artifacts(
@@ -5928,6 +6135,13 @@ def collect_artifacts(
     artifacts = []
     for name, (filename, media_type) in ARTIFACT_FILES.items():
         if name == "manifest":
+            continue
+        if name == "discovery_pcap" and manifest.get("discovery_accountability_capture", {}).get("status") != "captured_packets":
+            continue
+        if (
+            name == "pcap"
+            and manifest.get("capture_status") not in {None, "captured_packets"}
+        ):
             continue
         path = run_dir / filename
         if path.is_file():
@@ -6231,6 +6445,7 @@ def execute_scan_run(
             ),
         }
         manifest["capture_boundary_status"] = "runtime_bound"
+        manifest["capture_status"] = "pending_validation"
     if not publish_scan_contact_starting(manifest, db_path=db_path):
         write_manifest_file(manifest, data_dir)
         with ACTIVE_RUNS_LOCK:
@@ -6247,6 +6462,14 @@ def execute_scan_run(
             def start_capture(label: str = "the scan") -> None:
                 if not manifest["capture_requested"]:
                     return
+                existing_capture = control.capture_process
+                if existing_capture is not None:
+                    if existing_capture.poll() is None:
+                        raise RuntimeError(
+                            "The earlier accountability capture is still running; "
+                            "a replacement capture will not be started."
+                        )
+                    control.capture_process = None
                 renew_execution_fences(force=True)
                 if control.cancel_event.is_set() or scan_cancellation_requested(
                     run_id, db_path
@@ -6261,6 +6484,7 @@ def execute_scan_run(
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=capture_error_handle, start_new_session=True,
                 )
+                control.capture_exit_code = None
                 if control.capture_process is None:
                     return
                 sleep_fn(0.25)
@@ -6336,8 +6560,23 @@ def execute_scan_run(
                         fallback_trigger = "no_responsive_hosts"
                     manifest["fallback_reason"] = fallback_reason
                     manifest["fallback_trigger"] = fallback_trigger
-                    terminate_process(control.capture_process)
-                    control.capture_process = None
+                    if not stop_scan_accountability_capture(
+                        control, sleep_fn=sleep_fn
+                    ):
+                        manifest["capture_shutdown_confirmed"] = False
+                        manifest["status"] = "failed"
+                        _SCAN_WORKER_SHUTDOWN.set()
+                        block_scan_admission()
+                        raise RuntimeError(
+                            "The accountability capture process did not stop before "
+                            "fallback review. NCT blocked new scans and did not publish "
+                            "an approval prompt or start fallback contact."
+                        )
+                    finalize_scan_accountability_capture(
+                        manifest, run_dir, control, sleep_fn=sleep_fn
+                    )
+                    if not manifest["accountability_capture"]["shutdown_clean"]:
+                        raise RuntimeError(manifest["accountability_capture"]["error"])
                     fallback_phases = build_execution_phases(
                         manifest["interface"], manifest["profile_settings"],
                         include_no_strike=bool(manifest.get("no_strike")),
@@ -6435,6 +6674,21 @@ def execute_scan_run(
                                 )
                                 started = time.monotonic()
                                 deadline = started + int(manifest["timeout_seconds"])
+                                manifest["discovery_accountability_capture"] = dict(
+                                    manifest["accountability_capture"],
+                                    filename="discovery-capture.pcap",
+                                    coverage="Initial FPING discovery only; excludes the approval wait and fallback.",
+                                )
+                                first_capture = run_dir / "capture.pcap"
+                                if first_capture.is_file():
+                                    first_capture.rename(run_dir / "discovery-capture.pcap")
+                                manifest["capture_status"] = "pending_validation"
+                                manifest.pop("accountability_capture", None)
+                                collect_artifacts(manifest, data_dir, write_file=False)
+                                persist_scan_progress(
+                                    manifest, phase="fallback_starting",
+                                    db_path=db_path, data_dir=data_dir,
+                                )
                                 start_capture("the approved fallback")
                             else:
                                 manifest["status"] = "completed_without_nmap"
@@ -6541,12 +6795,12 @@ def execute_scan_run(
 
                 if successful_xml:
                     persist_scan_progress(
-                        manifest, phase="merge", reset_phase_metrics=True,
+                        {**manifest, "status": "running"}, phase="merge", reset_phase_metrics=True,
                         db_path=db_path, data_dir=data_dir
                     )
                     merge_nmap_xml(successful_xml, run_dir / "scan.xml")
                     persist_scan_progress(
-                        manifest, phase="analysis", reset_phase_metrics=True,
+                        {**manifest, "status": "running"}, phase="analysis", reset_phase_metrics=True,
                         db_path=db_path, data_dir=data_dir
                     )
                     successful_protocols = [
@@ -6590,7 +6844,9 @@ def execute_scan_run(
     finally:
         terminate_process(control.discovery_process)
         terminate_process(control.nmap_process)
-        terminate_process(control.capture_process)
+        finalize_scan_accountability_capture(
+            manifest, run_dir, control, sleep_fn=sleep_fn
+        )
         manifest["completed_at"] = utc_now()
         manifest["exit_code"] = exit_code
         manifest["success"] = manifest["status"] in {"completed", "completed_without_nmap"}
@@ -6642,26 +6898,67 @@ def execute_scan_run(
                 progress, phase=manifest["status"], updated_at=utc_now()
             )
         scheduled_claim = manifest.get("work_claim")
-        register_finalized_files(
-            db_path,
-            run_dir,
-            manifest,
-            "nmap_scan",
-            [item[0] for item in ARTIFACT_FILES.values()],
-            transaction_guard=(
-                (lambda db: _assert_manifest_fences_on_connection(db, manifest))
-            ),
+        capture_shutdown_confirmed = (
+            manifest.get("capture_shutdown_confirmed") is not False
+            and not scan_control_has_live_processes(control)
         )
-        collect_artifacts(manifest, data_dir, write_file=False)
-        if isinstance(scheduled_claim, dict):
-            publish_scheduled_scan_terminal(
-                manifest, scheduled_claim, db_path=db_path
+        if not capture_shutdown_confirmed:
+            hold_scan_process_ownership(run_id, control)
+        if capture_shutdown_confirmed:
+            finalized_filenames = [item[0] for item in ARTIFACT_FILES.values()]
+            if manifest.get("discovery_accountability_capture", {}).get("status") != "captured_packets":
+                finalized_filenames.remove("discovery-capture.pcap")
+            if manifest.get("capture_status") not in {None, "captured_packets"}:
+                finalized_filenames.remove("capture.pcap")
+            register_finalized_files(
+                db_path,
+                run_dir,
+                manifest,
+                "nmap_scan",
+                finalized_filenames,
+                transaction_guard=(
+                    (lambda db: _assert_manifest_fences_on_connection(db, manifest))
+                ),
             )
+            if (
+                manifest.get("capture_requested")
+                and manifest.get("capture_status") != "captured_packets"
+            ):
+                manifest["artifact_registry"]["errors"].append({
+                    "filename": "capture.pcap",
+                    "error": (
+                        manifest.get("accountability_capture", {}).get("error")
+                        or "No usable accountability packet records were retained"
+                    ),
+                })
+                manifest["artifact_registry"]["status"] = "partial"
+            collect_artifacts(manifest, data_dir, write_file=False)
         else:
-            publish_scan_terminal(manifest, db_path=db_path)
+            manifest["artifact_registry"] = {
+                "files": [],
+                "errors": [{
+                    "filename": "capture.pcap",
+                    "error": manifest["accountability_capture"]["error"],
+                }],
+                "status": "blocked_capture_process_running",
+            }
+            manifest["artifacts"] = [{
+                "name": "manifest",
+                "filename": "manifest.json",
+                "media_type": "application/json",
+                "download_url": f"/api/scan-runs/{run_id}/artifacts/manifest",
+            }]
+        if capture_shutdown_confirmed:
+            if isinstance(scheduled_claim, dict):
+                publish_scheduled_scan_terminal(
+                    manifest, scheduled_claim, db_path=db_path
+                )
+            else:
+                publish_scan_terminal(manifest, db_path=db_path)
         write_manifest_file(manifest, data_dir)
-        start_derived_job_worker(db_path, data_dir)
-        if not isinstance(scheduled_claim, dict):
+        if capture_shutdown_confirmed:
+            start_derived_job_worker(db_path, data_dir)
+        if capture_shutdown_confirmed and not isinstance(scheduled_claim, dict):
             append_scan_audit(
                 db_path,
                 run_id=run_id,
@@ -6670,9 +6967,11 @@ def execute_scan_run(
                 details=manifest.get("error") or manifest.get("execution_note") or "Scan execution finished",
                 changed_at=manifest["completed_at"],
             )
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
-        dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
+        capture_live = scan_control_has_live_processes(control)
+        if not capture_live:
+            with ACTIVE_RUNS_LOCK:
+                ACTIVE_RUNS.pop(run_id, None)
+            dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
 
 
 @guarded_evidence_mutation(lambda *args, **kwargs: kwargs.get("db_path", DB_PATH))
@@ -6708,6 +7007,9 @@ def _scan_worker_entry(
     try:
         execute_scan_run(run_id, control, db_path=db_path, data_dir=data_dir)
     except EvidenceMaintenanceBlocked:
+        if scan_control_has_live_processes(control):
+            hold_scan_process_ownership(run_id, control)
+            return
         manifest = get_scan_run_plan(run_id, db_path)
         claim = (manifest or {}).get("work_claim")
         if manifest is not None and isinstance(claim, dict):
@@ -6720,6 +7022,9 @@ def _scan_worker_entry(
             ACTIVE_RUNS.pop(run_id, None)
         return
     except Exception as exc:
+        if scan_control_has_live_processes(control):
+            hold_scan_process_ownership(run_id, control)
+            return
         manifest = get_scan_run_plan(run_id, db_path)
         if manifest is not None and requeue_scan_after_precontact_failure(
             manifest,
@@ -6764,7 +7069,9 @@ def _scan_worker_entry(
         dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
     finally:
         with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
+            capture_live = scan_control_has_live_processes(control)
+            if not capture_live:
+                ACTIVE_RUNS.pop(run_id, None)
             ACTIVE_RUN_THREADS.pop(run_id, None)
 
 
@@ -8082,8 +8389,21 @@ def active_scan_worker_ids() -> list[str]:
     with ACTIVE_RUNS_LOCK:
         return sorted(
             run_id
-            for run_id, thread in ACTIVE_RUN_THREADS.items()
-            if run_id in ACTIVE_RUNS and thread.is_alive()
+            for run_id, control in ACTIVE_RUNS.items()
+            if (
+                (
+                    ACTIVE_RUN_THREADS.get(run_id) is not None
+                    and ACTIVE_RUN_THREADS[run_id].is_alive()
+                )
+                or any(
+                    process is not None and process.poll() is None
+                    for process in (
+                        control.discovery_process,
+                        control.nmap_process,
+                        control.capture_process,
+                    )
+                )
+            )
         )
 
 
@@ -8099,7 +8419,37 @@ def stop_scan_workers(timeout: float = 2.0) -> bool:
     for thread in threads:
         thread.join(timeout=max(0.0, deadline - time.monotonic()))
     with ACTIVE_RUNS_LOCK:
-        return not any(thread.is_alive() for thread in ACTIVE_RUN_THREADS.values())
+        if any(thread.is_alive() for thread in ACTIVE_RUN_THREADS.values()):
+            return False
+        controls = list(ACTIVE_RUNS.values())
+    all_processes_stopped = True
+    for control in controls:
+        for attribute in ("discovery_process", "nmap_process", "capture_process"):
+            process = getattr(control, attribute)
+            if process is None:
+                continue
+            if terminate_process(process):
+                setattr(control, attribute, None)
+            else:
+                all_processes_stopped = False
+    if all_processes_stopped:
+        with ACTIVE_RUNS_LOCK:
+            for run_id, control in list(ACTIVE_RUNS.items()):
+                thread = ACTIVE_RUN_THREADS.get(run_id)
+                if thread is not None and thread.is_alive():
+                    continue
+                if any(
+                    process is not None and process.poll() is None
+                    for process in (
+                        control.discovery_process,
+                        control.nmap_process,
+                        control.capture_process,
+                    )
+                ):
+                    continue
+                ACTIVE_RUNS.pop(run_id, None)
+                ACTIVE_RUN_THREADS.pop(run_id, None)
+    return all_processes_stopped
 
 
 def stop_schedule_batch_workers(timeout: float = 2.0) -> bool:

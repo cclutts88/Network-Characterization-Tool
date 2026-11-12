@@ -746,6 +746,78 @@ def test_emergency_stop_clear_cancels_waiting_scans_and_releases_capacity(
     assert audit == ("emergency_cancelled", "admin")
 
 
+def test_emergency_clears_process_only_owner_and_allows_fresh_dispatch(
+    monkeypatch, tmp_path: Path,
+) -> None:
+    class LeftoverCapture:
+        pid = 999998
+
+        def __init__(self) -> None:
+            self.stopped = False
+
+        def poll(self):
+            return -15 if self.stopped else None
+
+        def terminate(self):
+            self.stopped = True
+
+        def kill(self):
+            self.stopped = True
+
+        def wait(self, timeout=None):
+            self.stopped = True
+            return -15
+
+    class FreshWorker:
+        def __init__(self) -> None:
+            self.started = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def is_alive(self) -> bool:
+            return self.started
+
+    data_dir, db_path = ready_database(tmp_path)
+    orphan_id = "orphan-capture-owner"
+    leftover = LeftoverCapture()
+    with poc.ACTIVE_RUNS_LOCK:
+        poc.ACTIVE_RUNS.clear()
+        poc.ACTIVE_RUN_THREADS.clear()
+        poc.ACTIVE_RUNS[orphan_id] = poc.RunControl(capture_process=leftover)
+    workers: list[FreshWorker] = []
+
+    def new_worker(*_args, **_kwargs):
+        worker = FreshWorker()
+        workers.append(worker)
+        return worker
+
+    try:
+        result = poc.emergency_stop_and_clear_scan_queue(
+            actor="admin", db_path=db_path, data_dir=data_dir
+        )
+        assert result["stopped"] is True
+        assert leftover.stopped is True
+        with poc.ACTIVE_RUNS_LOCK:
+            assert orphan_id not in poc.ACTIVE_RUNS
+
+        fresh_id = "f" * 32
+        add_run(db_path, fresh_id, "queued")
+        monkeypatch.setattr(poc, "_new_scan_worker_thread", new_worker)
+        dispatched = poc.dispatch_next_queued_run(
+            db_path=db_path, data_dir=data_dir
+        )
+
+        assert dispatched is not None and dispatched["run_id"] == fresh_id
+        assert workers and workers[0].started is True
+        assert poc.get_scan_run_plan(fresh_id, db_path)["status"] == "dispatching"
+    finally:
+        with poc.ACTIVE_RUNS_LOCK:
+            poc.ACTIVE_RUNS.clear()
+            poc.ACTIVE_RUN_THREADS.clear()
+        poc.resume_scan_workers()
+
+
 def test_emergency_stop_blocks_concurrent_scan_admission_until_resume(
     monkeypatch, tmp_path: Path,
 ) -> None:

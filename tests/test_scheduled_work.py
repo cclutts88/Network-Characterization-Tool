@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
+import struct
 import subprocess
 import sys
 
@@ -823,6 +824,12 @@ def test_replacement_worker_reuses_exact_precontact_folder_and_completes_same_ru
         launched.append(command)
         executable = Path(tokens[0]).name
         if executable == "tcpdump":
+            payload = b"scheduled-replacement-packet"
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, len(payload), len(payload))
+                + payload
+            )
             return CompletedFakeProcess(running=True)
         if executable == "fping":
             kwargs["stdout"].write(b"198.51.100.1\n")
@@ -866,6 +873,188 @@ def test_replacement_worker_reuses_exact_precontact_folder_and_completes_same_ru
     assert retained["chunks"][0]["state"] == "complete"
     assert launched
     assert (run_dir / "scan.xml").is_file()
+
+
+def test_header_only_scheduled_capture_closes_chunk_for_attention_and_releases_leases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "analyzer.db"
+    data_dir = tmp_path / "data"
+    manifest, occurrence, _chunk_lease = bound_queued_run(db_path)
+    claimed = poc.claim_next_queued_scan(db_path)
+    assert claimed is not None
+    dispatched: list[dict] = []
+    discovery_xml = b'''<?xml version="1.0"?><nmaprun scanner="nmap"><host><status state="up"/><address addr="198.51.100.1" addrtype="ipv4"/></host><runstats><finished time="1"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>'''
+    scan_xml = b'''<?xml version="1.0"?><nmaprun scanner="nmap"><scaninfo type="syn" protocol="tcp"/><host><status state="up"/><address addr="198.51.100.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="443"><state state="open"/></port></ports></host><runstats><finished time="2"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>'''
+
+    def fake_popen(argv, *, cwd: Path, **kwargs):
+        tokens = [str(item) for item in argv]
+        command = " ".join(tokens)
+        executable = Path(tokens[0]).name
+        if executable == "tcpdump":
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+            )
+            kwargs["stderr"].write(b"0 packets captured\n")
+            kwargs["stderr"].flush()
+            return CompletedFakeProcess(running=True)
+        if executable == "fping":
+            kwargs["stdout"].write(b"198.51.100.1\n")
+            kwargs["stdout"].flush()
+            return CompletedFakeProcess()
+        if "discovery.xml" in command:
+            (cwd / "discovery.xml").write_bytes(discovery_xml)
+            return CompletedFakeProcess()
+        if "tcp-scan.xml" in command or "udp-scan.xml" in command:
+            output = cwd / ("tcp-scan.xml" if "tcp-scan.xml" in command else "udp-scan.xml")
+            output.write_bytes(scan_xml)
+            return CompletedFakeProcess()
+        raise AssertionError(command)
+
+    monkeypatch.setattr(poc, "start_derived_job_worker", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        poc, "dispatch_next_queued_run", lambda **kwargs: dispatched.append(kwargs)
+    )
+    poc.execute_scan_run(
+        manifest["run_id"],
+        poc.RunControl(),
+        db_path=db_path,
+        data_dir=data_dir,
+        popen_factory=fake_popen,
+        sleep_fn=lambda _seconds: None,
+    )
+
+    completed = poc.get_scan_run_plan(manifest["run_id"], db_path)
+    retained = get_occurrence(db_path, occurrence["occurrence_id"])
+    assert completed is not None and completed["status"] == "failed"
+    assert completed["capture_status"] == "empty"
+    assert retained is not None and retained["state"] == "needs_attention"
+    assert retained["chunks"][0]["state"] == "needs_attention"
+    assert retained["chunks"][0]["contact_phase"] == "uncertain"
+    with connect_database(db_path) as connection:
+        leases = dict(connection.execute(
+            "SELECT lease_key,state FROM work_leases WHERE lease_key IN (?,?)",
+            (
+                completed["work_claim"]["lease_key"],
+                completed["execution_claim"]["lease_key"],
+            ),
+        ).fetchall())
+        audit = connection.execute(
+            "SELECT event FROM scan_run_audit WHERE run_id=? ORDER BY rowid DESC LIMIT 1",
+            (manifest["run_id"],),
+        ).fetchone()
+        history_row = connection.execute(
+            "SELECT status,json_extract(manifest_json,'$.status') FROM scan_runs WHERE run_id=?",
+            (manifest["run_id"],),
+        ).fetchone()
+        history_memberships = int(connection.execute(
+            "SELECT COUNT(*) FROM scan_history_memberships WHERE run_id=?",
+            (manifest["run_id"],),
+        ).fetchone()[0])
+    assert leases == {
+        completed["work_claim"]["lease_key"]: "released",
+        completed["execution_claim"]["lease_key"]: "released",
+    }
+    assert audit == ("failed",)
+    assert history_row == ("failed", "failed")
+    assert history_memberships > 0
+    assert dispatched == [{"db_path": db_path, "data_dir": data_dir}]
+
+
+@pytest.mark.parametrize("scheduled", [False, True])
+@pytest.mark.parametrize("fault", ["stat", "diagnostic", "validation", "final_write"])
+def test_finalizer_io_failure_preserves_live_owner_and_all_leases(
+    tmp_path, monkeypatch, scheduled, fault
+):
+    db_path, data_dir = tmp_path / "analyzer.db", tmp_path / "data"
+    if scheduled:
+        manifest, _occurrence, _lease = bound_queued_run(db_path)
+    else:
+        manifest = poc.prepare_scan_run(poc.ScanRunRequest(
+            operator="Tester", originating_host="test-host", interface="eth0",
+            profile="Custom", targets=["198.51.100.1/32"], capture=True,
+            scan_options=poc.ScanOptions(protocol="tcp", discovery_mode="nmap"),
+        ), db_path, interfaces={"eth0"})
+    claimed = poc.claim_next_queued_scan(db_path)
+    assert claimed is not None
+    run_id = manifest["run_id"]
+    control = poc.RunControl()
+    class LiveCapture:
+        def poll(self): return None
+        def terminate(self): pass
+        def kill(self): pass
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("tcpdump", timeout)
+    live = LiveCapture()
+    xml = b'<nmaprun><host><status state="up"/><address addr="198.51.100.1" addrtype="ipv4"/></host><runstats><finished time="1"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>'
+    def popen(argv, *, cwd, **kwargs):
+        calls.append(list(argv))
+        command = " ".join(map(str, argv))
+        if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                + struct.pack("<IIII", 1, 0, 3, 3) + b"abc")
+            return live if fault != "validation" else CompletedFakeProcess(running=True)
+        if command.startswith("fping"):
+            kwargs["stdout"].write(b"198.51.100.1\n")
+            kwargs["stdout"].flush()
+        else:
+            for filename in ("discovery.xml", "tcp-scan.xml", "udp-scan.xml"):
+                if filename in command: (cwd / filename).write_bytes(xml)
+        return CompletedFakeProcess()
+    real_execute = poc.execute_scan_run
+    assert real_execute.__name__ == "execute_scan_run", repr(real_execute)
+    calls = []
+    def invoke_real(run_id, control, **kw):
+        calls.append("execute")
+        return real_execute(run_id, control, popen_factory=popen, sleep_fn=lambda _: None, **kw)
+    real_stat, real_read = Path.stat, Path.read_text
+    real_write = poc.write_manifest_file
+    def bad_stat(path, *args, **kwargs):
+        if path.name == "capture.pcap" and control.capture_process is live:
+            raise PermissionError("injected capture stat failure")
+        return real_stat(path, *args, **kwargs)
+    def bad_read(path, *args, **kwargs):
+        if path.name == "capture-stderr.txt":
+            raise PermissionError("injected diagnostic failure")
+        return real_read(path, *args, **kwargs)
+    def bad_validation(*args, **kwargs):
+        control.nmap_process = live
+        raise PermissionError("injected validation failure")
+    def bad_write(value, *args, **kwargs):
+        if value.get("completed_at"):
+            raise PermissionError("injected terminal manifest failure")
+        return real_write(value, *args, **kwargs)
+    monkeypatch.setattr(poc, "execute_scan_run", invoke_real)
+    if fault == "stat": monkeypatch.setattr(Path, "stat", bad_stat)
+    if fault == "diagnostic": monkeypatch.setattr(Path, "read_text", bad_read)
+    if fault == "validation": monkeypatch.setattr(poc, "inspect_scan_accountability_capture", bad_validation)
+    if fault == "final_write": monkeypatch.setattr(poc, "write_manifest_file", bad_write)
+    dispatched = []
+    monkeypatch.setattr(poc, "dispatch_next_queued_run", lambda **kw: dispatched.append(kw))
+    with poc.ACTIVE_RUNS_LOCK: poc.ACTIVE_RUNS[run_id] = control
+    try:
+        poc._scan_worker_entry(run_id, control, db_path=db_path, data_dir=data_dir)
+        saved = poc.get_scan_run_plan(run_id, db_path)
+        with connect_database(db_path) as db:
+            durable_status = db.execute("SELECT status FROM scan_runs WHERE run_id=?", (run_id,)).fetchone()[0]
+        assert durable_status == "running", durable_status
+        assert poc.ACTIVE_RUNS.get(run_id) is control
+        assert poc._SCAN_WORKER_SHUTDOWN.is_set()
+        with pytest.raises(poc.ScanAdmissionBlocked):
+            poc.prepare_scan_run(poc.ScanRunRequest(
+                operator="Tester", originating_host="test-host", interface="eth0",
+                targets=["198.51.100.1/32"], capture=True,
+            ), db_path, interfaces={"eth0"})
+        with connect_database(db_path) as db:
+            for claim in (saved.get("execution_claim"), saved.get("work_claim")):
+                if claim:
+                    row = db.execute("SELECT state FROM work_leases WHERE lease_key=?", (claim["lease_key"],)).fetchone()
+                    assert row == ("active",)
+        assert dispatched == []
+    finally:
+        with poc.ACTIVE_RUNS_LOCK: poc.ACTIVE_RUNS.pop(run_id, None)
+        poc.resume_scan_workers()
 
 
 def test_precontact_folder_with_unexpected_output_is_never_reused(tmp_path: Path) -> None:

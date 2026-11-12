@@ -55,6 +55,19 @@ def _retire(db_path: Path, family: str, encounter_id: str):
     )
 
 
+@pytest.mark.parametrize("status,visible", [("empty", False), ("failed", False), ("not_completed", False), ("pending_validation", False), ("captured_packets", True), (None, True)])
+def test_stored_scan_files_hide_unusable_current_capture_but_keep_legacy(tmp_path, status, visible):
+    data, db_path = _foundation(tmp_path)
+    run_id = "f" * 32
+    run = data / "scan-runs" / run_id
+    run.mkdir(parents=True)
+    (run / "capture.pcap").write_bytes(b"retained diagnostic bytes")
+    (run / "manifest.json").write_text(json.dumps({"run_id":run_id,"status":"failed","capture_status":status}))
+    result = poc.list_stored_files(data_dir=data, db_path=db_path)
+    location = next(item for item in result["locations"] if item["id"] == f"scan:{run_id}")
+    assert ("capture.pcap" in {item["name"] for item in location["files"]}) is visible
+
+
 def _ids(result: dict) -> set[str]:
     return {item["id"] for item in result["locations"]}
 

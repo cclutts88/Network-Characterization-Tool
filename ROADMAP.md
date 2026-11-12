@@ -134,6 +134,75 @@ installation. The first staged package remains unsealed; because its receipts bi
 old manifest and harness result, the exact images, stage and every package acceptance
 must be regenerated before sealing. Neither exercise Range was touched.
 
+The regenerated local R4 candidate was invalidated at the repeated backend/novice gate
+on 2026-11-08. A short scheduled scan finished its Nmap work, but the requested
+accountability file contained only the 24-byte PCAP header even though tcpdump reported
+packets received by its filter. The scan worker stopped tcpdump immediately after Nmap
+instead of allowing the bounded libpcap drain already used by device collection, and it
+registered the header-only file without checking for packet records. No exercise Range
+was changed and the R4 ZIP must not be transferred or installed. Development now gives
+scan capture a bounded drain, parses the closed classic-PCAP records, distinguishes
+captured packets, empty capture, incomplete capture and capture failure, and refuses to
+call a completed scan successful when its requested accountability evidence is empty or
+unusable. Valid scan result files and capture diagnostics remain retained for review;
+an unusable capture is not registered or offered as packet evidence. Validation walks
+complete packet records without loading packet payloads into memory. The closed file size
+provides the finite record bound, so legitimate large captures are not rejected by an
+arbitrary packet ceiling; direct diagnostic callers can still supply cancellation or a
+time limit. A normal operator cancellation still validates and retains a clean capture.
+If tcpdump cannot be proven stopped, the process and its capacity lease remain owned,
+new scan admission stays blocked and terminal result publication waits for recovery
+instead of overlapping an uncertain capture. Emergency recovery removes process-only
+ownership after it proves every process stopped so fresh work can dispatch. The built-in guide explains
+the visible failure and recovery states. Focused Linux regressions cover sub-second
+manual capture, a real scheduled work claim with header-only failure, cancellation,
+truncated records, bounded validation, unconfirmed ownership and forced tcpdump shutdown.
+The FPING fallback transition also proves its first capture stopped before publishing
+approval or starting a replacement capture; an uncertain stop blocks scan admission and
+cannot reach fallback network contact.
+Resumed closeout on 2026-11-12 after the implementation pause. Independent preliminary
+review halted three additional gaps: finalizer I/O could discard live process ownership,
+a forced capture kill could look clean, and fallback approval could offer an unchecked
+capture. The exceptional worker boundary now fences admission before fallible error
+handling and preserves every live or uninspectable scanner process and its leases.
+Merge and analysis progress remain Running until final accountability publication.
+Forced or abnormal capture exits retain their exit code and surviving bytes but are
+classified as incomplete, never clean successful accountability. Fallback checks the
+closed first attempt before offering packet downloads, then preserves it as a separate
+initial-discovery file before starting an approved replacement. The approval wait is
+not captured. Unusable current captures are withheld from artifact and Map stored-file
+listings; legacy manifests without capture classification retain their compatibility.
+The parser also rejects invalid classic-PCAP version, snapshot and record lengths.
+The existing shared scan worker, durable claims, canonical registry, scope certification
+and downstream retained-result path are reused; no schema, worker or registry is added.
+A preliminary real isolated application/API pass retained short TCP, UDP and ICMP traffic
+with matching run/canonical hashes and zero local-control, No-Strike or credential-marker
+packets. This working-tree proof is not an immutable release receipt. Focused Linux,
+full-suite, exact-image and package requalification and renewed independent review are
+being repeated; the invalidated R4 receipts remain preserved and are not reused.
+The first complete corrected-source repeat passed 2,834 tests with 25 supported skips
+but failed the existing workspace-contention benchmark. Ten observed repetitions
+reproduced one missing layout-overlap sample, with zero busy/conflict/unexpected errors,
+all reads completed, and intact WAL and database integrity. The benchmark's 100-item
+recursive fixture was too short to reliably overlap every shuffled ordinary family.
+Only that test fixture now uses 1,000 real recursive items (1,001 retained notes);
+the benchmark algorithm, per-family overlap, error, reader, integrity and latency
+assertions are unchanged. All twenty observed exact-test repetitions and twenty direct
+larger-workload repetitions passed; this remains empirical sampling, not a scheduling
+guarantee. The complete supported Debian Bookworm Python 3.12 suite then passed
+2,835 tests with 25 supported skips and the existing dependency warning, followed by
+successful compilation. All 25 supported Debian Bookworm Node 22 runtime invocations
+passed. Independent read-only re-review passed 190 focused Python checks and returned
+**CLEAR — DOCUMENTED DEVIATION** for the source implementation on 2026-11-12
+(review `t_1988a1cf`, reviewed binary diff
+`6e012fe2475dc105fee11fa3afcf353b4499323f3d78e0f8a0ad2518d119d0c1`).
+This clears source commit, exact-image build and disposable rehearsal work only; it does
+not clear final package, novice/backend, Range, mission or main acceptance.
+Exact-image real short-traffic proof, credential and
+No-Strike exclusion checks, complete regression, fresh and retained-package rehearsals,
+novice/backend replay and Independent Reviewer clearance remain required before a new
+candidate can be sealed or called Range-ready.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted
@@ -12702,3 +12771,28 @@ runtime test before creating NCT storage/services. Fresh-r1 remains sealed and
 its actual installation is halted; Fresh-r2 must be separately sealed, split,
 transferred and admitted on the real host before installation. This deviation
 changes the runtime packaging, not evidence identity, scope or ingestion semantics.
+
+### 2026-11-12 — R4 closed-capture accountability correction (source cleared)
+
+- Planned: a requested scan capture accompanies successful scan evidence; the scanner
+  and canonical registry retain only authorized reviewed traffic, excluding local
+  control-service traffic and No-Strike endpoints.
+- Revised: success requires a clean stopped capture with complete classic-PCAP packet
+  records. Empty, damaged or abnormally stopped captures remain diagnostic bytes, not
+  successful packet evidence. Live or unknown scanner processes retain ownership and
+  capacity even if finalizer I/O fails. Terminal publication waits for safe shutdown.
+- Reason: real short scheduled traffic exposed a header-only capture; independent
+  fault injection found exceptional ownership loss, forced-kill overclaim and unchecked
+  fallback downloads. Progress writes must not advertise terminal success early.
+- Impact: a previously successful-looking run can now be Failed with scan XML retained.
+  A fallback's first discovery capture is preserved and classified separately before a
+  replacement starts; no packets are claimed for the stopped approval interval. Legacy
+  unclassified captures remain readable rather than rewriting historical receipts.
+- Reuse: existing manual/scheduled worker, lease/admission fences, Network Scope and
+  No-Strike recertification, Artifact Registry and retained-result consumers. The extra
+  discovery file is another observation of the same scan encounter, not a new registry
+  or pipeline; exact-content identity and historical links are unchanged.
+- Follow-up: complete supported Linux and browser-runtime regression, exact committed
+  image traffic/security proof, fresh/retained disposable package rehearsals and separate
+  novice/backend/Independent Reviewer gates. No Range change, transfer, sealing or
+  main promotion is authorized by this development closeout.

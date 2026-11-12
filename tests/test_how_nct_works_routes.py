@@ -75,6 +75,17 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "rebuilds its capture boundary immediately before contact" in html
     assert "omits traffic where the scanner is serving the NCT application" in html
     assert "fails before network contact instead of starting an unrestricted capture" in html
+    assert "allows a short, bounded capture drain" in html
+    assert "checks the closed file for complete packet records" in html
+    assert "header-only, truncated, unreadable, or empty requested capture" in html
+    assert "results and capture diagnostics remain retained for review" in html
+    assert "new scans stay blocked until the unfinished work is safely recovered" in html
+    assert "Failed accountability capture:" in html
+    assert "do not substitute a header-only or damaged capture" in html
+    assert "Emergency Stop &amp; Clear workflow" in html
+    assert "Forced or abnormal capture shutdown" in html
+    assert "initial discovery capture separately" in html
+    assert "not captured" in html
     assert "password is used only for the short-lived SSH session" in html
     assert "queues a new local calculation from the retained source" in html
     assert "keeping the older saved result as historical evidence" in html

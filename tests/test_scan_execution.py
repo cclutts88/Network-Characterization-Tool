@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import socket
+import struct
 
 import pytest
 
@@ -34,6 +35,14 @@ TCP_XML = b'''<?xml version="1.0"?><nmaprun scanner="nmap"><scaninfo type="syn" 
 UDP_XML = b'''<?xml version="1.0"?><nmaprun scanner="nmap"><scaninfo type="udp" protocol="udp"/><host><status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/><ports><port protocol="udp" portid="53"><state state="open"/></port></ports></host><runstats><finished time="3"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>'''
 
 
+def write_test_pcap(run_dir: Path, payload: bytes = b"packet") -> None:
+    global_header = struct.pack(
+        "<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1
+    )
+    record_header = struct.pack("<IIII", 1, 0, len(payload), len(payload))
+    (run_dir / "capture.pcap").write_bytes(global_header + record_header + payload)
+
+
 class FakeProcess:
     def __init__(self, code: int | None, after_start=None):
         self.code = code
@@ -55,6 +64,414 @@ class FakeProcess:
     def wait(self, timeout=None):
         self.terminated = True
         return 0
+
+
+def test_fast_scan_drains_capture_and_registers_packet_records(tmp_path):
+    db_path = tmp_path / "nct.db"
+    data_dir = tmp_path / "data"
+    request = ScanRunRequest(
+        operator="Tester",
+        originating_host="test-host",
+        interface="eth0",
+        profile="Custom",
+        scan_options=ScanOptions(
+            protocol="tcp", tcp_scope="common", discovery_mode="nmap"
+        ),
+        targets=["192.0.2.10/32"],
+        capture=True,
+        timeout_seconds=30,
+    )
+    manifest = prepare_scan_run(request, db_path, interfaces={"eth0"})
+    capture_process = None
+    capture_path = data_dir / "scan-runs" / manifest["run_id"] / "capture.pcap"
+    packet_written = False
+
+    def fake_popen(argv, *, cwd: Path, **_kwargs):
+        nonlocal capture_process
+        command = " ".join(str(item) for item in argv)
+        if command.startswith("tcpdump"):
+            capture_path.write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+            )
+            capture_process = FakeProcess(None)
+            return capture_process
+        if "discovery.xml" in command:
+            (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
+            return FakeProcess(0)
+        if "tcp-scan.xml" in command:
+            (cwd / "tcp-scan.xml").write_bytes(TCP_XML)
+            return FakeProcess(0)
+        raise AssertionError(command)
+
+    def flush_on_drain(seconds: float) -> None:
+        nonlocal packet_written
+        if seconds == 1.0 and capture_process is not None and not packet_written:
+            payload = b"fast-scan-packet"
+            with capture_path.open("ab") as handle:
+                handle.write(struct.pack("<IIII", 1, 0, len(payload), len(payload)))
+                handle.write(payload)
+            packet_written = True
+
+    execute_scan_run(
+        manifest["run_id"], RunControl(), db_path=db_path, data_dir=data_dir,
+        popen_factory=fake_popen, sleep_fn=flush_on_drain,
+    )
+
+    completed = get_scan_run_plan(manifest["run_id"], db_path)
+    assert completed["status"] == "completed"
+    assert completed["capture_status"] == "captured_packets"
+    assert completed["accountability_capture"]["packet_count"] == 1
+    assert packet_written is True
+    assert capture_process is not None and capture_process.terminated is True
+    assert "capture.pcap" in {
+        item["filename"] for item in completed["artifact_registry"]["files"]
+    }
+
+
+def test_scan_fails_closed_on_header_only_capture(tmp_path):
+    db_path = tmp_path / "nct.db"
+    data_dir = tmp_path / "data"
+    request = ScanRunRequest(
+        operator="scheduler",
+        created_by="analyst.one",
+        scheduled=False,
+        executed_by="analyst.one",
+        originating_host="test-host",
+        interface="eth0",
+        profile="Custom",
+        scan_options=ScanOptions(
+            protocol="tcp", tcp_scope="common", discovery_mode="nmap"
+        ),
+        targets=["192.0.2.10/32"],
+        capture=True,
+        timeout_seconds=30,
+    )
+    manifest = prepare_scan_run(request, db_path, interfaces={"eth0"})
+
+    def fake_popen(argv, *, cwd: Path, **kwargs):
+        command = " ".join(str(item) for item in argv)
+        if command.startswith("tcpdump"):
+            (cwd / "capture.pcap").write_bytes(
+                struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+            )
+            kwargs["stderr"].write(b"0 packets captured\n70 packets received by filter\n")
+            kwargs["stderr"].flush()
+            return FakeProcess(None)
+        if "discovery.xml" in command:
+            (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
+            return FakeProcess(0)
+        if "tcp-scan.xml" in command:
+            (cwd / "tcp-scan.xml").write_bytes(TCP_XML)
+            return FakeProcess(0)
+        raise AssertionError(command)
+
+    execute_scan_run(
+        manifest["run_id"], RunControl(), db_path=db_path, data_dir=data_dir,
+        popen_factory=fake_popen, sleep_fn=lambda _seconds: None,
+    )
+
+    completed = get_scan_run_plan(manifest["run_id"], db_path)
+    assert completed["status"] == "failed"
+    assert completed["success"] is False
+    assert completed["scan_result_status"] == "completed"
+    assert completed["scan_results_retained"] is True
+    assert completed["capture_status"] == "empty"
+    assert completed["accountability_capture"]["packet_count"] == 0
+    assert "no packet records" in completed["error"]
+    registered = {
+        item["filename"] for item in completed["artifact_registry"]["files"]
+    }
+    assert "scan.xml" in registered
+    assert "capture-stderr.txt" in registered
+    assert "capture.pcap" not in registered
+    assert "pcap" not in {item["name"] for item in completed["artifacts"]}
+    assert completed["artifact_registry"]["status"] == "partial"
+
+
+def test_cancelled_scan_classifies_empty_capture_without_relabeling_run(tmp_path):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "capture.pcap").write_bytes(
+        struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    )
+    manifest = {"capture_requested": True, "status": "cancelled"}
+    control = RunControl(capture_process=FakeProcess(None))
+
+    poc.finalize_scan_accountability_capture(
+        manifest, run_dir, control, sleep_fn=lambda _seconds: None
+    )
+
+    assert manifest["status"] == "cancelled"
+    assert manifest["capture_status"] == "empty"
+    assert control.capture_process is None
+
+
+def test_operator_cancel_retains_a_clean_accountability_capture(tmp_path):
+    db_path = tmp_path / "nct.db"
+    data_dir = tmp_path / "data"
+    request = ScanRunRequest(
+        operator="Tester",
+        originating_host="test-host",
+        interface="eth0",
+        profile="Custom",
+        scan_options=ScanOptions(
+            protocol="tcp", tcp_scope="common", discovery_mode="nmap"
+        ),
+        targets=["192.0.2.10/32"],
+        capture=True,
+        timeout_seconds=30,
+    )
+    manifest = prepare_scan_run(request, db_path, interfaces={"eth0"})
+    control = RunControl()
+    poll_sleeps = 0
+
+    def fake_popen(argv, *, cwd: Path, **_kwargs):
+        command = " ".join(str(item) for item in argv)
+        if command.startswith("tcpdump"):
+            write_test_pcap(cwd, b"cancelled-run-packet")
+            return FakeProcess(None)
+        if "discovery.xml" in command:
+            (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
+            return FakeProcess(None)
+        raise AssertionError(command)
+
+    def cancel_during_discovery(seconds: float) -> None:
+        nonlocal poll_sleeps
+        if seconds == 0.2:
+            poll_sleeps += 1
+            control.cancel_event.set()
+
+    execute_scan_run(
+        manifest["run_id"], control, db_path=db_path, data_dir=data_dir,
+        popen_factory=fake_popen, sleep_fn=cancel_during_discovery,
+    )
+
+    completed = get_scan_run_plan(manifest["run_id"], db_path)
+    assert poll_sleeps > 0
+    assert completed["status"] == "cancelled"
+    assert completed["capture_status"] == "captured_packets"
+    assert completed["accountability_capture"]["packet_count"] == 1
+    assert "capture.pcap" in {
+        item["filename"] for item in completed["artifact_registry"]["files"]
+    }
+
+
+@pytest.mark.parametrize("exit_code", [-15, -2, -9, 1])
+def test_abnormal_capture_exit_never_reports_clean_accountability(tmp_path, exit_code):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    write_test_pcap(run_dir)
+    manifest = {"capture_requested": True, "status": "completed"}
+    control = RunControl(capture_process=FakeProcess(exit_code))
+    poc.finalize_scan_accountability_capture(
+        manifest, run_dir, control, sleep_fn=lambda _seconds: None
+    )
+    assert manifest["status"] == "failed"
+    assert manifest["capture_status"] == "not_completed"
+    assert manifest["accountability_capture"]["packet_count"] == 1
+    assert manifest["accountability_capture"]["process_exit_code"] == exit_code
+    assert manifest["accountability_capture"]["shutdown_clean"] is False
+    assert (run_dir / "capture.pcap").is_file()
+
+
+@pytest.mark.parametrize("exit_code", [-15, -2, -9, 1, 0])
+def test_abnormal_capture_exit_full_worker_never_publishes_success(tmp_path, monkeypatch, exit_code):
+    db_path, data_dir = tmp_path / "nct.db", tmp_path / "data"
+    manifest = prepare_scan_run(ScanRunRequest(
+        operator="Tester", originating_host="test-host", interface="eth0", profile="Custom",
+        targets=["192.0.2.10/32"], capture=True,
+        scan_options=ScanOptions(protocol="tcp", discovery_mode="nmap"),
+    ), db_path, interfaces={"eth0"})
+    capture = FakeProcess(None)
+    def popen(argv, *, cwd, **kwargs):
+        command = " ".join(map(str, argv))
+        if command.startswith("tcpdump"):
+            write_test_pcap(cwd, b"surviving-prefix")
+            return capture
+        if "discovery.xml" in command:
+            (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
+        elif "tcp-scan.xml" in command:
+            (cwd / "tcp-scan.xml").write_bytes(TCP_XML)
+            capture.code = exit_code
+        else: raise AssertionError(command)
+        return FakeProcess(0)
+    real_execute = poc.execute_scan_run
+    monkeypatch.setattr(poc, "execute_scan_run", lambda run_id, control, **kw:
+        real_execute(run_id, control, popen_factory=popen, sleep_fn=lambda _: None, **kw))
+    monkeypatch.setattr(poc, "start_derived_job_worker", lambda *a, **kw: None)
+    poc._scan_worker_entry(manifest["run_id"], RunControl(), db_path=db_path, data_dir=data_dir)
+    saved = get_scan_run_plan(manifest["run_id"], db_path)
+    expected_status = "completed" if exit_code == 0 else "failed"
+    assert saved["status"] == expected_status
+    assert saved["accountability_capture"]["packet_count"] == 1
+    assert saved["accountability_capture"]["shutdown_clean"] is (exit_code == 0)
+    assert saved["accountability_capture"]["process_exit_code"] == exit_code
+    names = {item["filename"] for item in saved["artifact_registry"]["files"]}
+    assert ("capture.pcap" in names) is (exit_code == 0)
+    if exit_code != 0:
+        with pytest.raises(FileNotFoundError): poc.artifact_path(saved, "pcap", data_dir)
+    assert b"surviving-prefix" in (data_dir / "scan-runs" / manifest["run_id"] / "capture.pcap").read_bytes()
+    with poc.connect_database(db_path) as db:
+        assert db.execute("SELECT status FROM scan_runs WHERE run_id=?", (manifest["run_id"],)).fetchone() == (expected_status,)
+        assert db.execute("SELECT state FROM work_leases WHERE lease_key=?", (saved["execution_claim"]["lease_key"],)).fetchone() == ("released",)
+
+
+def test_capture_shutdown_kills_process_that_ignores_graceful_stop():
+    class StubbornProcess:
+        def __init__(self):
+            self.terminate_called = False
+            self.kill_called = False
+
+        def poll(self):
+            return None if not self.kill_called else -9
+
+        def terminate(self):
+            self.terminate_called = True
+
+        def wait(self, timeout=None):
+            if not self.kill_called:
+                raise poc.subprocess.TimeoutExpired("tcpdump", timeout)
+            return -9
+
+        def kill(self):
+            self.kill_called = True
+
+    process = StubbornProcess()
+    control = RunControl(capture_process=process)
+    drains = []
+
+    stopped = poc.stop_scan_accountability_capture(
+        control, sleep_fn=drains.append, drain_seconds=1.0
+    )
+
+    assert stopped is True
+    assert drains == [1.0]
+    assert process.terminate_called is True
+    assert process.kill_called is True
+    assert control.capture_process is None
+
+
+def test_capture_with_valid_packet_then_truncation_fails_closed(tmp_path):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    valid_payload = b"valid"
+    malformed = (
+        struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 0, len(valid_payload), len(valid_payload))
+        + valid_payload
+        + struct.pack("<IIII", 2, 0, 0xFFFFFFFF, 0xFFFFFFFF)
+    )
+    (run_dir / "capture.pcap").write_bytes(malformed)
+    (run_dir / "scan.xml").write_bytes(TCP_XML)
+    manifest = {"capture_requested": True, "status": "completed"}
+
+    poc.finalize_scan_accountability_capture(
+        manifest, run_dir, RunControl(), sleep_fn=lambda _seconds: None
+    )
+
+    assert manifest["status"] == "failed"
+    assert manifest["capture_status"] == "failed"
+    assert manifest["accountability_capture"]["packet_count"] == 1
+    assert "truncated packet payload" in manifest["accountability_capture"]["error"]
+
+
+@pytest.mark.parametrize(
+    "version,snaplen,captured_length,wire_length",
+    [((3, 4), 65535, 3, 3), ((2, 4), 0, 3, 3),
+     ((2, 4), 2, 3, 3), ((2, 4), 65535, 3, 2)],
+)
+def test_capture_validation_rejects_invalid_pcap_lengths_and_version(
+    tmp_path, version, snaplen, captured_length, wire_length
+):
+    capture_path = tmp_path / "capture.pcap"
+    capture_path.write_bytes(
+        struct.pack("<IHHIIII", 0xA1B2C3D4, *version, 0, 0, snaplen, 1)
+        + struct.pack("<IIII", 1, 0, captured_length, wire_length)
+        + b"abc"
+    )
+    packet_count, error = poc.inspect_scan_accountability_capture(capture_path)
+    assert packet_count == 0
+    assert error is not None
+
+
+@pytest.mark.parametrize("byte_order,nanoseconds", [("<", False), (">", False), ("<", True), (">", True)])
+def test_capture_validation_accepts_classic_pcap_byte_orders(tmp_path, byte_order, nanoseconds):
+    path = tmp_path / "capture.pcap"
+    magic = 0xA1B23C4D if nanoseconds else 0xA1B2C3D4
+    path.write_bytes(struct.pack(f"{byte_order}IHHIIII", magic, 2, 4, 0, 0, 65535, 1)
+                     + struct.pack(f"{byte_order}IIII", 1, 0, 1, 1) + b"x")
+    assert poc.inspect_scan_accountability_capture(path) == (1, None)
+
+
+def test_capture_validation_has_no_arbitrary_packet_ceiling_and_honors_deadline(tmp_path):
+    path = tmp_path / "capture.pcap"
+    count = 1_000_001
+    path.write_bytes(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+                     + (struct.pack("<IIII", 1, 0, 1, 1) + b"x") * count)
+    assert poc.inspect_scan_accountability_capture(path) == (count, None)
+    clock = iter([0.0, 2.0])
+    assert poc.inspect_scan_accountability_capture(path, max_seconds=1, monotonic_fn=lambda: next(clock)) == (
+        0, "Accountability capture validation exceeded its time limit.")
+
+
+def test_capture_validation_honors_cancellation_before_large_record_walk(tmp_path):
+    capture_path = tmp_path / "capture.pcap"
+    payload = b"one"
+    capture_path.write_bytes(
+        struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 0, len(payload), len(payload))
+        + payload
+    )
+    cancelled = poc.threading.Event()
+    cancelled.set()
+
+    packet_count, error = poc.inspect_scan_accountability_capture(
+        capture_path, cancel_event=cancelled
+    )
+
+    assert packet_count == 0
+    assert error == "Accountability capture validation was cancelled."
+
+
+def test_unconfirmed_capture_shutdown_preserves_process_and_blocks_admission(
+    tmp_path, monkeypatch
+):
+    class UnstoppableProcess:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            raise poc.subprocess.TimeoutExpired("tcpdump", timeout)
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "capture.pcap").write_bytes(
+        struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    )
+    process = UnstoppableProcess()
+    control = RunControl(capture_process=process)
+    manifest = {"capture_requested": True, "status": "completed"}
+    blocked = []
+    monkeypatch.setattr(poc, "block_scan_admission", lambda: blocked.append(True))
+    poc._SCAN_WORKER_SHUTDOWN.clear()
+    try:
+        poc.finalize_scan_accountability_capture(
+            manifest, run_dir, control, sleep_fn=lambda _seconds: None
+        )
+        assert manifest["status"] == "failed"
+        assert manifest["capture_status"] == "failed"
+        assert manifest["capture_shutdown_confirmed"] is False
+        assert control.capture_process is process
+        assert poc._SCAN_WORKER_SHUTDOWN.is_set()
+        assert blocked == [True]
+    finally:
+        poc._SCAN_WORKER_SHUTDOWN.clear()
 
 
 def test_queued_run_is_recertified_and_stops_before_contact(tmp_path):
@@ -113,6 +530,7 @@ def test_new_global_exclusion_is_rechecked_between_protocol_phases(tmp_path):
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
             return FakeProcess(None)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
@@ -462,6 +880,7 @@ def test_udp_failure_preserves_tcp_xml_as_analyzable_partial_result(tmp_path):
     def fake_popen(argv, *, cwd: Path, **_kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
             return FakeProcess(None)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
@@ -580,6 +999,7 @@ def test_combined_top_ports_success_retains_context_and_publishes_both_protocols
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
             return FakeProcess(None)
         if "discovery.xml" in command:
             (cwd / "discovery.xml").write_bytes(DISCOVERY_XML)
@@ -688,6 +1108,7 @@ def test_combined_top_ports_fping_fallback_previews_and_runs_both_protocols(tmp_
         command = " ".join(str(item) for item in argv)
         launched.append(command)
         if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
             return FakeProcess(None)
         if command.startswith("fping"):
             return FakeProcess(1)
@@ -766,6 +1187,7 @@ def test_fping_failure_pauses_for_fallback_approval_instead_of_failing_scan(
     def fake_popen(argv, *, cwd: Path, **kwargs):
         command = " ".join(str(item) for item in argv)
         if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
             return FakeProcess(None)
         if command.startswith("fping"):
             if failure_mode == "startup":
@@ -807,3 +1229,148 @@ def test_fping_failure_pauses_for_fallback_approval_instead_of_failing_scan(
         else "fping executable unavailable"
     )
     assert expected_error in completed["discovery_error"]
+
+
+@pytest.mark.parametrize("has_packet", [False, True])
+def test_fallback_only_offers_valid_capture_and_preserves_discovery_attempt(tmp_path, has_packet):
+    db_path, data_dir = tmp_path / "nct.db", tmp_path / "data"
+    manifest = prepare_scan_run(ScanRunRequest(
+        operator="Tester", originating_host="test-host", interface="eth0", profile="Custom",
+        targets=["192.0.2.10/32"], capture=True,
+        scan_options=ScanOptions(protocol="tcp", discovery_mode="fping"),
+    ), db_path, interfaces={"eth0"})
+    control = RunControl()
+    seen = []
+    starts = []
+    def popen(argv, *, cwd, **kwargs):
+        command = " ".join(map(str, argv))
+        if command.startswith("tcpdump"):
+            starts.append(True)
+            if len(starts) == 1 and not has_packet:
+                (cwd / "capture.pcap").write_bytes(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+            else:
+                write_test_pcap(cwd, b"discovery-first" if len(starts) == 1 else b"fallback-second")
+            return FakeProcess(None)
+        if command.startswith("fping"): return FakeProcess(1)
+        if "tcp-scan.xml" in command:
+            (cwd / "tcp-scan.xml").write_bytes(TCP_XML)
+            return FakeProcess(0)
+        raise AssertionError(command)
+    def approve(_seconds):
+        current = get_scan_run_plan(manifest["run_id"], db_path)
+        if current["status"] == "awaiting_fallback_approval":
+            seen.append(current)
+            control.fallback_decision = "approve"
+            control.fallback_decided_by = "Tester"
+            control.fallback_authorization_note = "Disposable test approval"
+            control.fallback_decision_event.set()
+    execute_scan_run(manifest["run_id"], control, db_path=db_path, data_dir=data_dir,
+                     popen_factory=popen, sleep_fn=approve)
+    assert seen
+    assert ("pcap" in {a["name"] for a in seen[0]["artifacts"]}) is has_packet
+    if not has_packet:
+        with pytest.raises(FileNotFoundError):
+            poc.artifact_path(seen[0], "pcap", data_dir)
+    completed = get_scan_run_plan(manifest["run_id"], db_path)
+    run_dir = data_dir / "scan-runs" / manifest["run_id"]
+    assert completed["status"] == "completed"
+    first = run_dir / "discovery-capture.pcap"
+    assert first.is_file()
+    assert (b"discovery-first" in first.read_bytes()) is has_packet
+    assert b"fallback-second" in (run_dir / "capture.pcap").read_bytes()
+    assert completed["discovery_accountability_capture"]["packet_count"] == int(has_packet)
+    registered = {a["filename"] for a in completed["artifact_registry"]["files"]}
+    assert ("discovery-capture.pcap" in registered) is has_packet
+
+
+def test_fping_fallback_never_publishes_approval_or_replaces_live_capture(
+    tmp_path, monkeypatch
+):
+    class UnstoppableCapture:
+        pid = 999999
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            raise poc.subprocess.TimeoutExpired("tcpdump", timeout)
+
+    db_path = tmp_path / "nct.db"
+    data_dir = tmp_path / "data"
+    request = ScanRunRequest(
+        operator="Tester",
+        name="FPING capture shutdown boundary",
+        reason="Prove fallback cannot overlap an uncertain capture",
+        originating_host="test-host",
+        interface="eth0",
+        profile="Custom",
+        scan_options=ScanOptions(
+            protocol="tcp", tcp_scope="common", discovery_mode="fping"
+        ),
+        targets=["192.0.2.10/32"],
+        capture=True,
+        timeout_seconds=30,
+    )
+    manifest = prepare_scan_run(request, db_path, interfaces={"eth0"})
+    control = RunControl()
+    capture = UnstoppableCapture()
+    launched: list[str] = []
+    approval_seen: list[bool] = []
+    blocked: list[bool] = []
+
+    def fake_popen(argv, *, cwd: Path, **_kwargs):
+        command = " ".join(str(item) for item in argv)
+        launched.append(command)
+        if command.startswith("tcpdump"):
+            write_test_pcap(cwd)
+            return capture
+        if command.startswith("fping"):
+            return FakeProcess(1)
+        raise AssertionError(command)
+
+    def observe_state(_seconds: float) -> None:
+        current = get_scan_run_plan(manifest["run_id"], db_path)
+        if current and current["status"] == "awaiting_fallback_approval":
+            approval_seen.append(True)
+
+    monkeypatch.setattr(poc, "block_scan_admission", lambda: blocked.append(True))
+    poc._SCAN_WORKER_SHUTDOWN.clear()
+    try:
+        execute_scan_run(
+            manifest["run_id"], control, db_path=db_path, data_dir=data_dir,
+            popen_factory=fake_popen, sleep_fn=observe_state,
+        )
+
+        saved = get_scan_run_plan(manifest["run_id"], db_path)
+        retained = json.loads(
+            (data_dir / "scan-runs" / manifest["run_id"] / "manifest.json").read_text()
+        )
+        assert saved["status"] == "running"
+        assert retained["status"] == "failed"
+        assert retained["capture_shutdown_confirmed"] is False
+        assert retained["artifact_registry"]["status"] == (
+            "blocked_capture_process_running"
+        )
+        assert "did not stop before fallback review" in retained["error"]
+        with poc.connect_database(db_path) as db:
+            capacity = db.execute(
+                "SELECT state FROM work_leases WHERE lease_key=?",
+                (poc.SCAN_CAPACITY_LEASE_KEY,),
+            ).fetchone()
+        assert capacity is not None and capacity[0] == "active"
+        assert approval_seen == []
+        assert sum(command.startswith("tcpdump") for command in launched) == 1
+        assert not any("nmap" in command for command in launched)
+        assert control.capture_process is capture
+        assert poc._SCAN_WORKER_SHUTDOWN.is_set()
+        assert blocked
+    finally:
+        with poc.ACTIVE_RUNS_LOCK:
+            poc.ACTIVE_RUNS.pop(manifest["run_id"], None)
+        poc._SCAN_WORKER_SHUTDOWN.clear()
