@@ -198,10 +198,35 @@ passed. Independent read-only re-review passed 190 focused Python checks and ret
 `6e012fe2475dc105fee11fa3afcf353b4499323f3d78e0f8a0ad2518d119d0c1`).
 This clears source commit, exact-image build and disposable rehearsal work only; it does
 not clear final package, novice/backend, Range, mission or main acceptance.
-Exact-image real short-traffic proof, credential and
-No-Strike exclusion checks, complete regression, fresh and retained-package rehearsals,
-novice/backend replay and Independent Reviewer clearance remain required before a new
-candidate can be sealed or called Range-ready.
+The reviewed payload was committed as
+`21025a1322d46154abe8c8e2e035d4351dd0fd24`; exact application/recovery images and an
+**unsealed** disposable package stage use build
+`0.16.0-range-test-20261112-post-r26-r5`. The exact-image standard-capability repeat
+(only added NET_RAW, no NET_ADMIN) passed three real application/API TCP, UDP and
+combined/discovery scans: 9, 8 and 15 closed PCAP records respectively, with Nmap phases
+of 0.19–0.27 seconds. Run/canonical bytes and hashes agree; all 137 tracked application
+source files and 29 canonical artifacts were verified. Positive concurrent synthetic
+cookie/password-marker requests reached the NCT service and a second control listener,
+and positive ICMP replies proved No-Strike side traffic was present. Retained captures
+contain zero local-control or No-Strike packets and retained data contain none of the
+credential markers. Database integrity passed, no active leases remained, and the
+observed application logs had no tested error/lock signatures. This proves those
+observed cases, not complete packet coverage or an unmeasured resource/restart claim.
+All three advertised retained sources (R26 schema 9 and both schema 8 sources), fresh
+installation and interrupted-helper-upgrade/recovery passed separate disposable
+package rehearsals; all five coordinator containers exited 0. Their receipts bind the
+same payload commit, image identity sets and verified package manifest. The shell
+wrapper initially used the wrong fresh-receipt filename after the fresh harness had
+passed; only the scratch copy path was corrected and the remaining helper rehearsal
+was resumed. Failed/superseded receipts and original R4 data remain preserved.
+Exact traffic, canonical, source-binding and rehearsal receipts are indexed under
+`.tmp-t863e9348/`; no package was sealed, transferred, deployed or accepted. A separate
+localhost-only disposable usability preview uses cloned proof storage, disabled auth
+and retirement guard, and is not the authenticated/TLS package rehearsal or Range.
+Mandatory novice `t_523699a6`, backend `t_d5b46a10`, final independent gate
+`t_a8b70fb5` and held release validation `t_9e111cd9` remain pending. R4 is **not**
+finally accepted or Range-ready. Source is foundation-only; GitHub synchronization
+was not completed (push timed out; remote branch read-back remained `4bf01f1`).
 
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
