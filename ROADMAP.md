@@ -228,6 +228,36 @@ Mandatory novice `t_523699a6`, backend `t_d5b46a10`, final independent gate
 finally accepted or Range-ready. Source is foundation-only; GitHub synchronization
 was not completed (push timed out; remote branch read-back remained `4bf01f1`).
 
+Bounded R4 narrow/Guide-open layout repair verified locally (2026-11-13,
+`t_c2578a2d`, routed by `t_385d0c1d`): fixture-readiness checks on
+`t_107923dc` exposed the pre-existing 900px Guide-open squeeze (57px Active
+Scan beside 340px Live Discoveries), not a frozen-repair regression or evidence
+corruption. The task-local candidate retains frozen diff `89c38adb6507` on
+`f82dee5` plus one CSS-only `app/ui.py` content-width-aware auto-fit grid delta
+`79ba54014b1edcae2fa4f99607ad99322d47deb891ccd49716f932d4acb9356a`.
+No additional Python, scope, shell or device-analysis change was made. Actual
+rebuilt-browser qualification covers all six specified configurations: 900px
+Guide-open Graphite/Sage each stack readable 415px panels, Active height
+219.328125px and grid height 596.328125px with an unwrapped heading; 1440px
+Sage ENDED retains a 127px visible body; 850px stacking and Guide/nav controls
+remain intact. The pinned exact-state suite passed 2,837 tests with 25 skips
+and one existing warning, all 26 Node probes passed, and compilation passed.
+The operator-approved replacement keeps `nct-t1079-preview` at loopback 18290,
+volume `nct-t1079-data`, only added NET_RAW and eth1 `172.30.63.30`. New image
+`sha256:bfcf7c357c5a9b14496db2a48de50dc9f27ad460886ba4afa61b5599df990480`
+serves build ID `t385-layout-local-dev`, version `0.16.0-t385-layout-dev`, commit
+`f82dee5-plus-89c38adb6507-plus-79ba54014b1e`; retired image `f49034be4b64`
+remains cached. Pre/post read-only comparison preserved all 159 entry-baseline
+canonical artifacts (historical count 148), all eight named fixtures and three
+novice runs, their manifests, non-DB volume files and table counts. Integrity
+is OK, WAL retained, foreign-key violations and active leases are zero, and
+queue reads 0/0. Recovery API/banner is unchanged: passive/device/storage remain
+REVIEW-paused. No scans, external config contact or category resumes occurred.
+Only these results are committed here; candidate source remains task-local.
+Independent exact-diff/browser review `t_38c1605c`, repeated novice/backend and
+final gate remain pending. No release, Range, mission, package or main clearance,
+sealing, transfer, push or protected-system change is implied.
+
 Emergency scan-admission fence correction completed in development (2026-11-07):
 backend review found a narrow race in which Emergency Stop & Clear blocked worker
 startup but did not reject new durable manual, multi-network or scheduled work admitted
