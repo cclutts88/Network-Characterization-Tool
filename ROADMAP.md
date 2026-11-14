@@ -42,6 +42,21 @@ exercise has ended; feature deployment resumes only after the user states that i
 ended or explicitly authorizes a named exception. The durable operating contract is in
 `docs/NCT_PROJECT_OPERATING_RULES.md`.
 
+Hermes orchestration continuity hardening completed (2026-11-13): the durable NCT board
+now remains authoritative across conversation replacement; the NCT orchestration,
+task-workflow and local-model-dispatch skills synchronize from one authoritative copy
+with verified matching hashes across all six NCT profiles. Local-model work is serialized
+to one child until measured parallel-capacity testing clears a higher limit, each card is
+kept to one bounded deliverable, and large evidence is stored by reference. All profiles
+use a 40,000-token compression threshold with proactive preparation at 32,000 tokens. A
+same-session test crossed the threshold at about 42,690 tokens, committed compression to
+about 26,548 tokens, reclaimed 9,603 tokens and then completed normally without board or
+session reset. Local context or shared-capacity failures are not reported as provider rate
+limits without an actual HTTP 429. Two previously retrying workers were parked safely in
+triage with no duplicate cards or lost artifacts. The Independent Reviewer returned CLEAR.
+This work changes Hermes coordination only; it does not modify NCT application code,
+Range state, deployment packages, secrets or mission evidence.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating
