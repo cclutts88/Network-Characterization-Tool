@@ -153,6 +153,46 @@ preserved as invalidated qualification evidence; none may be sealed or distribut
 new exact candidate must repeat the complete suite, package matrix, real scheduled run,
 restart, backend observation and final Independent Reviewer gate.
 
+Exact R9 qualification candidate `0.16.0-range-test-20261117-post-r26-r9` at commit
+`c899b15b8c8f7b4fa07c21a9f2b0cb1387c7d1e6` completed the replacement local gate
+(2026-11-17). The application image is
+`sha256:feae0cfe05b6fa6785026d513a799a73f440c263a482e52b413770655be67217`
+and the independent recovery image is
+`sha256:db4bfdbea035d3dd5f4aeea2d78f9c420426f11d938773a85e7d47225c63e0fd`.
+The supported-Linux application suite reports 2,849 passed and 25 environment-specific
+skips, compile validation passes, and all 25 Node 22 runtime regressions pass. The
+unsealed staged package at `.tmp-post-r26-r9-c899b15/package-r1` has manifest identity
+`d375fdd9b7b7fd32d36f2ea507473d401b638be5fc6c43297babdff7f9cf6b88`.
+Its exact R26, recovery-r1, fresh-r2, clean-fresh, and installed-helper/power-loss
+rehearsals all pass and are preserved beside the package as five separate acceptance
+receipts. The release metadata SHA-256 is
+`fab7410f4c8e7a275b5bb4897602ecc8903ad9f2c52d38ee8bc415f6867081ae`;
+the 48,718,356-byte GUI update SHA-256 is
+`9939464c7d7fc07d5e8960f8191ad9ae47f6a81d821e0c4d298acadf19425f82`;
+the 78,274,560-byte offline image archive SHA-256 is
+`e385cac01cdd5f1e08fd2b55ea53f093d04ce18ef7c1ad26eeffae08a433c650`.
+
+The exact R9 live scheduled-worker repeat also passes on isolated disposable data. A
+new reviewed manual-target schedule admitted exactly one occurrence and one run against
+the authorized TCP-8080 lab peer. The run completed, retained the exact reviewed R4 scope
+identity through the schedule, frozen occurrence, run manifest and all 14 artifact scope
+rows, preserved `context_source=collection_safety_setup` in the bound occurrence and run
+manifest, and produced both base and scoped results once.
+Scan History reported scoped evidence and saved analysis without an unscoped
+contradiction. A controlled idle restart preserved the schedule, occurrence, run, XML,
+analysis, scope, jobs and all 201 verified artifact objects without replay. SQLite quick
+check, foreign keys, queue/lease cleanup, process state and logs are clean; no duplicate
+contact, 409/5xx response, database lock or retry storm was observed. Novice checks of
+Mission Environment, Analyze, Hunt, Reach, Map and the built-in guide passed in Graphite
+and Sage with the guide open/closed and the browser's effective 844-pixel minimum narrow
+layout. SearchSploit attempted once and reported the expected missing offline Exploit-DB
+in this disposable preview; it did not affect scoped processing or evidence integrity.
+This is an unsealed local qualification candidate only: no exercise Range was touched,
+and a real systemd boot remains an unverified deployment-acceptance requirement. It is
+not Range-ready, mission-ready or available on `main`. Independent Reviewer gate:
+**CLEAR — DOCUMENTED DEVIATION**. The documented deviation is the outstanding real
+systemd deployment-acceptance check; R9 clears the local post-R26 stability closeout only.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating
