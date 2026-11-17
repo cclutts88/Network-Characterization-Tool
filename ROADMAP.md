@@ -11193,6 +11193,46 @@ completed work, work in progress, validation, deviations and deployment limitati
     server paging and bounded exports remain a later sub-gate. Replacement-package
     qualification remains separate from this implementation completion. This work is
     foundation-only and is not yet installed on the Range.
+  - [x] Ninth bounded correction completed for specialized Hunt paging and bounded
+    exports. Before this correction, the exact R9 local sample proved the old complete-
+    payload contract but was not a scale benchmark: one host and four findings returned
+    a 24.6 KB complete Hunt payload in roughly 0.4 seconds. A representative pure-model
+    measurement grew from about 646 KB for 100 hosts and 700 findings to 32.3 MB for
+    5,000 hosts and 35,000 findings, and the browser retained every host, finding,
+    candidate, and exposure object even though it rendered only one page. The completed
+    correction adds exact-revision overview and host-group page projections without
+    changing evidence production or persistence, applies the existing Hunt filters to
+    the complete exact view before paging, never splits one host's findings, and moves
+    CSV and compatible JSON exports to revision-bound, preflighted server endpoints
+    with explicit caps rather than silent truncation.
+    The revision covers retained base evidence, source-family-scoped retirement
+    authority, the selected saved candidate results, Saved Networks, current device
+    analysis, and calculation contracts. Legacy complete endpoints remain available
+    during migration. The server applies every existing Hunt predicate to the exact
+    complete model before returning a page, keeps each host group intact, returns only
+    candidate payloads belonging to visible findings, rejects stale revisions, and
+    caps pages at 5 MiB/100 host groups with an explicit 5,000-findings-per-host limit.
+    CSV and compatible JSON exports are revision-bound and preflighted at 20,000 rows
+    and 10 MiB; CSV cells neutralize formula prefixes including leading whitespace.
+    Concurrent cacheable and uncacheable builds share bounded workers and waiters,
+    and superseded page/filter/export responses cannot update the active view or start
+    a stale download. The JSON Operator Guide now states explicitly that it downloads
+    the full current snapshot and records the filters, while CSV contains the filtered
+    findings. The complete Linux/Docker suite passes 2,885 tests with 25 skipped and
+    one existing framework deprecation warning; a prior full-run timing miss in an
+    unchanged asynchronous device-upload test passed five consecutive isolated runs
+    before the clean full rerun. An additional 219 focused tests, the Hunt browser
+    runtime regression, whitespace checks, and Python compilation pass. The refreshed
+    local browser confirmed exact filtering and clearing, correct revision-bound CSV
+    and JSON downloads, stale-revision rejection, no console errors, and unchanged
+    database/WAL hashes across reads. The novice workflow returned PASS; its one-host
+    fixture could not exercise visible multi-page navigation, while large-model paging
+    is covered by server tests at 100, 1,000, and 5,000 hosts. The independent gate is
+    CLEAR - DOCUMENTED DEVIATION: the exact complete model remains server-resident
+    behind explicit construction, paging, worker, and export bounds, and legacy complete
+    endpoints remain temporarily compatible during migration. This qualifies local
+    development only. No exercise Range, deployment package, retained production
+    evidence, or `main` was changed; Range and mission readiness remain separate gates.
   - [x] Eighth bounded correction packaging completed for replacement transfer candidate
     `phase2-r9`, carrying exact application image
     `0.16.0-range-test-20261013-phase2-r5` from reviewed source commit `46fbf1d`.

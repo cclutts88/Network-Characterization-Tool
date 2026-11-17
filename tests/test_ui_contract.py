@@ -1725,7 +1725,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert 'id="datasetPreview"' in html
     assert 'prepareDatasetPreview' in html
     assert '<details class="panel" data-workspace-card="capability-datasets"><summary>Capability datasets</summary>' in html
-    assert "Hosts and services stay in one bulk table" in html
+    assert "Hosts and services stay in one unified table" in html
     assert html.count('data-nct-table-mode="contained"') == 2
     assert 'data-nct-table-mode="page"' not in html
     assert ".table-wrap{overflow:visible}" not in html
@@ -1819,7 +1819,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert "Service exposure evidence" in html
     assert "data.exposure_disclaimer" in html
     assert 'id="cveSummary"' in html
-    assert "Hosts and services stay in one bulk table" in html
+    assert "Hosts and services stay in one unified table" in html
     assert "CVE candidates" in html
     assert "candidateInlineMarkup" in html
     assert "Network Evidence row does not match its eight visible headings" in html
@@ -1939,7 +1939,7 @@ def test_hunt_can_open_one_exact_arkime_source_without_merging_it_into_inventory
     assert "did not substitute another import" in hunt
     assert "params.delete('run')" in hunt
     assert "params.delete('arkime')" in hunt
-    assert "Promise.allSettled([loadNetwork(),arkime?loadPassiveContext(arkime)" in hunt
+    assert "Promise.allSettled([loadHuntView(requested||'network'),arkime&&!requested?loadPassiveContext(arkime)" in hunt
     assert "$('refreshNetwork').onclick=refreshWorkspace" in hunt
     assert "Investigate this retained source in Hunt" in arkime
     assert "/hunting?arkime=${encodeURIComponent(data.import_id)}#huntOverview" in arkime

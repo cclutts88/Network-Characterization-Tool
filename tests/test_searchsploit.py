@@ -273,7 +273,8 @@ def test_hunt_network_read_loads_saved_candidates_without_running_searchsploit(m
 
     result = main.analyze_hunting_network()
 
-    assert loaded == [["a" * 32, "b" * 32, "c" * 32]]
+    expected_run_ids = ["a" * 32, "b" * 32, "c" * 32]
+    assert loaded == [expected_run_ids, expected_run_ids]
     assert result["searchsploit"] == saved
 
 

@@ -15,7 +15,7 @@ from app.evidence_retirement import (
     require_artifact_observation_authority,
     require_retirement_authority,
     retired_encounter_ids,
-    retirement_cache_token_on_connection,
+    retirement_cache_token_for_sources_on_connection,
 )
 from app.evidence_retirement_sources import (
     DEVICE_COLLECTION,
@@ -49,6 +49,10 @@ class NetworkEvidenceSourceChanged(RuntimeError):
     """The source set did not remain stable long enough to publish a cache entry."""
 
 
+class NetworkEvidenceCacheLimitExceeded(RuntimeError):
+    """A bounded process cache cannot safely retain or wait for this result."""
+
+
 @dataclass(frozen=True)
 class NetworkEvidenceSnapshot:
     key: str | None
@@ -77,6 +81,7 @@ def _uncacheable_snapshot(
 class _Flight:
     event: threading.Event
     error: BaseException | None = None
+    waiters: int = 0
 
 
 def _serialize(value: Any) -> bytes:
@@ -147,13 +152,77 @@ def stable_path_identity(path: Path) -> dict:
 class NetworkEvidenceCache:
     """One-entry serialized cache with per-descriptor single-flight builds."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_entry_bytes: int | None = None,
+        max_waiters: int | None = None,
+        wait_timeout_seconds: float | None = None,
+        max_in_flight: int | None = None,
+        max_snapshot_workers: int | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._entry_key: str | None = None
         self._entry_json: bytes | None = None
         self._flights: dict[str, _Flight] = {}
         self._hits = 0
         self._misses = 0
+        self._max_entry_bytes = max_entry_bytes
+        self._max_waiters = max_waiters
+        self._wait_timeout_seconds = wait_timeout_seconds
+        self._max_in_flight = max_in_flight
+        self._builder_slots = (
+            threading.BoundedSemaphore(max_in_flight)
+            if max_in_flight is not None else None
+        )
+        self._active_builders = 0
+        self._snapshot_slots = (
+            threading.BoundedSemaphore(max_snapshot_workers)
+            if max_snapshot_workers is not None else None
+        )
+        self._snapshot_workers = 0
+
+    def _enter_builder(self) -> None:
+        if self._builder_slots is not None and not self._builder_slots.acquire(
+            timeout=self._wait_timeout_seconds,
+        ):
+            raise NetworkEvidenceCacheLimitExceeded(
+                "Timed out waiting to build a current view"
+            )
+        with self._lock:
+            self._active_builders += 1
+
+    def _leave_builder(self) -> None:
+        with self._lock:
+            self._active_builders = max(0, self._active_builders - 1)
+        if self._builder_slots is not None:
+            self._builder_slots.release()
+
+    def _snapshot(
+        self, provider: Callable[[], NetworkEvidenceSnapshot],
+    ) -> NetworkEvidenceSnapshot:
+        if self._snapshot_slots is None:
+            return provider()
+        if not self._snapshot_slots.acquire(timeout=self._wait_timeout_seconds):
+            raise NetworkEvidenceCacheLimitExceeded(
+                "Timed out waiting to inspect the current evidence sources"
+            )
+        with self._lock:
+            self._snapshot_workers += 1
+        try:
+            return provider()
+        finally:
+            with self._lock:
+                self._snapshot_workers = max(0, self._snapshot_workers - 1)
+            self._snapshot_slots.release()
+
+    def _serialized(self, value: Any) -> bytes:
+        payload = _serialize(value)
+        if self._max_entry_bytes is not None and len(payload) > self._max_entry_bytes:
+            raise NetworkEvidenceCacheLimitExceeded(
+                "The exact current view is too large for the bounded process cache"
+            )
+        return payload
 
     def clear(self) -> None:
         with self._lock:
@@ -168,6 +237,9 @@ class NetworkEvidenceCache:
                 "entry_count": int(self._entry_json is not None),
                 "entry_bytes": len(self._entry_json or b""),
                 "in_flight": len(self._flights),
+                "active_builders": self._active_builders,
+                "snapshot_workers": self._snapshot_workers,
+                "waiters": sum(flight.waiters for flight in self._flights.values()),
                 "hits": self._hits,
                 "misses": self._misses,
             }
@@ -181,23 +253,33 @@ class NetworkEvidenceCache:
     ) -> Any:
         attempts = 0
         while True:
-            snapshot = snapshot_provider()
+            snapshot = self._snapshot(snapshot_provider)
             if snapshot.key is None:
                 # Unverifiable legacy or changing inputs retain the existing behavior,
                 # but never create or consume a weak cache entry.
-                result_json = _serialize(builder(snapshot.context))
-                retirement_token = (
-                    snapshot.context.get("retirement_token")
+                self._enter_builder()
+                try:
+                    result_json = self._serialized(builder(snapshot.context))
+                finally:
+                    self._leave_builder()
+                stability_token = (
+                    snapshot.context.get(
+                        "stability_token",
+                        snapshot.context.get("retirement_token"),
+                    )
                     if isinstance(snapshot.context, dict) else None
                 )
-                if retirement_token is None:
+                if stability_token is None:
                     return json.loads(result_json)
-                after = snapshot_provider()
-                after_token = (
-                    after.context.get("retirement_token")
+                after = self._snapshot(snapshot_provider)
+                after_stability_token = (
+                    after.context.get(
+                        "stability_token",
+                        after.context.get("retirement_token"),
+                    )
                     if isinstance(after.context, dict) else None
                 )
-                if after_token == retirement_token:
+                if after_stability_token == stability_token:
                     return json.loads(result_json)
                 attempts += 1
                 if attempts > retry_on_change:
@@ -214,7 +296,7 @@ class NetworkEvidenceCache:
                     else None
                 )
             if cached is not None:
-                after = snapshot_provider()
+                after = self._snapshot(snapshot_provider)
                 if after.key != snapshot.key:
                     attempts += 1
                     if attempts > retry_on_change:
@@ -228,6 +310,13 @@ class NetworkEvidenceCache:
             with self._lock:
                 flight = self._flights.get(snapshot.key)
                 if flight is None:
+                    if (
+                        self._max_in_flight is not None
+                        and len(self._flights) >= self._max_in_flight
+                    ):
+                        raise NetworkEvidenceCacheLimitExceeded(
+                            "Too many different current views are building at once"
+                        )
                     flight = _Flight(threading.Event())
                     self._flights[snapshot.key] = flight
                     owner = True
@@ -236,14 +325,33 @@ class NetworkEvidenceCache:
                     owner = False
 
             if not owner:
-                flight.event.wait()
-                if flight.error is not None:
-                    raise flight.error
+                with self._lock:
+                    if (
+                        self._max_waiters is not None
+                        and flight.waiters >= self._max_waiters
+                    ):
+                        raise NetworkEvidenceCacheLimitExceeded(
+                            "Too many requests are waiting for the same current view"
+                        )
+                    flight.waiters += 1
+                completed = flight.event.wait(self._wait_timeout_seconds)
+                with self._lock:
+                    flight.waiters = max(0, flight.waiters - 1)
+                    error = flight.error
+                if not completed:
+                    raise NetworkEvidenceCacheLimitExceeded(
+                        "Timed out waiting for the current view to finish building"
+                    )
+                if error is not None:
+                    raise error
                 continue
 
+            builder_entered = False
             try:
-                result_json = _serialize(builder(snapshot.context))
-                after = snapshot_provider()
+                self._enter_builder()
+                builder_entered = True
+                result_json = self._serialized(builder(snapshot.context))
+                after = self._snapshot(snapshot_provider)
                 stable = after.key is not None and after.key == snapshot.key
                 attempts += int(not stable)
                 source_error = (
@@ -271,6 +379,9 @@ class NetworkEvidenceCache:
                         flight.error = exc
                         flight.event.set()
                 raise
+            finally:
+                if builder_entered:
+                    self._leave_builder()
 
 
 def _table_rows(
@@ -519,7 +630,9 @@ def capture_network_evidence_snapshot(
         # newer token and make an unverifiable build look current.
         with connect_database(db_path, read_only=True) as db:
             db.execute("BEGIN")
-            retirement_token = retirement_cache_token_on_connection(db)
+            retirement_token = retirement_cache_token_for_sources_on_connection(
+                db, (NMAP_SCAN_RUN, NMAP_IMPORT, DEVICE_COLLECTION),
+            )
             require_artifact_observation_authority(db)
             retired_device_run_ids = retired_encounter_ids(
                 db, source_family=DEVICE_COLLECTION,

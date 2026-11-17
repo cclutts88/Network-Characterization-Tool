@@ -355,6 +355,41 @@ def retirement_cache_token(db_path: Path) -> str:
         return retirement_cache_token_on_connection(db)
 
 
+def retirement_cache_token_for_sources_on_connection(
+    connection: sqlite3.Connection,
+    source_families: Sequence[str],
+) -> str:
+    """Return a lineage token that changes only for the named source families."""
+    require_retirement_authority(connection)
+    families = sorted({str(value) for value in source_families if str(value)})
+    if not families:
+        raise ValueError("At least one retirement source family is required")
+    lineage = connection.execute(
+        "SELECT lineage_id FROM evidence_retirement_lineage WHERE singleton=1"
+    ).fetchone()
+    placeholders = ",".join("?" for _value in families)
+    rows = connection.execute(
+        "SELECT revision,source_family,event_digest FROM evidence_retirement_events "
+        f"WHERE sealed=1 AND source_family IN ({placeholders}) ORDER BY revision",
+        families,
+    ).fetchall()
+    digest = hashlib.sha256(json.dumps(
+        [list(row) for row in rows],
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+    return f"{lineage[0]}:{len(rows)}:{digest}"
+
+
+def retirement_cache_token_for_sources(
+    db_path: Path,
+    source_families: Sequence[str],
+) -> str:
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        return retirement_cache_token_for_sources_on_connection(db, source_families)
+
+
 def retire_evidence(
     db_path: Path,
     *,

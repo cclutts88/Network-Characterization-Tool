@@ -28,6 +28,7 @@ from app.host_identities import init_host_identity_storage
 from app.identity_overrides import init_os_override_storage
 from app.network_evidence_cache import (
     NetworkEvidenceCache,
+    NetworkEvidenceCacheLimitExceeded,
     NetworkEvidenceSourceChanged,
     NetworkEvidenceSnapshot,
     capture_network_evidence_snapshot,
@@ -69,6 +70,166 @@ def test_cache_returns_private_nested_values_and_keeps_one_entry():
     cache.get(snapshot, build)
     assert builds == ["one", "two"]
     assert cache.status()["entry_count"] == 1
+
+
+def test_bounded_cache_rejects_oversized_entry_without_publishing_it():
+    cache = NetworkEvidenceCache(max_entry_bytes=20)
+    snapshot = lambda: NetworkEvidenceSnapshot("stable", {})
+    with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="too large"):
+        cache.get(snapshot, lambda _context: {"payload": "x" * 100})
+    assert cache.status()["entry_count"] == 0
+    assert cache.status()["in_flight"] == 0
+
+
+def test_bounded_cache_rejects_excess_waiter_and_owner_can_finish():
+    cache = NetworkEvidenceCache(max_waiters=0, wait_timeout_seconds=1)
+    entered = threading.Event()
+    release = threading.Event()
+    snapshot = lambda: NetworkEvidenceSnapshot("stable", {})
+
+    def build(_context):
+        entered.set()
+        assert release.wait(2)
+        return {"ready": True}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner = pool.submit(cache.get, snapshot, build)
+        assert entered.wait(1)
+        with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="Too many"):
+            cache.get(snapshot, build)
+        release.set()
+        assert owner.result() == {"ready": True}
+    assert cache.status()["waiters"] == 0
+
+
+def test_bounded_cache_waiter_times_out_without_interrupting_owner():
+    cache = NetworkEvidenceCache(max_waiters=2, wait_timeout_seconds=0.01)
+    entered = threading.Event()
+    release = threading.Event()
+    snapshot = lambda: NetworkEvidenceSnapshot("stable", {})
+
+    def build(_context):
+        entered.set()
+        assert release.wait(2)
+        return {"ready": True}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner = pool.submit(cache.get, snapshot, build)
+        assert entered.wait(1)
+        with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="Timed out"):
+            cache.get(snapshot, build)
+        release.set()
+        assert owner.result(timeout=2) == {"ready": True}
+    assert cache.status()["waiters"] == 0
+
+
+def test_bounded_cache_limits_distinct_builds_globally():
+    cache = NetworkEvidenceCache(max_in_flight=2, wait_timeout_seconds=1)
+    release = threading.Event()
+    entered = threading.Barrier(3)
+
+    def request(key):
+        def build(_context):
+            entered.wait(timeout=2)
+            assert release.wait(2)
+            return {"key": key}
+        return cache.get(lambda: NetworkEvidenceSnapshot(key, {}), build)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(request, "one")
+        second = pool.submit(request, "two")
+        entered.wait(timeout=2)
+        with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="different current views"):
+            request("three")
+        release.set()
+        assert first.result(timeout=2) == {"key": "one"}
+        assert second.result(timeout=2) == {"key": "two"}
+
+
+def test_bounded_cache_limits_snapshot_construction_globally():
+    cache = NetworkEvidenceCache(max_snapshot_workers=1, wait_timeout_seconds=0.01)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def snapshot():
+        entered.set()
+        assert release.wait(2)
+        return NetworkEvidenceSnapshot("one", {})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner = pool.submit(cache.get, snapshot, lambda _context: {"ready": True})
+        assert entered.wait(1)
+        with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="inspect"):
+            cache.get(snapshot, lambda _context: {"ready": True})
+        release.set()
+        assert owner.result(timeout=2) == {"ready": True}
+    assert cache.status()["snapshot_workers"] == 0
+
+
+def test_bounded_cache_limits_uncacheable_builds_globally():
+    cache = NetworkEvidenceCache(max_in_flight=2, wait_timeout_seconds=0.01)
+    release = threading.Event()
+    saturated = threading.Event()
+    lock = threading.Lock()
+    state = {"active": 0, "peak": 0}
+
+    def request(key):
+        def build(_context):
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+                if state["active"] == 2:
+                    saturated.set()
+            try:
+                assert release.wait(2)
+                return {"key": key}
+            finally:
+                with lock:
+                    state["active"] -= 1
+        return cache.get(
+            lambda: NetworkEvidenceSnapshot(None, {"key": key}), build,
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        owners = [pool.submit(request, str(index)) for index in range(2)]
+        assert saturated.wait(1)
+        rejected = [pool.submit(request, str(index)) for index in range(2, 4)]
+        failures = sum(
+            1 for future in rejected
+            if isinstance(future.exception(timeout=1), NetworkEvidenceCacheLimitExceeded)
+        )
+        release.set()
+        results = [future.result(timeout=2) for future in owners]
+    assert state["peak"] == 2
+    assert failures == 2
+    assert len(results) == 2
+
+
+def test_bounded_cache_shares_one_builder_limit_across_cacheability_modes():
+    cache = NetworkEvidenceCache(max_in_flight=1, wait_timeout_seconds=0.01)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def uncacheable_build(_context):
+        entered.set()
+        assert release.wait(2)
+        return {"mode": "uncacheable"}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner = pool.submit(
+            cache.get,
+            lambda: NetworkEvidenceSnapshot(None, {}),
+            uncacheable_build,
+        )
+        assert entered.wait(1)
+        with pytest.raises(NetworkEvidenceCacheLimitExceeded, match="build"):
+            cache.get(
+                lambda: NetworkEvidenceSnapshot("cacheable", {}),
+                lambda _context: {"mode": "cacheable"},
+            )
+        release.set()
+        assert owner.result(timeout=2) == {"mode": "uncacheable"}
+    assert cache.status()["active_builders"] == 0
 
 
 def test_identical_threads_share_one_build():
@@ -157,6 +318,28 @@ def test_uncacheable_build_retries_when_retirement_changes():
         if context["retirement_token"] == "one":
             state["token"] = "two"
         return {"built_from": context["retirement_token"]}
+
+    assert cache.get(snapshot, build) == {"built_from": "two"}
+    assert builds == ["one", "two"]
+
+
+def test_uncacheable_build_retries_when_composite_stability_token_changes():
+    cache = NetworkEvidenceCache()
+    state = {"token": "one"}
+    builds = []
+
+    def snapshot():
+        return NetworkEvidenceSnapshot(
+            None,
+            {"stability_token": state["token"], "value": state["token"]},
+            "unverifiable source",
+        )
+
+    def build(context):
+        builds.append(context["value"])
+        if context["value"] == "one":
+            state["token"] = "two"
+        return {"built_from": context["value"]}
 
     assert cache.get(snapshot, build) == {"built_from": "two"}
     assert builds == ["one", "two"]
@@ -1022,7 +1205,9 @@ def test_analyze_hunt_and_reach_share_only_the_base_model(monkeypatch):
     }
     builds = []
     candidate_loads = []
+    classifications = []
     main._NETWORK_EVIDENCE_CACHE.clear()
+    main._HUNT_VIEW_CACHE.clear()
     monkeypatch.setattr(
         main,
         "_capture_network_evidence_snapshot",
@@ -1036,6 +1221,11 @@ def test_analyze_hunt_and_reach_share_only_the_base_model(monkeypatch):
     monkeypatch.setattr(main, "reset_oui_database_cache", lambda: None)
     monkeypatch.setattr(main, "_hunting_retirement_token", lambda: "stable")
     monkeypatch.setattr(main, "list_saved_networks", lambda _path: [])
+    monkeypatch.setattr(
+        main,
+        "capture_device_analysis_snapshot",
+        lambda **_kwargs: NetworkEvidenceSnapshot("device-stable", {}),
+    )
     monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: [])
     monkeypatch.setattr(
         main,
@@ -1045,7 +1235,8 @@ def test_analyze_hunt_and_reach_share_only_the_base_model(monkeypatch):
     monkeypatch.setattr(
         main,
         "classify_searchsploit_exposure",
-        lambda _candidates, **_kwargs: {"candidate_count": 0},
+        lambda _candidates, **_kwargs: classifications.append("built")
+        or {"candidate_count": 0},
     )
 
     analyzed = main.analyze_current_network()
@@ -1054,7 +1245,10 @@ def test_analyze_hunt_and_reach_share_only_the_base_model(monkeypatch):
     hunted_twice = main.analyze_hunting_network()
 
     assert builds == ["base"]
-    assert candidate_loads == [[], []]
+    # Each Hunt request verifies its descriptor before and after reuse, while
+    # the expensive enriched view itself is built only once.
+    assert candidate_loads == [[], [], [], []]
+    assert classifications == ["built"]
     assert analyzed["status"] == "analysis_network_complete"
     assert hunted_once["status"] == hunted_twice["status"] == "hunting_network_complete"
     assert reached["status"] == "reachability_context_complete"

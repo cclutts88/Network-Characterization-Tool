@@ -277,7 +277,7 @@ def test_hunt_network_still_loads_retained_searchsploit_candidates(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["searchsploit"]["status"] == "searchsploit_candidates_complete"
-    assert calls == [[]]
+    assert calls == [[], []]
     assert "status" not in evidence
 
 

@@ -1080,7 +1080,9 @@ def test_hunt_passive_context_route_is_independent_and_rejects_bad_sources(
     assert retired.status_code == 409
     assert "retired" in retired.json()["detail"]
     assert before == after
-    assert len(network_calls) == 2
+    # Each network request verifies the uncacheable model before and after the
+    # projection, so two requests perform four exact source reads.
+    assert len(network_calls) == 4
 
 
 def test_hunt_passive_context_reports_missing_retirement_authority(monkeypatch):

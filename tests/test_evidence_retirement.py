@@ -21,6 +21,7 @@ from app.evidence_retirement import (
     require_active_dependencies,
     retire_evidence,
     retirement_cache_token,
+    retirement_cache_token_for_sources,
 )
 from app.poc import init_poc_storage
 import app.schema_compatibility as schema
@@ -58,6 +59,31 @@ def _foundation_db(tmp_path: Path) -> Path:
         )
     init_evidence_retirement_storage(path)
     return path
+
+
+def test_scoped_retirement_token_ignores_unrelated_source_families(tmp_path):
+    path = _foundation_db(tmp_path)
+    before = retirement_cache_token_for_sources(path, ("nmap_scan_run",))
+
+    retire_evidence(
+        path,
+        source_family="arkime_sessions_import",
+        encounter_id="encounter-a",
+        actor="analyst",
+        reason="remove unrelated passive source",
+        adapter=_adapter(),
+    )
+    assert retirement_cache_token_for_sources(path, ("nmap_scan_run",)) == before
+
+    retire_evidence(
+        path,
+        source_family="nmap_scan_run",
+        encounter_id="encounter-b",
+        actor="analyst",
+        reason="remove matching active source",
+        adapter=_adapter(),
+    )
+    assert retirement_cache_token_for_sources(path, ("nmap_scan_run",)) != before
 
 
 def _source_v8(tmp_path: Path) -> Path:

@@ -15,97 +15,83 @@ function syncHandler(name) {
 }
 
 await eval(`(async () => {
-  let searchsploitRevision=0,huntRevision=0,huntRequestController=null,loadedViewReceipt=null,current=null;
-  const requests=[];
-  const controls=new Map([['comparisonPanel',{classList:{add(){},contains(){return false}}}]]);
-  const $=id=>{if(!controls.has(id))controls.set(id,{textContent:'',className:'',classList:{add(){},contains(){return false}}});return controls.get(id)};
-  const encodeURIComponent=value=>String(value);
+  let huntRevision=7,huntPageRequest=0,huntPageController=null,huntOverviewData={hunt_revision:'a'.repeat(64)},huntActiveView='network',systemPage=1,systemPageSize=25,current=null,loadedViewReceipt={at:new Date()},staleHuntRefreshes=0,serverPagedHunt=true,renderingServerPage=false,huntPageRefreshTimer=null;
+  const requests=[],statuses=[];
+  const controls=new Map([
+    ['search',{value:''}],['osFilter',{value:''}],['subnetFilter',{value:''}],['deviceTypeFilter',{value:''}],['category',{value:''}],['protocol',{value:''}],['capability',{value:''}],['cveFilter',{value:''}],['cveYearFilter',{value:''}],['cveStatusFilter',{value:''}],['exposureFilter',{value:''}],['nonstandard',{checked:false}],['matchedOnly',{checked:false}],['findingRows',{innerHTML:''}],['findingSummaryRows',{innerHTML:''}],['exportHuntJson',{disabled:false}],['exportHuntCsv',{disabled:false}]
+  ]);
+  const $=id=>controls.get(id)||{textContent:'',disabled:false};
+  const huntFilterSnapshot=()=>({search:controls.get('search').value,operating_system:'',subnet:'',device_type:'',dataset:'',capability:'',evidence_source:'',nonstandard_only:false,matched_only:false,cve:'',cve_year:'',cve_status:'',exposure:''});
+  const setStatus=(message,tone)=>statuses.push([message,tone]);
+  const renderServerHuntPage=data=>{current=data};
+  let refreshCalls=0;const loadHuntView=async()=>{refreshCalls+=1};
   const timedJson=(endpoint,options={})=>new Promise(resolve=>requests.push({endpoint,signal:options.signal,resolve}));
-  const setStatus=()=>{};
-  const startHuntLoadStatus=()=>{};
-  const stopHuntLoadStatus=()=>{};
-  const replaced=[];
-  const history={replaceState(_state,_title,url){replaced.push(url)}};
-  const location={search:'?arkime=selected-source',hash:'#huntOverview'};
-  const rendered=[],candidates=[];
-  const renderHunt=data=>rendered.push(data.view);
-  const renderSearchSploit=data=>candidates.push(data.view);
-  ${handler("beginHuntSelection", "function")}
-  ${handler("huntQuery", "function")}
-  ${handler("replaceHuntQuery", "function")}
-  ${handler("loadNetwork")}
-  const older=loadNetwork(),newer=loadNetwork();
-  assert.deepEqual(requests.map(item=>item.endpoint),['/api/hunting/network','/api/hunting/network']);
-  assert.equal(requests[0].signal.aborted,true,'a newer network load must cancel the older request');
-  assert.equal(requests[1].signal.aborted,false);
-  requests[1].resolve({response:{ok:true},data:{view:'newer',searchsploit:{view:'saved-newer'}}});
-  await newer;
-  requests[0].resolve({response:{ok:true},data:{view:'older',searchsploit:{view:'saved-older'}}});
+  const encodeURIComponent=value=>String(value);
+  let timerCallback=null;const clearTimeout=()=>{};const setTimeout=callback=>{timerCallback=callback;return 1};
+  ${syncHandler("huntViewBase")}
+  ${syncHandler("huntServerFilters")}
+  ${syncHandler("discardStaleHuntView")}
+  ${handler("loadHuntPage")}
+  ${syncHandler("queueHuntPage")}
+  const older=loadHuntPage(1,7);
+  controls.get('search').value='ssh';queueHuntPage(2);
+  assert.equal(requests[0].signal.aborted,true,'a filter change must abort the old request before debounce');
+  requests[0].resolve({response:{ok:true,status:200},data:{pagination:{offset:0},findings:[{port:1}]}});
   await older;
-  assert.deepEqual(rendered,['newer'],'an obsolete network response must not replace current Hunt evidence');
-  assert.deepEqual(candidates,['saved-newer'],'candidate results must come from the accepted saved response');
-  assert.equal(replaced.at(-1),'/hunting?arkime=selected-source#huntOverview','network refresh must preserve the exact passive source selection');
+  assert.equal(current,null,'an old response must not render during the filter debounce');
+  const newer=timerCallback();
+  requests[1].resolve({response:{ok:true,status:200},data:{pagination:{offset:25},findings:[{port:2}]}});
+  await newer;
+  assert.deepEqual(current.findings,[{port:2}],'a delayed earlier page must not replace the current page');
+  huntOverviewData={hunt_revision:'b'.repeat(64)};current={findings:[{port:2}]};
+  const stale=loadHuntPage(1,7);
+  requests[2].resolve({response:{ok:false,status:409},data:{detail:'changed'}});
+  await stale;
+  assert.equal(current,null,'a stale revision must discard rows before refreshing');
+  assert.equal(staleHuntRefreshes,1,'a stale revision consumes its one bounded refresh allowance');
+  assert.equal(refreshCalls,1,'a stale revision gets one bounded overview refresh');
 })()`);
 
 await eval(`(async () => {
-  let searchsploitRevision=0,huntRevision=0,huntRequestController=null;
-  const requests=[];
-  const controls=new Map([['currentRun',{value:'A'}]]);
-  const $=id=>controls.get(id)||{classList:{add(){}},textContent:'',className:''};
-  const fetch=url=>new Promise(resolve=>requests.push({url,resolve}));
-  const setStatus=()=>{};
-  const stopHuntLoadStatus=()=>{};
-  const encodeURIComponent=value=>String(value);
-  const location={hash:'#huntOverview'};
-  const history={replaceState(){}};
-  const clearPassiveContext=()=>{};
-  const rendered=[],candidates=[];
-  const renderHunt=data=>rendered.push(data.view);
-  const renderSearchSploit=data=>candidates.push(data.view);
-  ${handler("beginHuntSelection", "function")}
-  ${handler("hunt")}
-  const older=hunt();
-  controls.get('currentRun').value='B';
-  const newer=hunt();
-  requests[1].resolve({ok:true,json:async()=>({view:'B',searchsploit:{view:'saved-B'}})});
-  await newer;
-  requests[0].resolve({ok:true,json:async()=>({view:'A',searchsploit:{view:'saved-A'}})});
-  await older;
-  assert.deepEqual(rendered,['B'],'an obsolete Hunt evidence response must not replace the newer selection');
-  assert.deepEqual(candidates,['saved-B'],'only the current evidence selection may render its saved candidate assessment');
-})()`);
-
-await eval(`(async () => {
-  let searchsploitRevision=0,huntRevision=0,huntRequestController=null,loadedViewReceipt=null,current=null,lastTone='',statuses=[];
-  const controls=new Map([['comparisonPanel',{classList:{add(){}}}],['refreshNetwork',{disabled:false,textContent:''}],['huntSubtitle',{textContent:''}],['status',{classList:{contains:value=>value===lastTone}}]]);
-  const $=id=>controls.get(id);
-  const location={search:'?run=retained-run',hash:'#huntOverview'};
-  const history={replaceState(){}};
-  const loadCandidates=()=>{};
-  const loadSearchSploitStatus=async()=>{};
-  const requestAnimationFrame=callback=>callback();
-  const encodeURIComponent=value=>String(value);
-  const renderHunt=data=>{current=data};
-  const renderSearchSploit=()=>{};
-  const setStatus=(message,tone='')=>{statuses.push(message);lastTone=tone};
-  const startHuntLoadStatus=()=>{};
-  const stopHuntLoadStatus=()=>{controls.get('refreshNetwork').disabled=false};
-  let call=0;
-  const timedJson=async endpoint=>{call+=1;if(call===1)return{response:{ok:true},data:{view:'focused'}};throw new Error('network refresh failed')};
-  ${handler("beginHuntSelection", "function")}
-  ${handler("huntQuery", "function")}
-  ${handler("replaceHuntQuery", "function")}
-  ${handler("loadNetwork")}
-  ${handler("start")}
-  await start();
-  assert.equal(loadedViewReceipt?.kind,'focused','initial focused loads must retain their exact view receipt');
-  assert.equal(loadedViewReceipt?.label,'focused scan Network Evidence');
-  const focusedTime=loadedViewReceipt.at.toLocaleTimeString();
-  await loadNetwork();
-  assert.match(statuses.at(-1),/network refresh failed/);
-  assert.match(statuses.at(-1),/focused scan Network Evidence/);
-  assert.ok(statuses.at(-1).includes(focusedTime),'failed refresh must name when the retained focused view loaded');
-  assert.match(controls.get('huntSubtitle').textContent,/focused scan Network Evidence/);
+  let huntRevision=4,huntActiveView='network',huntOverviewData={hunt_revision:'a'.repeat(64)},staleHuntRefreshes=0,current={findings:[{port:80}]},clicks=0,refreshes=0,discards=0;
+  const statuses=[],responses=[];
+  const huntExportUrl=()=>'/api/hunting/network/export.csv';
+  const huntServerFilters=()=>new URLSearchParams({search:'ssh'});
+  const huntFilterSnapshot=()=>({search:'ssh'});
+  const setStatus=(message,tone)=>statuses.push([message,tone]);
+  const discardStaleHuntView=()=>{discards+=1;huntOverviewData=null;current=null};
+  const loadHuntView=async(_view,_stale,_filters)=>{refreshes+=1;huntRevision+=1;huntOverviewData={hunt_revision:'b'.repeat(64)};current={findings:[]}};
+  const fetch=async()=>responses.shift();
+  const URL={createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}};
+  const document={body:{append:()=>{}},createElement:()=>({click(){clicks+=1},remove(){}})};
+  ${handler("downloadHuntExport")}
+  responses.push(
+    {status:409,ok:false,json:async()=>({detail:'changed'})},
+    {status:200,ok:true,redirected:false,blob:async()=>({}),headers:{get:name=>name==='content-type'?'text/csv':name==='x-nct-hunt-revision'?'b'.repeat(64):'attachment; filename="hunt.csv"'}}
+  );
+  await downloadHuntExport('csv');
+  assert.equal(refreshes,1,'a stale export gets one bounded exact-view refresh');
+  assert.equal(clicks,1,'the refreshed exact export downloads without leaving Hunt');
+  responses.push({status:413,ok:false,json:async()=>({detail:'too large'})});
+  await downloadHuntExport('csv');
+  assert.equal(clicks,1,'an oversized export must not create a download');
+  assert.deepEqual(statuses.at(-1),['too large','bad']);
+  huntOverviewData={hunt_revision:'b'.repeat(64)};current={findings:[]};
+  responses.push({status:409,ok:false,json:async()=>({detail:'changed again'})});
+  await downloadHuntExport('csv',false);
+  assert.equal(clicks,1,'a second stale response must not create a download');
+  assert.equal(refreshes,1,'a second stale response must not start another refresh');
+  assert.deepEqual(statuses.at(-1),['changed again','bad'],'a terminal stale export must leave an actionable error');
+  huntOverviewData={hunt_revision:'b'.repeat(64)};current={findings:[]};
+  let resolveBody;
+  responses.push({status:409,ok:false,json:()=>new Promise(resolve=>{resolveBody=resolve})});
+  const delayed=downloadHuntExport('csv');
+  await Promise.resolve();await Promise.resolve();
+  const discardBefore=discards,refreshBefore=refreshes;
+  huntRevision+=1;huntActiveView='other';huntOverviewData={hunt_revision:'c'.repeat(64)};
+  resolveBody({detail:'old view'});await delayed;
+  assert.equal(discards,discardBefore,'a delayed old export body must not clear the new view');
+  assert.equal(refreshes,refreshBefore,'a delayed old export body must not refresh the new view');
 })()`);
 
 await eval(`(() => {

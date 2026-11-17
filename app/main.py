@@ -170,7 +170,7 @@ from app.evidence_retirement import (
     retirement_authority_token,
     require_active_registered_content,
     retire_evidence,
-    retirement_cache_token,
+    retirement_cache_token_for_sources,
 )
 from app.evidence_retirement_sources import (
     ARKIME_SESSIONS_IMPORT,
@@ -358,9 +358,21 @@ from app.hunting import (
     merge_hunting_analyses,
 )
 from app.hunting_ui import hunting_page
+from app.hunt_inventory import (
+    HuntFilters,
+    HuntProjectionError,
+    HuntProjectionLimitExceeded,
+    StaleHuntRevisionError,
+    compatible_hunt_json,
+    hunt_findings_csv,
+    hunt_overview,
+    page_hunt_inventory,
+)
 from app.mac_enrichment import reset_oui_database_cache
 from app.network_evidence_cache import (
     NetworkEvidenceCache,
+    NetworkEvidenceCacheLimitExceeded,
+    NetworkEvidenceSnapshot,
     NetworkEvidenceSourceChanged,
     capture_network_evidence_snapshot,
 )
@@ -5179,7 +5191,9 @@ def _require_active_hunting_groups(*groups: list[dict]) -> None:
 
 def _hunting_retirement_token() -> str:
     try:
-        return retirement_cache_token(DB_PATH)
+        return retirement_cache_token_for_sources(
+            DB_PATH, (NMAP_SCAN_RUN, NMAP_IMPORT, DEVICE_COLLECTION),
+        )
     except (EvidenceRetirementError, sqlite3.Error) as exc:
         raise HTTPException(
             status_code=503, detail="Evidence retirement authority is unavailable"
@@ -5325,6 +5339,17 @@ def _latest_hunting_groups(
 
 _NETWORK_EVIDENCE_CACHE = NetworkEvidenceCache()
 _DEVICE_ANALYSIS_CACHE = NetworkEvidenceCache()
+_HUNT_VIEW_CACHE = NetworkEvidenceCache(
+    max_entry_bytes=64 * 1024 * 1024,
+    max_waiters=16,
+    wait_timeout_seconds=30,
+    max_in_flight=2,
+    max_snapshot_workers=2,
+)
+_HUNT_VIEW_CONTRACT_VERSION = 1
+_HUNT_VIEW_MAX_HOSTS = 50_000
+_HUNT_VIEW_MAX_FINDINGS = 200_000
+_HUNT_VIEW_MAX_CANDIDATES = 200_000
 
 
 def _prepare_network_evidence_manifests(
@@ -5431,27 +5456,350 @@ def _latest_network_evidence() -> dict:
         ) from exc
 
 
-@app.get("/api/hunting/network")
-def analyze_hunting_network() -> dict:
+def _hunt_digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+def _focused_hunting_base(run_id: str) -> tuple[dict, list[str]]:
+    from app.network_map import build_topology
+
+    group = _hunting_group(run_id)
+    description = describe_run_group(group)
+    result = correlate_hunting_identity(build_hunting_analysis(
+        _run_group_analysis_with_overrides(group),
+        evidence={
+            **description,
+            "comparison_name": _comparison_name(group, description),
+            "evidence": _comparison_evidence(group, description),
+        },
+        subnets=_hunting_subnets(group),
+    ), build_topology())
+    return result, [str(item.get("run_id") or "") for item in group]
+
+
+def _hunt_view_inputs(view_id: str) -> dict:
     retirement_token = _hunting_retirement_token()
-    result = {
-        **_latest_network_evidence(),
-        "status": "hunting_network_complete",
-    }
-    run_ids = [
-        run_id
-        for scope in (result.get("source") or {}).get("scope_summaries") or []
-        for run_id in scope.get("run_ids") or []
-    ]
-    result["searchsploit"] = classify_searchsploit_exposure(
-        load_retained_searchsploit_candidates(DB_PATH, run_ids),
-        hunting=result,
-        saved_networks=list_saved_networks(DB_PATH),
-        device_analyses=_latest_device_reachability_evidence(),
-    )
+    if view_id == "network":
+        base_snapshot = _capture_network_evidence_snapshot()
+        try:
+            device_snapshot = capture_device_analysis_snapshot(
+                db_path=DB_PATH, config_dir=CONFIG_DIR,
+            )
+        except DeviceAnalysisSnapshotError as exc:
+            device_snapshot = NetworkEvidenceSnapshot(None, {}, str(exc))
+        groups = (base_snapshot.context or {}).get("groups") or []
+        if base_snapshot.key is None or device_snapshot.key is None or not groups:
+            hunting = _latest_network_evidence()
+            device_analyses = _latest_device_reachability_evidence()
+            base_identity = (
+                _hunt_digest({"descriptor": base_snapshot.key, "model": hunting})
+                if base_snapshot.key is not None else _hunt_digest(hunting)
+            )
+            cacheable = base_snapshot.key is not None and device_snapshot.key is not None
+        else:
+            hunting = None
+            device_analyses = None
+            base_identity = base_snapshot.key
+            cacheable = True
+        group_run_ids = [
+            str(item.get("run_id") or "")
+            for group in groups for item in group if item.get("run_id")
+        ]
+        model_run_ids = [
+            str(run_id)
+            for scope in ((hunting or {}).get("source") or {}).get("scope_summaries") or []
+            for run_id in scope.get("run_ids") or []
+            if run_id
+        ]
+        run_ids = list(dict.fromkeys([*group_run_ids, *model_run_ids]))
+        device_identity = device_snapshot.key or _hunt_digest(device_analyses)
+        status = "hunting_network_complete"
+    else:
+        hunting, run_ids = _focused_hunting_base(view_id)
+        device_analyses = _latest_device_reachability_evidence()
+        base_identity = _hunt_digest(hunting)
+        device_identity = _hunt_digest(device_analyses)
+        status = "hunting_scan_complete"
+        cacheable = True
+    _require_active_hunting_run_ids(run_ids)
+    searchsploit = load_retained_searchsploit_candidates(DB_PATH, run_ids)
+    if not isinstance(searchsploit, dict):
+        searchsploit = {"matches": []}
+    saved_networks = list_saved_networks(DB_PATH)
     _require_active_hunting_run_ids(run_ids)
     _require_stable_hunting_retirement_token(retirement_token)
+    key_material = {
+        "contract": _HUNT_VIEW_CONTRACT_VERSION,
+        "view_id": view_id,
+        "base_identity": base_identity,
+        "retirement_token": retirement_token,
+        "searchsploit": _hunt_digest(searchsploit),
+        "saved_networks": _hunt_digest(saved_networks),
+        "device_analyses": device_identity,
+    }
+    hunt_revision = _hunt_digest(key_material)
+    return {
+        "hunt_revision": hunt_revision,
+        "stability_token": hunt_revision,
+        "cacheable": cacheable,
+        "view_id": view_id,
+        "status": status,
+        "hunting": hunting,
+        "run_ids": run_ids,
+        "retirement_token": retirement_token,
+        "searchsploit": searchsploit,
+        "saved_networks": saved_networks,
+        "device_analyses": device_analyses,
+    }
+
+
+def _capture_hunt_view_snapshot(view_id: str) -> NetworkEvidenceSnapshot:
+    context = _hunt_view_inputs(view_id)
+    return NetworkEvidenceSnapshot(
+        context["hunt_revision"] if context["cacheable"] else None,
+        context,
+        None if context["cacheable"] else "exact source reuse is unavailable",
+    )
+
+
+def _build_hunt_view(context: dict) -> dict:
+    hunting = context["hunting"] or _latest_network_evidence()
+    device_analyses = (
+        context["device_analyses"]
+        if context["device_analyses"] is not None
+        else _latest_device_reachability_evidence()
+    )
+    host_count = len(hunting.get("hosts") or [])
+    finding_count = len(hunting.get("findings") or [])
+    candidate_count = sum(
+        len(match.get("candidates") or [])
+        for match in context["searchsploit"].get("matches") or []
+    )
+    if (
+        host_count > _HUNT_VIEW_MAX_HOSTS
+        or finding_count > _HUNT_VIEW_MAX_FINDINGS
+        or candidate_count > _HUNT_VIEW_MAX_CANDIDATES
+    ):
+        raise NetworkEvidenceCacheLimitExceeded(
+            "The exact Hunt view is too large for one bounded interactive model"
+        )
+    result = {
+        **hunting,
+        "status": context["status"],
+        "hunt_revision": context["hunt_revision"],
+    }
+    result["searchsploit"] = classify_searchsploit_exposure(
+        context["searchsploit"],
+        hunting=result,
+        saved_networks=context["saved_networks"],
+        device_analyses=device_analyses,
+    )
     return result
+
+
+def _latest_hunt_view(view_id: str) -> dict:
+    try:
+        return _HUNT_VIEW_CACHE.get(
+            lambda: _capture_hunt_view_snapshot(view_id),
+            _build_hunt_view,
+        )
+    except NetworkEvidenceCacheLimitExceeded as exc:
+        message = str(exc)
+        status = 413 if "too large" in message else 503
+        raise HTTPException(status_code=status, detail=message) from exc
+    except NetworkEvidenceSourceChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _hunt_projection_error(exc: HuntProjectionError) -> None:
+    status = 409 if isinstance(exc, StaleHuntRevisionError) else (
+        413 if isinstance(exc, HuntProjectionLimitExceeded) else 422
+    )
+    raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
+@app.get("/api/hunting/network")
+def analyze_hunting_network() -> dict:
+    return _latest_hunt_view("network")
+
+
+def _hunt_filters(
+    *,
+    search: str = "",
+    os: str = "",
+    subnet: str = "",
+    device_type: str = "",
+    dataset: str = "",
+    protocol: str = "",
+    capability: str = "",
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = "",
+    cve_year: str = "",
+    cve_status: str = "",
+    exposure: str = "",
+) -> HuntFilters:
+    return HuntFilters(
+        search=search,
+        os=os,
+        subnet=subnet,
+        device_type=device_type,
+        dataset=dataset,
+        protocol=protocol,
+        capability=capability,
+        nonstandard=nonstandard,
+        matched_only=matched_only,
+        cve=cve,
+        cve_year=cve_year,
+        cve_status=cve_status,
+        exposure=exposure,
+    )
+
+
+@app.get("/api/hunting/network/overview")
+def analyze_hunting_network_overview() -> dict:
+    try:
+        return hunt_overview(_latest_hunt_view("network"))
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+
+
+@app.get("/api/hunting/network/page")
+def analyze_hunting_network_page(
+    revision: str = Query(min_length=64, max_length=64),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> dict:
+    try:
+        return page_hunt_inventory(
+            _latest_hunt_view("network"),
+            limit=limit,
+            offset=offset,
+            expected_revision=revision,
+            filters=_hunt_filters(
+                search=search, os=os, subnet=subnet, device_type=device_type,
+                dataset=dataset, protocol=protocol, capability=capability,
+                nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+                cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+            ),
+        )
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+
+
+def _hunt_csv_response(view_id: str, revision: str, filters: HuntFilters) -> Response:
+    try:
+        body, count = hunt_findings_csv(
+            _latest_hunt_view(view_id),
+            filters=filters,
+            expected_revision=revision,
+        )
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="nct-hunt-findings.csv"',
+            "X-NCT-Export-Rows": str(count),
+            "X-NCT-Hunt-Revision": revision,
+        },
+    )
+
+
+def _hunt_json_response(
+    request: Request, view_id: str, revision: str, filters: HuntFilters,
+) -> Response:
+    try:
+        body = compatible_hunt_json(
+            _latest_hunt_view(view_id),
+            filters=filters,
+            expected_revision=revision,
+            exported_at=datetime.now(timezone.utc).isoformat(),
+            source_url=str(request.url.path) + (
+                f"?view={view_id}" if view_id != "network" else ""
+            ),
+        )
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+    return Response(
+        body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": 'attachment; filename="nct-hunt.json"',
+            "X-NCT-Hunt-Revision": revision,
+        },
+    )
+
+
+@app.get("/api/hunting/network/export.csv")
+def export_hunting_network_csv(
+    revision: str = Query(min_length=64, max_length=64),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> Response:
+    return _hunt_csv_response("network", revision, _hunt_filters(
+        search=search, os=os, subnet=subnet, device_type=device_type,
+        dataset=dataset, protocol=protocol, capability=capability,
+        nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+        cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+    ))
+
+
+@app.get("/api/hunting/network/export.json")
+def export_hunting_network_json(
+    request: Request,
+    revision: str = Query(min_length=64, max_length=64),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> Response:
+    return _hunt_json_response(request, "network", revision, _hunt_filters(
+        search=search, os=os, subnet=subnet, device_type=device_type,
+        dataset=dataset, protocol=protocol, capability=capability,
+        nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+        cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+    ))
 
 
 @app.get("/api/hunting/passive-context")
@@ -6662,33 +7010,107 @@ def compare_hunting_scans(before: str, after: str) -> dict:
     return result
 
 
+@app.get("/api/hunting/{run_id}/overview")
+def analyze_hunting_scan_overview(run_id: str) -> dict:
+    try:
+        return hunt_overview(_latest_hunt_view(run_id))
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+
+
+@app.get("/api/hunting/{run_id}/page")
+def analyze_hunting_scan_page(
+    run_id: str,
+    revision: str = Query(min_length=64, max_length=64),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> dict:
+    try:
+        return page_hunt_inventory(
+            _latest_hunt_view(run_id),
+            limit=limit,
+            offset=offset,
+            expected_revision=revision,
+            filters=_hunt_filters(
+                search=search, os=os, subnet=subnet, device_type=device_type,
+                dataset=dataset, protocol=protocol, capability=capability,
+                nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+                cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+            ),
+        )
+    except HuntProjectionError as exc:
+        _hunt_projection_error(exc)
+
+
+@app.get("/api/hunting/{run_id}/export.csv")
+def export_hunting_scan_csv(
+    run_id: str,
+    revision: str = Query(min_length=64, max_length=64),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> Response:
+    return _hunt_csv_response(run_id, revision, _hunt_filters(
+        search=search, os=os, subnet=subnet, device_type=device_type,
+        dataset=dataset, protocol=protocol, capability=capability,
+        nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+        cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+    ))
+
+
+@app.get("/api/hunting/{run_id}/export.json")
+def export_hunting_scan_json(
+    request: Request,
+    run_id: str,
+    revision: str = Query(min_length=64, max_length=64),
+    search: str = Query(default="", max_length=200),
+    os: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    device_type: str = Query(default="", max_length=200),
+    dataset: str = Query(default="", max_length=200),
+    protocol: str = Query(default="", max_length=20),
+    capability: str = Query(default="", max_length=100),
+    nonstandard: bool = False,
+    matched_only: bool = False,
+    cve: str = Query(default="", max_length=40),
+    cve_year: str = Query(default="", max_length=4),
+    cve_status: str = Query(default="", pattern="^(|with_cve|without_cve)$"),
+    exposure: str = Query(default="", max_length=100),
+) -> Response:
+    return _hunt_json_response(request, run_id, revision, _hunt_filters(
+        search=search, os=os, subnet=subnet, device_type=device_type,
+        dataset=dataset, protocol=protocol, capability=capability,
+        nonstandard=nonstandard, matched_only=matched_only, cve=cve,
+        cve_year=cve_year, cve_status=cve_status, exposure=exposure,
+    ))
+
+
 @app.get("/api/hunting/{run_id}")
 def analyze_hunting_scan(run_id: str) -> dict:
-    from app.network_map import build_topology
-
-    retirement_token = _hunting_retirement_token()
-    group = _hunting_group(run_id)
-    description = describe_run_group(group)
-    result = correlate_hunting_identity(build_hunting_analysis(
-        _run_group_analysis_with_overrides(group),
-        evidence={
-            **description,
-            "comparison_name": _comparison_name(group, description),
-            "evidence": _comparison_evidence(group, description),
-        },
-        subnets=_hunting_subnets(group),
-    ), build_topology())
-    result["searchsploit"] = classify_searchsploit_exposure(
-        load_retained_searchsploit_candidates(
-            DB_PATH, [str(item.get("run_id") or "") for item in group]
-        ),
-        hunting=result,
-        saved_networks=list_saved_networks(DB_PATH),
-        device_analyses=_latest_device_reachability_evidence(),
-    )
-    _require_active_hunting_groups(group)
-    _require_stable_hunting_retirement_token(retirement_token)
-    return result
+    return _latest_hunt_view(run_id)
 
 
 @app.get("/api/searchsploit/status")
