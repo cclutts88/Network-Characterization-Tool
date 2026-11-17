@@ -401,6 +401,11 @@ def test_scan_history_offers_durable_local_saved_analysis_work():
     assert "Recovering after restart" in html
     assert "superseded worker cannot publish" in SHELL_SCRIPT
     assert "Review before retrying from retained scan.xml; a retry does not rescan" in html
+    assert "no hosts reported in this retained XML" in html
+    assert "not proof that the network is empty" in html
+    assert "A finalized failed, cancelled, timed-out or completed-without-Nmap scan may still offer local saved analysis" in SHELL_SCRIPT
+    assert "Analyze can open only that exact prepared XML result" in SHELL_SCRIPT
+    assert "Hunt, Reach, Map, comparisons and scoped processing remain unavailable" in SHELL_SCRIPT
     assert "/analysis-jobs`" in html
     assert "/retry`" in html
     assert "'prepare from saved scan':['Prepare from saved scan'" in SHELL_SCRIPT
@@ -431,6 +436,17 @@ def test_scan_history_offers_durable_local_saved_analysis_work():
     assert "historyCatalogWindow(catalogTarget,requestedSort)" in html
     assert "item.open=openGroups.has(id)" in html
     assert "Also covers:" in html
+
+
+def test_analyze_keeps_unsuccessful_saved_sources_out_of_scoped_consumers():
+    html = analysis_page().body.decode()
+    assert "Source scan outcome:" in html
+    assert "the source scan is not successful" in html
+    assert "excluded from scoped processing, Hunt, Reach, Map, and comparisons" in html
+    assert "No hosts were reported in this retained XML; that is not proof the network was empty" in html
+    assert "huntAction=limitedSource?'':" in html
+    assert "An unsuccessful saved scan opened only for local XML review remains excluded" in SHELL_SCRIPT
+    assert "keeps that unsuccessful outcome visible" in SHELL_SCRIPT
 
 
 def test_theme_cards_and_navigation_icons_match_their_actions():
@@ -2328,6 +2344,7 @@ def test_scan_history_uses_open_details_for_retained_evidence_files():
     assert "async function loadScanEvidence" not in html
     assert 'data-hunt="${esc(run.run_id)}">Hunt</button>' in html
     assert '/hunting?run=${encodeURIComponent(b.dataset.hunt)}#huntOverview' in html
+    assert "${scanAnalyzeAction(run)}${run.status==='completed'?" in html
     assert '#scanFocus' not in html
 
 

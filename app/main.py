@@ -5066,6 +5066,29 @@ def _prepared_scan_group_or_http(run_id: str) -> dict:
         ) from exc
 
 
+def _require_completed_source_manifests(
+    manifests: list[dict], *, capability: str,
+) -> list[dict]:
+    if not manifests or any(str(item.get("status") or "") != "completed" for item in manifests):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "source_outcome_ineligible",
+                "message": (
+                    f"{capability} requires a successfully completed saved scan. "
+                    "An unsuccessful source may be opened only as its exact local XML result in Analyze."
+                ),
+            },
+        )
+    return manifests
+
+
+def _completed_prepared_scan_group_or_http(run_id: str, *, capability: str) -> dict:
+    retained = _prepared_scan_group_or_http(run_id)
+    _require_completed_source_manifests(retained["manifests"], capability=capability)
+    return retained
+
+
 MAX_COMPARISON_HOST_DETAILS = 2_000
 MAX_COMPARISON_PORT_DETAILS = 10_000
 
@@ -5188,6 +5211,7 @@ def _hunting_group(selected_id: str) -> list[dict]:
     )
     if group is None:
         raise HTTPException(status_code=404, detail="Scan result was not found")
+    _require_completed_source_manifests(group, capability="Hunt")
     if not _hunting_group_is_complete(group):
         raise HTTPException(
             status_code=409,
@@ -6599,8 +6623,8 @@ def simulate_retained_change_scenario(query: ReachabilityChangeScenarioQuery) ->
 def compare_hunting_scans(before: str, after: str) -> dict:
     if before == after:
         raise HTTPException(status_code=422, detail="Choose two different scans")
-    before_saved = _prepared_scan_group_or_http(before)
-    after_saved = _prepared_scan_group_or_http(after)
+    before_saved = _completed_prepared_scan_group_or_http(before, capability="Hunt comparison")
+    after_saved = _completed_prepared_scan_group_or_http(after, capability="Hunt comparison")
     before_group, after_group = before_saved["manifests"], after_saved["manifests"]
     _require_active_hunting_groups(before_group, after_group)
     before_description, after_description = before_saved["group"], after_saved["group"]
@@ -6767,7 +6791,10 @@ def comparison_candidates(
 
 @app.get("/api/scan-comparisons/compare")
 def compare_selected_scan_groups(first: str, second: str) -> dict:
-    selected = [_prepared_scan_group_or_http(first), _prepared_scan_group_or_http(second)]
+    selected = [
+        _completed_prepared_scan_group_or_http(first, capability="Scan comparison"),
+        _completed_prepared_scan_group_or_http(second, capability="Scan comparison"),
+    ]
     selected_groups = [item["manifests"] for item in selected]
     if selected[0]["group"]["group_id"] == selected[1]["group"]["group_id"]:
         raise HTTPException(status_code=422, detail="Choose two different scans")
@@ -6802,7 +6829,7 @@ def compare_selected_scan_groups(first: str, second: str) -> dict:
 
 @app.get("/api/scan-runs/{run_id}/comparison")
 def compare_scan_run_to_previous_scope(run_id: str) -> dict:
-    current = _prepared_scan_group_or_http(run_id)
+    current = _completed_prepared_scan_group_or_http(run_id, capability="Scan comparison")
     current_description = current["group"]
     current_time = current_description.get("completed_at") or current_description.get("created_at") or ""
     fingerprint = (current_description.get("scope") or {}).get("fingerprint")
@@ -6825,7 +6852,9 @@ def compare_scan_run_to_previous_scope(run_id: str) -> dict:
             "current": current_description,
             "baseline": None,
         }
-    baseline = _prepared_scan_group_or_http(baseline_metadata["selection_run_id"])
+    baseline = _completed_prepared_scan_group_or_http(
+        baseline_metadata["selection_run_id"], capability="Scan comparison",
+    )
     before_manifests, after_manifests = baseline["manifests"], current["manifests"]
     before_description, after_description = baseline["group"], current_description
     before_evidence = _comparison_evidence(before_manifests, before_description)

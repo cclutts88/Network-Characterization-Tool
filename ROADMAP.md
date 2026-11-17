@@ -57,6 +57,38 @@ triage with no duplicate cards or lost artifacts. The Independent Reviewer retur
 This work changes Hermes coordination only; it does not modify NCT application code,
 Range state, deployment packages, secrets or mission evidence.
 
+Failed-source saved-analysis clarification completed in development (2026-11-17):
+Scan History now distinguishes the completed-scan-only scoped processing path from
+the existing local saved-XML analysis path. A finalized failed, cancelled, timed-out
+or completed-without-Nmap run may offer saved analysis only when it still has one
+authoritative registered `scan.xml`; preparation never changes the source outcome,
+repairs accountability or admits the run into scoped processing. Missing,
+unregistered, malformed or changed XML remains unavailable or fails without
+publishing a result. Zero parsed hosts is described as no hosts reported in the
+retained XML, not proof that a network is empty. This reuses the Artifact Registry,
+derived-job worker, exact source observation, work leases and existing Scan History
+status refresh; it adds no importer, worker, database, polling loop or network path.
+The resulting saved analysis remains available to the existing Analyze entry point,
+where the unsuccessful source outcome and evidence limits stay visible. A shared
+completed-source guard keeps failed, cancelled, timed-out and completed-without-Nmap
+sources out of Hunt, Reach, Map, SearchSploit Hunt, selected or automatic comparisons
+and every scoped consumer, including direct API requests and mixed-status scheduled
+groups. Focused API, worker, UI-runtime and built-in-guide regressions passed, followed
+by the complete isolated Linux suite (2,846 passed, 25 supported skips, one dependency
+warning) and every Node browser-runtime check.
+A disposable retained-data clone proved that preparation changed only derived-job,
+derived-result and lease records, changed no retained files and generated no network
+traffic. Browser validation with the Operator Guide open and closed, Graphite and Sage
+themes and a narrow layout showed failed and completed source outcomes separately,
+kept the failure warning after preparation and preserved the normal completed-scan
+actions. Direct live requests proved exact failed-source Analyze returns the retained
+result while all five downstream entry points reject it. The novice gate passed and the
+backend observer returned CLEAR after finding and verifying closure of the direct-route
+bypass. The Independent Reviewer returned CLEAR after separately verifying the exact
+diff, focused tests, evidence semantics and completed-only downstream boundary. This is
+development-ready on `foundation/evidence-engine-v2`; package, Range acceptance,
+promotion to `main` and mission readiness remain separate later gates.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating

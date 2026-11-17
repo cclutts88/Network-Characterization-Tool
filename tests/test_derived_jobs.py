@@ -85,6 +85,82 @@ def test_request_tokens_are_idempotent_and_separate_from_job_identity(tmp_path, 
         enqueue_nmap_base_job(db, "b" * 32, request_token="request-one", requested_by="alice")
 
 
+@pytest.mark.parametrize("status,content,host_count", [
+    ("failed", b'<nmaprun><runstats><finished exit="success"/><hosts up="0" down="0" total="0"/></runstats></nmaprun>', 0),
+    ("failed", XML, 1),
+    ("completed", XML, 1),
+])
+def test_saved_analysis_api_preserves_source_outcome_and_exact_xml(
+    tmp_path, queue_only, monkeypatch, status, content, host_count,
+):
+    from fastapi.testclient import TestClient
+    import app.main as main
+    from app.automated_nmap_foundation import (
+        get_automated_scan_foundation_status, init_automated_nmap_foundation_storage,
+    )
+
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    run_id = "ab" * 16
+    path, artifact = make_run(db, data, run_id, content)
+    init_automated_nmap_foundation_storage(db)
+    # A header-only accountability failure must not invalidate independent XML.
+    capture = path.parent / "capture.pcap"
+    capture.write_bytes(bytes.fromhex("d4c3b2a1020004000000000000000000ffff000001000000"))
+    manifest = {"status": status, "capture_status": "empty" if status == "failed" else "captured"}
+    with connect_database(db) as connection:
+        connection.execute("UPDATE scan_runs SET status=?, manifest_json=? WHERE run_id=?",
+                           (status, json.dumps(manifest), run_id))
+    before_xml, before_capture = path.read_bytes(), capture.read_bytes()
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "auth_enabled", lambda: False)
+    eligible = scan_run_job_statuses(db, [run_id], data)[run_id]
+    assert eligible["eligible"] is True
+    # Do not run application startup: only exercise this API and its real worker.
+    client = TestClient(main.app)
+    response = client.post(f"/api/scan-runs/{run_id}/analysis-jobs", json={"request_token": "prepare-source"})
+    assert response.status_code == 202
+    assert response.json()["source_status"] == status
+    result = execute_claimed_derived_job(db, claim_next_derived_job(db), path)
+    assert result["payload"]["host_count"] == host_count
+    assert result["observation"]["observation_id"] == artifact["observation_id"]
+    assert scan_run_job_statuses(db, [run_id], data)[run_id]["current_job"]["latest_attempt"]["state"] == "completed"
+    with connect_database(db, read_only=True) as connection:
+        retained = connection.execute("SELECT status, manifest_json FROM scan_runs WHERE run_id=?", (run_id,)).fetchone()
+    assert retained == (status, json.dumps(manifest))
+    if status == "failed":
+        foundation = get_automated_scan_foundation_status(db, run_id)
+        assert foundation["eligible"] is False
+        assert foundation["state"] != "foundation_complete"
+    assert path.read_bytes() == before_xml
+    assert capture.read_bytes() == before_capture
+
+
+@pytest.mark.parametrize("problem", ["missing", "unregistered", "malformed"])
+def test_saved_analysis_unusable_xml_never_publishes_a_result(tmp_path, queue_only, problem):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    run_id = "ac" * 16
+    path, _ = make_run(db, data, run_id, b"not XML" if problem == "malformed" else XML)
+    init_derived_job_storage(db)
+    if problem == "missing":
+        path.unlink()
+    elif problem == "unregistered":
+        with connect_database(db) as connection:
+            connection.execute("UPDATE artifact_observations SET original_filename='other.xml' WHERE source_ref=?", (run_id,))
+    eligibility = scan_run_job_statuses(db, [run_id], data)[run_id]
+    if problem == "unregistered":
+        assert eligibility["eligible"] is False
+        with pytest.raises(DerivedJobConflict, match="one authoritative"):
+            enqueue_nmap_base_job(db, run_id, request_token="unregistered", requested_by="alice")
+    else:
+        assert eligibility["eligible"] is (problem == "malformed")
+        enqueue_nmap_base_job(db, run_id, request_token=problem, requested_by="alice")
+        assert run_next_derived_job(db, data)
+        job = list_derived_jobs(db)["items"][0]
+        assert job["latest_attempt"]["state"] == "failed"
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 0
+
+
 def test_only_one_worker_can_claim_an_attempt(tmp_path, queue_only):
     db, data = tmp_path / "nct.db", tmp_path / "data"
     make_run(db, data, "c" * 32)

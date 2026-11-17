@@ -37,7 +37,7 @@ XML = b'''<nmaprun scanner="nmap" version="7.95" start="100">
 def make_run(
     db: Path, data: Path, run_id: str, content: bytes = XML, *,
     batch: str | None = None, chunk_number: int | None = None,
-    chunk_count: int | None = None,
+    chunk_count: int | None = None, status: str = "completed",
 ) -> tuple[dict, Path]:
     init_poc_storage(db)
     init_evidence_retirement_storage(db)
@@ -46,7 +46,7 @@ def make_run(
     path = run_dir / "scan.xml"
     path.write_bytes(content)
     manifest = {
-        "run_id": run_id, "status": "completed",
+        "run_id": run_id, "status": status,
         "created_at": f"2030-01-01T00:00:{chunk_number or 1:02d}+00:00",
         "completed_at": f"2030-01-01T00:01:{chunk_number or 1:02d}+00:00",
         "display_name": "Prepared history",
@@ -58,7 +58,7 @@ def make_run(
     with connect_database(db) as connection:
         connection.execute(
             "INSERT INTO scan_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (run_id, manifest["created_at"], "completed", "analyst", "test", "host",
+            (run_id, manifest["created_at"], status, "analyst", "test", "host",
              "eth0", "profile", json.dumps(manifest, sort_keys=True)),
         )
     artifact = register_artifact_file(
@@ -154,6 +154,59 @@ def test_historical_analysis_route_is_read_only_and_returns_separate_annotations
     assert payload["analysis"]["hosts"][0]["ip"] == "192.0.2.10"
     assert payload["saved_result_provenance"]["children"][0]["run_id"] == manifest["run_id"]
     assert payload["current_annotations"] == []
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "timed_out", "completed_without_nmap"])
+def test_finalized_unsuccessful_run_reopens_only_its_exact_prepared_xml(
+    tmp_path, monkeypatch, status,
+):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    failed, failed_path = make_run(
+        db, data, "2" * 32, batch="mixed-batch", chunk_number=1, chunk_count=2,
+        status=status,
+    )
+    completed, completed_path = make_run(
+        db, data, "3" * 32, XML.replace(b"192.0.2.10", b"192.0.2.11"),
+        batch="mixed-batch", chunk_number=2, chunk_count=2,
+    )
+    queued = prepare(db, failed["run_id"], failed_path, f"prepare-{status}")
+    prepare(db, completed["run_id"], completed_path, f"prepare-completed-{status}")
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.main.DATA_DIR", data)
+    monkeypatch.setattr("app.main.list_scan_run_plans", lambda limit=5000: [failed, completed])
+
+    with TestClient(app) as client:
+        response = client.get(f"/api/scan-runs/{failed['run_id']}/analysis")
+        blocked = [
+            client.get(f"/api/hunting/{failed['run_id']}"),
+            client.get(f"/api/hunting/{completed['run_id']}"),
+            client.get(
+                "/api/hunting/compare",
+                params={"before": failed["run_id"], "after": completed["run_id"]},
+            ),
+            client.get(
+                "/api/scan-comparisons/compare",
+                params={"first": failed["run_id"], "second": completed["run_id"]},
+            ),
+            client.get(f"/api/scan-runs/{failed['run_id']}/comparison"),
+            client.post(f"/api/searchsploit/hunting/{failed['run_id']}"),
+        ]
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["metadata"]["status"] == status
+    assert payload["metadata"]["group"]["run_ids"] == [failed["run_id"]]
+    assert payload["analysis"]["hosts"][0]["ip"] == "192.0.2.10"
+    child = payload["saved_result_provenance"]["children"][0]
+    assert child["run_id"] == failed["run_id"]
+    assert child["source_status"] == status
+    assert child["result_id"] == queued["target_result_id"]
+    assert list_prepared_scan_group_metadata(db) == []
+    assert all(item.status_code == 409 for item in blocked)
+    assert all(
+        (item.json().get("detail") or {}).get("code") == "source_outcome_ineligible"
+        for item in blocked
+    )
 
 
 def test_unprepared_registered_and_legacy_runs_fail_with_explicit_actions(tmp_path):

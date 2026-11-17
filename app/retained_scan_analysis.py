@@ -25,7 +25,13 @@ from app.evidence_retirement_sources import NMAP_SCAN_RUN
 
 
 GROUP_COMPOSITION_VERSION = "nmap-group-composition:1"
-TERMINAL_SAVED_STATES = {"completed"}
+TERMINAL_SAVED_STATES = {
+    "completed",
+    "completed_without_nmap",
+    "failed",
+    "cancelled",
+    "timed_out",
+}
 MAX_PREPARED_HISTORY_GROUPS = 5_000
 MAX_PREPARED_HISTORY_RUNS = 5_000
 
@@ -73,8 +79,19 @@ def _group_manifests(db: sqlite3.Connection, run_id: str) -> list[dict]:
         raise RetainedScanAnalysisUnavailable(
             "source_conflict", "The saved scan row and its manifest disagree about the run identity",
         )
+    selected_database_status = str(selected_status or "")
+    selected_manifest_status = str(selected.get("status") or "")
+    if selected_database_status != selected_manifest_status:
+        raise RetainedScanAnalysisUnavailable(
+            "source_incomplete", "The saved scan status and its manifest outcome do not agree",
+        )
+    if selected_database_status not in TERMINAL_SAVED_STATES:
+        raise RetainedScanAnalysisUnavailable(
+            "source_incomplete", "The saved scan must be finalized before its analysis can be reopened",
+        )
     batch_id = str(selected.get("schedule_batch_id") or "").strip()
-    if batch_id:
+    completed_group = selected_database_status == "completed"
+    if batch_id and completed_group:
         rows = db.execute(
             """SELECT run_id, status, manifest_json FROM scan_runs
                WHERE json_extract(manifest_json, '$.schedule_batch_id') = ?
@@ -105,6 +122,13 @@ def _group_manifests(db: sqlite3.Connection, run_id: str) -> list[dict]:
         raise RetainedScanAnalysisUnavailable(
             "source_conflict", "A saved scan chunk row and its manifest disagree about the run identity",
         )
+    manifest_statuses = [str(item.get("status") or "") for item in manifests]
+    if any(database != manifest for database, manifest in zip(database_statuses, manifest_statuses)):
+        raise RetainedScanAnalysisUnavailable(
+            "source_incomplete", "A saved scan status and its manifest outcome do not agree",
+        )
+    if not completed_group:
+        return manifests
     expected_values = {int(item.get("chunk_count") or 1) for item in manifests}
     if len(expected_values) != 1:
         raise RetainedScanAnalysisUnavailable("group_incomplete", "The saved scan group has conflicting chunk counts")
@@ -118,7 +142,7 @@ def _group_manifests(db: sqlite3.Connection, run_id: str) -> list[dict]:
     if len(set(numbers)) != len(numbers):
         raise RetainedScanAnalysisUnavailable("group_incomplete", "The saved scan group contains duplicate chunks")
     if any(status != "completed" for status in database_statuses) or any(
-        item.get("status") != "completed" for item in manifests
+        status != "completed" for status in manifest_statuses
     ):
         raise RetainedScanAnalysisUnavailable(
             "source_incomplete", "Every scan chunk must be completed in both saved status records before analysis can be reopened",
@@ -126,7 +150,9 @@ def _group_manifests(db: sqlite3.Connection, run_id: str) -> list[dict]:
     return manifests
 
 
-def _unavailable_job_state(db: sqlite3.Connection, run_id: str) -> RetainedScanAnalysisUnavailable:
+def _unavailable_job_state(
+    db: sqlite3.Connection, run_id: str, source_status: str,
+) -> RetainedScanAnalysisUnavailable:
     job_storage = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pipeline_jobs'",
     ).fetchone()
@@ -165,13 +191,13 @@ def _unavailable_job_state(db: sqlite3.Connection, run_id: str) -> RetainedScanA
     jobs = db.execute(
         """SELECT job_id FROM pipeline_jobs
            WHERE job_type = 'nmap_base_analysis' AND source_run_id = ?
-             AND source_observation_id = ? AND source_status = 'completed'
+             AND source_observation_id = ? AND source_status = ?
              AND source_sha256 = ? AND source_size_bytes = ?
              AND target_family = ? AND target_analysis_version = ?
              AND target_payload_schema_version = ? AND target_parameters_json = ?
              AND target_computation_key = ? AND target_result_id = ?""",
         (
-            run_id, observation_id, digest, int(size_bytes),
+            run_id, observation_id, source_status, digest, int(size_bytes),
             NMAP_BASE_ANALYSIS_FAMILY, NMAP_BASE_ANALYSIS_VERSION,
             NMAP_BASE_PAYLOAD_SCHEMA_VERSION, _canonical_json(dict(NMAP_BASE_PARAMETERS)),
             identity.computation_key, identity.result_id,
@@ -211,11 +237,16 @@ def _unavailable_job_state(db: sqlite3.Connection, run_id: str) -> RetainedScanA
 
 def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]:
     run_id = manifest["run_id"]
+    source_status = str(manifest.get("status") or "")
+    if source_status not in TERMINAL_SAVED_STATES:
+        raise RetainedScanAnalysisUnavailable(
+            "source_incomplete", "The saved scan must be finalized before its analysis can be reopened",
+        )
     job_storage = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pipeline_jobs'",
     ).fetchone()
     if job_storage is None:
-        raise _unavailable_job_state(db, run_id)
+        raise _unavailable_job_state(db, run_id, source_status)
     authority = db.execute(
         """SELECT observation.observation_id, observation.sha256,
                   artifact.size_bytes, artifact.canonical_path
@@ -247,20 +278,20 @@ def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]
         """SELECT job_id, target_result_id
            FROM pipeline_jobs
            WHERE job_type = 'nmap_base_analysis' AND source_run_id = ?
-             AND source_observation_id = ? AND source_status = 'completed'
+             AND source_observation_id = ? AND source_status = ?
              AND source_sha256 = ? AND source_size_bytes = ?
              AND target_family = ? AND target_analysis_version = ?
              AND target_payload_schema_version = ? AND target_parameters_json = ?
              AND target_computation_key = ? AND target_result_id = ?""",
         (
-            run_id, observation_id, digest, int(size_bytes),
+            run_id, observation_id, source_status, digest, int(size_bytes),
             NMAP_BASE_ANALYSIS_FAMILY, NMAP_BASE_ANALYSIS_VERSION,
             NMAP_BASE_PAYLOAD_SCHEMA_VERSION, expected_parameters,
             identity.computation_key, identity.result_id,
         ),
     ).fetchall()
     if not jobs:
-        raise _unavailable_job_state(db, run_id)
+        raise _unavailable_job_state(db, run_id, source_status)
     if len(jobs) != 1:
         raise RetainedScanAnalysisUnavailable("analysis_conflict", "More than one current saved-analysis job claims the authoritative source")
     job_id, result_id = jobs[0]
@@ -271,7 +302,7 @@ def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]
         (job_id,),
     ).fetchone()
     if attempt is None or attempt[0] != "completed":
-        raise _unavailable_job_state(db, run_id)
+        raise _unavailable_job_state(db, run_id, source_status)
     _, attempt_result_id, output_kind, output_id, finished_at = attempt
     if (
         result_id != identity.result_id
@@ -300,6 +331,7 @@ def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]
         raise RetainedScanAnalysisUnavailable("analysis_conflict", "Saved analysis provenance is incomplete or inconsistent")
     return retained, {
         "run_id": run_id,
+        "source_status": source_status,
         "observation_id": observation_id,
         "sha256": digest,
         "size_bytes": int(size_bytes),

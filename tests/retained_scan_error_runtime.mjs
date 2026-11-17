@@ -28,4 +28,12 @@ resolve({ok:true,json:async()=>({metadata:{},display_name:'Prepared retained sca
 await ready;
 assert.equal(el('results').innerHTML,'prepared');
 assert.match(el('analysisStatus').textContent,/opened without network contact/);
+const failedReady=context.openRun('failed-prepared');
+resolve({ok:true,json:async()=>({metadata:{status:'failed'},display_name:'Failed retained scan',analysis:{host_count:0}})});
+await failedReady;
+assert.equal(el('results').innerHTML,'failed-prepared');
+assert.match(el('analysisStatus').textContent,/unsuccessful source/);
+assert.match(el('analysisTitle').innerHTML,/Source scan outcome: failed/);
+assert.match(el('analysisTitle').innerHTML,/not proof the network was empty/);
+assert.doesNotMatch(el('analysisTitle').innerHTML,/Hunt this scan/);
 console.log('Retained scan loading, unavailable source and prepared result checks passed');

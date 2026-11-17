@@ -176,6 +176,11 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Deleting that collection cannot be undone" in html
     assert "These safeguards work automatically" in html
     assert "<strong>Prepare from saved scan</strong> builds reusable Nmap analysis" in html
+    assert "A finalized failed, cancelled, timed-out or completed-without-Nmap scan may still offer" in html
+    assert "no hosts reported in this retained XML" in html
+    assert "does not repair accountability or make the scan successful" in html
+    assert "Analyze can open only that exact retained XML result" in html
+    assert "It does not offer that source to Hunt, Reach, Map, comparisons or scoped evidence processing" in html
     assert "the earlier attempt remains Interrupted and NCT creates one new protected attempt" in html
     assert "Queued work resumes automatically after an application restart" in html
     assert "does not silently continue a half-finished calculation" in html

@@ -27,6 +27,37 @@ function analysisSyncHandler(name) {
 }
 
 await eval(`(() => {
+  const esc=value=>String(value??'');
+  const sessionAnalyst={role:'analyst'};
+  ${syncHandler("foundationStatusMarkup")}
+  ${syncHandler("analysisJobStatusMarkup")}
+  const failed={run_id:'failed-header-only',status:'failed',host_count:0,capture_status:'empty',foundation_status:{state:'ineligible',eligible:false,eligibility_reasons:['Only completed scans with aggregate Nmap XML are eligible']},analysis_job_status:{eligible:true,current_job:null}};
+  const scoped=foundationStatusMarkup(failed),saved=analysisJobStatusMarkup(failed);
+  assert.match(scoped,/Scoped processing unavailable/);
+  assert.doesNotMatch(scoped,/data-foundation=/);
+  assert.match(saved,/data-analysis-prepare="failed-header-only"/);
+  assert.match(saved,/separate from scoped processing/);
+  assert.match(saved,/does not repair accountability or make this scan successful/);
+  assert.match(saved,/no hosts reported in this retained XML/);
+  assert.match(saved,/not proof that the network is empty/);
+  const prepared=analysisJobStatusMarkup({...failed,analysis_job_status:{eligible:true,current_job:{source_status:'failed',latest_attempt:{state:'completed'}}}});
+  assert.match(prepared,/Source scan: failed/);
+  assert.match(prepared,/does not repair accountability or make this scan successful/);
+  assert.match(prepared,/no hosts reported in this retained XML/);
+  const unavailable=analysisJobStatusMarkup({...failed,analysis_job_status:{eligible:false,eligibility_reason:'The retained run-local scan.xml is unavailable.'}});
+  assert.match(unavailable,/Saved analysis unavailable/);
+  assert.doesNotMatch(unavailable,/data-analysis-prepare=/);
+  const completed=analysisJobStatusMarkup({...failed,run_id:'completed',status:'completed'});
+  assert.match(completed,/data-analysis-prepare="completed"/);
+  assert.doesNotMatch(completed,/does not repair accountability/);
+  const unknownCount=analysisJobStatusMarkup({...failed,host_count:null});
+  assert.match(unknownCount,/does not repair accountability/);
+  assert.doesNotMatch(unknownCount,/no hosts reported in this retained XML/);
+  const viewerSaved=(()=>{sessionAnalyst.role='viewer';return analysisJobStatusMarkup(failed)})();
+  assert.doesNotMatch(viewerSaved,/data-analysis-prepare=/);
+})()`);
+
+await eval(`(() => {
   const esc=value=>String(value);
   ${syncHandler("scanAnalyzeAction")}
   const waiting=scanAnalyzeAction({run_id:'waiting',analysis_job_status:{current_job:null}});
@@ -39,11 +70,16 @@ await eval(`(() => {
 })()`);
 
 await eval(`(() => {
-  const esc=value=>String(value??''),historySavedNetworks=()=>[],historicalTargetDisplay=()=>({label:'127.0.0.1'}),scanRunStateLabel=run=>run.status==='cancelled'?'Cancelled':'Completed',scanRunStateClass=()=> 'warn',scanRef=()=>({mode:'Manual',primary:'Cancelled example',detail:'saved run'}),scanTime=value=>String(value),coverageLabel=()=> 'TCP',foundationStatusMarkup=()=>'',analysisJobStatusMarkup=()=>'',scanAnalyzeAction=()=>'',NCTScanReference={humanize:value=>value};
+  const esc=value=>String(value??''),historySavedNetworks=()=>[],historicalTargetDisplay=()=>({label:'127.0.0.1'}),scanRunStateLabel=run=>run.status==='cancelled'?'Cancelled':run.status==='failed'?'Failed':'Completed',scanRunStateClass=()=> 'warn',scanRef=()=>({mode:'Manual',primary:'Cancelled example',detail:'saved run'}),scanTime=value=>String(value),coverageLabel=()=> 'TCP',foundationStatusMarkup=()=>'',analysisJobStatusMarkup=()=>'',NCTScanReference={humanize:value=>value};
+  ${syncHandler("scanAnalyzeAction")}
   ${syncHandler("historyRunRow")}
   const row=historyRunRow({run_id:'cancelled-run',status:'cancelled',created_at:'start',completed_at:'finish',profile:'Quick',profile_version:1,host_count:1,interface:'eth0'});
   assert.match(row,/Cancelled finish/,'the terminal timestamp uses the retained outcome label');
   assert.doesNotMatch(row,/Completed finish/,'cancelled evidence must not be described as completed');
+  const failedReady=historyRunRow({run_id:'failed-ready',status:'failed',created_at:'start',completed_at:'finish',profile:'Quick',profile_version:1,host_count:0,interface:'eth0',analysis_job_status:{eligible:true,current_job:{latest_attempt:{state:'completed'}}}});
+  assert.match(failedReady,/data-analyze="failed-ready"/,'prepared failed XML remains reviewable in Analyze');
+  assert.doesNotMatch(failedReady,/data-hunt=/,'failed sources must remain outside Hunt');
+  assert.doesNotMatch(failedReady,/data-compare=/,'failed sources must remain outside comparisons');
 })()`);
 
 await eval(`(async () => {
