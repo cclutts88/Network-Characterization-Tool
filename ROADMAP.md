@@ -89,6 +89,17 @@ diff, focused tests, evidence semantics and completed-only downstream boundary. 
 development-ready on `foundation/evidence-engine-v2`; package, Range acceptance,
 promotion to `main` and mission readiness remain separate later gates.
 
+Post-R26 exact-candidate requalification resumed (2026-11-17): use the now-cleared
+failed-source analysis boundary as the next immutable local candidate and repeat the
+unfinished stability closeout through the existing build and acceptance paths. The
+candidate must bind its application, recovery console, package manifest and receipts to
+one exact committed source; pass clean-install, R26 retained-data, supported legacy
+retained-data and interrupted-helper rehearsals on disposable storage; and repeat the
+complete novice, backend-observer and Independent Reviewer gates. The exercise Ranges
+remain frozen and untouched. This work may hold an unsealed local candidate only; it
+does not authorize transfer, deployment, sealing, Range acceptance, promotion to
+`main` or a mission-readiness claim.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating
