@@ -7383,6 +7383,11 @@ def prepare_schedule_occurrence(
         live_scope = resolve_schedule_scope_context_in_transaction(
             connection, schedule_id
         )
+        _live_setup, live_scope = bind_collection_scope_context_on_connection(
+            connection,
+            context=live_scope,
+            saved_network_ids=list(schedule.get("saved_network_ids") or []),
+        )
         if content_digest(live_scope) != frozen_scope_digest:
             raise RuntimeError(
                 "The Network Scope context changed while this occurrence was prepared"

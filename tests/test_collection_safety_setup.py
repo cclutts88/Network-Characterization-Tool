@@ -612,6 +612,15 @@ def test_completed_scheduled_manual_target_keeps_reviewed_scope_provenance(
             ),
             db_path,
         )
+        occurrence = poc.prepare_schedule_occurrence(
+            schedule["schedule_id"],
+            advance_schedule=False,
+            trigger_key="scheduled-manual-scope-regression",
+            actor="analyst.one",
+            now=datetime(2030, 1, 1, tzinfo=timezone.utc),
+            db_path=db_path,
+        )
+        assert occurrence["status"] == "waiting"
         request = poc._scheduled_request(
             schedule,
             ["192.0.2.10/32"],

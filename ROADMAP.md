@@ -138,6 +138,21 @@ rehearsal, live scheduled-worker workflow, backend observation and renewed Indep
 Reviewer gate. No Range was touched and this is not Range-ready, mission-ready or on
 `main`.
 
+The first corrected R8 live scheduled-worker repeat halted before admitting its first
+occurrence (2026-11-17). The frozen occurrence included the restored reviewed-scope
+provenance, but the transaction guard compared it with a freshly reconstructed raw
+normalized context before applying the same reviewed binding. The otherwise unchanged
+scope therefore produced a different digest and a visible fail-closed "Network Scope
+context changed" response. No occurrence or network contact started. The transaction
+guard now sends the live normalized context through the same collection-safety validation
+and binding before comparing it with the frozen decision. The scheduled manual-target
+regression now prepares a real occurrence before simulating completion and artifact
+registration. Ninety-eight focused supported-Linux collection, scheduled-work and
+pipeline-intake checks pass. All R8 images, package rehearsals and receipts remain
+preserved as invalidated qualification evidence; none may be sealed or distributed. A
+new exact candidate must repeat the complete suite, package matrix, real scheduled run,
+restart, backend observation and final Independent Reviewer gate.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating
