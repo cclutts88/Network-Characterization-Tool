@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+import io
 import json
 import sys
 from pathlib import Path
@@ -125,3 +126,89 @@ def test_inventory_output_remains_bounded_and_timeout_is_enforced():
         module.run([sys.executable, "-c", "import time;time.sleep(10)"], timeout=0.1, max_output_bytes=64 * 1024**2)
     with pytest.raises(ValueError, match="Invalid"):
         module.run([sys.executable, "-c", "pass"], max_output_bytes=65 * 1024**2)
+
+
+def test_docker_inventory_accepts_complete_response_larger_than_one_megabyte(monkeypatch):
+    inventory = [
+        {"Id": str(index), "Names": ["/container-" + str(index)], "Labels": {"padding": "x" * 1024}}
+        for index in range(1200)
+    ]
+    payload = json.dumps(inventory).encode()
+    assert len(payload) > 1024**2
+
+    class Response:
+        status = 200
+
+        def __init__(self):
+            self.body = io.BytesIO(payload)
+
+        def read(self, size=-1):
+            return self.body.read(size)
+
+    class Socket:
+        def settimeout(self, _timeout):
+            pass
+
+        def connect(self, path):
+            assert path == "/var/run/docker.sock"
+
+    class Connection:
+        def __init__(self, _host, timeout):
+            assert timeout == 60
+            self.sock = None
+
+        def request(self, method, path, body, headers):
+            assert (method, path, body) == ("GET", "/containers/json?all=true", None)
+            assert headers == {"Content-Type": "application/json"}
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(module.http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(module.socket, "socket", lambda *_args: Socket())
+
+    assert module.Docker().inventory() == inventory
+
+
+def test_docker_management_response_limit_fails_before_json_truncation(monkeypatch):
+    payload = b"[" + b" " * (8 * 1024**2) + b"]"
+
+    class Response:
+        status = 200
+
+        def __init__(self):
+            self.body = io.BytesIO(payload)
+
+        def read(self, size=-1):
+            return self.body.read(size)
+
+    class Socket:
+        def settimeout(self, _timeout):
+            pass
+
+        def connect(self, _path):
+            pass
+
+    class Connection:
+        def __init__(self, _host, timeout):
+            self.sock = None
+
+        def request(self, *_args):
+            pass
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(module.http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(module.socket, "socket", lambda *_args: Socket())
+
+    with pytest.raises(ValueError, match="response exceeds"):
+        module.Docker().inventory()
+    with pytest.raises(ValueError, match="Invalid bounded"):
+        module.Docker().api("GET", "/containers/json?all=true", max_response_bytes=65 * 1024**2)

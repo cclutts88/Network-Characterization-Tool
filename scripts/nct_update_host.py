@@ -268,7 +268,10 @@ class Docker:
     def observe(self, name):
         return self.api("GET", "/containers/" + urllib.parse.quote(name, safe="") + "/json", timeout=3)
 
-    def api(self, method, path, body=None, *, timeout=60):
+    def api(self, method, path, body=None, *, timeout=60,
+            max_response_bytes=8 * 1024**2):
+        if not 0 < max_response_bytes <= 64 * 1024**2:
+            raise ValueError("Invalid bounded Docker response limit")
         connection = http.client.HTTPConnection("localhost", timeout=timeout)
         connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         connection.sock.settimeout(timeout)
@@ -277,10 +280,12 @@ class Docker:
             connection.request(method, path, None if body is None else canonical(body),
                                {"Content-Type": "application/json"})
             response = connection.getresponse()
-            result = json.loads(response.read(1024**2))
             if response.status not in {200, 201}:
                 raise ValueError("Docker refused the management operation")
-            return result
+            raw = response.read(max_response_bytes + 1)
+            if len(raw) > max_response_bytes:
+                raise ValueError("Docker management response exceeds its limit")
+            return json.loads(raw)
         finally:
             connection.close()
 

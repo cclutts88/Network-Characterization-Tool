@@ -100,6 +100,24 @@ remain frozen and untouched. This work may hold an unsealed local candidate only
 does not authorize transfer, deployment, sealing, Range acceptance, promotion to
 `main` or a mission-readiness claim.
 
+The first resumed R6 retained-data rehearsal was invalidated before application
+replacement (2026-11-17): the shared recovery helper read only the first 1 MiB of
+Docker's container-inventory response and attempted to parse that truncated JSON. The
+local qualification host had 443 retained containers and a 1,051,746-byte canonical
+inventory, so this reproduced as a deterministic setup failure rather than a damaged
+source or evidence migration. The shared Docker API reader now accepts a complete
+response up to its existing 8 MiB ordinary host-output boundary and fails explicitly
+before parsing when that bound is exceeded; it no longer mistakes truncation for
+malformed Docker state. Focused supported-Linux recovery and package tests pass, and a
+direct Docker-socket check reads the full observed inventory. The staged `e5b6d23`
+images and package are preserved only as failed qualification evidence and must not be
+reused. The complete supported Debian Bookworm Python 3.12 suite passed with 2,848
+tests, 25 supported skips and one existing dependency warning; all 25 Debian Bookworm
+Node 22 runtime checks passed. The Independent Reviewer returned CLEAR after separately
+verifying the bound, failure semantics, compatibility and focused tests. Exact committed
+images, every disposable package rehearsal and all operator/backend/final-review gates
+must restart from the corrected source.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating
