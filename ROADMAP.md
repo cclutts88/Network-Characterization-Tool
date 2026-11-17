@@ -118,6 +118,26 @@ verifying the bound, failure semantics, compatibility and focused tests. Exact c
 images, every disposable package rehearsal and all operator/backend/final-review gates
 must restart from the corrected source.
 
+The exact resumed R7 package passed clean-install, R26, both supported schema-8 and
+interrupted-helper rehearsals, then the mandatory novice/backend gate halted it before
+release qualification (2026-11-17). A completed one-off schedule for a manually entered
+target retained the reviewed active Network Scope in its manifest, normalized scope
+tables and every registered artifact, but downstream processing classified it as
+unscoped. Schedule reconstruction intentionally restored only the immutable scope
+identity and Saved Network sources, so it omitted the collection-safety provenance
+marker required for a source-less manual target. The shared collection-safety binding
+now copies an already-normalized context and restores that marker only after validating
+the context against the current reviewed active scope. Historical manual-target evidence
+that never crossed this reviewed binding remains explicitly unscoped. A regression now
+completes and registers a scheduled manual-target result and requires it to enter scoped
+processing; the pre-existing historical correction tests remain green. Focused supported
+Linux checks pass with 51 pipeline/intake tests and 121 collection-safety, scheduling and
+scan-execution tests. R7 is invalidated and remains unsealed. The corrected source still
+requires the complete supported suite, exact-image rebuild, every disposable package
+rehearsal, live scheduled-worker workflow, backend observation and renewed Independent
+Reviewer gate. No Range was touched and this is not Range-ready, mission-ready or on
+`main`.
+
 Post-R26 isolated stability closeout started (2026-11-08): qualify one exact local
 candidate containing the Emergency scan-admission fence, reviewed-scope carry-forward
 and the new architecture-reuse/exercise-change-control rules. Keep both participating

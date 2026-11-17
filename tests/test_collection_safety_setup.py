@@ -581,6 +581,93 @@ def test_completed_manual_scan_keeps_active_scope_into_foundation_intake(
         assert intent["state"] in {"pending", "admitted"}
 
 
+def test_completed_scheduled_manual_target_keeps_reviewed_scope_provenance(
+    tmp_path, monkeypatch,
+):
+    from datetime import datetime, timezone
+
+    from app.artifacts import register_artifact_file
+    from app.automated_nmap_foundation import get_automated_scan_foundation_status
+    from app.pipeline_intake import AUTOMATED_NMAP_INTENT, get_admission_intent
+    from app import poc
+    from app.saved_network_scope_associations import get_run_scope_context
+
+    db_path = tmp_path / "analyzer.db"
+    with client_for(tmp_path, monkeypatch) as client:
+        scope = reviewed_setup(client)
+        schedule = poc.create_scan_schedule(
+            poc.ScanScheduleCreate(
+                name="Scheduled manual target",
+                created_by="analyst.one",
+                profile_id="builtin-standard",
+                profile_version=2,
+                targets=["192.0.2.10/32"],
+                manual_targets=["192.0.2.10/32"],
+                reviewed_mission_scopes=[{
+                    "scope_id": scope["scope_id"],
+                    "version": 0,
+                }],
+                interface="eth0",
+                first_run_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+            ),
+            db_path,
+        )
+        request = poc._scheduled_request(
+            schedule,
+            ["192.0.2.10/32"],
+            batch_id="scheduled-manual-test",
+            chunk_number=1,
+            chunk_count=1,
+            batch_hosts_total=1,
+            batch_hosts_completed_before=0,
+            db_path=db_path,
+        )
+        run = poc.prepare_scan_run(request, db_path, interfaces={"eth0"})
+        assert run["network_scope_context"]["scope_id"] == scope["scope_id"]
+        assert (
+            run["network_scope_context"]["context_source"]
+            == "collection_safety_setup"
+        )
+
+        run["status"] = "completed"
+        run["completed_at"] = "2030-01-01T00:01:00+00:00"
+        xml_path = tmp_path / "scheduled-manual-scoped.xml"
+        xml_path.write_text(
+            '<nmaprun scanner="nmap" version="7.95" start="100">'
+            '<scaninfo type="syn" protocol="tcp" numservices="1" services="443"/>'
+            '<host><status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/>'
+            '<ports><port protocol="tcp" portid="443"><state state="open"/>'
+            '<service name="https"/></port></ports></host>'
+            '<runstats><finished time="110"/><hosts up="1" down="0" total="1"/>'
+            '</runstats></nmaprun>',
+            encoding="utf-8",
+        )
+        register_artifact_file(
+            db_path=db_path,
+            source_path=xml_path,
+            source_kind="nmap_scan",
+            source_ref=run["run_id"],
+            original_filename="scan.xml",
+            actor="analyst.one",
+            observed_at=run["completed_at"],
+            observation_key=f"nmap_scan:{run['run_id']}:scan.xml",
+            run_id=run["run_id"],
+            scope_context=get_run_scope_context(db_path, run["run_id"]),
+        )
+        poc.update_scan_run_manifest(run, db_path)
+
+        foundation = get_automated_scan_foundation_status(db_path, run["run_id"])
+        intent = get_admission_intent(
+            db_path,
+            intent_kind=AUTOMATED_NMAP_INTENT,
+            source_id=run["run_id"],
+        )
+        assert foundation["eligible"] is True
+        assert foundation["scope_id"] == scope["scope_id"]
+        assert intent is not None
+        assert intent["state"] in {"pending", "admitted"}
+
+
 def test_combined_and_unassociated_targets_retain_active_reviewed_scope(
     tmp_path, monkeypatch,
 ):

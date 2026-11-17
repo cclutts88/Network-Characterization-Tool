@@ -270,4 +270,13 @@ def bind_collection_scope_context_on_connection(
             "sources": sources,
             "context_source": "collection_safety_setup",
         }
+    else:
+        # Normalized schedule scope rows intentionally retain only the immutable
+        # scope identity and Saved Network sources.  Reapplying the current,
+        # reviewed collection-safety boundary is what authorizes a source-less
+        # manual target, so preserve that provenance when the normalized context
+        # is reconstructed for a scheduled occurrence.  A pre-existing source
+        # marker remains authoritative.
+        context = dict(context)
+        context.setdefault("context_source", "collection_safety_setup")
     return status, context
