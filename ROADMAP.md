@@ -57,6 +57,25 @@ triage with no duplicate cards or lost artifacts. The Independent Reviewer retur
 This work changes Hermes coordination only; it does not modify NCT application code,
 Range state, deployment packages, secrets or mission evidence.
 
+GPT-led Hermes orchestration migration completed (2026-11-18): the user-approved NCT
+coordination model now assigns build planning, dependency ordering, integration decisions
+and quality-gate routing to a GPT-6.1 Sol lead at high reasoning. Local Qwen remains the
+default zero-hosted-token execution route for one bounded leaf task at a time: named inventory,
+focused mechanical changes, targeted tests and compact evidence preparation. Local workers
+receive exact paths, authority, acceptance checks and return requirements; they have no
+child-agent authority, no cloud fallback and no authority to approve architecture,
+evidence meaning, migrations, concurrency, security, deletion, Range readiness or release
+status. The GPT lead must verify every local result before integration. The existing local
+orchestrator profile and prior configuration are retained as rollback/local-only paths.
+Reviewer and release blanket command approval is removed; headless execution denials remain
+separate from product gate findings. One authoritative skill set is synchronized across the
+lead, leaf worker and six existing NCT profiles. This migration is orchestration-only and
+passed a local-route probe, a fresh-session GPT-to-local delegation proof, configuration
+readback, canonical/profile hash verification and independent review. The Independent
+Reviewer returned `CLEAR — DOCUMENTED DEVIATION`: the tool-free proof qualifies this
+bounded orchestration route, not a real implementation, product gate or release workflow.
+The pre-existing package/release contradiction cards remain blocked and unchanged.
+
 Failed-source saved-analysis clarification completed in development (2026-11-17):
 Scan History now distinguishes the completed-scan-only scoped processing path from
 the existing local saved-XML analysis path. A finalized failed, cancelled, timed-out
