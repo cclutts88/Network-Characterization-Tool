@@ -183,6 +183,20 @@ def test_active_scan_has_a_bounded_provisional_discovery_workspace():
     assert "signal:controller.signal" in html
 
 
+def test_active_scan_reflows_to_fit_its_workspace_width():
+    html = operator_page().body.decode()
+
+    assert 'class="two-column active-scan-grid"' in html
+    assert (
+        ".two-column{display:grid;"
+        "grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));"
+        in html
+    )
+    assert ".live-discoveries-panel{display:flex;min-height:min-content;" in html
+    assert ".live-discoveries-panel .live-discoveries-scroll{min-height:8rem;contain:size}" in html
+    assert ".live-discoveries-scroll:has(.live-discoveries-empty){min-height:min-content;contain:none}" in html
+
+
 def test_active_scan_explains_active_targets_and_finalized_host_records():
     html = operator_page().body.decode()
 
