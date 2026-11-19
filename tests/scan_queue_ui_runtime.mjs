@@ -438,15 +438,17 @@ await eval(`(async () => {
   };
   const $=id=>{assert.equal(id,'scanBuilder');return builder};
   ${functionBlock("setScanDraftLoading", "loadDraft")}
-  let scanWorkspaceInitialized=true,scanActivationRevision=1,task='profileManagementPanel',profilesLoaded=0;
+  let scanWorkspaceInitialized=true,scanActivationRevision=1,task='profileManagementPanel',profilesLoaded=0,interfacesLoaded=0;
   const currentScanTask=()=>task;
   const stopHiddenScanWork=()=>{};
   const scanDataLoaded=new Set(),scanDataLoading=new Map();
   const ensureScanData=async(key,loader)=>{await loader();scanDataLoaded.add(key);return true};
   const loadProfiles=async()=>{profilesLoaded+=1};
+  const loadInterfaces=async()=>{interfacesLoaded+=1};
   ${handler("activateScanTask")}
   await activateScanTask();
   assert.equal(profilesLoaded,1);
+  assert.equal(interfacesLoaded,1,'Scan Profiles renders and loads the analyzer interface field');
   assert.equal(classes.has('draft-loading'),false,'Scan Profiles must not inherit New Scan draft loading');
   assert.equal(attributes.has('inert'),false,'Scan Profiles must remain clickable after task navigation');
   assert.equal(attributes.has('aria-busy'),false);

@@ -8978,9 +8978,11 @@ def save_saved_network_with_context(
                             f"setup review r{review_revision}"
                         )
                 elif not scope_reason:
-                    raise ValueError(
-                        "Enter why the Network Scope is being assigned, changed, or cleared"
-                    )
+                    if request.saved_network_id is not None:
+                        raise ValueError(
+                            "Enter why the Network Scope is being assigned, changed, or cleared"
+                        )
+                    scope_reason = "NCT generated: Initial association selected manually"
                 insert_saved_network_scope_association(
                     db,
                     saved_network_id,

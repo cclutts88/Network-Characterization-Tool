@@ -29,12 +29,10 @@ verify_archive_checksum() {
     [ -n "$expected_checksum" ] && [ "$actual_checksum" = "$expected_checksum" ]
 }
 wait_for_health() {
-    attempt=0
-    until curl --connect-timeout 2 --max-time 5 -kfsS "https://$RANGE_IP:$HOST_PORT/health" >/dev/null 2>&1; do
-        attempt=$((attempt + 1))
-        [ "$attempt" -lt 30 ] || return 1
-        sleep 1
-    done
+    printf '%s\n' 'Waiting for NCT to become ready over HTTPS. A cold start can take up to two minutes.'
+    "$NCT_STATE_PYTHON" "$WORKDIR/scripts/nct-fresh-bootstrap-state.py" wait-ready \
+        --url "https://$RANGE_IP:$HOST_PORT" \
+        --ca-file "${NCT_CA_FILE:-$TLS_ROOT/certs/nct-lab-root.crt}" --release "$WORKDIR/release.json"
 }
 
 [ "$(id -u)" -eq 0 ] || die "Run this script as root."
@@ -103,11 +101,19 @@ fresh_state() {
         --archive "$ARCHIVE"
 }
 
+final_state() {
+    "$NCT_STATE_PYTHON" "$WORKDIR/scripts/nct-fresh-bootstrap-state.py" "$1" \
+        --receipt "$FRESH_RESUME_RECEIPT" --admin-user "$ADMIN_USER" \
+        --release "$WORKDIR/release.json" --manifest "$WORKDIR/PACKAGE-MANIFEST.sha256" \
+        --archive "$ARCHIVE"
+}
+
 account_count="${NCT_UPGRADE_ACCOUNT_COUNT:-}"
 owned_fresh_runtime=0
 if [ "$resume_bootstrap" = 1 ]; then
     [ -f "$BOOTSTRAP_PASSWORD" ] || die "The protected bootstrap secret is missing. Refusing to guess or reset this installation."
     fresh_state verify || die "The interrupted container does not match its root-owned fresh-install receipt. Nothing was changed."
+    wait_for_health || die "The verified bootstrap is still incomplete. Review the logs and use resume-fresh."
     account_state=$(docker exec -i "$CONTAINER" python - /data/analyzer.db /data "$ADMIN_USER" \
         < "$WORKDIR/scripts/nct-verify-empty-fresh-resume.py") ||
         die "The interrupted installation contains operator data or an unexpected account. Refusing fresh resume."
@@ -189,8 +195,8 @@ if [ "$account_count" -eq 0 ]; then
     umask 077
     openssl rand -base64 36 | tr -d '\r\n' > "$BOOTSTRAP_PASSWORD"
     start_container yes
-    wait_for_health || die "NCT did not become healthy. Review: docker logs $CONTAINER"
     fresh_state create || die "The bootstrap container started but its exact resume ownership receipt could not be written. Preserve it and stop for review."
+    wait_for_health || die "Bootstrap startup is incomplete. Review the logs and use resume-fresh."
     if ! NCT_FRESH_BOOTSTRAP_RECEIPT="$FRESH_RESUME_RECEIPT" NCT_FRESH_CONTAINER_ID=$(docker inspect --format '{{.Id}}' "$CONTAINER") \
         sh "$WORKDIR/scripts/nct-set-admin.sh" "$ADMIN_USER"; then
         die "Administrator setup did not finish. The empty bootstrap container and protected secret were preserved. Rerun nct-install-range.sh with resume-fresh; it will verify this exact empty installation before asking again."
@@ -199,17 +205,16 @@ if [ "$account_count" -eq 0 ]; then
     docker rm "$CONTAINER" >/dev/null
     rm -f "$BOOTSTRAP_PASSWORD"
     start_container no
-    wait_for_health || die "NCT did not become healthy after removing the bootstrap secret. Review: docker logs $CONTAINER"
 else
     printf '%s\n' "Preserving $account_count existing NCT account(s); no password or username will be changed."
     start_container no
-    wait_for_health || die "NCT did not become healthy. Review: docker logs $CONTAINER"
 fi
 if [ "$owned_fresh_runtime" -eq 1 ]; then
-    "$NCT_STATE_PYTHON" "$WORKDIR/scripts/nct-fresh-bootstrap-state.py" mark-runtime-ready \
-        --receipt "$FRESH_RESUME_RECEIPT" --admin-user "$ADMIN_USER" \
-        --release "$WORKDIR/release.json" --manifest "$WORKDIR/PACKAGE-MANIFEST.sha256" \
-        --archive "$ARCHIVE" || die "The final empty runtime could not be bound to its fresh-install ownership receipt. Preserve it for review."
+    final_state mark-runtime-started || die "The final empty runtime could not be bound to its fresh-install ownership receipt. Preserve it for review."
+fi
+wait_for_health || die "NCT startup is incomplete. Review the logs before retrying. For a fresh installation, use resume-fresh."
+if [ "$owned_fresh_runtime" -eq 1 ]; then
+    final_state mark-runtime-ready || die "The final empty runtime changed before readiness could be recorded. Preserve it for review."
 fi
 
 printf '%s\n' "NCT is ready at https://$RANGE_IP:$HOST_PORT"

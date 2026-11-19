@@ -186,6 +186,47 @@ def test_new_saved_network_uses_reviewed_scope_with_optional_initial_note(
     assert "setup review r1" in history[0]["reason"]
 
 
+def test_manual_initial_scope_note_is_optional_but_reassignment_requires_reason(
+    tmp_path, monkeypatch,
+):
+    with client_for(tmp_path, monkeypatch) as client:
+        reviewed = reviewed_setup(client, label="Reviewed")
+        manual = client.post("/api/network-scopes", json={"label": "Manual"}).json()
+        payload = {
+            "name": "Staged network",
+            "cidr": "192.0.2.0/24",
+            "scope_id": manual["scope_id"],
+            "scope_reason": " ",
+        }
+        created = client.post("/api/saved-networks/contextual-save", json=payload)
+        assert created.status_code == 200, created.text
+        record = created.json()
+        association = record["network_scope_association"]
+        assert association["scope_id"] == manual["scope_id"]
+        history_url = f"/api/saved-networks/{record['saved_network_id']}/scope-history"
+        history = client.get(history_url).json()
+        assert history[0]["scope_id"] == manual["scope_id"]
+        assert history[0]["actor"] == "local-operator"
+        assert history[0]["reason"] == "NCT generated: Initial association selected manually"
+        edit = {
+            **payload,
+            "saved_network_id": record["saved_network_id"],
+            "expected_updated_at": record["updated_at"],
+            "expected_association_id": association["association_id"],
+            "expected_revision": association["revision"],
+            "scope_id": reviewed["scope_id"],
+        }
+        rejected = client.post("/api/saved-networks/contextual-save", json=edit)
+        assert rejected.status_code == 422, rejected.text
+        assert client.get(history_url).json() == history
+        accepted = client.post(
+            "/api/saved-networks/contextual-save",
+            json={**edit, "scope_reason": "Associate with the reviewed setup"},
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["network_scope_association"]["scope_id"] == reviewed["scope_id"]
+
+
 def test_reviewed_scope_default_rejects_stale_or_different_context_atomically(
     tmp_path, monkeypatch,
 ):

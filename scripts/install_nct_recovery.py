@@ -329,15 +329,8 @@ def install(args):
         raise ValueError("Recovery state already exists. Preserve its receipts; do not overwrite an installed helper")
     if engine.exists(args.console_container):
         raise ValueError("Recovery container already exists; inspect its installed configuration")
-    trusted.mkdir(mode=0o700, parents=True, exist_ok=True)
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for name in ("nct_update_host.py", "nct-range-data-check.py", "nct_update_work.py", "nct_fresh_handoff.py"):
-        shutil.copyfile(Path(__file__).with_name(name), trusted / name)
-        os.chmod(trusted / name, 0o600)
     sockets = state / "sockets"
     launch_dir, control_dir = sockets / "launch", sockets / "control"
-    for directory in (launch_dir, control_dir, state / "spool"):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = {"contract": "nct-update-v1", "state_dir": str(state), "data_dir": str(args.data_dir.resolve()),
         "container": args.container, "console_container": args.console_container, "console_image_id": image["Id"],
         "application_url": args.application_url.rstrip("/"), "console_url": args.console_url.rstrip("/"),
@@ -346,19 +339,57 @@ def install(args):
         "maintenance_lock": str(args.data_dir.resolve().parent / "deployment" / "maintenance.lock"),
         "allowed_operators": "all"}
     config_path = trusted / "config.json"
-    save(config_path, config)
-    host = Host(config, engine)
+    host = Host(config, engine, initialize_state=False)
     host.target(expected_id=original["Id"])
     if dict(item.split("=", 1) for item in original["Config"].get("Env", [])).get("NCT_AUTH_MODE") != "local":
         raise ValueError("Enable local NCT accounts before installing GUI recovery")
-    # Read-only work check before the one-time application restart.
-    host.helper(original["Image"], "active", immutable=False)
-    host.run_helper(original["Image"], ["--read-only"], ["-c", "from app.scan_work_recovery import UPDATE_PAUSE_CONTRACT; assert UPDATE_PAUSE_CONTRACT=='nct-update-pause-v1'"])
     tls = []
     for source, destination in ((args.cert_file, "/run/tls/server.crt"), (args.key_file, "/run/tls/server.key")):
         if not source.is_file():
             raise ValueError("Recovery HTTPS certificate or key is missing")
         tls.append(f"{source.resolve()}:{destination}:ro")
+    preflight = state.with_name(state.name + ".preflight")
+    state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        preflight.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ValueError(f"Recovery preflight already exists at {preflight}. Review its helper receipts before retrying.") from error
+    try:
+        # Keep helper ownership during preflight without writing installed state.
+        host.helper(original["Image"], "active", immutable=False, receipt_dir=preflight)
+        host.run_helper(
+            original["Image"], ["--read-only"],
+            ["-c", "from app.scan_work_recovery import UPDATE_PAUSE_CONTRACT; assert UPDATE_PAUSE_CONTRACT=='nct-update-pause-v1'"],
+            receipt_dir=preflight,
+        )
+        host.target(expected_id=original["Id"])
+        if (state.exists() and any(state.iterdir())) or config_path.exists() or engine.exists(args.console_container):
+            raise ValueError("Recovery setup state appeared during preflight; preserve it for review")
+        trusted.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for name in ("nct_update_host.py", "nct-range-data-check.py", "nct_update_work.py", "nct_fresh_handoff.py"):
+            shutil.copyfile(Path(__file__).with_name(name), trusted / name)
+            os.chmod(trusted / name, 0o600)
+        for directory in (launch_dir, control_dir, state / "spool"):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        save(config_path, config)
+        host = Host(config, engine)
+    finally:
+        receipts = list(preflight.iterdir())
+        try:
+            stopped = all(
+                re.fullmatch(r"nct-maintenance-helper-[0-9a-f]{24}\.json", path.name)
+                and not path.is_symlink() and path.is_file()
+                and json.loads(path.read_text())["phase"] == "stopped"
+                for path in receipts
+            )
+        except (OSError, KeyError, ValueError):
+            stopped = False
+        if stopped:
+            for receipt in receipts:
+                receipt.unlink()
+            preflight.rmdir()
+        else:
+            print(f"Preserved unresolved recovery preflight helper receipts at {preflight}.", file=sys.stderr)
     console_config = {"Image": image["Id"], "Entrypoint": [], "Cmd": ["uvicorn", "app.recovery_console:app", "--host", "0.0.0.0", "--port", "8446", "--ssl-certfile", "/run/tls/server.crt", "--ssl-keyfile", "/run/tls/server.key"],
         "Env": ["NCT_RECOVERY_SOCKET=/run/nct-recovery/control.sock", "NCT_RECOVERY_SPOOL=/staging"],
         "ExposedPorts": {"8446/tcp": {}}, "HostConfig": {"RestartPolicy": {"Name": "no"},

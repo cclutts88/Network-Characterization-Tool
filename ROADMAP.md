@@ -11252,6 +11252,31 @@ completed work, work in progress, validation, deviations and deployment limitati
     endpoints remain temporarily compatible during migration. This qualifies local
     development only. No exercise Range, deployment package, retained production
     evidence, or `main` was changed; Range and mission readiness remain separate gates.
+  - [x] November 19 local follow-through. The R9 installer now waits up to two
+    minutes for certificate-verified readiness, records exact ownership before a
+    wait can expire, and can resume the verified empty app after either startup
+    stage. Recovery preflight records temporary helper ownership separately and
+    preserves unresolved receipts. A disposable copy with the original R9 images
+    passed a controlled 40-second cold delay, interrupted Administrator setup,
+    resume, recovery restart, normal sign-in, and exact evidence downloads.
+    This installer rehearsal substituted service-manager commands.
+  - [x] The multipage Hunt browser check passed with 60 synthetic hosts, three
+    retained ports per host, and a fictional advisory index. The three pages held
+    25, 25, and 10 distinct host groups. Back navigation returned the same groups,
+    filtering covered the full view, and CSV exported 32 filtered hosts while JSON
+    retained all 60. A stale revision was refused. Candidate matching associated
+    the sample CVE with 120 services using metadata only.
+  - [x] Initial Saved Network notes are optional for automatic and manual choices.
+    Audit entries record the original scope choice and later scope edits still
+    require a reason. Scan Profiles now loads its visible interface control,
+    shares the read across task switches, and offers retry when discovery stalls.
+    New Scan explains why Run now is disabled by a scope or access check.
+    Chromium verified the matching and conflicting contexts, including a reviewed
+    empty Global No-Strike list, without launching scans.
+    The Linux regression run passed 289 tests with one skip and one existing
+    dependency warning. Novice and backend checks and independent review cleared
+    this local scope with the documented limitations. The unmodified VM 301
+    installation and designated Range still need separate acceptance for these changes.
   - [x] Eighth bounded correction packaging completed for replacement transfer candidate
     `phase2-r9`, carrying exact application image
     `0.16.0-range-test-20261013-phase2-r5` from reviewed source commit `46fbf1d`.

@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,60 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "nct-fresh-bootstrap-state.py"
 IMAGE_HELPER = ROOT / "scripts" / "nct-verify-loaded-images.py"
+
+
+@pytest.fixture
+def startup_estimate(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("nct_bootstrap", HELPER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    elapsed = [0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: elapsed.__setitem__(0, elapsed[0] + seconds))
+    release = tmp_path / "release.json"
+    release.write_text('{"commit":"expected"}')
+    return module, elapsed, release
+
+
+def test_startup_survives_cold_boot_and_requires_readiness(startup_estimate, monkeypatch):
+    module, elapsed, release = startup_estimate
+    paths = []
+
+    def curl(args, **kwargs):
+        assert kwargs["timeout"] <= module.STARTUP_TIMEOUT - elapsed[0]
+        assert args[args.index("--cacert") + 1] == "trusted.crt"
+        paths.append(args[-1])
+        if elapsed[0] < 39:
+            return subprocess.CompletedProcess(args, 7)
+        if elapsed[0] == 39:
+            return subprocess.CompletedProcess(args, 35, stderr="OpenSSL SSL_connect: SSL_ERROR_SYSCALL")
+        if args[-1].endswith("/readiness"):
+            body = '{"healthy":true}\n200' if elapsed[0] >= 42 else '{}\n503'
+        else:
+            body = '{"status":"ok","build_commit":"expected"}\n200'
+        return subprocess.CompletedProcess(args, 0, stdout=body)
+
+    monkeypatch.setattr(module.subprocess, "run", curl)
+    module.wait_ready("https://nct.test:8445", Path("trusted.crt"), release)
+    assert elapsed[0] == 42
+    assert sum(path.endswith("/readiness") for path in paths) == 3
+
+
+@pytest.mark.parametrize(("code", "body", "text"), [
+    (7, "", "did not become ready"),
+    (60, "", "trusted HTTPS startup check failed"),
+    (35, "", "trusted HTTPS startup check failed"),
+    (0, '{"status":"ok","build_commit":"wrong"}\n200', "startup identity"),
+])
+def test_startup_fails_closed(startup_estimate, monkeypatch, code, body, text):
+    module, elapsed, release = startup_estimate
+    monkeypatch.setattr(
+        module.subprocess, "run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, code, stdout=body, stderr=""),
+    )
+    with pytest.raises(ValueError, match=text):
+        module.wait_ready("https://nct.test:8445", Path("trusted.crt"), release)
+    assert elapsed[0] == (120 if code == 7 else 0)
 
 
 def runtime(container: str, image: str, image_id: str, root: Path) -> dict:
@@ -182,6 +237,20 @@ def test_fresh_resume_receipt_binds_exact_container_runtime_and_password_phase(t
         "--release", str(release), "--manifest", str(manifest),
         "--archive", str(tmp_path / "images.tar"),
     ]
+    started_args = ready_args.copy()
+    started_args[2] = "mark-runtime-started"
+    subprocess.run(started_args, env=env, check=True)
+    assert json.loads(receipt_path.read_text())["phase"] == "runtime_started"
+    started_args[2] = "verify-runtime-started"
+    subprocess.run(started_args, env=env, check=True)
+    original_id = value["Id"]
+    value["Id"] = "different-container"
+    inspect_path.write_text(json.dumps([value]))
+    rejected = subprocess.run(started_args, env=env, capture_output=True, text=True)
+    assert rejected.returncode != 0
+    assert json.loads(receipt_path.read_text())["phase"] == "runtime_started"
+    value["Id"] = original_id
+    inspect_path.write_text(json.dumps([value]))
     subprocess.run(ready_args, env=env, check=True)
     assert json.loads(receipt_path.read_text())["phase"] == "runtime_ready"
     ready_args[2] = "verify-runtime-ready"

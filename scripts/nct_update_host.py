@@ -454,14 +454,12 @@ class SliceReader:
 
 
 class Host:
-    def __init__(self, config, engine=None, *, reconcile=False):
+    def __init__(self, config, engine=None, *, reconcile=False, initialize_state=True):
         self.config = config
         policy = config.get("allowed_operators", "all")
         if policy != "all" and (not isinstance(policy, list) or any(not isinstance(actor, str) or not re.fullmatch("[a-z0-9][a-z0-9._-]{1,63}", actor) for actor in policy)):
             raise ValueError("Recovery access policy must be all or an explicit username list")
         self.root = Path(config["state_dir"])
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.root, 0o700)
         self.data = Path(config["data_dir"])
         if self.data.is_symlink() or not self.data.is_absolute() or self.data == self.root or self.data in self.root.parents or self.root in self.data.parents:
             raise ValueError("Recovery state must be outside the exact evidence directory")
@@ -480,9 +478,15 @@ class Host:
         self.mutex = threading.Lock()
         self.worker_guard = threading.Lock()
         self.last_access = time.monotonic()
+        self.current = self.root / "operation.json"
+        if not initialize_state:
+            if reconcile:
+                raise ValueError("Read-only recovery checks cannot reconcile saved operations")
+            return
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
         with self.db() as db:
             db.execute("CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, actor TEXT, kind TEXT, expires REAL)")
-        self.current = self.root / "operation.json"
         if reconcile and self.current.exists():
             state = self.read()
             if state.get("phase") == "release_intent":
@@ -631,7 +635,7 @@ class Host:
                         raise ValueError("Another container can write the evidence directory")
         return target
 
-    def helper(self, image, mode, *, root=None, immutable=True):
+    def helper(self, image, mode, *, root=None, immutable=True, receipt_dir=None):
         tool = str(Path(__file__).with_name("nct-range-data-check.py").resolve())
         # A live mode=ro SQLite reader may need WAL/SHM housekeeping even when
         # there is no current sidecar. Stopped immutable checks remain mount-RO.
@@ -639,10 +643,11 @@ class Host:
         raw = self.run_helper(image, ["--read-only",
             "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
             "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
-            ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])])
+            ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
+            **({"receipt_dir": receipt_dir} if receipt_dir is not None else {}))
         return json.loads(raw or "[]")
 
-    def run_helper(self, image, options, command):
+    def run_helper(self, image, options, command, *, receipt_dir=None):
         inspected = json.loads(self.engine.command("image", "inspect", image))
         image = inspected[0]["Id"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
@@ -668,7 +673,7 @@ class Host:
             else:
                 raise ValueError("Unsupported maintenance helper option")
         name = "nct-maintenance-helper-" + secrets.token_hex(12)
-        receipt = self.root / (name + ".json")
+        receipt = (self.root if receipt_dir is None else receipt_dir) / (name + ".json")
         save(receipt, {"name": name, "image": image, "phase": "create_intent"})
         try:
             # Engine create never pulls an image. This also supports older CLIs

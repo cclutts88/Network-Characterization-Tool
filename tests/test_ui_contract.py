@@ -536,7 +536,7 @@ def test_new_saved_network_visibly_carries_reviewed_scope_without_required_note(
     assert "expected_collection_review_revision" in html
     assert "Network Scope: ${active.label} — from reviewed Mission Environment" in html
     assert "Clearing this existing association requires a reason" in html
-    assert "The first note is optional when accepting the reviewed Mission Environment scope" in SHELL_SCRIPT
+    assert "The first note is optional, including when you select a scope manually" in SHELL_SCRIPT
     assert "preselects the exact current reviewed Mission Environment scope" in guide
     assert "Configuration-derived and historical one-click creation paths remain unassociated" in guide
     assert ":is(.finding-summary-row th,.finding-summary-row td,.finding-summary-continuation td,.service-exposure-group,.progress-track,.os-review-state){background:var(--nct-surface-subtle)!important" in SHELL_SCRIPT
@@ -802,7 +802,7 @@ def test_scan_builder_is_one_page_with_requested_actions():
     assert '<option value="fping" selected>FPING pre-scan</option>' in html
     assert 'id="fpingNote" class="hint"' in html
     assert "$('fpingNote').classList.toggle('hidden',!useFping)" in html
-    assert "NCT does not guess when more than one interface is available" in html
+    assert "Choose the NCT host connection for a run or schedule. Saved profiles do not store it." in html
     assert '<option value="">Choose an analyzer interface</option>' in html
     assert "interfaces.map(i=>" in html
     assert "Collect traceroute paths" in html
@@ -3353,7 +3353,7 @@ def test_scan_workspace_loads_only_the_selected_task_and_stops_hidden_work():
 
     assert "async function activateScanTask(" in html
     assert "async function ensureScanData(" in html
-    assert "if(task==='profileManagementPanel'){await ensureScanData('profiles',loadProfiles);return}" in html
+    assert "if(task==='profileManagementPanel'){await Promise.all([ensureScanData('profiles',loadProfiles),ensureScanData('interfaces',loadInterfaces)]);return}" in html
     assert "if(task==='queuePanel'){await syncActiveScanWorkspace();return}" in html
     assert "if(task==='scanBuilder'&&!scanDataLoaded.has('draft'))setScanDraftLoading(true);else setScanDraftLoading(false)" in html
     assert "function stopHiddenScanWork()" in html

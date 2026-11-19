@@ -243,9 +243,18 @@ def test_searchsploit_rejects_results_from_a_different_database(monkeypatch):
     )
 
 
-def test_hunt_network_read_loads_saved_candidates_without_running_searchsploit(monkeypatch):
+def test_hunt_network_read_loads_saved_candidates_without_running_searchsploit(tmp_path, monkeypatch):
     import app.main as main
+    from app.evidence_retirement import init_evidence_retirement_storage
+    from app.network_evidence_cache import NetworkEvidenceSnapshot
 
+    db_path = tmp_path / "analyzer.db"
+    init_evidence_retirement_storage(db_path)
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(
+        main, "_capture_network_evidence_snapshot",
+        lambda: NetworkEvidenceSnapshot(None, {}),
+    )
     loaded = []
     hunting = {
         "source": {"scope_summaries": [
@@ -354,8 +363,10 @@ def test_searchsploit_parser_accepts_official_singular_json_key(monkeypatch):
 
 def test_database_upload_api_activates_valid_offline_package(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"
+    data_dir.mkdir()
     monkeypatch.setenv("ANALYZER_DATA_DIR", str(data_dir))
     monkeypatch.setattr("app.main.DATA_DIR", data_dir)
+    monkeypatch.setattr("app.main.DB_PATH", data_dir / "analyzer.db")
     archive_path = tmp_path / "offline-update.zip"
     database_archive(archive_path, "api-upload")
 

@@ -99,7 +99,9 @@ NCT_CA=${NCT_CA_FILE:-$NCT_PERSIST_ROOT/tls-material/certs/nct-lab-root.crt}
 if [ -f "$NCT_CERT" ]; then
     [ -f "$NCT_KEY" ] && [ -f "$NCT_CA" ] || die "Existing HTTPS key or root CA is missing. Set NCT_CA_FILE to the issuing CA; do not substitute an unrelated server certificate."
     openssl verify -CAfile "$NCT_CA" "$NCT_CERT" >/dev/null || die "Existing certificate is not trusted by the selected CA."
-    curl --noproxy '*' --cacert "$NCT_CA" --connect-timeout 3 --max-time 10 -fsS "https://$NCT_RANGE_IP:$NCT_APP_PORT/health" >/dev/null || die "Issuing-CA verified HTTPS to this host IP failed. Preserve existing TLS and review its address or trust chain."
+    if [ "$NCT_SETUP_MODE" != resume-fresh ]; then
+        curl --noproxy '*' --cacert "$NCT_CA" --connect-timeout 3 --max-time 10 -fsS "https://$NCT_RANGE_IP:$NCT_APP_PORT/health" >/dev/null || die "Issuing-CA verified HTTPS to this host IP failed. Preserve existing TLS and review its address or trust chain."
+    fi
 fi
 if ! docker inspect "$NCT_TARGET_CONTAINER" >/dev/null 2>&1; then
     if [ -e "$NCT_PERSIST_ROOT/data" ] && [ -n "$(find "$NCT_PERSIST_ROOT/data" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
@@ -149,16 +151,25 @@ if [ "$NCT_SETUP_MODE" = all ] || [ "$NCT_SETUP_MODE" = fresh ] || [ "$NCT_SETUP
     if [ "$NCT_SETUP_MODE" = resume-fresh ]; then
         NCT_FRESH_RECEIPT="$NCT_PERSIST_ROOT/deployment/bootstrap/fresh-resume.json"
         NCT_FRESH_PHASE=$("$NCT_RECOVERY_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["phase"])' "$NCT_FRESH_RECEIPT" 2>/dev/null || true)
-        if [ "$NCT_FRESH_PHASE" = runtime_ready ]; then
-            progress "5/6" "Resuming the exact completed empty runtime at recovery-console setup."
-            "$NCT_RECOVERY_PYTHON" "$NCT_PACKAGE_ROOT/scripts/nct-fresh-bootstrap-state.py" verify-runtime-ready \
-                --receipt "$NCT_FRESH_RECEIPT" --admin-user "${NCT_ADMIN_USER:-admin}" \
-                --release "$NCT_PACKAGE_ROOT/release.json" --manifest "$NCT_PACKAGE_ROOT/PACKAGE-MANIFEST.sha256" \
-                --archive "$NCT_PACKAGE_ROOT/offline-images/nct-range-images.tar" || die "The completed fresh runtime changed; preserve it for review."
-        else
-            progress "5/6" "Resuming only the verified empty installation at Administrator password setup."
-            NCT_SKIP_IMAGE_LOAD=1 NCT_RESUME_BOOTSTRAP=1 sh "$NCT_PACKAGE_ROOT/scripts/nct-start-docker.sh" "$NCT_RANGE_IP" "${NCT_ADMIN_USER:-admin}"
-        fi
+        case "$NCT_FRESH_PHASE" in
+            runtime_started|runtime_ready)
+                progress "5/6" "Checking the exact empty application before recovery-console setup."
+                if [ "$NCT_FRESH_PHASE" = runtime_started ]; then NCT_VERIFY=verify-runtime-started; else NCT_VERIFY=verify-runtime-ready; fi
+                set -- --receipt "$NCT_FRESH_RECEIPT" --admin-user "${NCT_ADMIN_USER:-admin}" \
+                    --release "$NCT_PACKAGE_ROOT/release.json" --manifest "$NCT_PACKAGE_ROOT/PACKAGE-MANIFEST.sha256" \
+                    --archive "$NCT_PACKAGE_ROOT/offline-images/nct-range-images.tar"
+                "$NCT_RECOVERY_PYTHON" "$NCT_PACKAGE_ROOT/scripts/nct-fresh-bootstrap-state.py" "$NCT_VERIFY" "$@" || die "The fresh runtime changed; preserve it for review."
+                "$NCT_RECOVERY_PYTHON" "$NCT_PACKAGE_ROOT/scripts/nct-fresh-bootstrap-state.py" wait-ready \
+                    --url "https://$NCT_RANGE_IP:$NCT_APP_PORT" --ca-file "$NCT_CA" --release "$NCT_PACKAGE_ROOT/release.json" || die "Startup is incomplete. Review the application logs and use resume-fresh."
+                if [ "$NCT_FRESH_PHASE" = runtime_started ]; then
+                    "$NCT_RECOVERY_PYTHON" "$NCT_PACKAGE_ROOT/scripts/nct-fresh-bootstrap-state.py" mark-runtime-ready "$@" || die "The fresh runtime changed before readiness could be recorded. Preserve it for review."
+                fi
+                ;;
+            *)
+                progress "5/6" "Resuming only the verified empty installation at Administrator password setup."
+                NCT_SKIP_IMAGE_LOAD=1 NCT_RESUME_BOOTSTRAP=1 sh "$NCT_PACKAGE_ROOT/scripts/nct-start-docker.sh" "$NCT_RANGE_IP" "${NCT_ADMIN_USER:-admin}"
+                ;;
+        esac
     elif docker inspect "$NCT_TARGET_CONTAINER" >/dev/null 2>&1; then
         [ "$NCT_SETUP_MODE" != fresh ] || die "An NCT container appeared during fresh setup; no upgrade was attempted."
         progress "5/6" "Preserving the current release and data through the brief checked restart needed to add the independent recovery path."
