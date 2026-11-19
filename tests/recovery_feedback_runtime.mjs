@@ -46,6 +46,21 @@ state.operation = {phase: 'failed', detail: 'Candidate could not start'};
 await vm.runInContext('refresh()', context);
 assert.match(JSON.stringify(element('checks').children), /Update failed/);
 assert.match(consoleSource, /Collection and processing remain paused until verification succeeds/);
+
+for (const phase of ['complete', 'restored']) {
+  state.operation = {phase, detail: 'Retained evidence verified.'};
+  await vm.runInContext('refresh()', context);
+  for (const id of ['status', 'currentStep', 'reviewActivity', 'detail']) {
+    assert.equal(element(id).textContent, 'Latest completed operation. Retained evidence verified.');
+  }
+  assert.match(element('nextAction').textContent, /^To start a new update, upload its package below\./);
+}
+
+state.operation = {phase: 'validated', detail: 'This package passed validation.'};
+await vm.runInContext('refresh()', context);
+assert.equal(element('status').textContent, 'This package passed validation.');
+assert.match(element('nextAction').textContent, /choose Apply/);
+
 for (const phase of ['validated', 'repair_review', 'awaiting_sign_in']) {
   state.operation = {phase};
   context.fetch = async () => ({ok: true, json: async () => state});
