@@ -58,6 +58,23 @@ def network_map_page() -> HTMLResponse:
     .map-scan-preparation h3{margin:0 0 5px;color:#ffe4a3}.map-scan-preparation p{margin:5px 0}.map-scan-preparation label{display:block;margin:9px 0 4px;color:#d7e6ec;font-size:11px;font-weight:800}.map-scan-preparation select{width:100%}
     aside#details .map-scan-preparation a.map-scan-action{display:inline-flex;align-items:center;justify-content:center;margin-top:9px;border:1px solid var(--accent)!important;border-radius:7px;background:var(--accent)!important;color:#07171b!important;padding:9px 12px;font-weight:850;text-decoration:none}
     .map-scan-preparation .map-scan-action[aria-disabled="true"]{opacity:.5;pointer-events:none}.map-scan-preparation code{overflow-wrap:anywhere}
+    body.nct-guide-stacked.map-expanded{
+      --nct-expanded-guide-height:min(var(--nct-guide-preferred-height,34dvh),40dvh);
+    }
+    body.nct-guide-stacked.map-expanded #mapWorkspace{top:var(--nct-header-height)}
+    body.nct-guide-stacked.map-expanded #mapWorkspace>.map-panel,
+    body.nct-guide-stacked.map-expanded #mapWorkspace .map-shell{height:100%}
+    body.nct-guide-stacked.map-expanded:not(.nct-tutorial-active):has(>#nct-operator-guide[data-dock=top]:not([hidden])) #mapWorkspace{
+      top:calc(var(--nct-header-height) + var(--nct-expanded-guide-height) + 16px);
+    }
+    body.nct-guide-stacked.map-expanded:not(.nct-tutorial-active):has(>#nct-operator-guide[data-dock=bottom]:not([hidden])) #mapWorkspace{
+      bottom:calc(var(--nct-expanded-guide-height) + 16px);
+    }
+    body.nct-guide-stacked.map-expanded>#nct-operator-guide{
+      position:fixed;inset:calc(var(--nct-header-height) + 8px) 12px auto;
+      height:var(--nct-expanded-guide-height)!important;max-height:none;margin:0;z-index:360;
+    }
+    body.nct-guide-stacked.map-expanded>#nct-operator-guide[data-dock=bottom]{top:auto;bottom:8px}
   </style>
 <script src="/assets/nct-session.js"></script></head>
 <body>
@@ -584,6 +601,11 @@ function currentMapTask(){return(location.hash||'#mapWorkspace').slice(1)}
 async function activateMapTask(revision=mapActivationRevision){if(!mapWorkspaceReady)return;const task=currentMapTask();if(mapLoadedTasks.has(task))return;let loaded=false;if(task==='mapFilesPanel'){const [filesLoaded,topologyLoaded]=await Promise.all([loadStoredFiles(),mapSnapshotReady?Promise.resolve(true):loadMap()]);loaded=filesLoaded&&topologyLoaded;if(topologyLoaded)mapLoadedTasks.add('mapWorkspace');}else loaded=mapSnapshotReady?true:await loadMap();if(loaded&&revision===mapActivationRevision&&task===currentMapTask())mapLoadedTasks.add(task)}
 async function requestMapTaskActivation(){const task=currentMapTask();if(mapActivationPromise&&mapActivationTask===task)return mapActivationPromise;const revision=++mapActivationRevision,pending=(async()=>{try{await activateMapTask(revision)}catch(error){if(task!==currentMapTask())return;$('notice').hidden=false;$('notice').textContent=error.message;$('notice').className='bad'}})();mapActivationTask=task;mapActivationPromise=pending;try{return await pending}finally{if(mapActivationPromise===pending){mapActivationPromise=null;mapActivationTask=''}}}
 window.addEventListener('nct:taskchange',requestMapTaskActivation);requestMapTaskActivation();
+new ResizeObserver(()=>{
+    if(!document.body.matches('.map-expanded.nct-guide-stacked'))return;
+    syncExpandedDetailsBounds();
+    updateMapControlsCanvasBounds();
+}).observe($('mapCanvas'));
 </script>
 </body></html>'''
     )

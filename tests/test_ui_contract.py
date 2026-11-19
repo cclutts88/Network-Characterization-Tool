@@ -84,7 +84,7 @@ def test_helper_tutorials_are_optional_resumable_and_highlight_exact_controls():
     assert "configureTutorialSidebarRestore(shellPreferencePersistenceMode,String(data.preference_owner||''))" in SHELL_SCRIPT
     assert "localStorage.removeItem(TUTORIAL_SIDEBAR_RESTORE_KEY)" in SHELL_SCRIPT
     assert "location.assign(`${step.path}${step.hash}`)" in SHELL_SCRIPT
-    assert "!document.body.classList.contains('nct-tutorial-active')&&!guide.hidden" in SHELL_SCRIPT
+    assert "!guide.hidden&&!document.body.classList.contains('nct-tutorial-active')" in SHELL_SCRIPT
     assert "target.click()" not in SHELL_SCRIPT
     assert "target.value=" not in SHELL_SCRIPT
 
@@ -556,6 +556,33 @@ def test_open_operator_guide_reflows_narrowed_workspaces():
     assert "body.nct-shell.nct-guide-open main :is(.batch-order-row,.batch-preview-row)>:nth-child(n+3){grid-column:2!important}" in SHELL_SCRIPT
 
 
+def test_operator_guide_docks_in_page_flow_on_narrow_windows():
+    assert "guideStackedWidth=matchMedia('(max-width:1100px)')" in SHELL_SCRIPT
+    assert "const toggleParent=stacked?header:document.body;" in SHELL_SCRIPT
+    assert "main.before(guide)" in SHELL_SCRIPT
+    assert "main.after(guide)" in SHELL_SCRIPT
+    assert "guideStackedWidth.addEventListener('change',layoutGuide)" in SHELL_SCRIPT
+    assert "guideToggle.after(guide)" in SHELL_SCRIPT
+    assert "focus.focus({preventScroll:true})" in SHELL_SCRIPT
+    assert "position:relative;inset:auto;z-index:auto;width:auto!important" in SHELL_SCRIPT
+    assert "const isSideGuideOpen=()=>!isGuideStacked()" in SHELL_SCRIPT
+    assert "body.nct-shell.nct-guide-open #nct-sidebar{display:none}" not in SHELL_SCRIPT
+
+
+def test_expanded_map_reserves_space_for_the_narrow_operator_guide():
+    html = network_map_page().body.decode()
+
+    assert "body.nct-guide-stacked.map-expanded #mapWorkspace{top:var(--nct-header-height)}" in html
+    for dock, inset in (
+        ("top", "top:calc(var(--nct-header-height) + var(--nct-expanded-guide-height) + 16px)"),
+        ("bottom", "bottom:calc(var(--nct-expanded-guide-height) + 16px)"),
+    ):
+        selector = f":not(.nct-tutorial-active):has(>#nct-operator-guide[data-dock={dock}]:not([hidden]))"
+        block = html.split(f"{selector} #mapWorkspace{{", 1)[1].split("}", 1)[0]
+        assert inset in block
+    assert "}).observe($('mapCanvas'));" in html
+
+
 def test_operator_guide_typography_stays_subordinate_and_readable():
     html = operator_page().body.decode()
 
@@ -690,7 +717,7 @@ def test_device_receipt_view_finishes_loading_and_explains_missing_addresses():
     assert "guideName.addEventListener('mouseenter',showGuideHelpTemporarily)" in SHELL_SCRIPT
     assert "guide.addEventListener('mouseleave',closeTransientGuideHelp)" in SHELL_SCRIPT
     assert 'Enable Operator Guide or Disable Operator Guide' in SHELL_SCRIPT
-    assert 'The Guide tab stays halfway down the right edge' in SHELL_SCRIPT
+    assert 'Use the Guide button in the header on narrow windows' in SHELL_SCRIPT
     assert 'Hold Shift for larger keyboard steps' in SHELL_SCRIPT
     assert 'use the scroll bar inside this pane' in SHELL_SCRIPT
     assert 'aria-keyshortcuts="Alt+P"' in SHELL_SCRIPT
@@ -3160,8 +3187,6 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
     assert "A later closed result or narrower scan does not erase" in SHELL_SCRIPT
     assert "body.nct-shell.nct-guide-open>main" in SHELL_SCRIPT
     assert "@media(min-width:1101px){body.nct-shell.nct-guide-open>main" in SHELL_SCRIPT
-    assert "@media(min-width:851px) and (max-width:1100px)" in SHELL_SCRIPT
-    assert "body.nct-shell.nct-guide-open #nct-sidebar{display:none}" in SHELL_SCRIPT
     assert "margin-right:calc(var(--nct-guide-reserve,350px) + 28px)" in SHELL_SCRIPT
     assert "html[data-nct-density=compact] body.nct-shell.nct-guide-open>main" in SHELL_SCRIPT
     assert "html[data-nct-density=spacious] body.nct-shell.nct-guide-open>main" in SHELL_SCRIPT
