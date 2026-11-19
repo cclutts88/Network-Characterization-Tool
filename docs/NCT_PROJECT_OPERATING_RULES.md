@@ -147,6 +147,41 @@ Routine implementation details do not require constant updates. Prioritize notif
 - Reports exact pages and visible reproductions to the primary agent and remains
   read-only unless the user explicitly changes that role.
 
+**Backend observer subagent**
+- Independently observes the same isolated workflow the novice operator runs.
+- Reads logs, process and container state, and evidence or operation receipts.
+  Looks for repeated work, unexpected state changes, lock pressure, restart
+  problems, and avoidable resource use. Reports the evidence and any limits.
+- Does not launch work or change runtime state as part of observation.
+
+**Verification order**
+
+Before work starts, tell the user what task is being taken on, what work or
+additions are in scope, and what will demonstrate completion. During work,
+explain meaningful changes from that scope or approach, why they were needed,
+and what they change about the result or its verification.
+
+The primary agent builds, fixes, and runs its own tests. It then automatically
+hands the same candidate to the novice operator and backend observer for
+independent checks, in parallel when practical. After both results are in,
+the primary agent runs the stability and reuse pass, including a check for
+redundant components, repeated processing, and unused paths. The independent
+reviewer checks the combined evidence before the applicable gate is closed.
+Run these handoffs as part of the task without a separate prompt. Present
+completion and the next roadmap item only after the applicable checks clear.
+Record blocked or incomplete checks and their limits in the roadmap.
+
+When a check finds a problem, report the finding, fix it within the approved
+scope, and repeat the affected checks until the gate clears. Distinguish a
+verified correction from a pending or blocked one.
+
+For a new feature, involve the user in design before implementation. Agree on
+the operator workflow, where the capability belongs, its integration points,
+the existing evidence or records it will correlate, the fields and scope used
+to match them, how it exposes sources and uncertainty, and how downstream
+views will use the result. Routine corrections follow the verification order
+above.
+
 # Whole-tool presentation contract
 
 Theme compatibility is part of the completion criteria for every user-visible NCT
