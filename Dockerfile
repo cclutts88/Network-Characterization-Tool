@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN apk add --no-cache nmap nmap-scripts fping tcpdump openssh-client util-linux iproute2
+RUN apk add --no-cache bash nmap nmap-scripts fping tcpdump openssh-client util-linux iproute2
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
