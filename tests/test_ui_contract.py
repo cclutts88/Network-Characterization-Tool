@@ -3524,6 +3524,22 @@ def test_operator_readme_explains_scope_continuity_and_scoped_vlan_limits():
     assert "<summary>Scoped VLAN evidence</summary>" in html
 
 
+def test_operator_readme_explains_map_connections_and_saved_speed_limits():
+    html = how_nct_works_page().body.decode()
+    section = html.split('id="map-connections"', 1)[1].split("</section>", 1)[0]
+
+    assert 'href="#map-connections"' in html
+    assert 'href="/network-map"' in section
+    for label in (
+        "Connection details", "Saved evidence", "Open full details", "Back to device",
+        "Overlay: Port speeds", "End-to-end path", "Saved traceroute",
+    ):
+        assert f"<strong>{label}</strong>" in section
+    assert "A missing speed has no canvas label" in section
+    assert "Gaps and unsupported ingress or egress interfaces remain unknown" in section
+    assert "starts no network collection" in section
+
+
 def test_operator_readme_explains_the_protected_retirement_workflow():
     html = how_nct_works_page().body.decode()
 

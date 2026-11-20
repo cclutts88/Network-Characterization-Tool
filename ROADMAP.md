@@ -861,6 +861,17 @@ copy on VM 301 and the Kali Blue browser, with saved configuration and Nmap
 fixtures. The final Linux suite passed 2,912 tests with 25 skips, and all 25
 browser runtime checks passed.
 
+Map connection guide follow-up (local development verified 2026-11-20):
+How NCT Works now links to Map and explains how to open connection and
+interface details, find the original evidence, turn on Port speeds, and
+read the limits of a saved Nmap path. The novice and primary browser checks
+passed at 1440 px in Graphite and 1024 px in Sage. The backend observer saw
+read-only requests. The full Linux suite passed 2,913 tests with 25 skips,
+and all 25 browser runtime checks passed. Independent review cleared local
+development with the Range limitation documented. The exact guide check in
+local Proxmox remains open because SSH access was denied and browser control
+could not verify the Proxmox address.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
