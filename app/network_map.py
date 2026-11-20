@@ -6,7 +6,9 @@ import json
 import re
 import sqlite3
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
 
@@ -367,6 +369,8 @@ def ensure_interface_node(nodes: dict[str, dict], device: dict, name: str,
                           mac: str | None = None) -> dict:
     safe = re.sub(r"[^A-Za-z0-9_.:-]+", "-", name or "interface")[:64]
     node_id = f"interface:{device['ip']}:{safe}"
+    if node_id in nodes and nodes[node_id]["interface"] != name:
+        node_id = f"{node_id}:{quote(name, safe='')}"
     node = nodes.setdefault(
         node_id,
         {
@@ -506,7 +510,7 @@ def ensure_topology_neighbor_node(
 
 def add_edge(edges: dict[tuple[str, str, str], dict], source: str, target: str, relation: str,
              label: str, confidence: str, evidence: str | None = None,
-             interface_label: bool = False) -> None:
+             interface_label: bool = False, *, observation: dict | None = None) -> None:
     key = (source, target, relation)
     if key not in edges:
         edges[key] = {
@@ -519,6 +523,10 @@ def add_edge(edges: dict[tuple[str, str, str], dict], source: str, target: str, 
             "evidence": evidence,
             "interface_label": interface_label,
         }
+    if observation:
+        observations = edges[key].setdefault("connection_observations", [])
+        if observation not in observations:
+            observations.append(observation)
 
 
 def os_label(host: dict) -> str | None:
@@ -596,6 +604,10 @@ def add_analysis_hosts(
         hops = trace.get("hops") or []
         if hops:
             path = []
+            trace_id = f"{destination['id']}:{len(destination.get('paths', []))}"
+            trace_source = source
+            if source.get("kind") == "nmap_import" and source.get("url"):
+                trace_source = {**source, "url": f"{source['url']}/raw"}
             previous_id = None
             for hop in hops:
                 hop_ip = valid_ip(hop.get("ip"))
@@ -636,15 +648,17 @@ def add_analysis_hosts(
                         "observed",
                         "Nmap traceroute",
                         True,
+                        observation={"trace_id": trace_id},
                     )
                 previous_id = hop_node["id"]
             if path:
                 destination.setdefault("paths", []).append(
                     {
+                        "id": trace_id,
                         "protocol": trace.get("protocol"),
                         "port": trace.get("port"),
                         "hops": path,
-                        "source": source,
+                        "source": trace_source,
                     }
                 )
                 if edges is not None and previous_id and previous_id != destination["id"]:
@@ -657,6 +671,7 @@ def add_analysis_hosts(
                         "observed",
                         "Nmap traceroute",
                         True,
+                        observation={"trace_id": trace_id},
                     )
         added += 1
     return added
@@ -834,7 +849,21 @@ def route_sort_key(route: dict) -> tuple:
     )
 
 
-def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
+def reported_link_speed(value: str) -> str | None:
+    """Normalize an explicitly reported operational rate for display."""
+    match = re.fullmatch(r"([1-9]\d{0,6}(?:\.\d{1,3})?)\s*([KMGT])(?:b/s|bps|b)", value, re.I)
+    if not match:
+        return None
+    units = "KMGT"
+    rate = Decimal(match[1])
+    unit = units.index(match[2].upper())
+    while rate >= 1000 and unit < len(units) - 1:
+        rate /= 1000
+        unit += 1
+    return f"{rate.normalize():f} {units[unit]}b/s"
+
+
+def parse_config_text(text: str, *, link_details: bool = False) -> tuple[list[dict], list[dict]]:
     interfaces: list[dict] = []
     routes: list[dict] = []
     zone_by_interface: dict[str, str] = {}
@@ -842,6 +871,12 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
     seen_routes: set[tuple[str, str | None, str | None, bool]] = set()
     interface_macs: dict[str, str] = {}
     interface_mac_evidence: dict[str, str] = {}
+    details_by_interface: dict[str, dict[str, list[str]]] = {}
+    operational_iface: str | None = None
+    media_iface: str | None = None
+    media_rate: str | None = None
+    media_state: str | None = None
+    cisco_status_table = False
     current_iface: str | None = None
     current_cisco_route_network: str | None = None
     current_cisco_route_code: str | None = None
@@ -868,6 +903,13 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
             interface_macs[name] = normalized
             interface_mac_evidence[name] = evidence[:500]
 
+    def add_detail(name: str | None, field: str, value: str | None) -> None:
+        if not link_details or not name or not value:
+            return
+        values = details_by_interface.setdefault(name, {}).setdefault(field, [])
+        if value not in values:
+            values.append(value)
+
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
@@ -875,6 +917,11 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
         if line.startswith("====="):
             current_cisco_route_network = None
             current_cisco_route_code = None
+            operational_iface = None
+            cisco_status_table = False
+            if link_details:
+                current_iface = None
+                media_iface = None
         ifconfig_header = re.match(r"^([A-Za-z][A-Za-z0-9_.:/-]*):\s+(?:flags|link|mtu)\b", line, re.I)
         ip_header = re.match(r"^\d+:\s+([^:@\s]+)(?:@[^:]+)?:", line)
         config_header = re.match(r"^interface\s+([A-Za-z0-9_.:/-]+)\b", line, re.I)
@@ -915,6 +962,67 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
             current_iface = f"{base}.{juniper_set.group(2)}"
             add_interface(current_iface, juniper_set.group(3))
 
+        if link_details:
+            ethtool_header = re.fullmatch(r"Settings for ([A-Za-z0-9_.:/-]+):", line, re.I)
+            if ifconfig_header or ethtool_header:
+                media_iface = (ifconfig_header or ethtool_header)[1]
+                media_rate = media_state = None
+            elif config_header or cisco_oper_header or juniper_physical_header or ip_header:
+                media_iface = None
+            if media_iface:
+                active_media = re.match(r"^media:\s+Ethernet\s+autoselect\s+\(([1-9]\d*)base", line, re.I)
+                ethtool_rate = re.fullmatch(r"Speed:\s*([\d.]+\s*[KMGT](?:b/s|bps))", line, re.I)
+                media_status = re.fullmatch(r"(?:status:\s*(active|no carrier)|Link detected:\s*(yes|no))", line, re.I)
+                if active_media or ethtool_rate:
+                    raw_rate = f"{active_media[1]} Mb/s" if active_media else ethtool_rate[1]
+                    media_rate = reported_link_speed(raw_rate)
+                if media_status:
+                    status_value = media_status[1] or media_status[2]
+                    media_state = "up" if status_value.lower() in {"active", "yes"} else "down"
+                    add_detail(media_iface, "state", media_state)
+                if media_rate and media_state == "up":
+                    add_detail(media_iface, "speed", media_rate)
+            if config_header or vyos_set_address or juniper_set or ethtool_header:
+                operational_iface = None
+            cisco_state = re.search(r",\s+line protocol is (up|down)\b", line, re.I) if cisco_oper_header else None
+            juniper_state = re.search(r"\bPhysical link is (up|down)\b", line, re.I) if juniper_physical_header else None
+            linux_state = re.search(r"\bstate (UP|DOWN)\b", line) if ip_header else None
+            state = cisco_state or juniper_state or linux_state
+            if ifconfig_header or ip_header or juniper_physical_header or cisco_oper_header:
+                operational_iface = current_iface if state and state[1].lower() == "up" else None
+            if state:
+                add_detail(current_iface, "state", state[1].lower())
+            if operational_iface:
+                speed = re.search(r"^(?:full|half)-duplex,\s*([^,]+)", line, re.I)
+                if not speed:
+                    speed = re.search(r"(?:^|,\s*)Speed:\s*([^,]+)", line, re.I)
+                if speed:
+                    add_detail(operational_iface, "speed", reported_link_speed(speed[1].strip()))
+            if re.fullmatch(r"Port\s+Name\s+Status\s+Vlan\s+Duplex\s+Speed\s+Type", line, re.I):
+                cisco_status_table = True
+                operational_iface = None
+            if cisco_status_table:
+                row = re.match(
+                    r"^([A-Za-z]\w*[\d/]+)\s+.*?\b(connected|notconnect|disabled|err-disabled)"
+                    r"\s+(\d+|trunk|routed)\s+\S+\s+(?:a-)?(\d+[KMG]?)\s+", line, re.I,
+                )
+                if row:
+                    name, status, vlan_id, speed = row.groups()
+                    canonical = interface_key(name)
+                    matches = {item for item, _ in seen_interfaces if interface_key(item) == canonical}
+                    matches.update(item for item in details_by_interface if interface_key(item) == canonical)
+                    if len(matches) == 1:
+                        name = next(iter(matches))
+                    add_detail(name, "state", "up" if status.lower() == "connected" else "down")
+                    if status.lower() == "connected":
+                        rate = f"{speed}b/s" if speed[-1].isalpha() else f"{speed}Mb/s"
+                        add_detail(name, "speed", reported_link_speed(rate))
+                    if vlan_id.isdigit() and 1 <= int(vlan_id) <= 4094:
+                        add_detail(name, "vlan", f"Access {vlan_id}")
+            vlan = re.fullmatch(r"encapsulation\s+dot1q\s+([1-9]\d{0,3})(?:\s+native)?", line, re.I)
+            if vlan and current_iface and not operational_iface and int(vlan[1]) <= 4094:
+                add_detail(current_iface, "vlan", vlan[1])
+
         vyos_hw_id = re.search(
             r"\bset\s+interfaces\s+\S+\s+([A-Za-z0-9_.:/-]+)\s+hw-id\s+['\"]?([^'\"\s]+)",
             line,
@@ -949,12 +1057,14 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
         description = re.match(r"^description\s+(.+)$", line, re.I)
         if vyos_description:
             set_zone(vyos_description.group(1), vyos_description.group(2))
+            add_detail(vyos_description.group(1), "description", vyos_description.group(2)[:160])
         if juniper_zone:
             set_zone(juniper_zone.group(2), juniper_zone.group(1))
         if nameif and current_iface:
             set_zone(current_iface, nameif.group(1))
         elif description and current_iface:
             set_zone(current_iface, description.group(1))
+            add_detail(current_iface, "description", description.group(1)[:160])
 
         inet_match = re.search(
             r"\binet\s+((?:\d{1,3}\.){3}\d{1,3})(?:/(\d{1,2}))?\s+(?:netmask\s+([^\s]+))?",
@@ -1194,6 +1304,8 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
             label_match = re.search(r"<descr>([^<]+)</descr>", block, re.I)
             if iface_match:
                 set_zone(iface_match.group(1), label_match.group(1) if label_match else match.group(1).upper())
+                if label_match:
+                    add_detail(iface_match.group(1), "description", html.unescape(label_match.group(1))[:160])
     matched_mac_interfaces: set[str] = set()
     for interface in interfaces:
         name = interface.get("name") or ""
@@ -1213,8 +1325,12 @@ def parse_config_text(text: str) -> tuple[list[dict], list[dict]]:
                     "mac_evidence": interface_mac_evidence[name],
                 }
             )
+    represented = {item.get("name") for item in interfaces}
+    interfaces.extend({"name": name, "address": None} for name in details_by_interface if name not in represented)
     for interface in interfaces:
         name = interface.get("name")
+        if name in details_by_interface:
+            interface["link_details"] = details_by_interface[name]
         zone = zone_by_interface.get(name or "")
         if not zone and name and "." in name:
             zone = zone_by_interface.get(name.rsplit(".", 1)[0])
@@ -1390,7 +1506,12 @@ def replace_edge_node(edges: dict[tuple[str, str, str], dict], old_id: str, new_
         if edge["source"] == edge["target"]:
             continue
         key = (edge["source"], edge["target"], edge["relation"])
-        rewritten.setdefault(key, edge)
+        retained = rewritten.setdefault(key, edge)
+        if retained is not edge:
+            observations = edge.get("connection_observations") or []
+            if observations:
+                combined = retained.setdefault("connection_observations", [])
+                combined.extend(item for item in observations if item not in combined)
     edges.clear()
     edges.update(rewritten)
 
@@ -1428,6 +1549,8 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
     for observation in alias.get("scan_observations") or []:
         if observation not in device.setdefault("scan_observations", []):
             device["scan_observations"].append(observation)
+    if alias.get("paths"):
+        device.setdefault("paths", []).extend(alias["paths"])
     replace_edge_node(edges, alias_id, device["id"])
 
 
@@ -1468,9 +1591,29 @@ def configuration_identity_node(nodes: dict[str, dict], *values: object) -> dict
 
 def map_configuration_details(text: str, commands: list[str] | None) -> tuple[list[dict], list[dict], dict]:
     """Parse the configuration once for both device identity and map details."""
-    interfaces, routes = parse_config_text(text)
+    interfaces, routes = parse_config_text(text, link_details=True)
     switch_detail = parse_switch_evidence(text, commands or [])
     interfaces = merge_switch_interfaces(interfaces, switch_detail)
+    for item in interfaces:
+        switching = item.get("switching") or {}
+        for field in ("state", "speed"):
+            values = switching.get("link_details", {}).get(field, [])
+            if values:
+                combined = item.setdefault("link_details", {}).setdefault(field, [])
+                for value in values:
+                    value = reported_link_speed(value) if field == "speed" else value
+                    if value and value not in combined:
+                        combined.append(value)
+        vlan_details = []
+        if switching.get("access_vlan") and switching.get("mode") != "trunk":
+            vlan_details.append(f"Access {switching['access_vlan']}")
+        if switching.get("native_vlan"):
+            vlan_details.append(f"Native {switching['native_vlan']}")
+        if switching.get("allowed_vlans"):
+            vlan_details.append("Allowed " + ", ".join(switching["allowed_vlans"]))
+        if vlan_details:
+            combined = item.setdefault("link_details", {}).setdefault("vlan", [])
+            combined.extend(value for value in vlan_details if value not in combined)
     interfaces = [
         item
         for item in interfaces
@@ -1635,6 +1778,14 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         # independently when they need the complete routing table.
         node["routes"] = []
         node["switching"] = switch_detail
+        evidence_url = f"/api/device-configs/{quote(str(run_id), safe='')}/files/{quote(filename, safe='')}" if filename else None
+        output_source = source_record(
+            "configuration_output", filename or "configuration output", source["timestamp"], evidence_url,
+        )
+        setup = manifest.get("collection_safety_setup")
+        collection_scope = setup.get("scope_id") if isinstance(setup, dict) else None
+        if evidence_url:
+            add_source(node, output_source)
         for interface in interfaces:
             address = valid_interface_address(interface.get("address"))
             if address:
@@ -1670,6 +1821,11 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 nodes, node, name, interface.get("address"), source,
                 mac=interface.get("mac"),
             )
+            if interface_node["interface"] == name and evidence_url:
+                interface_node["detail_source"] = output_source
+                interface_node["link_details"] = interface.get("link_details") or {}
+                if collection_scope:
+                    interface_node["collection_scope_id"] = collection_scope
             if interface.get("zone"):
                 interface_node["zone"] = interface["zone"]
             if interface.get("mac"):
@@ -1697,12 +1853,6 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 name,
                 "confirmed",
                 interface.get("address"),
-            )
-        evidence_url = f"/api/device-configs/{run_id}/files/{filename}" if filename else None
-        if evidence_url:
-            add_source(
-                node,
-                source_record("configuration_output", filename or "configuration output", source["timestamp"], evidence_url),
             )
         neighbor_source = source_record(
             "arp_neighbor_table",
@@ -1736,6 +1886,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 "confirmed",
                 observation.get("evidence"),
                 bool(interface),
+                observation={"source": neighbor_source, "source_interface": interface, "evidence": observation.get("evidence")},
             )
         topology_source = source_record(
             "lldp_cdp_neighbor",
@@ -1754,6 +1905,9 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     interface_addresses.get(local_interface),
                     source,
                 )
+                if evidence_url:
+                    origin["detail_source"] = output_source
+                    interfaces.append({"name": local_interface, "address": None})
                 interface_nodes[local_interface] = origin
                 add_edge(
                     edges,
@@ -1787,6 +1941,11 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 "confirmed",
                 observation.get("evidence"),
                 True,
+                observation={
+                    "source": topology_source, "source_interface": local_interface,
+                    "target_interface": observation.get("remote_port"),
+                    "protocol": protocol, "evidence": observation.get("evidence"),
+                },
             )
             if local_interface:
                 local_key = interface_key(local_interface)
@@ -1852,6 +2011,10 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     "confirmed",
                     observation.get("evidence"),
                     True,
+                    observation={
+                        "source": switch_source, "source_interface": observation.get("interface"),
+                        "evidence": observation.get("evidence"),
+                    },
                 )
         for route in routes:
             network = route["network"]
@@ -1889,6 +2052,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     route.get("interface") or "direct",
                     "confirmed",
                     route.get("line"),
+                    observation={"source": output_source, "source_interface": route.get("interface"), "evidence": route.get("line")},
                 )
             if route.get("via"):
                 if route["via"] in aliases and aliases[route["via"]] in nodes:
@@ -1904,6 +2068,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     f"{network} via {route['via']}",
                     "confirmed",
                     route.get("line"),
+                    observation={"source": output_source, "source_interface": route.get("interface"), "evidence": route.get("line")},
                 )
         for interface in interfaces:
             address = interface.get("address")
@@ -1931,6 +2096,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 interface.get("name") or "interface",
                 "confirmed",
                 address,
+                observation={"source": output_source, "source_interface": name, "evidence": address},
             )
     return count
 
@@ -1971,7 +2137,7 @@ def add_point_to_point_edges(
     edges: dict[tuple[str, str, str], dict],
     warnings: list[str],
 ) -> None:
-    """Promote confirmed two-ended /30 and /31 segments to device links.
+    """Infer a two-ended /30 or /31 connection from saved interface configuration.
 
     Only interface evidence on a directly connected subnet is eligible. Static
     route next hops are intentionally excluded because they do not prove a
@@ -1999,23 +2165,27 @@ def add_point_to_point_edges(
             if not owner or owner.get("kind") not in {"device", "gateway"}:
                 continue
             addresses = interface.get("addresses") or [interface.get("address")]
-            address = None
+            matching_addresses = set()
             for candidate in addresses:
                 try:
                     parsed = ipaddress.ip_interface(str(candidate)).ip
                 except ValueError:
                     continue
                 if parsed in network:
-                    address = str(parsed)
-                    break
-            if not address:
+                    matching_addresses.add(str(parsed))
+            if not matching_addresses:
                 continue
             previous = endpoints.get(owner_id)
             if previous and previous.get("conflict"):
                 continue
-            if previous and previous.get("address") != address:
+            if len(matching_addresses) != 1 or (
+                previous and (
+                    previous["address"] not in matching_addresses
+                    or previous["interface_id"] != interface["id"]
+                )
+            ):
                 warnings.append(
-                    f"Point-to-point segment {network} has conflicting interface addresses "
+                    f"Point-to-point segment {network} has conflicting interfaces "
                     f"for {owner.get('label') or owner_id}; no direct link was inferred."
                 )
                 endpoints[owner_id] = {"conflict": True}
@@ -2023,7 +2193,7 @@ def add_point_to_point_edges(
             if not previous:
                 endpoints[owner_id] = {
                     "owner_id": owner_id,
-                    "address": address,
+                    "address": next(iter(matching_addresses)),
                     "interface_id": interface["id"],
                     "interface_name": interface.get("interface") or interface.get("label") or "interface",
                 }
@@ -2040,6 +2210,13 @@ def add_point_to_point_edges(
             key=lambda item: (int(ipaddress.ip_address(item["address"])), item["owner_id"])
         )
         first, second = valid_endpoints
+        scopes = [nodes[item["interface_id"]].get("collection_scope_id") for item in (first, second)]
+        if first["address"] == second["address"] or not all(scopes) or scopes[0] != scopes[1]:
+            warnings.append(
+                f"Point-to-point segment {network} has overlapping addresses or lacks a "
+                "matching recorded collection scope; no direct link was inferred."
+            )
+            continue
         transit_key = (
             first["owner_id"], second["owner_id"], f"transit_segment:{network}"
         )
@@ -2049,8 +2226,8 @@ def add_point_to_point_edges(
             "target": second["owner_id"],
             "relation": "transit_segment",
             "label": str(network),
-            "confidence": "confirmed",
-            "evidence": f"Confirmed by both device interfaces on {network}",
+            "confidence": "inferred",
+            "evidence": f"Two configured interfaces share {network} within the recorded collection scope",
             "interface_label": True,
         })
         transit.update({
@@ -2210,6 +2387,19 @@ def annotate_os_inferences(nodes: dict[str, dict]) -> None:
         node["os_display"] = os_display(node)
 
 
+def map_edges_for_display(edges: dict[tuple[str, str, str], dict]) -> list[dict]:
+    """Keep existing layout IDs and disambiguate any reused after alias merges."""
+    seen_ids = set()
+    result = []
+    for index, edge in enumerate(edges.values(), start=1):
+        edge_id = edge["id"]
+        if edge_id in seen_ids:
+            edge = {**edge, "id": f"{edge_id}:merged:{index}"}
+        seen_ids.add(edge["id"])
+        result.append(edge)
+    return result
+
+
 def _build_topology_uncached() -> dict:
     nodes: dict[str, dict] = {}
     edges: dict[tuple[str, str, str], dict] = {}
@@ -2289,7 +2479,7 @@ def _build_topology_uncached() -> dict:
         "summary": summary,
         "oui_database": oui_database_info(),
         "nodes": node_list,
-        "edges": list(edges.values()),
+        "edges": map_edges_for_display(edges),
         "warnings": warnings,
     }
 

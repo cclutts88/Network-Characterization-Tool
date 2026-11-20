@@ -216,6 +216,16 @@ def parse_switch_evidence(text: str, commands: list[str] | None = None) -> dict:
             item = port(interface)
             item["status"] = "up" if swctrl_port.group("link").upper().endswith("/U") else "down"
             item["description"] = f"Link rate {swctrl_port.group('rate')}"
+            row_evidence = item.setdefault("link_details", {})
+            states = row_evidence.setdefault("state", [])
+            if item["status"] not in states:
+                states.append(item["status"])
+            rate = re.fullmatch(r"([1-9]\d*)[FH]", swctrl_port.group("rate"), re.I)
+            if rate and item["status"] == "up":
+                speeds = row_evidence.setdefault("speed", [])
+                speed = f"{rate[1]} Mb/s"
+                if speed not in speeds:
+                    speeds.append(speed)
             item["uplink"] = "@U" in re.sub(r"\s+", "", swctrl_port.group("prefix")).upper()
             add_port_evidence(item, line)
             if re.search(r"\bforwarding\b", line, re.I):

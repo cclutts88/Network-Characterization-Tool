@@ -22,8 +22,11 @@ from app.network_map import (
     ensure_interface_node,
     ensure_subnet_node,
     ensure_topology_neighbor_node,
+    map_configuration_details,
+    map_edges_for_display,
     merge_device_alias,
     parse_config_text,
+    replace_edge_node,
 )
 from app.saved_networks import SavedNetworkCreate, create_saved_network
 from app.poc import init_poc_storage
@@ -208,6 +211,37 @@ def test_traceroute_hops_become_observed_map_relationships():
     assert nodes["ip:10.20.30.1"]["kind"] == "gateway"
     assert nodes["ip:10.20.30.15"]["paths"][0]["hops"][0]["ttl"] == 1
     assert any(edge["relation"] == "trace_hop" for edge in edges.values())
+
+
+def test_map_keeps_separate_saved_traces_and_resolves_destination_aliases():
+    nodes, edges = {}, {}
+    analysis = parse_xml(SAMPLE_XML)
+    for digest in ("a" * 64, "b" * 64):
+        add_analysis_hosts(nodes, analysis, {
+            "kind": "nmap_import", "label": digest[0], "timestamp": None,
+            "url": f"/api/imports/{digest}",
+        }, edges)
+    device = ensure_ip_node(nodes, "192.0.2.11", role="router")
+    merge_device_alias(nodes, edges, device, "10.20.30.15", {})
+    paths = device["paths"]
+    assert len(paths) == 2
+    assert all(path["source"]["url"].endswith("/raw") for path in paths)
+    link = next(edge for edge in edges.values() if edge["relation"] == "trace_hop")
+    assert {item["trace_id"] for item in link["connection_observations"]} == {path["id"] for path in paths}
+
+
+def test_map_alias_merge_does_not_reuse_a_visible_connections_identity():
+    edges = {}
+    add_edge(edges, "alias", "router", "trace_hop", "first", "observed")
+    add_edge(edges, "router", "peer", "trace_hop", "second", "observed")
+    replace_edge_node(edges, "alias", "router")
+    add_edge(edges, "router", "different", "next_hop", "third", "confirmed")
+
+    display_edges = map_edges_for_display(edges)
+
+    assert [(item["id"], item["target"]) for item in display_edges] == [
+        ("edge:2", "peer"), ("edge:2:merged:2", "different"),
+    ]
 
 
 def test_map_services_preserve_observed_address_and_source_when_aliases_merge():
@@ -584,6 +618,7 @@ def test_two_confirmed_device_interfaces_create_one_point_to_point_link():
     subnet = ensure_subnet_node(nodes, "10.0.0.0/31", source)
     left_interface = ensure_interface_node(nodes, left, "eth0", "10.0.0.0/31", source)
     right_interface = ensure_interface_node(nodes, right, "eth0", "10.0.0.1/31", source)
+    left_interface["collection_scope_id"] = right_interface["collection_scope_id"] = "one-scope"
     add_edge(edges, left_interface["id"], subnet["id"], "directly_connected", "eth0", "confirmed")
     add_edge(edges, right_interface["id"], subnet["id"], "directly_connected", "eth0", "confirmed")
 
@@ -594,9 +629,86 @@ def test_two_confirmed_device_interfaces_create_one_point_to_point_link():
     assert transit[0]["source"] == left["id"]
     assert transit[0]["target"] == right["id"]
     assert transit[0]["network"] == "10.0.0.0/31"
+    assert transit[0]["confidence"] == "inferred"
     assert transit[0]["source_interface_address"] == "10.0.0.0"
     assert transit[0]["target_interface_address"] == "10.0.0.1"
     assert warnings == []
+
+
+@pytest.mark.parametrize(("left_addresses", "right_ip", "scopes"), [
+    (["198.51.100.1/30", "198.51.100.2/30"], "198.51.100.2/30", ("a", "a")),
+    (["198.51.100.2/30", "198.51.100.1/30"], "198.51.100.2/30", ("a", "a")),
+    (["198.51.100.2/30"], "198.51.100.2/30", ("a", "a")),
+    (["198.51.100.1/30"], "198.51.100.2/30", ("a", "b")),
+    (["198.51.100.1/30"], "198.51.100.2/30", ("a", None)),
+    (["198.51.100.1/30"], "198.51.100.2/30", (None, None)),
+])
+def test_map_leaves_ambiguous_point_to_point_segments_uncollapsed(left_addresses, right_ip, scopes):
+    nodes, edges, warnings = {}, {}, []
+    subnet = ensure_subnet_node(nodes, "198.51.100.0/30")
+    for address, addresses, scope in (
+        ("192.0.2.11", left_addresses, scopes[0]),
+        ("192.0.2.12", [right_ip], scopes[1]),
+    ):
+        device = ensure_ip_node(nodes, address, role="router")
+        for interface_address in addresses:
+            interface = ensure_interface_node(nodes, device, "eth1", interface_address)
+        interface["collection_scope_id"] = scope
+        add_edge(edges, interface["id"], subnet["id"], "directly_connected", "eth1", "confirmed")
+    add_point_to_point_edges(nodes, edges, warnings)
+    assert {edge["relation"] for edge in edges.values()} == {"directly_connected"}
+    assert len(warnings) == 1
+
+
+def test_map_port_speed_requires_matching_operational_interface_output():
+    config = """===== show running-config =====
+interface GigabitEthernet0/1
+ description Office
+ ip address 192.0.2.1 255.255.255.0
+ speed 100
+interface GigabitEthernet0/2
+ speed 10000
+===== show interfaces =====
+GigabitEthernet0/1 is up, line protocol is up
+  MTU 1500 bytes, BW 10000000 Kbit/sec
+  Full-duplex, 1000Mb/s, media type is RJ45
+GigabitEthernet0/2 is down, line protocol is down
+  Full-duplex, 10000Mb/s, media type is RJ45
+===== show interfaces status =====
+Port Name Status Vlan Duplex Speed Type
+Gi0/1 Office connected 42 a-full a-1000 10/100/1000BaseTX
+Gi0/3 Office connected 60 a-full a-100 10/100/1000BaseTX
+"""
+    interfaces, _, _ = map_configuration_details(config, None)
+    by_name = {item["name"]: item for item in interfaces}
+    assert by_name["GigabitEthernet0/1"]["link_details"] == {
+        "description": ["Office"], "speed": ["1 Gb/s"], "state": ["up"], "vlan": ["Access 42"],
+    }
+    assert by_name["GigabitEthernet0/2"]["link_details"] == {"state": ["down"]}
+    assert by_name["Gi0/3"]["link_details"]["speed"] == ["100 Mb/s"]
+    assert "Gi0/1" not in by_name
+
+
+def test_map_ethtool_report_does_not_borrow_the_previous_interface_state():
+    config = """2: eth0: <UP> mtu 1500 state UP
+Settings for eth1:
+ Speed: 1000Mb/s
+ Link detected: no
+Settings for eth2:
+ Speed: 100Mb/s
+ Link detected: yes
+em0: flags=8843<UP,BROADCAST,RUNNING,SIMPLEX> mtu 1500
+ media: Ethernet autoselect (1000baseT <full-duplex>)
+ status: active
+"""
+    interfaces, _, _ = map_configuration_details(config, None)
+    reports = {item["name"]: item["link_details"] for item in interfaces}
+    assert reports == {
+        "eth0": {"state": ["up"]},
+        "eth1": {"state": ["down"]},
+        "eth2": {"state": ["up"], "speed": ["100 Mb/s"]},
+        "em0": {"state": ["up"], "speed": ["1 Gb/s"]},
+    }
 
 
 def test_static_route_next_hop_does_not_create_a_point_to_point_link():

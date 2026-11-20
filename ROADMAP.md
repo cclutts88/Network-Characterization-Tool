@@ -847,15 +847,19 @@ runs to Scan History. Active-scan provisional and finalized states remain unchan
 This is a presentation correction only; it does not erase, cancel or rewrite scan
 records.
 
-Future Map selected-connection interface detail requested (2026-11-06): when an
-operator selects a connection, provide an end-to-end path view that identifies each
-device and its ingress and egress interface, interface IP/CIDR, VLAN, configured
-description, link state and speed when known, and the exact supporting configuration,
-Nmap or passive evidence. Add Arkime traffic volume and observation-window summaries
-when available. Keep configured, observed and inferred values visibly distinct, and
-label missing path segments as unknown rather than presenting an assumed connection.
-This is recorded for later design and is not part of the emergency queue-recovery
-change.
+Map selected-connection details (completed 2026-11-19, Chicago time): open an
+existing Map connection in Details, show each evidenced interface and its saved
+configuration or neighbor report, and expand the ordered path when a retained
+traceroute supports it. Device interface rows highlight their connections on
+hover or keyboard focus and open their saved details when selected. A Port
+speeds overlay shows the rates reported at each end. The path stops where the
+evidence stops. Arkime traffic volume and observation windows remain future
+work until saved sessions can be tied to a specific link. Unscoped or conflicting
+reports retain their separate subnet relationships. The novice, backend, stability
+and independent review gates cleared. Local Proxmox validation used a separate
+copy on VM 301 and the Kali Blue browser, with saved configuration and Nmap
+fixtures. The final Linux suite passed 2,912 tests with 25 skips, and all 25
+browser runtime checks passed.
 
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
