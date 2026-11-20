@@ -868,9 +868,40 @@ read the limits of a saved Nmap path. The novice and primary browser checks
 passed at 1440 px in Graphite and 1024 px in Sage. The backend observer saw
 read-only requests. The full Linux suite passed 2,913 tests with 25 skips,
 and all 25 browser runtime checks passed. Independent review cleared local
-development with the Range limitation documented. The exact guide check in
-local Proxmox remains open because SSH access was denied and browser control
-could not verify the Proxmox address.
+development with the Range limitation documented. On November 20, the exact
+487aea4 package passed isolated walkthroughs and updated local Proxmox VM 301
+from 0bed981 through the Chrome recovery workspace. Recovery verified the cold
+backup, retained evidence, and the existing account. The final restart cleared
+the collection pause. The live browser followed the guide into Map, expanded
+a retained connection path, and selected the Port speeds overlay. The original
+Blue Net XML matched the pre-update bytes and SearchSploit reported both indexes
+available. No scans were started during validation. The operator reported a
+brief inactive status between backup and installation. Recovery advanced on its
+own. This check covers local Proxmox Range acceptance.
+
+Local Arkime acceptance and operator corrections started (2026-11-20): verify
+one bounded read-only pull and its retained receipt on local Proxmox VM 301
+through the existing Sessions connector. Keep schedules disabled for the trial.
+Remove the Map connection focus box while keeping the line highlight for mouse
+and keyboard use. Clarify the recovery transition after backup verification
+when the helper has not published measurements for the next step.
+The isolated fixture passed one verified HTTPS/Digest pull and reopened its
+exact retained response from a fresh process. Browser checks showed a visible
+line highlight without the rectangle in Graphite and Sage. Recovery tests
+covered the verified transition, an active step, and interruption. No live
+Arkime pull has been confirmed on the current VM 301 build. Its pinned recovery
+console needs a verified host upgrade baseline before the progress change can
+be installed. That deployment path remains open.
+
+Proposed Arkime hostname evidence (2026-11-20): inspect a retained export for
+DNS answers that preserve the association between a record name and its
+A/AAAA address. Reuse Hostname Evidence for scoped, source-linked candidates
+with observation time and sensor. DNS queries, HTTP Host values and TLS server
+names may describe requests or services. Keep those observations distinct from
+host identity. Existing bounded pulls request traffic metadata without these
+fields. Verify the Viewer version and exported shape before changing the pull
+contract. Keep existing receipts readable and follow the source's retirement
+state. Design and local Range verification remain open.
 
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the

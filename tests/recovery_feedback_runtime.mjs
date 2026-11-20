@@ -206,7 +206,16 @@ for(const [activity,expected] of [[{active:true,label:'Saving backup',completed:
   assert.match(element('activityMeasurement').textContent,expected);
   assert.match(element('nctObservation').textContent,/unavailable/);
 }
-state.operation={phase:'interrupted'};await vm.runInContext('refresh()',context);assert.match(element('nextAction').textContent,/administrator/);
+for(const phase of ['backup_verified','replace_intent']){
+  state.operation={phase,backup_verified:true,activity:{active:false,completed:10,total:10,unit:'bytes'}};
+  await vm.runInContext('refresh()',context);
+  assert.match(element('activityMeasurement').textContent,/Backup verified\. Waiting for the next installation update\./);
+  assert.equal(element('activityProgress').hidden,true,'a saved transition has no measured active step');
+  assert.match(element('nextAction').textContent,/Keep this workspace open/);
+  assert.equal(element('apply').disabled,true,'the next update step must not start a second Apply');
+}
+state.operation={phase:'interrupted',backup_verified:true};await vm.runInContext('refresh()',context);assert.match(element('nextAction').textContent,/administrator/);
+assert.doesNotMatch(element('activityMeasurement').textContent,/Waiting for the next installation update/);
 state.operation.recovery_guidance='original_reconciliation';await vm.runInContext('refresh()',context);assert.equal(element('rollback').textContent,'Resume original NCT');
 state.runtime={available:true,running:false};await vm.runInContext('refresh()',context);assert.match(element('nctObservation').textContent,/stopped/);
 

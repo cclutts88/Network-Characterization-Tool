@@ -2489,6 +2489,14 @@ def test_large_route_tables_are_filtered_and_map_details_stay_compact():
     assert "heading.textContent!=='Parsed routes'" in map_html
 
 
+def test_map_connection_focus_uses_the_stroke_instead_of_a_box():
+    html = network_map_page().body.decode()
+
+    assert ".edge-hit:focus { outline:none; }" in html
+    assert ".edge.inspected,.edge-hit:focus-visible { stroke:var(--accent);" in html
+    assert ".edge.selected { stroke:var(--accent);" in html
+
+
 def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_fill():
     html = network_map_page().body.decode()
 
