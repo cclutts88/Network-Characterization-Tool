@@ -386,8 +386,24 @@ The gate requires, as applicable:
 
 A failure in an existing supported workflow is a release blocker even when the newly
 added capability itself works. Correct the regression and repeat the affected gate; do
-not defer it merely to keep feature momentum. Packaging, Range acceptance, promotion
-to `main` and mission-readiness claims remain separate later gates.
+not defer it merely to keep feature momentum. Range validation is part of the
+completion gate. Packaging, promotion to `main` and mission-readiness claims have
+their own gates.
+
+## Range validation before completion
+
+Use the local Proxmox Range as the standard Range validation environment. Before
+marking an NCT feature or fix complete, exercise the changed behavior on the
+exact build under test in a representative local Range workflow. Check the
+operator outcome and the affected failure, restart or evidence-preservation
+paths as applicable. Record the build, environment, checks and result alongside
+the existing functional and independent review evidence. Match the scope of the
+Range check to the change. For an install or update pass, verify the relevant
+fresh or retained-data path and recovery behavior on that candidate.
+
+A passing local Proxmox check satisfies the Range validation requirement for
+current and future passes. Track any separately requested work Range deployment
+and its controller-specific verification under the exercise change-control rules.
 
 ## Architecture reuse and integration gate
 
@@ -441,9 +457,9 @@ the accepted build was already expected to provide. An exercise repair must:
   what remains deferred.
 
 Continue new feature development and qualification only in isolated development or test
-environments while the exercise is active. Hold completed feature packages for a
-separate post-exercise acceptance window. Do not infer that an exercise has ended; wait
-for the user to state that it has ended or explicitly authorize a named exception.
+environments while the exercise is active. Hold feature deployments to any
+participating exercise Range for a separate post-exercise window. Do not infer that an exercise has ended.
+Wait for the user to state that it has ended or explicitly authorize a named exception.
 
 # Completion Language
 

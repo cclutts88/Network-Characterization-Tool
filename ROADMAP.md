@@ -20,6 +20,14 @@ paths, novice browser review, backend observation and independent quality cleara
 An addition is not complete if any previously supported workflow becomes unreliable,
 confusing or unusable.
 
+Range validation policy updated (2026-11-19): the local Proxmox Range is the
+standard environment for current and future acceptance passes. Every feature or
+fix needs a representative check of the changed workflow on the exact build
+before completion, with relevant failure and evidence-preservation checks.
+VM 301's verified R9 Bash build `0bed981` satisfies the current Range acceptance
+gate. Record separately requested work Range deployments under their existing
+change-control rules. See the project operating rules for the completion gate.
+
 Architecture reuse and exercise Range change-control rules adopted (2026-11-08): every
 new capability must first trace the existing NCT path from source evidence through
 identity, scope, retained storage, processing, derived results, lifecycle controls and
@@ -36,10 +44,11 @@ an exercise. No new feature package, schema expansion, migration, redesign or bu
 refactor is deployed during an exercise. Range interaction is limited to the smallest
 evidence-preserving repair or recovery needed to restore behavior that the accepted
 build already promised, with a tested recovery path, focused failure regression and a
-short affected-workflow check. New development continues only in isolated environments
-and waits for a separate post-exercise acceptance window. The project must not infer an
-exercise has ended; feature deployment resumes only after the user states that it has
-ended or explicitly authorizes a named exception. The durable operating contract is in
+short affected-workflow check. Development and local qualification continue in
+isolated environments. Deployment to any participating exercise Range waits for a separate
+post-exercise window. The project must not infer an exercise has ended. Feature
+deployment resumes after the user states that it has ended or explicitly authorizes a
+named exception. The durable operating contract is in
 `docs/NCT_PROJECT_OPERATING_RULES.md`.
 
 Hermes orchestration continuity hardening completed (2026-11-13): the durable NCT board
@@ -13087,6 +13096,780 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   novice/backend/Independent Reviewer gates. No Range change, transfer, sealing or
   main promotion is authorized by this development closeout.
 
+### 2026-11-18 — R9 qualification-guide evidence preparation (no gate clearance)
+
+- Started a bounded, read-only source/test inventory under durable NCT card
+  `t_0cfb66c9`; build plan and five-case leaf packet are attached to that card.
+  Baseline is `ef252e984cd336bb90cb263574c09e1947f440a4` on
+  `foundation/evidence-engine-v2`. No source repair or package change is started.
+- Priority: resolve the evidence needed for the existing R9 guide contradiction
+  before new capability. `RANGE_FRESH_INSTALL.md` states that every kit is
+  fresh-only, while `build_nct_range_package.py` can advertise retained-source
+  upgrade routes and copy the same guide to `START-HERE.md`. The current
+  fresh-install guide test enforces the unconditional wording. Local Qwen maps
+  existing assertions to the lead-defined package-mode cases; the GPT lead must
+  independently verify every returned claim. Static inspection is not test proof.
+- The historical R9 local clearance does not clear the later live-board finding.
+  Reviewer `t_36ed892b` remains blocked with its operator-disposition hold; release
+  `t_2e714db4` remains blocked behind it. Correcting advertised upgrade guidance
+  versus re-scoping a candidate fresh-only is not silently decided by this work.
+- Environment holds remain: Docker's Linux engine API is unavailable, and host
+  Python has no `pytest`; Windows/Python 3.14/Node 24 cannot substitute for the
+  qualified Debian Bookworm/Python 3.12/Node 22 gates. Real target-host systemd
+  boot, exact-candidate rehearsals, novice/backend/final Independent Reviewer
+  acceptance, and separate release/Range acceptance remain required. Hunt's
+  visible multi-page browser check is still an independent validation gap.
+- Next: verify the leaf receipt, then route any authorized repair to the existing
+  GPT implementer and subsequent independent gates. No existing blocker is
+  cleared; no package staging/sealing/transfer, Range change or main promotion
+  is authorized by this planning checkpoint.
+
+### 2026-11-18 — R9 guide repair and new local candidate authorized (not cleared)
+
+- The user explicitly approved correcting the guide while preserving fresh installation
+  and the exact supported upgrade routes, creating a new local candidate, and repeating
+  qualification. Starting Docker Desktop is authorized. No Range deployment or transfer
+  is authorized; no sealing, main promotion or acceptance waiver is implied.
+- Docker Desktop has been started and its Linux API reports 29.9.3. The retained
+  previews were found stopped and have not been restarted. The existing isolated test
+  image directly reports Python 3.12.16 and pytest 8.4.2; Node 22 Bookworm and package
+  acceptance-runner images are present. Those are environment checks, not gate passes.
+- Preserve the earlier release scope: the corrected candidate will contain c899b15
+  plus the minimal guide/test correction, not the later deccef6 Hunt feature. A dedicated
+  worktree `nct-r9-guide-repair` / `fix/r9-guide-qualification` starts at c899b15.
+  The repair paths are unchanged between c899b15 and current foundation ef252e9.
+  The lead owns this primary-roadmap checkpoint; the existing GPT implementer alone
+  will own the repair checkout after the static inventory is independently verified.
+- Dependency order: verified inventory, focused repair and qualified regression,
+  independent source review, exact committed new images/package, fresh and every
+  advertised retained-source/helper rehearsal, novice, backend observer, final
+  Independent Reviewer, then the separately held release gate. Preserve all old
+  package bytes and candidate-bound receipts; never patch a staged package in place.
+- The scope-choice hold is resolved. The technical HALTED finding on `t_36ed892b`
+  and release hold on `t_2e714db4` remain blocked pending new exact evidence. Real
+  systemd, Range acceptance, Hunt multipage validation and mission/main readiness
+  remain unverified. Approval and restored Docker do not clear those gates.
+
+### 2026-11-18 — R9 minimal source repair GREEN; independent source gate pending
+
+- The original local inventory run 86 timed out without a receipt (736s against
+  720s); it has no acceptance credit. GPT lead direct inspection supplied the
+  corrected five-mode matrix, including retained-only updater START-HERE, and
+  removed only that preparatory leaf dependency. Product gates were not waived.
+- Sole writer `nctimplementer` finished `t_731357ce` at unchanged c899b15 in
+  `nct-r9-guide-repair`: only fresh-guide prose, real-stage regression tests and
+  its own roadmap changed. Builder/source-admission/sealing semantics and later
+  Hunt functionality are unchanged. The frozen three-path binary diff SHA256 is
+  `b61b49f8244fd258e3365611751adbeebd0456b68b96b0fe41819d7145f5b7eb`.
+- Real qualified new RED was 4 failed / 78 passed against the old guide; repaired
+  package GREEN is 82 passed. Full post-repair suite completed in Docker with
+  exit 0: 2858 passed, 25 skipped, 1 warning in 469.81s. Node 22 completed all
+  26 runtime files; compileall (container-only cache) and diff-check passed.
+  Pre-repair 2849/25 and package73 remain baseline controls, not new acceptance.
+- Independent read-only source gate `t_6750f213` is run88 on Sol/high against that
+  exact frozen diff. The source is not committed or approved until the lead
+  independently verifies its real receipt; a source CLEAR cannot clear candidate
+  or release gates. Candidate card `t_d34b9ad4` remains explicitly blocked until
+  that verification and an exact immutable minimal-repair commit are supplied.
+- New candidate scope remains combined fresh + every exact registered retained
+  source + helper delivery. It requires new images, real fresh/all-source/helper
+  receipts, novice, backend observer and final independent review. All previous
+  c899b15 package bytes/receipts remain immutable; old manifest SHA256 is
+  `d375fdd9b7b7fd32d36f2ea507473d401b638be5fc6c43297babdff7f9cf6b88`.
+  No Range deployment/transfer, sealing, main promotion or mission claim is made.
+
+### 2026-11-18 — R9 source gate E1 HALTED; replacement runtime-bound evidence
+
+- Independent source run88 found no implementation defect, but returned HALTED
+  FOR REVIEW for E1: the actual Python Docker requested/realized mount metadata
+  names primary `nct-foundation`, while reported commands name the repair. All
+  653 retained app/tests/scripts/docs files match the repair; that corroboration
+  does not timestamp execution bytes or reconcile metadata. Lead verified the
+  contradiction and distinct non-junction host directories. Old regression
+  results remain real but cannot clear exact-source qualification on their own.
+- No source edits/commit or candidate build followed this finding. All old
+  containers, original HALTED receipt and evidence remain preserved. The frozen
+  source diff is unchanged. New lead fixtures `nct-r9-guide-e1-*` use no host
+  binds: every one of 672 tracked repair files is copied to an isolated container
+  layer and checked against its SHA256 manifest INSIDE the runtime before and
+  after the actual test command. RED substitutes only the base guide over the
+  repaired tests; new RED is4failed/78passed, focused GREEN82passed, compile0,
+  with zero before/after mismatches. New full qualification is RUNNING, not yet
+  credited. Correctly repair-bound prior Node evidence remains separate.
+- New source evidence/commands/manifests are under nctlead scratch
+  `nct-r9-e1-execution-registry.json` and `nct-r9-guide-e1-rereview-packet-20261118.md`.
+  Independent source re-review run89 on existing Sol/high is activated on
+  `t_6750f213`; it must verify full completion and execution-time hashes before a
+  new verdict. Candidate `t_d34b9ad4` and original technical/release holds stay
+  blocked. No favorable-evidence assumption, scope expansion or waiver is made.
+
+### 2026-11-18 — R9 source CLEAR; minimal commit and local candidate activated
+
+- New no-bind full regression actually completed exit0:2858passed/25skipped/
+  1warning in478.02s. All672 tracked SHA256s matched before/after inside runtime.
+  New RED4failed/78passed, focus82passed and compile0 also retained zero mismatches.
+  Lead separately copied back actual runtime/verifier/manifests and inspected
+  completed empty-mount containers; no historical contradiction was rewritten.
+- Independent source run89 returned CLEAR for exact frozen diff b61b49f... only.
+  Lead read and independently verified its actual receipt, SHA256
+  `78ea1a52049de6b0b79850c775013f8aa22ad70a89d35e1badd3bb22cff59314`.
+  Reviewer confirmed E1 replacement provenance and preserved the old HALTED receipt.
+- Sole-writer ownership returned to lead after reviewer exit. Exact source snapshot
+  committed as `f5a084c49818cdc5494522b5adb6fc131d1405a1`, single parent c899b15,
+  only ROADMAP/fresh-guide/package-tests. Clean checkout and committed binary diff
+  SHA256 still b61b49f8244fd258e3365611751adbeebd0456b68b96b0fe41819d7145f5b7eb.
+  No builder/runtime/Hunt changes or main promotion occurred.
+- Existing nctimplementer Sol/medium owns candidate `t_d34b9ad4` run90, verified
+  owner admission/worker binding/heartbeat. It is activated to build NEW exact
+  local images/package and run fresh, all3exact retained sources and helper
+  rehearsals. No candidate image/hash/outcome is claimed before real completion.
+  Staged downstream fixture `t_b1caff58` stays blocked pending lead verification
+  of that candidate; novice/backend observer/final independent review remain ahead.
+  Original t_36ed892b and t_2e714db4 hold. No sealing, transfer or Range operation.
+
+### 2026-11-18 — candidate host-platform gap; Linux staging continuation
+
+- Run90 built exact f5a084c app0adbfd932afa.../console605a62f2849f... images;
+  lead independently re-inspected their full IDs and exact build/commit ENV.
+  Windows stage failed `ModuleNotFoundError: fcntl` in updater import after making
+  partial package-r1. That original blocked receipt/partial output is preserved;
+  all5rehearsals were NOT RUN. No package success or product clearance inferred.
+- Existing candidate card run91 now owns authorized platform remediation only:
+  isolated Linux real clean Git bundle/clone at f5a084c, all672 frozen source hashes
+  before/after actual unchanged stage, new nonexistent package-r2, then all5real
+  rehearsals. No product-source edits/admission bypass or host source mounts.
+  New separate Linux receipt required; existing app/console immutable IDs reused.
+- Retained Linux probe actually confirmed Python3.12.16/Git2.39.5/Docker20.10.24/
+  fcntl; daemon API compatibility remains to verify. Lead verified run91 owner
+  admission/worker binding/heartbeat. Fixture t_b1caff58 stays blocked and now
+  targets r2 only; novice/backend/final and original technical/release holds remain.
+
+### 2026-11-18 — Linux raw-byte identity preserved; independent provenance gate pending
+
+- Run91 stopped honestly before stage: its real exact-commit Linux clone matched
+  all672 committed blobs, but557 raw files differed from reviewed Windows bytes
+  solely by CRLF/LF. No stage or five rehearsals ran and package-r2 is absent.
+  Original Linux blocked receipt, clone and raw mismatch evidence remain intact.
+- Lead prepared a NEW real bundle clone in retained socket-only/no-network
+  `nct-r9-guide-linux-reviewedbytes-stage-r2`, with no host source/output binds.
+  Exact unmodified reviewed raw files were copied, preserving Git modes. Clone-local
+  core.autocrlf=true mirrors original host policy; core.filemode=true remains.
+  Normal git add --renormalize refreshed index stat/conversion metadata only:
+  all672 index and clean-filter blob IDs still exactly match the committed tree,
+  and working/staged diffs and full porcelain status are empty. No source/object
+  changes, status mocks, admission weakening or silent byte normalization occurred.
+  Initial pre-refresh status failure was retained, not erased or called successful.
+- Actual runtime all672 raw hashes match the qualified E1 source manifest and
+  current clean repair; zero raw/canonical/index-mode mismatches. Full proof SHA256
+  f01ef63b9d53ead6bd3a812bbfc4528e2c0cb0e70cf8d7c5b6d4ba6d8d457314.
+  Actual Docker client API1.41 negotiated local daemon API1.56/minimum1.40
+  without override. Independent read-only provenance gate `t_325e8dac` must verify
+  this source/checkout representation before any unchanged stage/rehearsals.
+- Background auto-decomposition generated stale guide-only/new-commit and three-
+  receipt instructions. Lead preserved their complete snapshot and corrected
+  routing/specs, not release scope: existing independently cleared three-path SHA
+  f5a084c is retained, no duplicate commit or regression-test removal. Handoff
+  `t_d8fa6089` stays blocked on provenance review/lead acceptance; sole implementer
+  `t_cee569c2` then performs unchanged R2 stage and ALL FIVE original rehearsals.
+  Root `t_d34b9ad4` is lead-only aggregation/acceptance, not another build writer.
+- No source or candidate gate is newly cleared by this checkpoint. Fixture
+  `t_b1caff58`, novice/backend/final review, original technical/release holds and
+  real-systemd/Range/main readiness remain held. No sealing, transfer, Range
+  operation or old-resource cleanup. Existing original source CLEAR is preserved.
+
+### 2026-11-18 — independent Linux provenance CLEAR; unchanged R2 continuation active
+
+- Independent read-only provenance run94 (`t_325e8dac`) returned CLEAR solely for
+  unchanged local stage and ALL FIVE original rehearsals. Actual receipt SHA256
+  `fbaa74892aa707a08289a08135e9ef6a47a8dcaec876638cabdac7ef790c5cd9`;
+  no source reapproval, package acceptance or release/mission waiver is implied.
+- Lead read and hashed that receipt and reran the actual no-write runtime verifier:
+  all672 reviewed raw contents AND original committed tree/index/clean-filter blobs
+  and filesystem modes match; zero mismatches, clean status. Exact f5a084c HEAD,
+  c899b15 parent, tree feb95be... and unchanged immutable app/console IDs verified.
+  Actual retained runner ID7d13ae59.../image3a4e205... is running, network none,
+  sole socket bind, no host source/output binds; host/runtime package-r2 absent.
+  Actual checks and acceptance are retained in candidate-root
+  `reviewedbytes-lead-acceptance.json` and `reviewedbytes-lead-acceptance-runtime.json`.
+- Reviewer distinguished E1 raw CONTENT equality from E1 tar metadata: some shell
+  entries in that historical archive are0755, but this checkout correctly uses
+  committed100644 modes. This is not a claim of archive-permission equality.
+  Original prepare failed honestly; the retained, independently proved index
+  refresh is not rewritten as an end-to-end successful original preparation.
+- Lead completed HANDOFF ONLY `t_d8fa6089` (run95), adopting the existing cleared
+  three-path commit without a duplicate/guide-only commit. Sole writer existing
+  nctimplementer Sol/openai-codex now owns `t_cee569c2` run96. Only unchanged R2
+  staging, phase-bound all672 before/after proofs and original five real routes
+  (fresh, all3exact retained sources, helper delivery) are active. Existing images
+  reused; frozen source/config/index untouched. Root `t_d34b9ad4` stays lead-only.
+- No stage/rehearsal success is credited yet. All prior failure evidence and
+  resources remain preserved. Fixture `t_b1caff58`, novice, backend observer,
+  final independent exact-candidate review, original technical `t_36ed892b` and
+  release `t_2e714db4` holds remain. No sealing, cleanup, transfer, main promotion,
+  real-systemd claim or Range operation is authorized.
+
+### 2026-11-18 — LOCAL R2 execution checkpoint verified; documented image deviation
+
+- Sole implementer `t_cee569c2` completed unchanged new `package-r2` and FIVE
+  separate real rehearsals: fresh, recovery-r1, fresh-r2, stability-r26 and helper
+  delivery including crash-after-create recovery. Each retained runner exit0/pass
+  binds exact source `f5a084c49818cdc5494522b5adb6fc131d1405a1` and package-manifest
+  SHA256 `2789fce47238044d5e92cbbdd6ba6a904268272a420c6bd7dd368b760a7af92e`.
+  Distinct release.json file SHA256 is
+  `0b1995eed76680171941273d7fc627e29badb2070322b0ee042c040f856335f8`.
+- Lead `t_d34b9ad4` independently executed read-only source/runtime/package/receipt
+  checks: all672 reviewed raw/tree/index/filter/mode proofs before/after stage
+  and after the matrix; clean frozen source;56 package entries/52 bindings;
+  103 indexed files/ZIP member bytes;24 compressed and uncompressed archive
+  layers; distinct runner state/mounts/raw logs/original receipts and actual
+  per-fixture app/console image IDs. Prior189 files/565 container IDs/282 volume
+  names in the protected record remain present/unchanged as applicable. Lead did
+  not rerun builds, stage or rehearsals. Original failed attempts remain failures.
+- Independent hosted GPT read-only evidence review returned CLEAR — DOCUMENTED
+  DEVIATION. Its exact29-file supplied packet supported the checking logic and
+  frozen assertion semantics; reviewer did not independently rerun hashes/tests
+  or inspect live Docker. First reviewer access HALT is preserved separately.
+  Candidate-root `lead-r2-checkpoint-receipt.md` binds full evidence and scope.
+- CORRECTION to upstream receipt/tag prose: final raw inspect and lead readback
+  show app tag on original `0adbfd...`, console tag on original `605a62...`, NOT
+  normalized archive runtime IDs. Normalized app `d13efa...` exists and ran in
+  upgrade/helper cases; fresh used original app. Normalized console `ac3268...`
+  is archive-bound/recomputed but not locally inspectable or shown executed.
+  Actual candidate consoles used original `605a62...`, admitted by unchanged
+  frozen tests. Matching console config/rootfs proves content, not execution.
+  Original upstream receipt is unchanged; this addendum corrects its narrative.
+- Offline-only console installation from just the packaged archive remains an
+  explicit downstream package/release validation requirement. No load/retag,
+  rebuild, admission weakening or waiver was performed to make a claim true.
+- This is ONLY the LOCAL execution/aggregation checkpoint, not a roadmap feature
+  completion or product/release acceptance. Existing fixture `t_b1caff58` remains
+  staged/blocked, not launched by this checkpoint. Novice/backend/final independent
+  review, original technical/release holds, offline-console execution, actual
+  systemd/reboot and Range/mission acceptance remain separate and open. No seal,
+  VALIDATION synthesis, transfer/deploy, cleanup, main promotion or new commit.
+  Frozen repair source/package remain unchanged; this is an operational primary
+  ROADMAP checkpoint only, preserving all preceding entries.
+
+### 2026-11-18 — verified R2 handoff; bounded live QA resumed
+
+- Lead revalidated retained source/review/checkpoint bindings, all56 actual package
+  file hashes and exact file set, all FIVE passing original rehearsal receipts
+  and their matching exited0 runners, and current all672 raw/canonical/mode source
+  identities. Frozen f5a084c repair checkout remains clean. New evidence is
+  candidate-root `lead-resume-fixture-preactivation.json`; no rerun or rebuild.
+- Explicitly activated existing fixture `t_b1caff58`, sole existing nctimplementer
+  Sol/openai-codex run98. One new supported empty retained loopback-only app/helper
+  fixture; full socket path byte-length preflight before launch; no source/package
+  changes, archive load/retag, fake service/DB state or old-resource cleanup.
+- Staged separately, still BLOCKED pending lead verification/access: novice
+  `t_fd6474fe` -> read-only backend `t_b9879a3f` -> independent exact-candidate
+  reviewer `t_42a3e664`. Local novice/observer run sequentially with fresh bounded
+  sessions. Actual nctnovice smoke returned LOCAL MODEL OK; no QA credit implied.
+- Original technical/release holds, archive-only console delivery/execution proof,
+  actual systemd/reboot and Range/mission acceptance remain open. No sealing,
+  transfer, Range deployment, source commit, main promotion or waiver.
+
+### 2026-11-18 — retained fixture readback verified; browser authentication held
+
+- Fixture run98 finished. Lead's retained independent probe verified exact app/
+  console/helper identities, loopback bindings, actual helper process and90/92-byte
+  sockets, all672 source hashes,56 package entries and27 indexed evidence files.
+  Schema9/all9 migrations completed; all10 named evidence/job/lease counts zero;
+  readiness healthy. No authenticated runtime-health/concurrency/reboot claim.
+- Browser independently reached the actual loopback18377 sign-in page. Approved
+  vault inventory is empty; secure login prompt returned save_declined. No secrets
+  read/typed or private-file import/auth bypass attempted. Authenticated reviewer
+  access remains unestablished; do not retry the prompt in this turn.
+- Formal readback confirms novice t_fd6474fe, observer t_b9879a3f and reviewer
+  t_42a3e664 remain BLOCKED, each never started. No downstream dispatch or QA credit.
+  Evidence: candidate-root lead-live-fixture-independent-verification.json and
+  lead-live-qa-auth-checkpoint.md. Existing fixture retained, not recreated.
+- This is an access blocker, not a product failure or a new acceptance verdict.
+  Original technical/release holds, offline-only console execution, actual systemd/
+  reboot and Range/mission acceptance remain open. Frozen source/package unchanged;
+  no rebuild/load/retag, cleanup, sealing, transfer, deployment or main promotion.
+
+### Retained fixture — generated test login admitted; novice gate authorized
+
+- User authorized automation-owned passwords for temporary test instances. Reused
+  the existing generated fixture credential via encrypted origin-bound vault
+  storage and normal browser login. No reset, DB edits, fabricated session,
+  fixture recreation, credential disclosure or Hermes core/config/plugin change.
+- Actual settled browser /api/auth/me returned HTTP200, authentication enabled,
+  test Administrator role. Preserved lead-authenticated-admission.json/.png and
+  lead-live-qa-auth-resolved.md; the previous declined-login checkpoint is retained.
+  Browser reset and transient post-submit401 observations are documented, not
+  mistaken for final authentication failure.
+- Fresh read-only pre-novice probe verified all672 source and56 package hashes,
+  all27 indexed evidence files, exact retained images/ports/helper process,
+  schema9/all9 migrations and ten named zero evidence/job/lease counts. Evidence:
+  lead-before-novice-live-readback.json. Source/package remain frozen.
+- Admit only bounded novice t_fd6474fe with its own encrypted test-login handle.
+  Backend t_b9879a3f and independent reviewer t_42a3e664 remain blocked until
+  actual predecessor output is independently checked. This is admission only,
+  not novice/backend/final acceptance or source/release clearance. Original
+  technical/release, archive-only console execution, actual systemd/reboot,
+  Range/mission and transfer/deployment holds remain unchanged.
+
+### Retained novice QA — partial local runs preserved; hosted visual continuation
+
+- Novice run99 timed out at735s/720s after actual normal login and partial
+  Mission Environment inspection. Run100, a fresh smaller continuation, timed out
+  at765s/720s after real five-page navigation. Neither produced a final novice
+  receipt or earned gate acceptance. These are worker execution limits, not proof
+  of product failure. Original outputs and run dispositions remain preserved.
+- Lead recovered run99 partial checkpoint and PNG hashes, and copied actual run100
+  navigation output into novice-run100-nav-record.json. Its five screenshot
+  references point to one overwritten temporary shot.png; they do not establish
+  five distinct visual captures. Attempted Updates/guide/theme JSON outputs were
+  absent. Remaining display/layout/theme/guide/route cases are still unverified.
+- Continue the same t_fd6474fe on a temporary gpt-6.1-terra/openai-codex card pin
+  after successful hosted model smoke. Profile defaults remain unchanged; remove
+  the override after this card completes. Require early incremental novice receipt,
+  actual visual evidence with distinct retained captures and the unchanged five
+  Gate A cases. No candidate/source/package/runtime recreation or gate waiver.
+- Backend observer, final independent review and original release/Range/offline
+  console/systemd holds remain blocked until actual predecessor evidence is
+  independently verified. A successful process-wait exit never means QA passed.
+
+### Hosted novice run101 — launch-boundary stop; independent assessment required
+
+- Run101 ended BLOCKED, not accepted. It retained nine indexed files (one interim
+  novice receipt and eight PNGs); build/source display and remaining guide,
+  theme, responsive-layout, empty-state and package-route cases are not all complete.
+- The novice clicked “Open update and recovery workspace” despite the no-recovery-
+  button restriction. The browser then displayed ERR_CONNECTION_TIMED_OUT for the
+  configured host-gateway address192.168.65.254. Preserve this prohibited action and
+  failure; do not turn it into successful handoff or generic backend-failure evidence.
+- Lead verified the exact console changed from stopped to running; StartedAt
+  2026-11-19T03:04:34.599169663Z, restart count0, same container/image and loopback-only
+  mapping127.0.0.1:18378->8446. Diagnostic loopback GET returned HTTP200; that does
+  not qualify the failed advertised operator URL. No automatic stop/undo/recreation.
+- Fresh lead-after-novice101-readback.json confirms unchanged672 source/56 package
+  identities, exact retained app/helper and ten zero evidence/job/lease table counts.
+  This probe does not freshly measure recovery-operation state or prove absence of
+  all mutable effects. lead-novice101-artifact-index.json preserves actual file hashes.
+- Read-only independent Sol/high assessment t_d1cdeddf owns the launch/fixture URL
+  boundary and safe-continuation determination only; it is NOT final Gate C. Novice
+  t_fd6474fe, backend t_b9879a3f and final t_42a3e664 remain blocked. Preserve original
+  technical/release/offline-console/systemd/Range holds; no source/package/runtime
+  repair, rebuild, transfer, deployment, release approval or main promotion occurred.
+
+### 2026-11-19 — Codex development resumed; R9 local presentation checks started
+
+- GPT-6.2 Sol leads direct Codex development. The independent reviewer remains a
+  separate quality gate. Assign bounded checks to the lightest suitable agent and
+  increase reasoning effort when the decision needs it. Hermes orchestration is
+  paused. Its board and prior handoffs are retained as history. Obsidian's
+  `projects/nct/NCT Project Hub.md` links to the governing roadmap and evidence.
+- Preserved the pending R9 roadmap history on `foundation/evidence-engine-v2`
+  and the clean, separate repair at `f5a084c`. Rechecked all 56 entries of
+  `package-r2` in Ubuntu Linux against the preserved manifest SHA-256
+  `2789fce47238044d5e92cbbdd6ba6a904268272a420c6bd7dd368b760a7af92e`.
+- Independent transition review: CLEAR — DOCUMENTED DEVIATION for local
+  presentation-only continuation. Verify the displayed build, navigation, empty
+  states, and Operator Guide behavior with distinct evidence for both themes and
+  viewport sizes on the exact retained app. Prior partial runs remain partial.
+  Keep the failed advertised recovery handoff, backend review, final independent
+  review, and release and Range acceptance checks open.
+- Started Docker Desktop and verified its Linux engine and the existing app's
+  exact container/image identities and loopback binding. Its restart policy
+  brought the app back. The retained helper and console are stopped. The committed
+  repaired guide matches the staged `START-HERE.md` byte for byte. Reviewing the
+  earlier 1440 px closed and 390 px open Guide screenshots confirmed partial
+  coverage only. The narrow capture shows substantial overlap and nested scrolling
+  that require a fresh interaction check. Chrome stopped at `ERR_CERT_AUTHORITY_INVALID`
+  on the isolated app. Resume the presentation checks in a trusted, signed-in
+  test-browser session. No operator-path acceptance was earned in this pass.
+- A follow-up ran the exact `f5a084c` Git snapshot in an offline Linux test
+  container with Python 3.12.14. All 82 full-package tests and all seven selected
+  Operator Guide contract tests passed. The Guide reflow assertion covers widths
+  from 851 through 1400 px. Keep the 390 px interaction check open. The retained
+  R9 application was still running on loopback, and no signed-in R9 tab was
+  available in Chrome for the live walkthrough.
+
+- The operator signed in and Codex resumed the R9 presentation walkthrough. The
+  live Build details disclosure matched the exact R9 build and `f5a084c` commit.
+  Menu and sidebar navigation reached the requested workspaces. Evidence Library
+  showed its empty state for all six filters and zero retirement decisions.
+  The Guide opened, pinned, scrolled, resized, reset and docked. It used Graphite
+  and Sage colors, with desktop side-by-side layout verified at 1440 and 1100 px.
+  At 390 px the 347 px Guide overlaid almost the full 351 px workspace in both
+  themes. Docking moved the overlay. Closing the Guide and sidebar restored the
+  content. Keep this narrow usability finding open. Details are in
+  `nct-local-candidates/r9-guide-20261118/codex-r9-presentation-walkthrough.md`.
+  The retained recovery helper and console remained stopped. Existing recovery,
+  backend, final review and release/Range holds continue.
+- Independent review returned CLEAR — DOCUMENTED DEVIATION for this presentation
+  checkpoint. Keep the 390 px usability finding open for a separate source fix
+  and fresh candidate checks of keyboard focus, dismissal, navigation and access
+  to the underlying page controls.
+
+### 2026-11-19 — R9 workstation viewport correction
+
+- Operator clarified that 390 px is outside the R9 analyst workstation acceptance
+  cases. The phone-width observation remains historical and its proposed source
+  fix is removed from R9 qualification. Use 900 px (the prior R4 desktop baseline)
+  and 1024 px alongside normal desktop widths for this retest.
+- On exact R9, Active Scans at 900 and 1024 px kept 14 px Guide separation and
+  no horizontal page overflow in Graphite and Sage. Keyboard toggle and focus
+  worked. At 900 px the actual Active Scan card shrank to 57 px with the Guide
+  open and 113 px with it closed. At 1024 px those widths were 171 and 227 px.
+  The 900 px wrap is an open analyst usability defect in this candidate.
+- The prior R4-reviewed CSS-only container-width stacking fix `79ba54014b1e`
+  reproduced the remedy in its isolated preview. Its original diff hash matched
+  the recorded value and a dry application check passed against current foundation
+  source. Carry that fix forward as a separately reviewed source change and test
+  on a new candidate. Preserve the frozen R9 artifact and existing release holds.
+- Independent review cleared the corrected test scope and recorded the desktop
+  layout defect as open for a new candidate.
+
+### 2026-11-19 — R9 workstation stacking fix started
+
+- Apply the previously reviewed CSS-only layout rule on foundation. Build a
+  separate local R9 candidate from the frozen guide repair plus the stacking
+  change. Verify Active Scans at 900 and 1024 px, in Graphite and Sage, with
+  the Guide open and closed. Confirm wide side-by-side layout and the existing
+  idle queue behavior. Independent review and candidate verification follow.
+
+### 2026-11-19 — R9 workstation layout verified locally
+
+- Fresh application build `0.16.0-local-20261119-r9-workstation-r3` at
+  `57864bce9f154bc5182fdc59de379450acf7011e` passed all 12 live browser
+  combinations. Active Scan and Live Discoveries stacked at 900 and 1024 px,
+  and stayed side by side at 1440 px. Graphite and Sage both passed with the
+  Guide open and closed. The cards remained readable with no horizontal page
+  overflow or workspace overlap. Keyboard toggle kept focus and the full
+  idle message was visible.
+- A static 40-row sample using the same styles verified that keyboard scrolling
+  reaches the last discovery and keeps the table headings visible. All 26
+  Node checks passed in Linux. The full Linux Python suite passed 2,859 tests,
+  with 25 skipped and one dependency deprecation warning. Application compilation
+  passed. Independent review returned CLEAR — DOCUMENTED
+  DEVIATION for local layout. Primary browser results are from R3. The
+  separate novice browser was unavailable for the R3 spot check.
+- This checkpoint covers the local application layout. The existing package,
+  recovery, backend and Range release holds continue. Evidence is in
+  `nct-local-candidates/r9-guide-20261118/codex-r9-workstation-layout.md`.
+  The matching layout source change is committed on foundation as `e034d37`.
+
+### 2026-11-19 — Operator Guide docking at narrower workstation widths started
+
+- Give the Guide and workspace distinct full-width panes above and below
+  one another. Reuse Dock for placement and Pin for retaining the current
+  explanation. Keep the existing side-by-side layout when there is enough
+  width. Verify both positions, keyboard focus, themes and access to workspace
+  controls on representative pages at 900 and 1024 px.
+- Reuse the existing shared Guide, theme, topic, Pin, dock and size preferences.
+  Keep the narrow panes in the ordinary page scroll, with Guide access in the
+  sticky header. No additional workspace or evidence requests are needed.
+
+### 2026-11-19 — Separate Operator Guide pane verified in the local browser
+
+- At widths up to 1100 px, the same Guide docks before or after the workspace
+  in the page scroll. The header Guide button stays available, the sidebar
+  stays visible, and the workspace keeps the same width when Guide closes.
+  Wider windows retain the existing side Guide.
+- Active Scans passed all eight combinations at 900 and 1024 px in Graphite
+  SOC and Sage Operations, with 28 px separation and no horizontal overflow.
+  The queue disclosures responded to input. Pin held the selected topic
+  through docking, workspace interaction, closing, reopening and scrolling.
+  Unpin restored contextual updates. Keyboard docking and height resizing
+  preserved focus and reset worked.
+- Expanded Map reserves a separate area for an open Guide. All eight
+  combinations kept 8 px separation and left the Map controls and exit
+  reachable. Closing the Guide restored the Map area. A 1024 to 1440 to 1024 px
+  transition kept Dock focus. Device collection and history, Host Inventory,
+  Hunt, Reach and normal Map passed both dock positions. The Mission
+  Environment tutorial highlighted its field and restored the bottom Guide
+  on exit.
+- Independent reviewer cleared the local layout after the expanded Map issue
+  was corrected. The separate novice browser was unavailable, so the final
+  visual evidence is from the primary browser. All 26 Node checks and the
+  122 focused Linux tests passed. The full Debian run on the final application
+  source had 2,886 passing, 25 skipped and two assertions that still checked
+  the old Guide placement or code structure. Both assertions were updated
+  and passed in the focused rerun. Application compilation also passed.
+- Foundation commit `1ba0304ae3d474a85d9a516f1fb4bd62944f8be4` was built
+  from its Git archive as `0.16.0-local-20261119-r9-guide-panes-r3`. The
+  browser showed the matching build and commit. The Range package and
+  recovery qualification remain separate.
+
+### 2026-11-19 — R9 isolated recovery handoff correction started
+
+- Reuse the exact package-r2 artifacts, fresh installer and existing Linux
+  fixture service substitutions. In a new fixture, advertise and publish
+  HTTPS on the same loopback address reachable by the helper and the
+  dedicated Linux operator browser. Trust only the fixture CA in that browser.
+- Start with the independent console stopped. Verify a click from a signed-in
+  NCT page, automatic browser authentication in recovery, and stable saved
+  operation state. Keep this separate from update, restore and Range acceptance.
+
+### 2026-11-19 — R9 isolated recovery handoff passed in Linux Chromium
+
+- The exact R9 application and original pinned recovery image from
+  `package-r2` ran in a fresh fixture. The installer advertised the loopback
+  address shared by the operator browser and helper. Both validated HTTPS
+  with the fixture CA. Docker published only loopback ports 18387 and 18388.
+- A signed-in operator clicked **Open update and recovery workspace**. The
+  stopped console started, opened over TLS 1.3 and established an authenticated
+  session automatically. The launch, console navigation, exchange and
+  authenticated status each returned 200. The browser removed the handoff
+  fragment and the manual access-code form stayed hidden.
+- The baseline completed operation retained its ID, phase and timestamp.
+  Both image identities matched. The app and console lacked Docker socket
+  access. Evidence is in
+  `nct-local-candidates/r9-handoff-20261119/browser-evidence`.
+- This qualifies the operator-browser handoff in the isolated Linux fixture.
+  Independent review returned CLEAR — DOCUMENTED DEVIATION for this scope.
+  Broader backend and final acceptance, Windows workstation acceptance,
+  offline-only console delivery, real systemd/reboot and Range release
+  remain separate. Frozen source, artifacts and the prior failed fixture
+  were preserved.
+
+### 2026-11-19 — Automatic Codex verification and independent R9 handoff checks
+
+- The operating rules now require the primary agent to hand the tested
+  candidate to a novice operator and read-only backend observer without a
+  separate prompt. Complete stability and reuse checks after both report,
+  then obtain independent review before presenting completion.
+- The novice independently signed in and opened the recovery workspace in
+  a fresh Linux Chromium session. The reason for the separate workspace and
+  the numbered steps were clear. Follow-up: identify the displayed completed
+  verification as the previous operation so an operator cannot mistake it
+  for checks on a newly uploaded update. No upload or update was attempted.
+- The backend observer saw the console start from a clean stop while NCT
+  and the helper remained up. Both HTTPS ports stayed loopback-only. The
+  completed operation was unchanged, with no restarts, out-of-memory events,
+  or errors and lock indicators in the sampled logs. Resource use was low
+  at the sampled times.
+- The stability and reuse pass found one launch and one exchange for the
+  novice click, one active fixture set, and zero scan, import, artifact or
+  device-collection records. The existing launch and exchange paths handled
+  the journey. The exact R9 Linux recovery and package suite passed 171 tests
+  with one skipped. This checkpoint covers the local handoff. Full update,
+  restore, workstation and Range acceptance remain separate.
+- The operator confirmed that automatic checks include fixing findings and
+  rerunning the affected checks. New features require user involvement in
+  design, integration and evidence correlation before implementation.
+- Started the novice wording correction. Label the stored result as the
+  latest completed operation and distinguish it from starting a new update.
+  Reuse the existing status response and recovery workspace.
+- The correction labels completed and restored results across the console.
+  The separate next-action text distinguishes an upload from reviewing the
+  saved result. Before work starts, state scope and completion checks.
+  During work, explain meaningful deviations and their effect.
+- Linux Chromium rendered the revised console at 900 and 1024 px with the
+  same saved operation snapshot, zero write requests, Upload available
+  and Apply inactive. The novice confirmed clear wording and no clipping.
+  The backend observer confirmed that the correction reuses the existing
+  status response and leaves operations, requests and persistence alone.
+- Stability checks found the same request and polling paths, with 162
+  Linux recovery and package checks passed, one skipped, and all 26
+  interface checks passed. The wording preview used saved state from the
+  live handoff. The original R9 package and live console image remain frozen.
+- Independent review returned CLEAR — DOCUMENTED DEVIATION for the workflow
+  and wording correction. The operating procedure is committed as
+  `6cbec7b` and the wording correction is committed as `b2e380f`.
+
+### 2026-11-19 — Offline R9 archive rehearsal started
+
+- Use the frozen R9 package-r2 at `f5a084c` with a clean Linux Docker
+  engine, no outside network and dedicated storage. Verify that the
+  installer loads the image archive exactly once, starts the package's
+  images and establishes trusted HTTPS.
+- Run the novice browser and backend observation on the same candidate,
+  followed by stability, reuse and independent review. The fixture runs
+  the real installed helper with substituted service controls. Real host
+  boot, update/restore and Range remain separate.
+
+### 2026-11-19 — Offline R9 archive installation and handoff verified
+
+- The clean Docker 27.5.1 engine had zero images and no outside network.
+  The verified package archive was loaded once. Docker recorded three
+  image loads and zero pulls. The exact console from the archive ran as
+  archive config digest `sha256:d06a48c723bb79c542cb2a8dee8afc73bc3b96f65bb7e72b5eecfaccf8a3357e`.
+- The novice used the actual browser button in offline Chromium and entered
+  the console automatically over trusted TLS. The backend observer saw a
+  clean console launch, no restarts and no change to the completed recovery
+  operation. Nested per-service memory was unavailable and the engine logged
+  two cgroup accounting diagnostics.
+- Stability checks counted one launch, one exchange, and zero evidence or
+  collection rows in the sampled tables. All 171 applicable Linux tests
+  passed with one skipped. Independent review returned CLEAR — DOCUMENTED
+  DEVIATION for offline install and browser handoff. The original archive
+  retains the wording already corrected at `b2e380f`.
+- Started at 14:18:47 and closed the local gate at 14:25:52 Chicago time.
+  Evidence is in `nct-local-candidates/r9-offline-20261119`. Next is the
+  isolated update and restore rehearsal with sample evidence. Actual
+  systemd/reboot, Windows workstation and Range acceptance remain open.
+
+### 2026-11-19 — R9 update and restore rehearsal started
+
+- Started at 14:28:24 Chicago time. Use the frozen R9 GUI update from
+  package-r2 and the manifest-supported Stability-r26 source in an
+  isolated Linux engine with no outside network. Seed an existing account
+  and synthetic Nmap XML by the normal import path.
+- The novice runs upload, Apply, sign-in and Restore in a real browser.
+  Validate the original XML digest on the source, on R9 and after restore.
+  Verify that evidence added after the update remains preserved separately
+  after restore. Run an independent backend observation and stability pass.
+
+### 2026-11-19 — R9 update and restore rehearsal cleared in isolated Linux
+
+- Closed at 14:42:51 Chicago time. Independent review returned CLEAR —
+  DOCUMENTED DEVIATION. The novice used trusted HTTPS to sign in, upload and
+  apply the exact frozen R9 update, verify the existing account, and restore
+  the exact supported Stability-r26 source. Browser evidence and backend
+  observations followed the same operation.
+- The original sample XML matched byte for byte before update, after update,
+  and after restore. A second XML added after update was preserved separately
+  during restore. The restored application passed readiness and database
+  integrity checks. The operation recorded one upload, one Apply and one
+  Restore. The maintenance pause was released.
+- The Linux fixture used substituted service controls and could not provide
+  per-container memory accounting. The frozen previous-operation wording is
+  corrected on foundation at `b2e380f`. See
+  `nct-local-candidates/r9-update-restore-20261119` for the receipt and screenshots.
+- The wider Debian regression pass completed with 374 passed and one skipped.
+  An incompatible Alpine test runner tripped 10 prerequisite failures;
+  the Debian rerun passed those checks on the same frozen product source.
+
+### 2026-11-19 — R9 real Linux host and local Windows browser acceptance started
+
+- Started at 14:42:51 Chicago time. Start the exact offline archive on a
+  disposable Debian VM using actual systemd, then verify application
+  readiness, installed recovery service startup and operator handoff after
+  a full VM power cycle. Use loopback forwarding for a local Windows browser
+  rehearsal. Target workstation and Range acceptance remain distinct.
+
+### 2026-11-19 — R9 real Linux host and local Windows acceptance cleared
+
+- Closed at 2026-11-19 14:53:43 Chicago time. The exact frozen package-r2 installed from
+  its archive into an empty Docker 27.5.1 engine on a disposable Debian VM.
+  A full virtual power-off and power-on changed the real kernel boot ID and
+  recovery helper invocation. The enabled helper and exact R9 application
+  started automatically. Trusted readiness and existing-account sign-in
+  passed. The XML sample matched before and after boot.
+- The novice used native Windows Firefox with the lab CA installed only in
+  the temporary profile. Normal sign-in, byte-identical XML download and
+  the actual recovery workspace button passed. Automatic recovery sign-in
+  was verified over HTTPS. The designated operator workstation was not used.
+- The backend observer independently verified enabled and active services,
+  no unexpected restarts or sampled post-boot errors, and the on-disk
+  evidence checksum. Stability verified one launch, one exchange, zero
+  update or restore actions, a clean database integrity check and no pause.
+- Final local Independent Reviewer result: CLEAR — DOCUMENTED DEVIATION.
+  The earlier update/restore nested fixture substituted service controls.
+  The VM serial log recorded timing and MSR diagnostics during shutdown
+  without an established cause. Post-boot checks passed. The frozen
+  wording is corrected separately on foundation.
+- The local gate combines the previous five verified package routes,
+  archive-only console launch, sample-bearing update and exact restore,
+  actual Linux boot, and local Windows browser handoff. Receipts are in
+  nct-local-candidates/r9-host-acceptance-20261119 and the Obsidian hub.
+  The frozen package remains staged. Release sealing, designated Range
+  controller and workstation acceptance, and promotion remain separate.
+  Range work awaits the designated target and change-control window.
+
+### 2026-11-19 — Local Proxmox R9 rehearsal started
+
+- Started at 2026-11-19 15:27:31 Chicago time. Use a new disposable guest on local
+  Proxmox node Rachael to exercise frozen package-r2. Confirm trusted sign-in,
+  the recovery handoff and retained sample after a guest restart.
+- The existing NCT VM 301 reports the exact Fresh-r5 commit and is outside
+  the staged R9 supported upgrade list. Use isolated sample data. The
+  Proxmox network and work Range are outside this rehearsal.
+
+### 2026-11-19 — Local Proxmox R9 rehearsal cleared
+
+- Closed at 2026-11-19 15:42:38 Chicago time. On Rachael, disposable VM 351 verified all
+  56 files of the exact frozen package-r2 and completed its fresh install.
+  The existing VM 301 still served the same verified Fresh-r5 build.
+- A full Proxmox guest power cycle produced a different Debian boot ID.
+  The exact R9 app and enabled recovery helper returned automatically.
+  The sample XML matched byte for byte and existing sign-in worked.
+- Guest-local Chromium verified trusted HTTPS, retained sample access, and
+  one successful recovery workspace launch and exchange. SQLite passed its
+  integrity check. There was no maintenance pause or duplicate action.
+- The test guest started after correction of its GRUB firmware media. The
+  installer preflight was adjusted to distinguish Docker's internal bridge
+  from a physical interface. The browser client's CA was configured before
+  a successful retest. No product or frozen package changes were needed.
+- Independent reviewer: CLEAR — DOCUMENTED DEVIATION. Independent reviews
+  examined recorded results and scripts. Original browser and installer
+  artifacts remain in VM 351. See nct-local-candidates/r9-proxmox-20261119.
+  The guest is running without a network adapter. Work Range, operator
+  workstation access and in-place Fresh-r5 upgrade remain outside this test.
+
+### 2026-11-19 — Fresh R9 replacement on local Proxmox VM 301 started
+
+- The operator authorized replacing the local Fresh-r5 app and all retained
+  NCT data with an empty R9 install and deleting disposable VM 351.
+  Retain the underlying VM, network path, service address and certificate
+  identity used by the Heimdall tile. Keep the work Range out of scope.
+- Proxmox accepted the exact package ISO and all 56 files verified in
+  VM 301. Both application and console images passed the installed
+  Docker engine's normal-security checks before the cutover.
+- The prior VM 351 browser screenshot, boot proofs and manifest log were
+  exported and their original hashes verified on Rachael before removal.
+  Proxmox removed VM 351 and its two owned disks.
+
+### 2026-11-19 — VM 301 fresh R9 installation cleared
+
+- Closed at 2026-11-19 16:06:58 Chicago time. VM 301 serves exact R9 f5a084c at
+  172.22.70.40:8445. The existing certificate makes the unchanged Heimdall
+  tile open R9 sign-in in Chrome. Authenticated guest HTTPS sign-in and
+  recovery launch, exchange and status passed after the controlled restart.
+  The database is healthy with one new admin and zero retained evidence.
+- The first cold start exceeded the stock installer's probe window.
+  After verifying the real running, empty bootstrap, the packaged receipt
+  command and resume path continued the installation. Stopped r5 mount
+  references and partial helper state were handled with explicit checks.
+  Record the startup timing and retry cleanup for installer follow-up.
+- Removed Fresh r5's held application data, helper, containers and exact
+  release image tags after acceptance. VM 351 and its two disks were removed
+  after exporting and hash-verifying its original test artifacts.
+- VM 301 retains its guest OS, resources and Blue Net network. The R9 app
+  container reached the Arkime viewer (HTTP 401). Kubernetes installation,
+  Arkime authentication and work Range remain separate.
+- Independent reviewer CLEAR — DOCUMENTED DEVIATION. Independent backend
+  confirmed identity and readiness from Windows using the existing CA.
+  Evidence: nct-local-candidates/r9-proxmox-301-20261119/README.md.
+
+### 2026-11-19 — VM 301 follow-up application update
+
+- Built application update `456aa5d` on the exact R9 runtime installed
+  on VM 301. Archive SHA-256
+  `8d08f2948b7776157a83aba2ed196ce96720831d0198b19728542917f08652fc`.
+  It accepts only the exact R9 source `f5a084c`. The disposable upgrade
+  verified normal sign-in, readiness, retained XML, and Hunt. Compatible
+  recovery restored the verified backup and restarted the new application
+  image with the original sample still intact.
+- On VM 301, the installed R9 application was healthy, with one account,
+  no scans or imports, and no update pause. After the operator uploaded
+  the offline reference, SearchSploit reported ready with two indexes.
+  No network collection or live matching assessment was started.
+- The Windows browser could not reach the listening independent recovery
+  port. Kali Blue (VM 103) reached it and received the checksum-verified,
+  read-only copy. The operator opened the recovery workspace and the
+  verified package was submitted there. The package leaves the installed recovery helper untouched;
+  the new fresh-install scripts are for a subsequent installer package.
+- The live update stopped the original app before attempting backup verification.
+  The data folder contained 47,768 files after the offline library upload.
+  Extracting the separate verification copy advanced approximately one file
+  per second. The installed helper synchronizes each extracted file separately.
+  At the operator's direction, verification was stopped before the candidate
+  had started or written live data. The recovery helper checked the original
+  data and restarted exact R9 build `f5a084c` without swapping in the backup.
+  At 17:49 Chicago time, the existing account passed sign-in verification,
+  final readiness passed, and the temporary collection pause cleared. The
+  original offline library version and both indexes are present. No scan or
+  live CVE match was run. The follow-up update remains unapplied.
+- Before retrying, rehearse backup verification in isolated Linux with a
+  representative large number of files. The live verification attempt was
+  interrupted and its backup was never independently verified.
+
 ### 2026-11-19 — Large offline library backup verification rehearsal
 
 - Exercise the original R9 source and staged candidate in a disposable Linux
@@ -13120,3 +13903,128 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - The change is in the host recovery helper. VM 301 stayed on original R9.
   Qualify and apply a trusted helper upgrade before repeating the application
   update on VM 301. The existing application archive cannot replace the helper.
+
+### 2026-11-19 — VM 301 verified helper replacement and application retry
+
+- Rehearsed the exact helper-only replacement with real old and new Linux
+  helper processes. Startup failure restored the original helper. An
+  interruption after replacement reconciled on retry, and a completed retry
+  was idempotent. The original app and recovery operation remained intact.
+- On authorized local VM 301, installed the verified `0fa1716` host helper,
+  retained the exact prior helper, and confirmed readiness without restarting
+  the original R9 app. The old release-specific helper upgrader supports a
+  different source and console; this transaction replaced only the host
+  helper under its existing maintenance lock.
+- Captured original R9 record counts and hashes of both active SearchSploit
+  indexes and their metadata. The pinned `456aa5d` archive validated and applied
+  through the authenticated recovery workspace in Kali Blue.
+- At 19:00 Chicago time, exact build `456aa5d` reported healthy and the recovery
+  operation was complete. The independent backup, retained-evidence check, and
+  existing-account sign-in passed. The temporary collection pause cleared.
+- Both SearchSploit indexes and their version metadata matched their original
+  SHA-256 hashes. The updated app showed the same offline database ready.
+  Read-only comparison against the verified backup matched the original saved
+  network, both scopes, and account identity, role and enabled state. Counts
+  matched, including zero scans and artifact observations. No collection or
+  live CVE match was run. Independent review cleared this local deployment.
+
+### 2026-11-19 — Offline CVE matching runtime repair and Blue Net retry
+
+- Reproduced the VM 301 failure with the active offline SearchSploit library.
+  The official SearchSploit script requires Bash, which was missing from the
+  Alpine NCT runtime. Library files alone had made the status appear ready.
+- Added Bash to the foundation runtime image and rebuilt on Linux. Confirmed
+  Bash in the rebuilt image and passed 30 SearchSploit and automated ingestion
+  tests. The foundation image has not been promoted to main or packaged.
+- Installed only the official Bash package in the running VM 301 container
+  and verified an offline lookup. This live repair survives a container
+  restart but must be included in the image used for future recreation.
+- Retried only the failed Blue Net SearchSploit assessment through NCT's
+  authenticated saved-analysis API. The completed attempt released its worker
+  lease and linked the same retained XML and offline library. Their hashes and
+  the scan count stayed unchanged. Hunt displayed 42 candidate references
+  across four service rows on one system, including 16 unique CVEs. All nine
+  product/version queries completed.
+- The local instance had no retained scan evidence for the Workstations, DMZ
+  or Servers networks at the time of verification.
+
+### 2026-11-19 — R9 Bash rebuild and offline evidence rehearsal started
+
+- Started at 21:11 Chicago time using exact foundation commit `0bed981`.
+  Build dedicated application and recovery images. Use disposable Linux with
+  synthetic retained evidence to verify fresh-install CVE matching, then take
+  a supported source through the update and restore workflow.
+- Require novice and backend checks on the same candidate, byte-level
+  evidence verification, stability checks, and independent review. This
+  qualification is local and does not authorize release sealing or a change
+  to either Range installation.
+
+### 2026-11-19 — R9 Bash rebuild and offline evidence rehearsal cleared
+
+- Closed at 21:25 Chicago time. Exact commit `0bed981` produced staged
+  local build `0.16.0-local-r9-bash-0bed981`. Linux verified all 56 package
+  files and shell syntax. Evidence is under `nct-local-candidates/r9-bash-0bed981`.
+- Fresh installation used an empty offline Docker engine. The novice uploaded
+  the reference fixture and downloaded the original synthetic XML with matching
+  bytes. The official SearchSploit script ran with the Bash shipped in the image.
+  One successful query returned 18 candidate references and 14 unique CVEs.
+- The exact Stability-r26 source passed the GUI update and restore. Existing
+  account sign-in and readiness passed after both operations. The original XML
+  and offline reference bytes matched at every stage. Restore preserved later
+  XML separately and returned the exact original source image.
+- Stability found one upload, one Apply, one Restore, zero active leases,
+  successful database integrity checks, and a cleared maintenance pause.
+  No scans ran. Linux reported 2,902 passed and 25 skipped. All 26 Node runtime
+  checks passed separately. Novice, backend, and independent checks cleared.
+- Independent Reviewer: CLEAR — DOCUMENTED DEVIATION. The isolated service
+  manager and port checks were substituted, and the intermediate offline
+  reference bytes were verified by the backend observer. The staged candidate
+  remains unsealed. Other upgrade sources and work Range acceptance are separate.
+
+### 2026-11-19 — Local VM 301 R9 Bash update started
+
+- Started at 21:49 Chicago time. VM 301 was healthy on exact 456aa5d.
+  The qualified target image stays byte-identical. A separate update archive
+  explicitly admits only that live source. Archive SHA-256 is
+  41debc59129aee3a9f6e498127b058b32124bb5efe6cfaa9475bede3f2f2f43a.
+- The same-source disposable update and restore used the installed helper
+  revision and original R9 console. It verified existing sign-in, original XML,
+  six offline reference files, and later-evidence preservation. The test used the
+  exact source image without the live container’s manual Bash package addition.
+  Independent review cleared the rehearsal with that documented difference.
+- Kali Blue received the checksum-verified read-only ISO. NCT and Recovery
+  verified the exact package and source. Apply began after the live scan queue
+  cleared. The evidence baseline included 99 retained artifacts and 11 evidence
+  encounters. Work Range acceptance remains separate.
+
+### 2026-11-19 — Local VM 301 R9 Bash update verified
+
+- Completed at 22:18 Chicago time. Update and Recovery in Kali Blue applied exact
+  0bed981 on VM 301. The cold backup passed independent restore verification.
+  All 48,047 pre-update files, including 47,763 offline library files, matched
+  after Apply. All 111 registered evidence identities matched. SQLite passed.
+- The browser retained 99 displayed artifacts, 11 evidence encounters, and all
+  10 source links. A Blue Net XML download matched its pre-update hash byte for
+  byte. The pre-existing missing directory for the second Servers attempt was
+  visible before Apply.
+- Packaged Bash 5.3.9 ran a fresh offline lookup against the original two
+  SearchSploit indexes using the saved Blue Net evidence. The lookup returned
+  18 candidate references and 14 unique CVEs. No new scan ran.
+- The Kali form rejected the initial verification. The existing account then
+  verified through the same recovery service with the installed HTTPS trust.
+  The saved operation reached complete and the collection pause cleared.
+  The recovery workspace returned to NCT, readiness passed, and the temporary
+  Kali transfer media was detached.
+- Independent Reviewer: CLEAR — DOCUMENTED DEVIATION for local VM 301 and the
+  same-source rehearsal. Work Range acceptance remains open.
+
+### 2026-11-19 — R9 Range acceptance and standing local validation policy
+
+- The operator accepted the verified local Proxmox run on VM 301 as the R9
+  Range acceptance evidence for exact build `0bed981`. The separate work Range
+  acceptance task was closed by the operator's decision. See
+  `nct-local-candidates/r9-bash-vm301-20261119/README.md` for the actual checks.
+- For all future features and fixes, prove the changed workflow in the local
+  Proxmox Range before completion. Keep the existing novice, backend, stability
+  and independent review checks, with applicable failure, restart and retained
+  evidence checks. Record exact build and outcome for each pass.
