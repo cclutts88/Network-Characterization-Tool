@@ -903,6 +903,17 @@ fields. Verify the Viewer version and exported shape before changing the pull
 contract. Keep existing receipts readable and follow the source's retirement
 state. Design and local Range verification remain open.
 
+VM 301 and Arkime preflight (2026-11-20): NCT reported automatic pulls disabled,
+and the guest had neither the documented connector environment file nor the
+standard protected credential directory. In the existing authenticated Arkime
+6.3.1 Viewer, a five-second, two-session DNS query confirmed that the Sessions
+endpoint returns separate answer field arrays. One result had two names and one
+IP, so joining them by index would invent evidence. The exact session's JSON
+detail returned the record owner, A address, and TTL in one structured answer.
+This verifies the response shape for the observed session. It does not verify
+the connector account or authorize expanding its access. Keep hostname
+collection as a separate, versioned design with explicit source retention.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
