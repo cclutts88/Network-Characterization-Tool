@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import ctypes
 import fcntl
 import hashlib
 import gzip
@@ -40,6 +41,7 @@ COMPATIBLE_RECOVERY_CONTRACT = "nct-compatible-recovery-v1"
 MAX_UPLOAD = 12 * 1024**3
 MAX_IMAGE = 30 * 1024**3
 TERMINAL = {"complete", "restored", "failed", "interrupted"}
+VERIFICATION_COPIES = frozenset({"verification", "backup-verification", "work-verification"})
 COMPATIBLE_RECOVERY_PHASES = {
     "awaiting_compatible_recovery",
     "compatible_recovery_create_intent",
@@ -211,6 +213,19 @@ def sync_directory(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def sync_restored_filesystem(path):
+    syncfs = getattr(ctypes.CDLL(None, use_errno=True), "syncfs", None)
+    if syncfs is None:
+        raise ValueError("Linux filesystem synchronization is unavailable; restored data will not be installed")
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if syncfs(descriptor) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(path))
     finally:
         os.close(descriptor)
 
@@ -1134,6 +1149,7 @@ class Host:
         self.activity(state, "backup_create", "Creating backup — source bytes processed", completed=completed, total=footprint, unit="bytes", force=True)
         with archive.open("rb") as stream:
             os.fsync(stream.fileno())
+        sync_directory(archive.parent)
         checksum = self.measured_digest(archive, state, "backup_hash", "Checking the backup checksum")
         state["backup_sha256"] = checksum
         state["backup_unpacked_bytes"] = sum(p.stat().st_size for p in self.data.rglob("*") if p.is_file())
@@ -1148,34 +1164,37 @@ class Host:
 
     def remove_verification_copy(self, path):
         path = Path(path)
-        allowed = ("nct-backup-verification-", "nct-verification-", "nct-work-verification-")
+        allowed = tuple(f"nct-{name}-" for name in VERIFICATION_COPIES)
         if path.parent != self.data.parent or not path.name.startswith(allowed) or path.is_symlink():
             raise ValueError("Disposable verification path is outside its permitted area")
         shutil.rmtree(path)
         sync_directory(path.parent)
 
     def extract_backup(self, state, name):
+        recovering = name == "restored"
+        if not recovering and name not in VERIFICATION_COPIES:
+            raise ValueError("Unknown backup extraction purpose")
         folder = self.root / state["id"]
         archive = folder / "backup.tar.gz"
         if self.measured_digest(archive, state, "restore_hash", "Checking backup integrity before extracting a separate copy") != state["backup_sha256"]:
             raise ValueError("Cold backup checksum failed; original data will not be replaced")
         destination = self.data.parent / ("nct-" + name + "-" + state["id"])
         if destination.exists():
-            if name in {"verification", "backup-verification", "work-verification"}:
+            if not recovering:
                 self.remove_verification_copy(destination)
-            elif name == "restored" and state.get("restore_extraction_path") == str(destination) and not state.get("swap") and not destination.is_symlink():
+            elif state.get("restore_extraction_path") == str(destination) and not state.get("swap") and not destination.is_symlink():
                 shutil.rmtree(destination)  # Journaled incomplete backup-derived scratch only.
                 sync_directory(destination.parent)
             else:
                 raise ValueError("An earlier restore folder requires reconciliation before another extraction")
         if shutil.disk_usage(self.data.parent).free < state.get("backup_unpacked_bytes", archive.stat().st_size * 4) + 1024**3:
             raise ValueError("Insufficient space to restore and verify the cold backup")
-        if name == "restored":
+        if recovering:
             self.phase(state, "restore_extract_intent", restore_extraction_path=str(destination))
         destination.mkdir(mode=0o700)
         total = state.get("backup_unpacked_bytes")
         completed = 0
-        label = "Preparing the verified backup copy for installation recovery" if name == "restored" else "Extracting a separate backup verification copy — live evidence is unchanged"
+        label = "Preparing the verified backup copy for installation recovery" if recovering else "Extracting a separate backup verification copy — live evidence is unchanged"
         self.activity(state, "backup_extract", label, completed=0 if type(total) is int else None, total=total, unit="bytes", force=True)
         with tarfile.open(archive, "r:gz") as source:
             for member in source:
@@ -1195,15 +1214,15 @@ class Host:
                             output.write(block)
                             completed += len(block)
                             self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None, total=total, unit="bytes")
-                        output.flush()
-                        os.fsync(output.fileno())
                     os.chmod(target, member.mode & 0o777)
                     os.chown(target, member.uid, member.gid)
         metadata = state.get("data_metadata", {"uid": 0, "gid": 0, "mode": 0o700})
         os.chmod(destination, metadata["mode"])
         os.chown(destination, metadata["uid"], metadata["gid"])
-        sync_directory(destination)
-        sync_directory(destination.parent)
+        # Verification copies are read and discarded. Only a recovery copy
+        # can become live data, so flush its full tree before any swap intent.
+        if recovering:
+            sync_restored_filesystem(destination)
         self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None, total=total, unit="bytes", force=True)
         return destination
 

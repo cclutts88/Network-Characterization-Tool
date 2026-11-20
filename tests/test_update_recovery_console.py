@@ -1385,6 +1385,72 @@ def test_repeated_verification_removes_only_disposable_copies(tmp_path):
     assert (host.data / "evidence.xml").is_file()
 
 
+@pytest.mark.parametrize("purpose", ["backup-verification", "verification", "work-verification", "restored"])
+def test_extraction_only_syncs_a_copy_that_can_become_live(tmp_path, monkeypatch, purpose):
+    host, _ = planned_host(tmp_path)
+    nested = host.data / "references" / "sample.txt"
+    nested.parent.mkdir(mode=0o750)
+    nested.write_text("synthetic reference")
+    nested.chmod(0o640)
+    state = host.read()
+    host.backup(state)
+
+    synced = []
+
+    def record_sync(path):
+        copy = path / nested.relative_to(host.data)
+        assert copy.read_bytes() == nested.read_bytes()
+        for source, reproduced in ((nested, copy), (nested.parent, copy.parent)):
+            expected, actual = source.stat(), reproduced.stat()
+            assert (actual.st_mode, actual.st_uid, actual.st_gid) == (
+                expected.st_mode, expected.st_uid, expected.st_gid,
+            )
+        synced.append(path)
+
+    monkeypatch.setattr(host_module, "sync_restored_filesystem", record_sync)
+    fsync = host_module.os.fsync
+    destination = host.data.parent / f"nct-{purpose}-{state['id']}"
+    with monkeypatch.context() as patch:
+        def reject_tree_fsync(descriptor):
+            path = Path(host_module.os.readlink(f"/proc/self/fd/{descriptor}"))
+            assert destination not in (path, *path.parents), "Extraction attempted a per-file sync"
+            fsync(descriptor)
+
+        patch.setattr(host_module.os, "fsync", reject_tree_fsync)
+        restored = host.extract_backup(state, purpose)
+    assert restored.joinpath(nested.relative_to(host.data)).read_bytes() == nested.read_bytes()
+    assert synced == ([restored] if purpose == "restored" else [])
+
+
+def test_failed_restore_sync_keeps_live_data_and_retries_extraction(tmp_path, monkeypatch):
+    host, engine = planned_host(tmp_path)
+    host.apply("d" * 64, "analyst")
+    (host.data / "evidence.xml").write_text("post-update bytes")
+
+    def fail_sync(path):
+        assert (path / "evidence.xml").read_text() == "original exact bytes"
+        raise OSError("injected sync failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host_module, "sync_restored_filesystem", fail_sync)
+        with pytest.raises(OSError, match="injected sync failure"):
+            host.rollback("analyst")
+
+    state = host.read()
+    assert state["phase"] == "interrupted"
+    assert "swap" not in state
+    assert (host.data / "evidence.xml").read_text() == "post-update bytes"
+    assert not engine.inspect("old")["State"]["Running"]
+    assert not engine.inspect(state["candidate_id"])["State"]["Running"]
+    Path(state["restore_extraction_path"], "evidence.xml").write_text("incomplete copy")
+
+    resumed = StorageHost(host.config, engine, reconcile=True)
+    resumed.rollback("analyst")
+    assert resumed.read()["phase"] == "awaiting_restore_sign_in"
+    assert (host.data / "evidence.xml").read_text() == "original exact bytes"
+    assert Path(resumed.read()["quarantine_path"], "evidence.xml").read_text() == "post-update bytes"
+
+
 def test_terminal_and_gui_maintenance_share_the_same_lock(tmp_path):
     import subprocess
     host, _ = planned_host(tmp_path)

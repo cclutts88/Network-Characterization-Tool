@@ -48,7 +48,13 @@ def test_range_start_scripts_share_the_operator_facing_defaults():
         assert "verify_archive_checksum" in content
         assert "expected_checksum" in content
         assert "actual_checksum" in content
-        assert "curl --connect-timeout 2 --max-time 5" in content
+        if script.name == "nct-start-docker.sh":
+            assert '"$WORKDIR/scripts/nct-fresh-bootstrap-state.py" wait-ready' in content
+            assert '--url "https://$RANGE_IP:$HOST_PORT"' in content
+            assert '--ca-file "${NCT_CA_FILE:-$TLS_ROOT/certs/nct-lab-root.crt}"' in content
+            assert '--release "$WORKDIR/release.json"' in content
+        else:
+            assert "curl --connect-timeout 2 --max-time 5" in content
 
 
 def test_legacy_workaround_is_not_applied_to_the_modern_docker_path():

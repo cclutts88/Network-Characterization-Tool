@@ -13086,3 +13086,37 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   image traffic/security proof, fresh/retained disposable package rehearsals and separate
   novice/backend/Independent Reviewer gates. No Range change, transfer, sealing or
   main promotion is authorized by this development closeout.
+
+### 2026-11-19 — Large offline library backup verification rehearsal
+
+- Exercise the original R9 source and staged candidate in a disposable Linux
+  environment with approximately 48,000 synthetic files. Measure verification
+  and restore, check the existing account and original file hashes, and confirm
+  the updater still rejects damage or interruption before replacing live data.
+- Disposable verification copies now omit per-file disk synchronization. The
+  backup archive, its directory, and operation journal remain durable. A copy
+  being restored is synchronized after all writes and metadata changes and
+  before swap intent. A synchronization failure leaves live data in place.
+- On the same 185,975,065-byte archive, verification extraction fell from
+  59.148 to 7.367 seconds. Per-file synchronization calls in the verification
+  tree fell from 48,005 to zero. These are isolated Linux measurements.
+- The signed-in Chromium walkthrough installed `456aa5d` from original R9
+  `f5a084c`, then restored the original runtime and cleared the collection
+  pause. Verification and restore extraction took 6.642 and 7.134 seconds
+  during that walkthrough. All 48,000 synthetic files and original XML matched
+  after recovery. The later XML was preserved separately. The browser and
+  backend reviews saw no duplicate operations or unexpected restarts.
+- Focused regression tests covered all four extraction purposes, preserved
+  modes and ownership, corrupted backups, interrupted swaps, and refusal to
+  swap after a synchronization failure. A retry rebuilt the incomplete copy.
+  Manually verifying the saved backup also passed while collection stayed
+  unpaused. The full suite exposed an outdated modern-docker readiness
+  assertion. It now checks the existing trusted HTTPS readiness helper and
+  continues checking the original probes for the other launchers.
+- Clean Linux rerun passed 2,926 tests. The optional sealed R4 package check
+  was skipped because that package was not mounted. All 25 JavaScript runtime
+  checks passed. Novice, backend, stability and independent review cleared
+  this isolated rehearsal.
+- The change is in the host recovery helper. VM 301 stayed on original R9.
+  Qualify and apply a trusted helper upgrade before repeating the application
+  update on VM 301. The existing application archive cannot replace the helper.
