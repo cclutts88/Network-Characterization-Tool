@@ -26,6 +26,7 @@ def main():
     parser.add_argument('--package',type=Path,required=True)
     parser.add_argument('--baseline-tools',type=Path,required=True)
     parser.add_argument('--exercise-crash-after-create',action='store_true')
+    parser.add_argument('--with-arkime-mount',action='store_true')
     args = parser.parse_args()
     root = args.root
     if root.name != '_data' or not root.parent.name.startswith('nct-helper-upgrade-') or root.parent.parent != Path('/var/lib/docker/volumes') or any(root.iterdir()):
@@ -79,11 +80,31 @@ def main():
         elif verb=='is-active':
             assert service and service.poll() is None
         else:raise AssertionError(verb)
+    arkime_arguments = []
+    if args.with_arkime_mount:
+        arkime = root/'arkime-secrets'
+        arkime.mkdir(mode=0o700)
+        (arkime/'password').write_text(secrets.token_urlsafe(32))
+        shutil.copyfile(cert, arkime/'ca.pem')
+        for path in arkime.iterdir():
+            path.chmod(0o400)
+        arkime_arguments = ['-v',str(arkime)+':/run/nct-arkime:ro',
+            '-e','NCT_ARKIME_API_ENABLED=1',
+            '-e','NCT_ARKIME_API_URL=https://127.0.0.1:19999',
+            '-e','NCT_ARKIME_API_USERNAME=fixture-reader',
+            '-e','NCT_ARKIME_DATASET_ID=fixture-arkime',
+            '-e','NCT_ARKIME_API_CA_FILE=/run/nct-arkime/ca.pem',
+            '-e','NCT_ARKIME_API_PASSWORD_FILE=/run/nct-arkime/password']
+        expected_arkime_files = {
+            path.name: (host_module.digest_file(path), path.stat().st_mode & 0o777)
+            for path in arkime.iterdir()
+        }
+        expected_arkime_env = {value for value in arkime_arguments if value.startswith('NCT_ARKIME_')}
     engine.command('run','-d','--name',name,'--restart','unless-stopped','-p','127.0.0.1:18171:8080',
         '-v',str(data)+':/data','-v',str(state/'sockets/launch')+':/run/nct-update:ro',
         '-v',str(cert)+':/run/tls/server.crt:ro','-v',str(key)+':/run/tls/server.key:ro',
         '-e','NCT_AUTH_MODE=local','-e','NCT_COOKIE_SECURE=1','-e','NCT_BOOTSTRAP_ADMIN=fixture-operator','-e','NCT_BOOTSTRAP_PASSWORD='+password,
-        old_app,'uvicorn','app.main:app','--host','0.0.0.0','--port','8080','--ssl-certfile','/run/tls/server.crt','--ssl-keyfile','/run/tls/server.key')
+        *arkime_arguments,old_app,'uvicorn','app.main:app','--host','0.0.0.0','--port','8080','--ssl-certfile','/run/tls/server.crt','--ssl-keyfile','/run/tls/server.key')
     console=engine.command('create','--name',config['console_container'],'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
         '--tmpfs','/tmp:rw,noexec,nosuid,size=16m','-p','127.0.0.1:18172:8446',
         '-v',str(state/'sockets/control')+':/run/nct-recovery:ro','-v',str(state/'spool')+':/staging',
@@ -112,6 +133,18 @@ def main():
             request('/api/auth/login',{'username':'fixture-operator','password':password})
             with browser.open(config['application_url']+'/api/imports/'+hashlib.sha256(xml).hexdigest()+'/raw',timeout=30) as response:
                 assert response.read()==xml and 'xml' in response.headers['Content-Type']
+            if args.with_arkime_mount:
+                status = request('/api/arkime/connector')
+                assert status['available'] and status['dataset_identity'] == 'fixture-arkime'
+                running = engine.inspect(name)
+                mounts = [m for m in running['Mounts'] if m['Destination']=='/run/nct-arkime']
+                assert len(mounts)==1 and mounts[0]['Source']==str(arkime) and not mounts[0]['RW']
+                assert {value for value in running['Config']['Env']
+                        if value.startswith('NCT_ARKIME_')} == expected_arkime_env
+                assert expected_arkime_files == {
+                    path.name: (host_module.digest_file(path), path.stat().st_mode & 0o777)
+                    for path in arkime.iterdir()
+                }
         verify_xml()
         service_command('start')
         unit=root/'service.unit'
@@ -141,6 +174,7 @@ def main():
             assert module.fingerprint(engine.inspect(name))==before
             assert (state/'operation.json').read_bytes()==receipt
             assert json.loads(upgrade.journal_path.read_text())['phase']=='rolled_back'
+            verify_xml()
             # Preserve the finished private rehearsal journal before the fresh attempt.
             upgrade.journal_path.rename(root/'crash-after-create-rollback.json')
             print('PASS: immediate-after-create power loss recovered against real Docker defaults.',flush=True)
@@ -190,6 +224,8 @@ def main():
                 'systemd_substitution':'controlled exact helper process','app_unchanged_by_helper_upgrade':True,
                 'existing_receipt_preserved':True,'existing_account_preserved':True,'app_update_and_backup_restore':True,'later_evidence_preserved':True}
         result['crash_after_create_recovered']=args.exercise_crash_after_create
+        if args.with_arkime_mount:
+            result['arkime_connector_configuration_preserved']=True
         host_module.save(root/'acceptance.json',result)
         print('PASS: package-declared helper/console upgrade, real TLS/account/evidence checks, GUI app update and backup restore.',flush=True)
     finally:

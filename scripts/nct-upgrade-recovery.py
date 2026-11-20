@@ -29,7 +29,7 @@ import tempfile
 import time
 
 from nct_update_host import Docker, Host, canonical, digest_file, save, sync_directory
-from build_nct_range_package import verify_manifest
+from build_nct_range_package import LOCAL_R9_HELPER_SOURCE, verify_manifest
 
 FILES = ("nct_update_host.py", "nct_update_work.py", "nct-range-data-check.py")
 BASE_HASHES = {
@@ -46,6 +46,14 @@ BASELINES = {
         "files": {name: values for name, values in BASE_HASHES.items()},
         "app_config_digest": "sha256:015d686a5ccd182a8037db34b756ad89223ff4ebfd65b5e0f55244cc128454a5",
         "console_config_digest": "sha256:ce67db8397fa994d52a18eba2e64d89d43d40aa41c03a588e3907deaca3baed9",
+    },
+    (LOCAL_R9_HELPER_SOURCE["build_id"], LOCAL_R9_HELPER_SOURCE["build_commit"]): {
+        "files": {
+            **BASE_HASHES,
+            "nct_update_host.py": {LOCAL_R9_HELPER_SOURCE["host_sha256"]},
+        },
+        "app_config_digest": LOCAL_R9_HELPER_SOURCE["app_image_id"],
+        "console_config_digest": LOCAL_R9_HELPER_SOURCE["console_image_id"],
     },
 }
 SERVICE = "nct-recovery-host.service"

@@ -85,6 +85,30 @@ def test_gui_update_accepts_every_supported_full_package_source():
     assert len(package.gui_update_sources(supported)) == len(supported) == 3
 
 
+def test_local_r9_is_only_added_to_opt_in_gui_update_sources():
+    source = package.LOCAL_R9_HELPER_SOURCE
+    r9 = {"build_id": source["build_id"], "build_commit": source["build_commit"]}
+    existing = {"build_id": "supported", "commit": "f" * 40}
+    assert package.gui_update_sources([existing]) == [
+        {"build_id": "supported", "build_commit": "f" * 40},
+    ]
+    assert package.gui_update_sources([existing], local_r9_helper_source=True) == [
+        {"build_id": "supported", "build_commit": "f" * 40},
+        r9,
+    ]
+    assert package.gui_update_sources(
+        [{"build_id": r9["build_id"], "commit": r9["build_commit"]}],
+        local_r9_helper_source=True,
+    ) == [r9]
+
+
+@pytest.mark.parametrize("options", [{"existing_r4": True}, {"fresh_install": True, "fresh_only": True}])
+def test_local_r9_helper_source_rejects_incompatible_package_modes(tmp_path, options):
+    with pytest.raises(ValueError, match="local R9 helper source"):
+        package.stage(tmp_path, tmp_path / "package", "app", "console", "commit", "r9",
+                      local_r9_helper_source=True, **options)
+
+
 def staged(tmp_path):
     root = tmp_path / "stage"
     root.mkdir()
@@ -196,23 +220,30 @@ def test_fresh_only_kit_seals_without_unadvertised_upgrade_acceptance(tmp_path):
     package.seal(root, receipt, tmp_path / "fresh-only.zip")
 
 
-@pytest.mark.parametrize('damage',[None,'missing','wrong_source','wrong_image','missing_restore','wrong_manifest'])
+@pytest.mark.parametrize('damage',[None,'missing','wrong_source','wrong_image','missing_restore','wrong_manifest',
+                                   'r9_complete','r9_missing_arkime','r9_false_arkime'])
 def test_helper_delivery_requires_its_own_exact_package_acceptance(tmp_path,damage):
     root=staged(tmp_path)
     release=json.loads((root/'release.json').read_text())
-    release['helper_upgrade_source']={'build_id':'r3','build_commit':'b'*40,'host_sha256':'c'*64,'console_image_id':'old-console'}
+    is_r9 = bool(damage and damage.startswith('r9_'))
+    source = package.LOCAL_R9_HELPER_SOURCE if is_r9 else {
+        'build_id':'r3','build_commit':'b'*40,'host_sha256':'c'*64,'console_image_id':'old-console'}
+    release['helper_upgrade_source'] = source
     (root/'release.json').write_text(json.dumps(release));package.write_manifest(root)
     result=evidence(root)
     proof={'result':'pass','tested_manifest_sha256':result['tested_manifest_sha256'],'commit':release['commit'],
-           'images':release['images'],'source_build':'r3','source_commit':'b'*40,'old_helper_sha256':'c'*64,'old_console':'old-console',
+           'images':release['images'],'source_build':source['build_id'],'source_commit':source['build_commit'],
+           'old_helper_sha256':source['host_sha256'],'old_console':source['console_image_id'],
            **{k:True for k in ('ca_verified','app_unchanged_by_helper_upgrade','existing_receipt_preserved','existing_account_preserved','app_update_and_backup_restore','later_evidence_preserved','crash_after_create_recovered')}}
     if damage=='wrong_source':proof['source_commit']='unknown'
     elif damage=='wrong_image':proof['images']={}
     elif damage=='missing_restore':del proof['app_update_and_backup_restore']
     elif damage=='wrong_manifest':proof['tested_manifest_sha256']='0'*64
+    elif damage in {'r9_complete','r9_false_arkime'}:
+        proof['arkime_connector_configuration_preserved'] = damage == 'r9_complete'
     if damage!='missing':result['helper_upgrade_result']=proof
     receipt=tmp_path/'acceptance.json';receipt.write_text(json.dumps(result))
-    if damage:
+    if damage not in {None,'r9_complete'}:
         with pytest.raises(ValueError,match='installed-helper upgrade'):package.seal(root,receipt,tmp_path/'release.zip')
     else:
         package.seal(root,receipt,tmp_path/'release.zip')

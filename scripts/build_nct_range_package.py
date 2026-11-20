@@ -25,6 +25,15 @@ MIXED_FRESH_R2_R3_SOURCE = {
     "console_image": "nct-recovery-console:0.16.0-range-test-20261104-fresh-r3",
     "console_image_id": "sha256:ce67db8397fa994d52a18eba2e64d89d43d40aa41c03a588e3907deaca3baed9",
 }
+LOCAL_R9_HELPER_SOURCE = {
+    "build_id": "0.16.0-local-r9-map-487aea4",
+    "build_commit": "487aea4ebb417cd281ebfa7e763cd3ca0927c336",
+    "schema_version": 9,
+    "host_sha256": "752ab17d1972bdf0013fd939e65b935f99181b5d167023b2a8e5bd3ada543547",
+    "app_image_id": "sha256:020bcee655eb7ce6fc92c4e4545268abbfa3c9e1e3e40b4e3f770a245c9103e3",
+    "console_image": "nct-recovery-console:0.16.0-range-test-20261118-r9-guide",
+    "console_image_id": "sha256:d06a48c723bb79c542cb2a8dee8afc73bc3b96f65bb7e72b5eecfaccf8a3357e",
+}
 KNOWN_DEFERRED_WORK = []
 
 
@@ -36,12 +45,17 @@ def digest(path):
     return value.hexdigest()
 
 
-def gui_update_sources(supported_sources):
+def gui_update_sources(supported_sources, *, local_r9_helper_source=False):
     """Bind the GUI update to every source the full package supports."""
-    return [
+    sources = [
         {"build_id": source["build_id"], "build_commit": source["commit"]}
         for source in supported_sources
     ]
+    if local_r9_helper_source:
+        local_r9 = {key: LOCAL_R9_HELPER_SOURCE[key] for key in ("build_id", "build_commit")}
+        if local_r9 not in sources:
+            sources.append(local_r9)
+    return sources
 
 
 def command(*args):
@@ -120,11 +134,14 @@ def normalize_export(raw, output):
         return identities
 
 
-def stage(source, output, image, console, commit, build_id, existing_r4=False, fresh_install=False, fresh_only=False):
+def stage(source, output, image, console, commit, build_id, existing_r4=False,
+          fresh_install=False, fresh_only=False, *, local_r9_helper_source=False):
     if fresh_only and not fresh_install:
         raise ValueError("Fresh-only packaging requires --fresh-install")
     if fresh_only and existing_r4:
         raise ValueError("Fresh-only packaging cannot advertise an existing-install upgrade")
+    if local_r9_helper_source and (existing_r4 or fresh_only):
+        raise ValueError("The local R9 helper source requires an existing-install update package")
     if image != "network-characterization-tool:" + build_id or console != "nct-recovery-console:" + build_id:
         raise ValueError("Image tags must match the full package's bound launcher names")
     if command("git", "-C", str(source), "rev-parse", "HEAD") != commit or command("git", "-C", str(source), "status", "--porcelain"):
@@ -216,10 +233,12 @@ def stage(source, output, image, console, commit, build_id, existing_r4=False, f
         # Terminal installer acceptance is not GUI-update acceptance. The embedded
         # update must accept every exact source admitted by this full package; a
         # narrower update contract would make one advertised upgrade path fail.
-        sources = [R4_SOURCE] if existing_r4 else gui_update_sources(release["supported_sources"])
+        sources = [R4_SOURCE] if existing_r4 else gui_update_sources(
+            release["supported_sources"], local_r9_helper_source=local_r9_helper_source)
+        helper_source = LOCAL_R9_HELPER_SOURCE if local_r9_helper_source else MIXED_FRESH_R2_R3_SOURCE
         update = build(image, sources, output / ("nct-update-" + build_id + ".tar.gz"))
         release["gui_update"] = {"file":Path(update["path"]).name,"sha256":update["sha256"]}
-        release["helper_upgrade_source"] = dict(MIXED_FRESH_R2_R3_SOURCE)
+        release["helper_upgrade_source"] = dict(helper_source)
     if existing_r4:
         # This kit deliberately qualifies one existing-installation path only.
         # Bundled emergency/terminal tools are not newly qualified install paths.
@@ -302,6 +321,8 @@ def seal(root, acceptance, output):
         source = release["helper_upgrade_source"]
         required = ("ca_verified", "app_unchanged_by_helper_upgrade", "existing_receipt_preserved",
                     "existing_account_preserved", "app_update_and_backup_restore", "later_evidence_preserved", "crash_after_create_recovered")
+        if source == LOCAL_R9_HELPER_SOURCE:
+            required += ("arkime_connector_configuration_preserved",)
         if (proof.get("result") != "pass" or proof.get("tested_manifest_sha256") != tested
             or proof.get("commit") != release["commit"] or proof.get("images") != release["images"]
             or proof.get("source_build") != source["build_id"] or proof.get("source_commit") != source["build_commit"]
@@ -353,9 +374,15 @@ if __name__ == "__main__":
     staging.add_argument("--existing-r4", action="store_true")
     staging.add_argument("--fresh-install", action="store_true")
     staging.add_argument("--fresh-only", action="store_true")
+    staging.add_argument("--local-r9-helper-source", action="store_true")
     sealing = sub.add_parser("seal")
     for name in ("root", "acceptance", "output"):
         sealing.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
-    value = stage(args.source, args.output, args.image, args.console, args.commit, args.build_id, args.existing_r4, args.fresh_install, args.fresh_only) if args.action == "stage" else seal(args.root, args.acceptance, args.output)
+    if args.action == "stage":
+        value = stage(args.source, args.output, args.image, args.console, args.commit, args.build_id,
+                      args.existing_r4, args.fresh_install, args.fresh_only,
+                      local_r9_helper_source=args.local_r9_helper_source)
+    else:
+        value = seal(args.root, args.acceptance, args.output)
     print(json.dumps(value, indent=2))

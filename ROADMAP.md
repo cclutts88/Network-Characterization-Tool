@@ -914,6 +914,17 @@ This verifies the response shape for the observed session. It does not verify
 the connector account or authorize expanding its access. Keep hostname
 collection as a separate, versioned design with explicit source retention.
 
+Local VM 301 connector and recovery rehearsal started (2026-11-20). The Arkime
+Viewer already has a dedicated `nct-reader`, and the previously trusted Range
+Arkime CA verified the same Viewer endpoint from Linux. The protected password
+location and successful manual intake on 301 are separate checks. Stage the
+two UI corrections with explicit admission for the exact installed R9
+application, host helper and original pinned console. Rehearse the existing
+helper transaction and interruption rollback in isolated Linux using the
+package-declared baseline. Preserve connector settings, read-only secret
+mount, saved evidence, existing accounts and the original operation receipt.
+Local deployment remains open until the rehearsal and independent gate clear.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
