@@ -34,12 +34,13 @@ def main():
     os.umask(0o077)
     sys.path.insert(0,str(args.package/'scripts'))
     import nct_update_host as host_module
-    from build_nct_range_package import verify_manifest
+    from build_nct_range_package import LOCAL_R9_HELPER_SOURCE, verify_manifest
     spec=importlib.util.spec_from_file_location('helper_upgrade',args.package/'scripts/nct-upgrade-recovery.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     manifest=verify_manifest(args.package)
     release=json.loads((args.package/'release.json').read_text())
     source=release['helper_upgrade_source']
+    local_r9_source = source == LOCAL_R9_HELPER_SOURCE
     old_app='network-characterization-tool:'+source['build_id']
     old_console=source['console_image']
     own=Path('/etc/hostname').read_text().strip()
@@ -80,6 +81,15 @@ def main():
         elif verb=='is-active':
             assert service and service.poll() is None
         else:raise AssertionError(verb)
+    probe=host_module.Host(config,engine)
+    source_arguments = []
+    if local_r9_source:
+        old_app_id = json.loads(engine.command('image','inspect',old_app))[0]['Id']
+        probe.provision_retirement_guard(old_app_id)
+        source_arguments = ['-v',str(probe.retirement_guard)+':/run/nct-retirement-guard',
+            '-e','NCT_RETIREMENT_GUARD_MODE=required',
+            '-e','NCT_RETIREMENT_GUARD_DIR=/run/nct-retirement-guard',
+            '-e','NCT_RETIREMENT_DATA_IDENTITY='+probe.retirement_data_identity]
     arkime_arguments = []
     if args.with_arkime_mount:
         arkime = root/'arkime-secrets'
@@ -104,14 +114,13 @@ def main():
         '-v',str(data)+':/data','-v',str(state/'sockets/launch')+':/run/nct-update:ro',
         '-v',str(cert)+':/run/tls/server.crt:ro','-v',str(key)+':/run/tls/server.key:ro',
         '-e','NCT_AUTH_MODE=local','-e','NCT_COOKIE_SECURE=1','-e','NCT_BOOTSTRAP_ADMIN=fixture-operator','-e','NCT_BOOTSTRAP_PASSWORD='+password,
-        *arkime_arguments,old_app,'uvicorn','app.main:app','--host','0.0.0.0','--port','8080','--ssl-certfile','/run/tls/server.crt','--ssl-keyfile','/run/tls/server.key')
+        *source_arguments,*arkime_arguments,old_app,'uvicorn','app.main:app','--host','0.0.0.0','--port','8080','--ssl-certfile','/run/tls/server.crt','--ssl-keyfile','/run/tls/server.key')
     console=engine.command('create','--name',config['console_container'],'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
         '--tmpfs','/tmp:rw,noexec,nosuid,size=16m','-p','127.0.0.1:18172:8446',
         '-v',str(state/'sockets/control')+':/run/nct-recovery:ro','-v',str(state/'spool')+':/staging',
         '-v',str(cert)+':/run/tls/server.crt:ro','-v',str(key)+':/run/tls/server.key:ro',
         '-e','NCT_RECOVERY_SOCKET=/run/nct-recovery/control.sock','-e','NCT_RECOVERY_SPOOL=/staging',old_console,
         'uvicorn','app.recovery_console:app','--host','0.0.0.0','--port','8446','--ssl-certfile','/run/tls/server.crt','--ssl-keyfile','/run/tls/server.key').strip()
-    probe=host_module.Host(config,engine)
     context=ssl.create_default_context(cafile=str(cert))
     browser=urllib.request.build_opener(urllib.request.HTTPSHandler(context=context),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),urllib.request.ProxyHandler({}))
     def request(path,body=None,console=False):
@@ -215,12 +224,13 @@ def main():
             time.sleep(1)
         else:raise AssertionError(host.public())
         request('/api/verify-sign-in',{'username':'fixture-operator','password':password},console=True)
-        assert request('/health')['build_commit']==release['commit']
+        restored_commit = source['build_commit'] if local_r9_source else release['commit']
+        assert request('/health')['build_commit']==restored_commit
         verify_xml()
         assert (Path(host.read()['quarantine_path'])/'later-evidence.txt').read_bytes()==b'preserve after helper upgrade'
         result={'result':'pass','tested_manifest_sha256':manifest,'commit':release['commit'],'images':release['images'],
                 'source_build':source['build_id'],'source_commit':source['build_commit'],'old_console':source['console_image_id'],
-                'old_helper_sha256':source['host_sha256'],'ca_verified':True,
+                'old_helper_sha256':source['host_sha256'],'ca_verified':True,'restored_build_commit':restored_commit,
                 'systemd_substitution':'controlled exact helper process','app_unchanged_by_helper_upgrade':True,
                 'existing_receipt_preserved':True,'existing_account_preserved':True,'app_update_and_backup_restore':True,'later_evidence_preserved':True}
         result['crash_after_create_recovered']=args.exercise_crash_after_create

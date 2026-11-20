@@ -925,6 +925,20 @@ package-declared baseline. Preserve connector settings, read-only secret
 mount, saved evidence, existing accounts and the original operation receipt.
 Local deployment remains open until the rehearsal and independent gate clear.
 
+Isolated R9 recovery rehearsal passed on the exact staged `ba9e1a5` package.
+The old source in the disposable Linux environment matched the installed
+VM 301 app, host helper and pinned console measurements. The interruption
+test restored the original helper and console. The successful transaction
+preserved the existing application and operation receipt, applied the GUI
+update, then restored the original R9 application and verified its login,
+saved evidence and protected Arkime configuration. Later sample evidence
+remained separately preserved. The initial fixture needed the installed
+helper's exact line endings, the source retirement guard, and the original
+R9 restore expectation. The passing repeat used real Docker and a controlled
+helper process for systemd. Independent review cleared only this rehearsal.
+The CA is installed and verified on VM 301. Reader approval, one accepted
+live pull, live upgrade preflight and installation remain open.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
