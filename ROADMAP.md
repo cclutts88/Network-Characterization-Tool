@@ -14286,3 +14286,40 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   authenticated Recovery HTTPS request ran from the local Proxmox console.
   The separate Recovery fix and the full DNS and scheduled-scan walkthroughs
   still require their own acceptance.
+
+### 2026-11-21 — Arkime retention and Recovery console acceptance on VM 301
+
+- Local Chrome verified one manual 10-minute DNS window on the existing paused
+  Range profile. Arkime returned 101 sessions. NCT retained the 41,702-byte
+  response with SHA-256
+  `d0a7a953db7fca71a64904be0ed5cc7bac1d8dee74501d24cd1c3c5e84e4a13a`.
+- The installed reader fetched one session from that result over verified TLS.
+  NCT's Arkime DNS Answers page imported its exact JSON in the Range scope and
+  showed four IPv4 answers with the source, sensor and TTL. The 3,404-byte Chrome
+  download matched the original SHA-256
+  `c0e62087b377ae3569f58505eaa9c6139f0f9a5f4853b7e2c0c0f1f66130fa7e`.
+  No new profile, hostname approval or automatic schedule was created.
+- Independent Reviewer cleared the live Arkime work with the saved-detail
+  retrieval from the Proxmox console documented. The in-tool direct detail
+  fetch and dedicated pull walkthrough remain separate roadmap work.
+- Exact helper package `2ad710e` passed 126 focused Linux tests and a
+  disposable Docker/TLS rehearsal of an interrupted helper creation, rollback,
+  update and backup restore. The rehearsal preserved the former helper journal,
+  staged and archived installers, existing account, receipts, and Arkime
+  files. The fixture substituted a controlled process for systemd.
+- Proxmox accepted the ISO after verifying its SHA-256. The package manifest
+  and helper preview matched the actual VM 301 application and recovery stack.
+  Removed the temporary disc after staging.
+- The guarded Recovery-only install completed on local VM 301. Exact
+  Recovery `2ad710e` passed the real systemd service and console readiness
+  checks. The running NCT `9f6c453` container ID, image, and start time
+  matched before and after. Its trusted HTTPS readiness check passed.
+  All 27 checked files matched, including the saved operation, backups,
+  receipts, staged and archived uploads, the Arkime configuration files
+  and the saved DNS source. The prior helper journal was archived intact.
+- Local Chrome opened Recovery from signed-in NCT and showed the previous
+  update complete. The live HTTPS response matched the tested console
+  page byte for byte. Chrome returned to NCT with Range active, and the
+  temporary console listener shut down. Independent Reviewer cleared this
+  local installation with the Apply and Cancel interaction verified in the
+  disposable browser instead of starting another live application update.
