@@ -996,6 +996,20 @@ Blue Chromium verified both real console-to-helper actions using exact candidate
 source hashes and synthetic packages, with byte-identical backups, receipts and
 evidence. The running VM 301 recovery installation awaits a separate upgrade.
 
+Manual deletion of archived recovery uploads verified (2026-11-20).
+**Delete archived uploads** reports file count and size before explicit
+confirmation. Cancel is the default. The host refuses an outdated review
+or a running recovery operation. Only eligible archived installer files
+are removed. Backups, receipts, active staging and the current operation
+remain intact. The **Staging cleanup guide** explains archiving, confirming,
+and cancelling. The full Linux suite passed 2,927 tests with 25 skips.
+Primary and novice browser checks passed in Graphite and Sage at 1440
+and 900 pixels, and the backend and independent code reviews cleared.
+Kali Blue Chromium on local Proxmox verified the exact-source disposable
+console, including cancellation without deletion, permanent deletion and
+byte-identical backup, receipt and evidence preservation. The installed
+VM 301 recovery console still requires a separate upgrade.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
@@ -1930,9 +1944,12 @@ Adaptive tutorial expansion planned after the stability/demo gate (2026-11-05):
 retain the existing Mission Environment and Nmap tutorials, correct any missing or
 misleading steps found during the current novice pass, and add only the highest-risk
 state-aware warnings needed for a reliable demo. A later dedicated milestone will
-provide a focused tutorial for each operator workflow except Map, make guidance react
-to the current form and retained context, identify likely mistakes without silently
-changing analyst input, and explain the next safe correction. Reach hardening will
+provide a focused tutorial for every operator function, including Map and recovery
+controls as confirmed on 2026-11-20. Prioritize in-app controls for authorized
+operator work, with guided steps and explicit confirmation for permanent actions.
+Make guidance react to the current form and retained context, identify likely
+mistakes without silently changing analyst input, and explain the next safe
+correction. Reach hardening will
 also offer clearly labelled suggestions for address, port, service and evidence fields
 from the analyst's current entries and retained evidence. Suggestions must remain
 distinct from observed facts, authorization and recommendations. Inventory tutorial

@@ -295,7 +295,12 @@ private `archived-uploads` folder. The current operation, backups, receipts
 and rollback material stay in place. Failed uploads and uploads without a
 matching completed receipt remain staged for host administrator review.
 Archiving frees staging slots and quota, while available disk space on the
-same drive stays the same.
+same drive stays the same. To reclaim disk space, select **Delete archived
+uploads**, review the file count and size, and choose **Permanently delete**.
+Cancel to keep the files. Only reviewed, eligible archived installer files
+are removed. Backups, receipts, active staging, and the current operation stay
+in place. If the archive changes after review, review it again before deleting.
+The console's **Staging cleanup guide** walks through both actions.
 Disposable verification copies are removed after a successful check; original
 backups and preserved post-backup evidence are retained. The GUI works with the
 most recent operation; older private receipts and backups remain available for

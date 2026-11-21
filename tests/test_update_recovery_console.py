@@ -321,6 +321,91 @@ def test_archive_refuses_active_work_and_unsafe_destination(tmp_path):
     assert sorted(path.name for path in host.data.iterdir()) == ["analyzer.db", "evidence.xml"]
 
 
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_confirmed_deletion_removes_only_reviewed_archived_uploads(tmp_path):
+    config = configuration(tmp_path)
+    engine = Engine(config)
+    host = host_module.Host(config, engine)
+    completed = staged_upload(host, 1)
+    restored = staged_upload(host, 2, phase="restored", body=b"old restored package")
+    current = staged_upload(host, 3)
+    failed = staged_upload(host, 4, phase="failed")
+    backup = completed.parent / "backup.tar"
+    backup.write_bytes(b"unequivocally separate backup")
+    completed_receipt = host.root / (completed.parent.name + ".json")
+    restored_receipt = host.root / (restored.parent.name + ".json")
+    host_module.save(host.current, {"id": current.parent.name, "phase": "complete"})
+    host.archive_uploads([completed, restored], "admin", "fixture")
+    archive = host.root / "archived-uploads"
+    archived = [archive / file.parent.name / file.name for file in (completed, restored)]
+    different_file = archived[0].with_name("receipt.json")
+    different_file.write_bytes(b"unrelated history")
+    protected = (backup, completed_receipt, restored_receipt, host.current, current, failed, different_file)
+    before = {path: path.read_bytes() for path in protected}
+
+    review = host.review_archived_uploads()
+    assert review["count"] == 2
+    assert review["bytes"] == sum(file.stat().st_size for file in archived)
+    with pytest.raises(ValueError, match="Review and confirm"):
+        host.delete_archived_uploads(review["plan_digest"], "", "admin")
+    assert all(path.is_file() for path in archived)
+
+    result = host.delete_archived_uploads(review["plan_digest"], "DELETE ARCHIVED UPLOADS", "admin")
+    assert result == {"deleted_uploads": 2, "deleted_bytes": review["bytes"]}
+    assert all(not path.exists() for path in archived)
+    assert {path: path.read_bytes() for path in protected} == before
+    with pytest.raises(ValueError, match="Archived uploads changed"):
+        host.delete_archived_uploads(review["plan_digest"], "DELETE ARCHIVED UPLOADS", "admin")
+    assert not engine.calls
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_delete_refuses_stale_review_and_running_work(tmp_path):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    original = staged_upload(host, 1)
+    host.archive_completed_updates("admin")
+    old = host.review_archived_uploads()
+    newer = staged_upload(host, 2)
+    host.archive_completed_updates("admin")
+    with pytest.raises(ValueError, match="Archived uploads changed"):
+        host.delete_archived_uploads(old["plan_digest"], "DELETE ARCHIVED UPLOADS", "admin")
+    review = host.review_archived_uploads()
+    assert review["count"] == 2
+    host_module.save(host.current, {"phase": "candidate_start_intent"})
+    with pytest.raises(ValueError, match="current recovery operation"):
+        host.delete_archived_uploads(review["plan_digest"], "DELETE ARCHIVED UPLOADS", "admin")
+    assert all((host.root / "archived-uploads" / file.parent.name / file.name).is_file()
+               for file in (original, newer))
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_delete_never_selects_unproven_linked_or_current_archives(tmp_path):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    completed = staged_upload(host, 1)
+    current = staged_upload(host, 2)
+    linked = staged_upload(host, 3)
+    hardlinked = staged_upload(host, 4)
+    orphan = staged_upload(host, 5, receipt=False)
+    files = [completed, current, linked, hardlinked, orphan]
+    host.archive_uploads(files, "admin", "fixture")
+    archived = [host.root / "archived-uploads" / file.parent.name / file.name for file in files]
+    evidence = host.data / "evidence.xml"
+    archived[2].unlink()
+    archived[2].symlink_to(evidence)
+    archived[3].unlink()
+    os.link(evidence, archived[3])
+    host_module.save(host.current, {"phase": "complete", "id": current.parent.name})
+    review = host.review_archived_uploads()
+    assert review["count"] == 1
+    host.delete_archived_uploads(review["plan_digest"], "DELETE ARCHIVED UPLOADS", "admin")
+    assert not archived[0].exists()
+    assert all(path.exists() for path in archived[1:])
+    assert archived[2].is_symlink() and archived[3].stat().st_ino == evidence.stat().st_ino
+    assert evidence.read_text() == "original exact bytes"
+
+
 class Engine:
     def __init__(self, config):
         self.calls = []

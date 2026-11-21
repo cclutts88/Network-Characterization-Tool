@@ -973,16 +973,19 @@ class Host:
                 if os.path.lexists(destination):
                     continue
                 protected_root_file(archive, self.root, "Staged upload")
-                receipt = protected_root_file(self.root / (identifier + ".json"), self.root, "Update receipt")
-                saved = json.loads(receipt.read_text(encoding="utf-8"))
-                if (isinstance(saved, dict) and saved.get("id") == identifier
-                        and saved.get("phase") == "complete"
-                        and re.fullmatch("[0-9a-f]{64}", str(saved.get("package_sha256")))):
+                if self.has_upload_receipt(identifier):
                     completed.append((details.st_mtime_ns, archive))
             except (OSError, ValueError):
                 # Unreadable or unprovable uploads remain staged for host review.
                 continue
         return staged, [archive for _, archive in sorted(completed)]
+
+    def has_upload_receipt(self, identifier, phases=("complete",)):
+        receipt = protected_root_file(self.root / (identifier + ".json"), self.root, "Update receipt")
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
+        return (isinstance(saved, dict) and saved.get("id") == identifier
+                and saved.get("phase") in phases
+                and re.fullmatch("[0-9a-f]{64}", str(saved.get("package_sha256"))) is not None)
 
     def staging_status(self):
         state = self.read()
@@ -992,7 +995,8 @@ class Host:
         available = (max(0, min(MAX_UPLOAD, STAGING_MAX_BYTES - sum(staged[path] for path in protected)))
                      if len(protected) < STAGING_MAX_UPLOADS else 0)
         return {"used": len(staged), "limit": STAGING_MAX_UPLOADS, "archivable": len(completed),
-                "can_archive": ready and bool(completed), "available_bytes": available}
+                "can_archive": ready and bool(completed), "available_bytes": available,
+                "can_review_archived_uploads": ready}
 
     def archive_uploads(self, uploads, actor, reason):
         for archive in uploads:
@@ -1020,6 +1024,59 @@ class Host:
                 raise ValueError("Wait for the current recovery operation before archiving completed updates.")
             _, completed = self.staged_uploads(state)
             return {"archived_uploads": self.archive_uploads(completed, actor, "manual")}
+
+    def archived_uploads(self, current_id):
+        root = self.root / "archived-uploads"
+        if not os.path.lexists(root):
+            return {}
+        protected_root_path(root, self.root, "Upload archive folder", directory=True)
+        uploads = {}
+        for archive in sorted(root.glob("*/upload.tar.gz")):
+            identifier = archive.parent.name
+            if identifier == current_id or not re.fullmatch("[0-9a-f]{32}", identifier):
+                continue
+            try:
+                protected_root_file(archive, self.root, "Archived upload")
+                details = archive.lstat()
+                if details.st_nlink == 1 and self.has_upload_receipt(identifier, ("complete", "restored")):
+                    uploads[identifier] = (details.st_dev, details.st_ino, details.st_size,
+                                           details.st_mtime_ns, details.st_ctime_ns)
+            except (OSError, ValueError):
+                # Unknown or unsafe files are outside the deletion scope.
+                continue
+        return uploads
+
+    def archived_upload_plan(self, state, uploads):
+        return {
+            "count": len(uploads),
+            "bytes": sum(details[2] for details in uploads.values()),
+            "plan_digest": hashlib.sha256(canonical({"operation": state.get("id"), "uploads": uploads})).hexdigest(),
+        }
+
+    def review_archived_uploads(self):
+        with self.exclusive():
+            state = self.read()
+            if state["phase"] not in STAGING_READY_PHASES:
+                raise ValueError("Wait for the current recovery operation before reviewing archived uploads.")
+            return self.archived_upload_plan(state, self.archived_uploads(state.get("id")))
+
+    def delete_archived_uploads(self, plan_digest, confirmation, actor):
+        if confirmation != "DELETE ARCHIVED UPLOADS" or not isinstance(plan_digest, str) or not re.fullmatch("[0-9a-f]{64}", plan_digest):
+            raise ValueError("Review and confirm permanent deletion of archived upload files.")
+        with self.exclusive():
+            state = self.read()
+            if state["phase"] not in STAGING_READY_PHASES:
+                raise ValueError("Wait for the current recovery operation before deleting archived uploads.")
+            uploads = self.archived_uploads(state.get("id"))
+            plan = self.archived_upload_plan(state, uploads)
+            if not secrets.compare_digest(plan["plan_digest"], plan_digest):
+                raise ValueError("Archived uploads changed. Review the new count and confirm again.")
+            for identifier in uploads:
+                archive = self.root / "archived-uploads" / identifier / "upload.tar.gz"
+                archive.unlink()
+                sync_directory(archive.parent)
+                print(f"Deleted archived update upload {identifier}; operator={actor}", flush=True)
+            return {"deleted_uploads": plan["count"], "deleted_bytes": plan["bytes"]}
 
     def make_staging_room(self, length, state, actor):
         staged, completed = self.staged_uploads(state)
@@ -2256,6 +2313,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and self.path == "/archive-completed-updates":
             self.json_body()
             return host.archive_completed_updates(actor)
+        if self.command == "GET" and self.path == "/archived-uploads":
+            return host.review_archived_uploads()
+        if self.command == "POST" and self.path == "/delete-archived-uploads":
+            body = self.json_body()
+            return host.delete_archived_uploads(body.get("plan_digest"), body.get("confirm"), actor)
         if self.command == "POST" and self.path in {"/apply", "/rollback", "/resume-compatible", "/prepare-repair", "/apply-repair", "/cancel-repair"}:
             body = self.json_body()
             if self.path == "/apply":
