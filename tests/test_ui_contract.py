@@ -2904,7 +2904,7 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "body[data-nct-task=mapWorkspace] #nct-page-context{display:none}" in SHELL_SCRIPT
     assert 'id="toggleDetails"' in html
     assert 'id="selectedObjectSummary"' in html
-    assert "function renderSelectedObjectSummary(node)" in html
+    assert "function renderSelectedObjectSummary(node,connection=null)" in html
     assert "Open full details" in html
     assert "function openSelectedObjectDetails(){detailsSuppressed=false;toggleWorkspace(true);syncDetailsVisibility(true);requestAnimationFrame" in html
     assert "open.onclick=openSelectedObjectDetails" in html
@@ -2920,7 +2920,7 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "Use WAN Designation to choose the gateway used by Reach" in html
     assert "object-evidence" in html
     assert "Evidence (${(node?.sources||[]).length})" in html
-    assert "openSelectedDetails:['Open full object details'" in SHELL_SCRIPT
+    assert "openSelectedDetails:['Open full details'" in SHELL_SCRIPT
     assert "Mission Partner Identified special-device role" in SHELL_SCRIPT
     assert "turn an evidence-only possible match into an identified device" in SHELL_SCRIPT
     assert "control?.matches?.('.object-evidence > summary')" in SHELL_SCRIPT

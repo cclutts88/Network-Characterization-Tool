@@ -952,6 +952,24 @@ connections with a visible line highlight and no box. Saved source links,
 expandable unknown path detail and Port speeds were verified. Independent
 review cleared local acceptance with the host Apply route documented.
 
+Compact Map connection details verified on local Proxmox (2026-11-20). Selecting
+a connection uses the shared summary above the minimized Map and lists both
+endpoints with their reported interfaces and speeds. Missing or unresolved
+values stay unknown. Open full details expands the path and saved evidence.
+Opening a host group preserves the selection until a host is selected. Escape
+clears that selection. The Map guide points to the shared details action.
+The isolated Linux browser passed six layouts covering both themes, widths of
+900, 1024 and 1440 pixels, and open and closed guide states. The novice and
+backend passes verified the shared layout and read-only selection. The Linux
+regression suite passed 2,920 tests with 25 skips before the final rendering
+simplification. The final snapshot passed 118 relevant Python tests with one
+skip and the Map runtime test. An isolated VM 301 fixture used the accepted
+`ba9e1a5` image and verified source hashes for all three changed application
+files. Kali Blue Chromium passed at 1440 pixels in Graphite SOC and 900 pixels
+in Sage Operations, including keyboard selection, the expanded path and a saved
+evidence download. The fixture stopped after the test. The installed NCT
+process kept its original start time and this change awaits deployment.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled

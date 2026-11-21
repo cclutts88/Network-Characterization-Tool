@@ -7,7 +7,10 @@ function handler(name, asyncFunction = false, raw = false) {
   const prefix = asyncFunction ? "async function" : "function";
   const match = source.match(new RegExp(`^${prefix} ${name}\\(.*$`, "m"));
   assert.ok(match, `Could not find ${name} in app/network_map_ui.py`);
-  return raw ? match[0] : match[0].replaceAll("{{", "{").replaceAll("}}", "}");
+  const rest = source.slice(match.index + match[0].length);
+  const block = match[0].trimEnd().endsWith("{") ? rest.match(/^[\s\S]*?^}/m) : null;
+  const declaration = match[0] + (block?.[0] ?? "");
+  return raw ? declaration : declaration.replaceAll("{{", "{").replaceAll("}}", "}");
 }
 
 await eval(`(() => {
@@ -221,12 +224,15 @@ await eval(`(() => {
   let focused=false,focusOptions=null;
   const missionRole={focus(options){focused=true;focusOptions=options}};
   const details={querySelector:selector=>selector==='.mission-role-details'?missionRole:null,focus(){throw new Error('role details should receive focus')}};
-  const open={},summary={hidden:true,_html:'',set innerHTML(value){this._html=value},get innerHTML(){return this._html}},workspace={classList:{contains:name=>name==='map-expanded'}};
+  let expanded=false;
+  const open={},summary={hidden:true,_html:'',set innerHTML(value){this._html=value},get innerHTML(){return this._html}},workspace={classList:{contains:name=>name==='map-expanded'&&expanded}};
   const $=id=>id==='selectedObjectSummary'?summary:id==='mapWorkspace'?workspace:id==='openSelectedDetails'?open:id==='details'?details:null;
   const esc=value=>String(value),compactServicePorts=()=> '53/tcp, 53/udp',osInferenceTitle=()=> 'Declared role',displayOs=()=> 'Unclassified';
   const toggleWorkspace=force=>{toggleForce=force},syncDetailsVisibility=force=>{syncForce=force};
   const requestAnimationFrame=callback=>callback();
   ${handler("openSelectedObjectDetails")}
+  ${handler("reportedConnectionInterface")}
+  ${handler("connectionSpeed")}
   ${handler("renderSelectedObjectSummary")}
 
   renderSelectedObjectSummary({label:'Mission DNS',address:'10.77.0.10'});
@@ -237,6 +243,33 @@ await eval(`(() => {
   assert.equal(syncForce,true);
   assert.equal(focused,true,'opening details moves focus to the declared-role explanation');
   assert.deepEqual(focusOptions,{preventScroll:true});
+
+  const connection={
+    edge:{connection_observations:[
+      {source_interface:'Gi0/1',target_interface:'Gi0/2'},
+      {source_interface:'Gi0/1',target_interface:'Gi0/3'}
+    ]},
+    source:{label:'Router A'},target:{label:'Router B'},
+    left:{link_details:{speed:['1000 Mb/s']}},
+    right:null
+  };
+  renderSelectedObjectSummary(null,connection);
+  assert.equal(summary.hidden,false,'a connection uses the same compact summary in the regular Map');
+  assert.match(summary.innerHTML,/Router A ↔ Router B/);
+  assert.ok(summary.innerHTML.includes('End A interface<span title="Gi0/1">Gi0/1'));
+  assert.match(summary.innerHTML,/End B interface<span title="Unknown">Unknown/);
+  assert.ok(summary.innerHTML.includes('End A speed<span title="1000 Mb/s">1000 Mb/s'));
+  assert.match(summary.innerHTML,/End B speed<span title="Unknown">Unknown/);
+  assert.equal(open.onclick,openSelectedObjectDetails);
+  expanded=true;
+  renderSelectedObjectSummary(null,connection);
+  assert.equal(summary.hidden,true,'expanded details replace the compact connection summary');
+  detailsSuppressed=true;
+  renderSelectedObjectSummary(null,connection);
+  assert.equal(summary.hidden,false,'the connection summary returns when full details are hidden');
+  renderSelectedObjectSummary(null);
+  assert.equal(summary.hidden,true,'clearing selection hides the shared summary');
+  assert.equal(summary.innerHTML,'');
 })()`);
 
 await eval(`(() => {
