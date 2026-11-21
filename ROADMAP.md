@@ -14323,3 +14323,32 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   temporary console listener shut down. Independent Reviewer cleared this
   local installation with the Apply and Cancel interaction verified in the
   disposable browser instead of starting another live application update.
+
+### Scheduled scan reliability and guided Arkime pulls
+
+- Started 2026-11-21 09:02 CST. Verify paused multi-network schedule naming, timing, queue release and recovery using isolated Linux fixtures. Add a tutorial for saving, running and reviewing a bounded Arkime pull. Validate in local Proxmox before closing acceptance.
+- Scheduled Scans now shows each generated `$subnet` schedule name without
+  the immediate queue controls. The guide covers target order, cadence, first
+  run, profile, analyzer interface, paused review, and queue history. The form
+  rejects skipped local times and shows the time zone on saved run times.
+- The Arkime pull guide walks through a paused definition, one bounded pull,
+  status refresh, and the retained response. Manual and automatic attempts
+  share the Recent pull attempts table.
+- Isolated Linux passed 275 focused Python checks and 25 JavaScript suites.
+  The broader regression passed 2,935 tests with 25 skipped. Three assertions
+  still expected the former labels. Updated them and reran the 200 affected
+  Arkime, route, and UI checks successfully. The novice browser walkthrough
+  saved two distinct paused schedules, checked local-time validation, and
+  downloaded a ten-minute pull's original response from a trusted TLS fixture.
+  Scheduled-work checks verified due-run deduplication and capacity release
+  after completion, cancellation, and interruption using synthetic targets.
+- The disposable local Proxmox VM 301 copy verified the source file hashes,
+  served both guides, saved two correctly named paused schedules, and downloaded
+  the byte-identical ten-minute fixture response. The browser could not reach
+  the temporary guest port. The exact source passed the browser walkthrough in
+  isolated Linux and the VM workflows passed from inside the guest. The fixture
+  removed itself and the installed service's identity and start time matched.
+  One separate read-only request through the configured live Arkime reader
+  returned 75 sessions in ten minutes. There were no live scans or deployment.
+- Independent Reviewer cleared local acceptance with the browser and VM
+  verification split documented. Completed 2026-11-21 09:21 CST.

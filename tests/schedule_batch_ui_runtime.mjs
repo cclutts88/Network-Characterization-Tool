@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const source = fs.readFileSync(new URL("../app/ui.py", import.meta.url), "utf8");
+process.env.TZ = "America/Chicago";
 
 function functionLine(name) {
   const match = source.match(new RegExp(`^(?:async )?function ${name}\\(.*$`, "m"));
@@ -20,6 +21,9 @@ function fakeElement(value = "") {
 }
 
 const functions = `
+  ${functionLine("scheduleLocalInput")}
+  ${source.slice(source.indexOf("function scheduleFirstRunUTC("), source.indexOf("function scheduleWhen("))}
+  ${functionLine("scheduleWhen")}
   ${functionLine("setScheduleStatus")}
   ${functionLine("clearStoredScheduleBatchAttempt")}
   ${functionLine("storeScheduleBatchAttempt")}
@@ -49,7 +53,7 @@ function harness(fetchImplementation) {
     let scheduleLoads=0;const loadSchedules=async()=>{scheduleLoads+=1;return true};
     const fetch=fetchImplementation;
     ${functions}
-    return {controls,storage,get state(){return {scheduleBatchSubmitInFlight,scheduleBatchSubmissionUncertain,scheduleBatchPendingSubmission,scheduleLoads}},saveSchedule,restoreScheduleBatchAttempt};
+    return {controls,storage,get state(){return {scheduleBatchSubmitInFlight,scheduleBatchSubmissionUncertain,scheduleBatchPendingSubmission,scheduleLoads}},saveSchedule,restoreScheduleBatchAttempt,scheduleWhen};
   })()`);
 }
 
@@ -63,6 +67,12 @@ const second = doubleClick.saveSchedule();
 await Promise.resolve();
 assert.equal(firstRequests.length, 1, "double click must make only one request");
 const firstPayload = JSON.parse(firstRequests[0]);
+assert.equal(firstPayload.first_run_at, "2030-01-02T09:04:00.000Z");
+assert.equal(firstPayload.enabled, false);
+assert.equal(
+  doubleClick.scheduleWhen(firstPayload.first_run_at),
+  new Date(firstPayload.first_run_at).toLocaleString(undefined, {timeZoneName:"short"}),
+);
 firstResolve({ok:true,status:201,json:async()=>({
   contract:"nct-scan-schedule-batch:1",request_token:firstPayload.request_token,
   requested_count:2,accepted_count:2,all_accepted:true,request_replayed:false,
@@ -101,4 +111,10 @@ assert.equal(lostRequests[1], lostRequests[0], "retry must send the byte-identic
 assert.equal(lostResponse.state.scheduleBatchSubmissionUncertain, false);
 assert.equal(lostResponse.storage.size, 0);
 
-console.log("Scheduled multi-network double-click and lost-response regressions passed");
+const invalidTime = harness(() => assert.fail("A skipped local time must never be saved"));
+invalidTime.controls.get("scheduleFirstRun").value = "2030-03-10T02:30";
+await invalidTime.saveSchedule();
+assert.match(invalidTime.controls.get("scheduleStatus").textContent, /skipped when the clocks change/);
+assert.equal(invalidTime.storage.size, 0);
+
+console.log("Scheduled multi-network time zone, double-click and lost-response regressions passed");

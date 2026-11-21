@@ -589,8 +589,8 @@ def test_operator_guide_typography_stays_subordinate_and_readable():
     assert "#nct-operator-guide h3{margin:0 0 9px;font-size:16px;font-weight:700;line-height:1.35}" in SHELL_SCRIPT
     assert "#nct-operator-guide p{margin:0 0 14px;color:var(--nct-muted);font-size:13px;font-weight:400;line-height:1.55}" in SHELL_SCRIPT
     assert "['Selected queue order','Choose at least two Saved Networks" in SHELL_SCRIPT
-    assert "<h3>Selected Queue Order</h3>" in html
-    assert 'class="batch-row-label">Generated run name</span>' in html
+    assert '<h3 id="batchOrderHeading">Selected Queue Order</h3>' in html
+    assert "scheduling?'Generated schedule name':'Generated run name'" in html
     assert 'class="batch-run-name">${esc(generatedBatchName(item)' in html
     assert "target IPs after exclusions · ${Number(row.requested_address_count).toLocaleString()} requested" in html
     assert "saveDraft:['Save unfinished scan setup'" in SHELL_SCRIPT
@@ -1541,13 +1541,13 @@ def test_arkime_connector_explains_contact_boundary_and_recovery_controls():
     html = arkime_page().body.decode()
 
     assert 'id="arkimeConnector"' in html
-    assert "Automatic read-only pulls" in html
+    assert "<h2>Read-only pulls</h2>" in html
     assert "Page reads never contact Arkime" in html
     assert "Pull now" in html
     assert "Retry same window" in html
     assert "never launches a rapid catch-up burst" in html
-    assert 'aria-label="Automatic Arkime pull definitions"' in html
-    assert 'aria-label="Recent automatic Arkime pulls"' in html
+    assert 'aria-label="Arkime pull definitions"' in html
+    assert 'aria-label="Recent Arkime pull attempts"' in html
     assert "data-nct-table-mode=\"contained\"" in html
     assert 'id="pullProfilePrevious"' in html
     assert 'id="pullProfileNext"' in html
