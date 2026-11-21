@@ -14472,6 +14472,7 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 
 ### Scope-aware hostname evidence design
 
+- Started 2026-11-21 17:39 CST.
 - The user approved designing a hostname suffix picker for overlapping address
   ranges. Use the existing scope-plus-IP endpoint identity. A domain rule can
   suggest a scope for an observed name, with conflicting or unmatched names
@@ -14487,3 +14488,13 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Hunt and Map. Review the existing scoped MAC association view and hostname
   selection paths for reuse. Schema migration and consumer behavior need a
   design review before implementation.
+- [Design walkthrough](docs/SCOPED_HOSTNAME_EVIDENCE_DESIGN.md) documents the
+  matching rules, both retained source links, downstream views, and the legacy
+  review path. Required source retirement suspends the affected approved name
+  while preserving its history. A stale review requires a fresh confirmation.
+- A sample browser walkthrough passed at 320, 736, and 1,024 pixels in light
+  and dark appearance. It demonstrated a conflicting rule, two approvals for
+  the same IP, unresolved gateway or resolver evidence, and scope filtering
+  across Host Inventory, Hunt, and Map. The sample made no network requests.
+- Independent Reviewer cleared the design at 17:45 CST. Migration, application
+  changes, and runtime acceptance are tracked as implementation work.
