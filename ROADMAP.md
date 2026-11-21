@@ -14235,3 +14235,22 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Proxmox Range before completion. Keep the existing novice, backend, stability
   and independent review checks, with applicable failure, restart and retained
   evidence checks. Record exact build and outcome for each pass.
+
+### 2026-11-20 — Recovery Apply confirmation and feedback
+
+- Started after the local browser halted at the native confirmation. Recovery
+  now shows the reviewed release and confirmation inside the page, starts one
+  request for that plan, and displays the request result and saved progress.
+- The helper reports a refusal from the first checks against the matching
+  request while keeping the package, saved plan, and operation history intact.
+  A lost acknowledgement permits read-only status checks. The operator sees a
+  saved refusal without an automatic retry.
+- Implementation commit `087866b`. The focused Linux run passed 150 with one
+  skip. Browser verification covered keyboard cancellation, stale and duplicate
+  requests, progress after acceptance, and a saved refusal after a lost reply.
+  Independent review cleared implementation with a separate deployment hold.
+  The console and helper candidate is for isolated rehearsal.
+- Local VM 301 rollout remains open. The browser upload installs the NCT
+  application. Replacing the independent Recovery service requires a verified
+  helper and console upgrade that preserves the validated application package
+  and its saved operation. Use the local web path for operator validation.
