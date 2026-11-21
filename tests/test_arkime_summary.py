@@ -41,7 +41,9 @@ def network_scope(db, label="Range enclave"):
     return create_network_scope(db, label=label, created_by="scope-admin")
 
 
-def test_retired_summary_is_hidden_but_same_content_sibling_remains(tmp_path):
+def test_retired_summary_is_hidden_but_same_content_sibling_remains(tmp_path, monkeypatch):
+    import app.main as main
+
     db = tmp_path / "nct.db"
     scope_record = network_scope(db)
     first = ingest(db, scope_record)
@@ -66,6 +68,13 @@ def test_retired_summary_is_hidden_but_same_content_sibling_remains(tmp_path):
         assert connection.execute(
             "SELECT COUNT(*) FROM arkime_summary_imports"
         ).fetchone()[0] == 2
+    monkeypatch.setattr(main, "DB_PATH", db)
+    with TestClient(main.app) as client:
+        for suffix in ("", "/raw"):
+            retired = client.get(f"/api/arkime/summary-imports/{first['import_id']}{suffix}")
+            assert retired.status_code == 404
+            assert "retired from ordinary use" in retired.json()["detail"]
+            assert client.get(f"/api/arkime/summary-imports/{second['import_id']}{suffix}").status_code == 200
 
 
 def ingest(db, scope_record, *, content=None, sensor="range summary sensor", **changes):

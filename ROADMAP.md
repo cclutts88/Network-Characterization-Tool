@@ -14352,3 +14352,33 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   returned 75 sessions in ten minutes. There were no live scans or deployment.
 - Independent Reviewer cleared local acceptance with the browser and VM
   verification split documented. Completed 2026-11-21 09:21 CST.
+
+### Evidence Retirement tutorial
+
+- Started 2026-11-21 09:32 CST. Guide the existing Evidence Library workflow
+  from selecting an exact encounter through reviewing impact and checking
+  the audit. Validate with disposable evidence in Linux and local Proxmox.
+- Added Review and Retire Saved Evidence to Guided Setup & Tutorials for
+  analysts and administrators. It highlights filtering, exact encounter
+  review, the existing impact and confirmation flow, and Retirement audit.
+- The first browser walkthrough found a server error on a retired Arkime
+  download link. Saved Sessions and Summary detail and download links now
+  return an explanatory 404 for retired encounters. Active encounters with
+  the same bytes remain available.
+- The authenticated, protected Linux fixture passed the walkthrough at 900
+  and 1,440 pixels. Cancel and an incorrect phrase left the audit empty.
+  Confirmation published one decision with the expected encounter, operator,
+  and reason. The identical sibling download matched the original bytes.
+  Viewer retirement controls and audit access stayed restricted. The backend
+  observer confirmed one sealed event and both original import records.
+  The stability pass cleared 326 focused Python checks and 25 JavaScript suites.
+- Local Proxmox VM 301 verified the changed source hashes and served the guide
+  in a disposable copy with its own guard and sample evidence. The initial
+  guest command timed out and the shorter readiness check found startup still
+  in progress. The final loopback check passed with a longer readiness allowance.
+  It verified review, one audit event, the old link response and the matching
+  sibling download. The copy removed itself, and the installed NCT identity and
+  start time matched. Chromium exercised the workflow on the same source in
+  isolated Linux. No live evidence was retired, and no update was installed.
+- Independent Reviewer cleared local acceptance with the split verification
+  recorded. Completed 2026-11-21 09:50 CST.

@@ -3044,6 +3044,8 @@ def require_passive_importer(request: Request) -> str:
 
 
 def _arkime_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, RetiredEvidenceDependency):
+        return HTTPException(status_code=404, detail="This Arkime evidence was retired from ordinary use.")
     if isinstance(exc, KeyError):
         return HTTPException(status_code=404, detail=str(exc.args[0]))
     if isinstance(exc, (
@@ -3283,7 +3285,7 @@ def arkime_import_detail(
 ) -> dict:
     try:
         return get_arkime_import(DB_PATH, import_id, limit=limit, offset=offset)
-    except (KeyError, ArkimeEvidenceError) as exc:
+    except (KeyError, ArkimeEvidenceError, RetiredEvidenceDependency) as exc:
         raise _arkime_error(exc) from exc
 
 
@@ -3291,7 +3293,7 @@ def arkime_import_detail(
 def arkime_import_raw(import_id: str) -> Response:
     try:
         source, content = read_verified_arkime_source(DB_PATH, import_id)
-    except (KeyError, ArkimeEvidenceError) as exc:
+    except (KeyError, ArkimeEvidenceError, RetiredEvidenceDependency) as exc:
         raise _arkime_error(exc) from exc
     filename = safe_name(source["original_filename"] or "arkime-sessions.json", "arkime-sessions.json")
     return Response(
@@ -3367,7 +3369,7 @@ def arkime_summary_import_detail(
         return get_arkime_summary_import(
             DB_PATH, import_id, limit=limit, offset=offset,
         )
-    except (KeyError, ArkimeSummaryError) as exc:
+    except (KeyError, ArkimeSummaryError, RetiredEvidenceDependency) as exc:
         raise _arkime_error(exc) from exc
 
 
@@ -3375,7 +3377,7 @@ def arkime_summary_import_detail(
 def arkime_summary_import_raw(import_id: str) -> Response:
     try:
         source, content = read_verified_arkime_summary_source(DB_PATH, import_id)
-    except (KeyError, ArkimeSummaryError) as exc:
+    except (KeyError, ArkimeSummaryError, RetiredEvidenceDependency) as exc:
         raise _arkime_error(exc) from exc
     filename = safe_name(
         source["original_filename"] or "arkime-summary.csv",

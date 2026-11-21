@@ -51,7 +51,9 @@ def session_row(*, session_id="session-1", source="192.0.2.10", destination="198
     }
 
 
-def test_retired_import_is_hidden_but_same_content_sibling_remains(tmp_path):
+def test_retired_import_is_hidden_but_same_content_sibling_remains(tmp_path, monkeypatch):
+    import app.main as main
+
     db = tmp_path / "nct.db"
     destination = scope(db)
     first = ingest(db, destination)
@@ -74,6 +76,13 @@ def test_retired_import_is_hidden_but_same_content_sibling_remains(tmp_path):
     assert get_arkime_import(db, second["import_id"])["returned_count"] == 1
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT COUNT(*) FROM arkime_imports").fetchone()[0] == 2
+    monkeypatch.setattr(main, "DB_PATH", db)
+    with TestClient(main.app) as client:
+        for suffix in ("", "/raw"):
+            retired = client.get(f"/api/arkime/imports/{first['import_id']}{suffix}")
+            assert retired.status_code == 404
+            assert "retired from ordinary use" in retired.json()["detail"]
+            assert client.get(f"/api/arkime/imports/{second['import_id']}{suffix}").status_code == 200
 
 
 def test_arkime_storage_initializer_does_not_recreate_missing_retirement_ledger(
