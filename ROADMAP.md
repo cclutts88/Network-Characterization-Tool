@@ -14414,3 +14414,27 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Browser interactions were checked separately in isolated Linux.
 - Independent Reviewer cleared local acceptance with the test split documented.
   Completed 2026-11-21 10:19 CST. No application deployment performed.
+
+### VM 301 update and live Arkime DNS acceptance
+
+- Started 2026-11-21. Built the exact `cef7af8` update for the installed
+  `9f6c453` release. Linux passed 2,949 tests with 25 skips. The isolated
+  update and restore used the installed Recovery helper version and verified
+  the saved XML, offline indexes, Arkime mount, and later DNS evidence.
+- VM 301 was ready on `9f6c453` with 206 evidence files, 310 retained Arkime
+  sessions, and no active scan or Arkime pull in the pre-update snapshot.
+  The operator accepted the Chrome file picker. Recovery validated and applied
+  `cef7af8` through its in-page confirmation. It independently restored and
+  matched its cold backup, verified the existing account, and completed the
+  final restart. VM 301 reported ready on the exact new commit.
+- The post-update comparison matched all 206 baseline files byte for byte.
+  Every baseline record remained present, including 310 Arkime sessions.
+- One live pull from the verified Arkime connector saved four DNS observations
+  in the parent session's original Range scope, version 1. The parent link
+  focused the exact Sessions row. The original JSON link downloaded 3,404
+  bytes that matched the saved source and the independently retained Arkime
+  response. Reopening displayed the same saved observations. A scroll upward
+  exposed the pull control after the fixed header covered it at the original
+  scroll position.
+- Local Proxmox acceptance completed 2026-11-21 11:41 CST.
+  Independent Reviewer cleared the pass with the scroll behavior recorded.
