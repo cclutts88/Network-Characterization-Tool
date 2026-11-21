@@ -287,9 +287,15 @@ failed or restarting NCT; independent authentication remains mandatory.
 Private staging allows at most four uploaded packages and 24 GiB of compressed
 uploads, with additional free-space checks for upload spooling, expanded image
 layers, the Docker image store, cold backup and restoration. Failed uploads
-also count. Backups and preserved evidence are never silently removed. An
-administrator can archive completed package directories after preserving receipts
-and required rollback material; do not remove the current operation or its backup.
+also count. In **Upload and validate**, use **Archive completed updates**
+to free staging slots before uploading. When staging reaches its limit, a
+new upload archives the oldest eligible completed uploads needed to make
+room. Both actions move only the uploaded package files to the helper's
+private `archived-uploads` folder. The current operation, backups, receipts
+and rollback material stay in place. Failed uploads and uploads without a
+matching completed receipt remain staged for host administrator review.
+Archiving frees staging slots and quota, while available disk space on the
+same drive stays the same.
 Disposable verification copies are removed after a successful check; original
 backups and preserved post-backup evidence are retained. The GUI works with the
 most recent operation; older private receipts and backups remain available for

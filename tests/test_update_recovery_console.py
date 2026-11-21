@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import stat
@@ -182,6 +183,142 @@ def configuration(tmp_path):
         "console_container": "console", "console_image_id": "sha256:" + "c" * 64,
         "application_url": "https://nct.test:8445", "console_url": "https://nct.test:8446",
         "maintenance_lock": str(tmp_path / "maintenance.lock")}
+
+
+def staged_upload(host, number, *, phase="complete", receipt=True, body=b"offline update"):
+    identifier = f"{number:032x}"
+    folder = host.root / identifier
+    folder.mkdir()
+    upload = folder / "upload.tar.gz"
+    upload.write_bytes(body)
+    os.utime(upload, (number, number))
+    if receipt:
+        saved = host.root / (identifier + ".json")
+        host_module.save(saved, {"id": identifier, "phase": phase,
+                                 "package_sha256": hashlib.sha256(body).hexdigest()})
+    return upload
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_manual_staging_archive_moves_only_older_completed_uploads(tmp_path):
+    config = configuration(tmp_path)
+    engine = Engine(config)
+    host = host_module.Host(config, engine)
+    completed = staged_upload(host, 1)
+    current = staged_upload(host, 2)
+    failed = staged_upload(host, 3, phase="failed")
+    unknown = staged_upload(host, 4, receipt=False)
+    host_module.save(host.current, {"id": current.parent.name, "phase": "complete"})
+    backup = completed.parent / "backup.tar"
+    backup.write_bytes(b"backup exact bytes")
+    receipt = host.root / (completed.parent.name + ".json")
+    before = {path: path.read_bytes() for path in (backup, receipt, host.current, current, failed, unknown)}
+
+    assert host.staging_status()["can_archive"]
+    assert host.archive_completed_updates("admin") == {"archived_uploads": 1}
+    assert host.archive_completed_updates("admin") == {"archived_uploads": 0}
+
+    saved = host.root / "archived-uploads" / completed.parent.name / completed.name
+    assert saved.read_bytes() == b"offline update"
+    assert not completed.exists()
+    assert all(path.read_bytes() == value for path, value in before.items())
+    assert host.staging_status()["used"] == 3
+    assert not host.staging_status()["can_archive"]
+    assert not engine.calls
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_upload_archives_oldest_completed_only_when_limits_require_it(tmp_path, monkeypatch):
+    config = configuration(tmp_path)
+    engine = Engine(config)
+    host = host_module.Host(config, engine)
+    old = staged_upload(host, 1)
+    current = staged_upload(host, 9)
+    state = {"id": current.parent.name, "phase": "complete"}
+    host_module.save(host.current, state)
+    assert host.make_staging_room(1, state, "admin") == 0
+    newer = staged_upload(host, 3)
+    newest = staged_upload(host, 4)
+    archive, release = package(tmp_path)
+    image_id = release["image_config_id"]
+    original_command = engine.command
+
+    def command(*args):
+        if args[0] == "info":
+            return str(tmp_path)
+        if args[0] == "exec":
+            return json.dumps(release["source_builds"][0])
+        return original_command(*args)
+
+    def run(arguments, **kwargs):
+        if arguments == ["docker", "load"]:
+            return "Loaded image ID: " + image_id
+        assert arguments == ["docker", "image", "inspect", image_id]
+        return json.dumps([{"Id": image_id, "Config": {"Env": [
+            "NCT_APP_VERSION=test", "NCT_BUILD_ID=" + release["build_id"],
+            "NCT_BUILD_COMMIT=" + release["build_commit"]]}}])
+
+    monkeypatch.setattr(engine, "command", command)
+    monkeypatch.setattr(host_module, "run", run)
+    for method in ("run_helper", "compatibility", "prepare_compatible_recovery_proof"):
+        monkeypatch.setattr(host, method, lambda *args, **kwargs: None)
+    with archive.open("rb") as stream:
+        result = host.stage(stream, archive.stat().st_size, "admin")
+
+    assert result["phase"] == "validated" and result["archived_uploads"] == 1
+    assert host.staging_status()["used"] == 4
+    assert not old.exists()
+    assert (host.root / "archived-uploads" / old.parent.name / old.name).is_file()
+    assert all(path.is_file() for path in (current, newer, newest))
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_staging_byte_limit_and_low_disk_are_distinct(tmp_path, monkeypatch):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    monkeypatch.setattr(host_module, "STAGING_MAX_BYTES", 12)
+    old = staged_upload(host, 1, body=b"1234")
+    newer = staged_upload(host, 2, body=b"1234")
+    current = staged_upload(host, 3, body=b"1234")
+    state = {"id": current.parent.name, "phase": "complete"}
+    host_module.save(host.current, state)
+    assert host.staging_status()["available_bytes"] == 8
+    with pytest.raises(ValueError, match="staging is full"):
+        host.make_staging_room(9, state, "admin")
+    assert all(path.exists() for path in (old, newer, current))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host_module.shutil, "disk_usage", lambda _path: type("DiskUsage", (), {"free": 0})())
+        with pytest.raises(ValueError, match="Insufficient private staging space"):
+            host.stage(io.BytesIO(b"12345"), 5, "admin")
+    assert all(path.exists() for path in (old, newer, current))
+    assert host.make_staging_room(5, state, "admin") == 2
+    assert current.is_file() and not old.exists() and not newer.exists()
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_archive_refuses_active_work_and_unsafe_destination(tmp_path):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    completed = staged_upload(host, 1)
+    unlinked_upload = staged_upload(host, 2)
+    unlinked_upload.unlink()
+    unlinked_upload.symlink_to(host.data / "evidence.xml")
+    host_module.save(host.current, {"phase": "candidate_start_intent"})
+    with pytest.raises(ValueError, match="current recovery operation"):
+        host.archive_completed_updates("admin")
+    assert completed.is_file()
+    host_module.save(host.current, {"phase": "idle"})
+    with host.exclusive():
+        with pytest.raises(ValueError, match="already running"):
+            host.archive_completed_updates("admin")
+    assert host.staging_status()["archivable"] == 1
+    unsafe = host.root / "archived-uploads"
+    unsafe.symlink_to(host.data, target_is_directory=True)
+    with pytest.raises(ValueError, match="root-owned and protected"):
+        host.archive_completed_updates("admin")
+    assert completed.is_file() and unlinked_upload.is_symlink()
+    assert sorted(path.name for path in host.data.iterdir()) == ["analyzer.db", "evidence.xml"]
 
 
 class Engine:

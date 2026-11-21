@@ -982,6 +982,20 @@ reached its four-upload cap. One older completed upload was moved to private
 archive storage with its receipt and backup retained. The new package occupies
 the freed slot, so the next upload will need another staging slot.
 
+Recovery upload staging maintenance verified (2026-11-20). The independent
+console offers **Archive completed updates** in Upload and validate. A new
+upload at the staging limit archives just enough older completed upload files,
+oldest first, to admit the package. Both paths use the same protected receipts
+and private archive. The current operation, failed or unproven uploads, backups,
+receipts and rollback material stay in place. Disk-space shortages are reported
+separately. Linux passed 2,924 tests with 25 skips and the browser runtime
+checks passed. Primary and novice Chromium checks passed at 1440 and 900
+pixels with Graphite and Sage. The backend pass confirmed the exclusive lock,
+oldest-first order and preserved files. In a disposable VM 301 fixture, Kali
+Blue Chromium verified both real console-to-helper actions using exact candidate
+source hashes and synthetic packages, with byte-identical backups, receipts and
+evidence. The running VM 301 recovery installation awaits a separate upgrade.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled

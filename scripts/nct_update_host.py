@@ -39,6 +39,10 @@ import ssl
 CONTRACT = "nct-update-v1"
 COMPATIBLE_RECOVERY_CONTRACT = "nct-compatible-recovery-v1"
 MAX_UPLOAD = 12 * 1024**3
+STAGING_MAX_BYTES = 24 * 1024**3
+STAGING_MAX_UPLOADS = 4
+STAGING_READY_PHASES = frozenset({"idle", "complete", "restored", "failed", "validated"})
+STAGING_FULL = "Update staging is full. No older completed uploads can free enough staging space."
 MAX_IMAGE = 30 * 1024**3
 TERMINAL = {"complete", "restored", "failed", "interrupted"}
 VERIFICATION_COPIES = frozenset({"verification", "backup-verification", "work-verification"})
@@ -159,7 +163,7 @@ def validate_runtime_mounts(value, config):
         raise ValueError("Compatible recovery runtime mount contract changed")
 
 
-def protected_root_file(path, trusted_root, label):
+def protected_root_path(path, trusted_root, label, *, directory=False):
     path = Path(path).absolute()
     trusted_root = Path(trusted_root).absolute()
     try:
@@ -173,12 +177,16 @@ def protected_root_file(path, trusted_root, label):
         details = current.lstat()
         if stat.S_ISLNK(details.st_mode) or details.st_uid != 0 or details.st_mode & 0o022:
             raise ValueError(label + " is not root-owned and protected")
-        if current == path:
+        if current == path and not directory:
             if not stat.S_ISREG(details.st_mode):
                 raise ValueError(label + " is not a regular file")
         elif not stat.S_ISDIR(details.st_mode):
             raise ValueError(label + " has an unsafe parent path")
     return path
+
+
+def protected_root_file(path, trusted_root, label):
+    return protected_root_path(path, trusted_root, label)
 
 
 def restart_policy(target):
@@ -950,17 +958,93 @@ class Host:
             os.close(descriptor)
             self.mutex.release()
 
+    def staged_uploads(self, state):
+        """Count every upload against quota, and match eligible uploads to saved receipts."""
+        staged = {}
+        completed = []
+        for archive in self.root.glob("*/upload.tar.gz"):
+            try:
+                details = archive.lstat()
+                staged[archive] = details.st_size
+                identifier = archive.parent.name
+                if identifier == state.get("id") or not re.fullmatch("[0-9a-f]{32}", identifier):
+                    continue
+                destination = self.root / "archived-uploads" / identifier / archive.name
+                if os.path.lexists(destination):
+                    continue
+                protected_root_file(archive, self.root, "Staged upload")
+                receipt = protected_root_file(self.root / (identifier + ".json"), self.root, "Update receipt")
+                saved = json.loads(receipt.read_text(encoding="utf-8"))
+                if (isinstance(saved, dict) and saved.get("id") == identifier
+                        and saved.get("phase") == "complete"
+                        and re.fullmatch("[0-9a-f]{64}", str(saved.get("package_sha256")))):
+                    completed.append((details.st_mtime_ns, archive))
+            except (OSError, ValueError):
+                # Unreadable or unprovable uploads remain staged for host review.
+                continue
+        return staged, [archive for _, archive in sorted(completed)]
+
+    def staging_status(self):
+        state = self.read()
+        staged, completed = self.staged_uploads(state)
+        ready = state["phase"] in STAGING_READY_PHASES
+        protected = staged.keys() - set(completed)
+        available = (max(0, min(MAX_UPLOAD, STAGING_MAX_BYTES - sum(staged[path] for path in protected)))
+                     if len(protected) < STAGING_MAX_UPLOADS else 0)
+        return {"used": len(staged), "limit": STAGING_MAX_UPLOADS, "archivable": len(completed),
+                "can_archive": ready and bool(completed), "available_bytes": available}
+
+    def archive_uploads(self, uploads, actor, reason):
+        for archive in uploads:
+            root = self.root / "archived-uploads"
+            root.mkdir(mode=0o700, exist_ok=True)
+            protected_root_path(root, self.root, "Upload archive folder", directory=True)
+            folder = root / archive.parent.name
+            folder.mkdir(mode=0o700, exist_ok=True)
+            protected_root_path(folder, self.root, "Archived update folder", directory=True)
+            destination = folder / archive.name
+            if os.path.lexists(destination):
+                raise ValueError("An archived copy already exists. The staged upload was kept.")
+            archive.rename(destination)
+            sync_directory(folder)
+            sync_directory(root)
+            sync_directory(archive.parent)
+            sync_directory(self.root)
+            print(f"Archived update upload {archive.parent.name}; operator={actor}; reason={reason}", flush=True)
+        return len(uploads)
+
+    def archive_completed_updates(self, actor):
+        with self.exclusive():
+            state = self.read()
+            if state["phase"] not in STAGING_READY_PHASES:
+                raise ValueError("Wait for the current recovery operation before archiving completed updates.")
+            _, completed = self.staged_uploads(state)
+            return {"archived_uploads": self.archive_uploads(completed, actor, "manual")}
+
+    def make_staging_room(self, length, state, actor):
+        staged, completed = self.staged_uploads(state)
+        count, size = len(staged), sum(staged.values())
+        uploads = []
+        for archive in completed:
+            if count < STAGING_MAX_UPLOADS and size + length <= STAGING_MAX_BYTES:
+                break
+            count -= 1
+            size -= staged[archive]
+            uploads.append(archive)
+        if count >= STAGING_MAX_UPLOADS or size + length > STAGING_MAX_BYTES:
+            raise ValueError(STAGING_FULL)
+        return self.archive_uploads(uploads, actor, "upload")
+
     def stage(self, stream, length, actor):
         if not 0 < length <= MAX_UPLOAD:
             raise ValueError("Package must be between 1 byte and 12 GiB")
         with self.exclusive():
-            staged = sum(p.stat().st_size for p in self.root.glob("*/upload.tar.gz"))
-            if staged + length > 24 * 1024**3 or len(list(self.root.glob("*/upload.tar.gz"))) >= 4:
-                raise ValueError("Private staging quota reached. An administrator must archive completed packages before another upload.")
-            if self.read()["phase"] not in {"idle", "complete", "restored", "failed", "validated"}:
+            state = self.read()
+            if state["phase"] not in STAGING_READY_PHASES:
                 raise ValueError("Resolve the current recovery operation before uploading another package")
             if shutil.disk_usage(self.root).free < length + 1024**3:
                 raise ValueError("Insufficient private staging space")
+            archived = self.make_staging_room(length, state, actor)
             operation_id = secrets.token_hex(16)
             folder = self.root / operation_id
             folder.mkdir(mode=0o700)
@@ -1017,7 +1101,7 @@ class Host:
             self.prepare_compatible_recovery_proof(state)
             state["plan_digest"] = hashlib.sha256(canonical(state)).hexdigest()
             self.phase(state, "validated", detail="Package and exact source build match. Apply takes a cold backup before replacing NCT. Checksums verify integrity; use a trusted release source.")
-            return self.public()
+            return {**self.public(), "archived_uploads": archived}
 
     def checkpoint(self, image):
         self.run_helper(image, ["--mount", f"type=bind,src={self.data},dst=/data"], ["-c",
@@ -2163,11 +2247,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/status":
             return {"operation": host.public(), "application_url": host.config["application_url"], "actor": actor,
                 "runtime": host.runtime_status(), "observed_at": time.time(),
+                "staging": host.staging_status(),
                 "upload_available_bytes": max(0, min(MAX_UPLOAD, shutil.disk_usage(host.root).free - 2 * 1024**3))}
         if self.command == "GET" and self.path == "/diagnose":
             return host.diagnose()
         if self.command == "POST" and self.path == "/upload":
             return host.stage(self.rfile, int(self.headers.get("Content-Length", "0")), actor)
+        if self.command == "POST" and self.path == "/archive-completed-updates":
+            self.json_body()
+            return host.archive_completed_updates(actor)
         if self.command == "POST" and self.path in {"/apply", "/rollback", "/resume-compatible", "/prepare-repair", "/apply-repair", "/cancel-repair"}:
             body = self.json_body()
             if self.path == "/apply":

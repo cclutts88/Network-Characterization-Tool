@@ -43,7 +43,7 @@ def health():
 @app.api_route("/api/{action}", methods=["GET", "POST"])
 async def proxy(action: str, request: Request):
     methods = {"status": "GET", "diagnose": "GET", **{name: "POST" for name in
-        ("exchange", "upload", "apply", "rollback", "resume-compatible", "verify-sign-in", "verify-backup", "start", "stop", "restart", "close", "prepare-repair", "apply-repair", "cancel-repair")}}
+        ("exchange", "upload", "archive-completed-updates", "apply", "rollback", "resume-compatible", "verify-sign-in", "verify-backup", "start", "stop", "restart", "close", "prepare-repair", "apply-repair", "cancel-repair")}}
     if methods.get(action) != request.method:
         return JSONResponse({"detail": "Unsupported recovery action"}, status_code=404)
     token = request.cookies.get(COOKIE, "")
@@ -56,7 +56,9 @@ async def proxy(action: str, request: Request):
             # Authenticate before accepting a potentially large body.
             state = await run_in_threadpool(local_request, socket, "GET", "/status", token=token)
             if length > state["upload_available_bytes"]:
-                raise ValueError("Insufficient private upload space. Preserve backups and archive completed packages before retrying.")
+                raise ValueError("The recovery host does not have enough disk space for this upload.")
+            if length > state.get("staging", {}).get("available_bytes", MAX_UPLOAD):
+                raise ValueError("Update staging is full. No older completed uploads can free enough staging space.")
             if upload_lock.locked():
                 raise ValueError("Another package upload is already running")
             # Spool is bounded by content length and container tmpfs; never memory.
