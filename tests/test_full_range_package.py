@@ -109,15 +109,18 @@ def test_local_r9_helper_source_rejects_incompatible_package_modes(tmp_path, opt
                       local_r9_helper_source=True, **options)
 
 
-def test_cleanup_source_is_explicit_and_exclusive(tmp_path):
-    source = package.LOCAL_R9_CLEANUP_SOURCE
-    assert package.gui_update_sources([], local_r9_cleanup_source=True) == [
+@pytest.mark.parametrize(("source", "option"), [
+    (package.LOCAL_R9_CLEANUP_SOURCE, "local_r9_cleanup_source"),
+    (package.LOCAL_R9_DNS_SOURCE, "local_r9_dns_source"),
+])
+def test_post_upgrade_local_source_is_explicit_and_exclusive(tmp_path, source, option):
+    assert package.gui_update_sources([], **{option: True}) == [
         {key: source[key] for key in ('build_id', 'build_commit')}
     ]
     assert package.gui_update_sources([]) == []
     with pytest.raises(ValueError, match="Choose one exact"):
         package.stage(tmp_path, tmp_path / 'package', 'app', 'console', 'commit', 'r9',
-                      local_r9_helper_source=True, local_r9_cleanup_source=True)
+                      local_r9_helper_source=True, **{option: True})
 
 
 def staged(tmp_path):
@@ -155,11 +158,12 @@ def test_seal_binds_tested_files_and_includes_checksums_in_one_transfer(tmp_path
     package.verify_manifest(root)
 
 
-def test_seal_requires_cleanup_journal_preservation(tmp_path):
+@pytest.mark.parametrize("source", package.LOCAL_R9_PRIOR_UPGRADE_SOURCES)
+def test_seal_requires_prior_helper_journal_preservation(tmp_path, source):
     root = staged(tmp_path)
     metadata = root / 'release.json'
     release = json.loads(metadata.read_text())
-    source = release['helper_upgrade_source'] = package.LOCAL_R9_CLEANUP_SOURCE
+    release['helper_upgrade_source'] = source
     metadata.write_text(json.dumps(release))
     package.write_manifest(root)
     result = evidence(root)

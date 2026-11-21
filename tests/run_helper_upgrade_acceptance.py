@@ -34,7 +34,7 @@ def main():
     os.umask(0o077)
     sys.path.insert(0,str(args.package/'scripts'))
     import nct_update_host as host_module
-    from build_nct_range_package import LOCAL_R9_CLEANUP_SOURCE, LOCAL_R9_SOURCES, verify_manifest
+    from build_nct_range_package import LOCAL_R9_PRIOR_UPGRADE_SOURCES, LOCAL_R9_SOURCES, verify_manifest
     spec=importlib.util.spec_from_file_location('helper_upgrade',args.package/'scripts/nct-upgrade-recovery.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     manifest=verify_manifest(args.package)
@@ -164,7 +164,7 @@ def main():
         engine.command('start',console)
         upgrade.ready(config)
         engine.command('stop',console)
-        if source == LOCAL_R9_CLEANUP_SOURCE:
+        if source in LOCAL_R9_PRIOR_UPGRADE_SOURCES:
             prior_console = engine.command('create','--name',name+'-prior',old_console).strip()
             previous = engine.inspect(prior_console)
             backup = installed/'helper-before-prior'
@@ -227,7 +227,7 @@ def main():
         request('/api/exchange',{'code':handoff['url'].split('#handoff=')[1]},console=True)
         status=request('/api/status',console=True)
         assert 'runtime' in status and 'observed_at' in status
-        if source == LOCAL_R9_CLEANUP_SOURCE:
+        if source in LOCAL_R9_PRIOR_UPGRADE_SOURCES:
             assert all(host_module.digest_file(p) == h for p,h in stored.items())
             assert host.staging_status()['used'] == 1
             assert host.review_archived_uploads()['count'] == 1
@@ -266,7 +266,7 @@ def main():
                 'systemd_substitution':'controlled exact helper process','app_unchanged_by_helper_upgrade':True,
                 'existing_receipt_preserved':True,'existing_account_preserved':True,'app_update_and_backup_restore':True,'later_evidence_preserved':True}
         result['crash_after_create_recovered']=args.exercise_crash_after_create
-        if source == LOCAL_R9_CLEANUP_SOURCE:
+        if source in LOCAL_R9_PRIOR_UPGRADE_SOURCES:
             archived = installed/('helper-upgrade-'+hashlib.sha256(previous_journal).hexdigest()+'.json')
             assert archived.read_bytes() == previous_journal
             assert all(host_module.digest_file(backup/n) == v for n,v in backup_hashes.items())
