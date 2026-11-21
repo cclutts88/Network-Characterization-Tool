@@ -968,7 +968,19 @@ skip and the Map runtime test. An isolated VM 301 fixture used the accepted
 files. Kali Blue Chromium passed at 1440 pixels in Graphite SOC and 900 pixels
 in Sage Operations, including keyboard selection, the expanded path and a saved
 evidence download. The fixture stopped after the test. The installed NCT
-process kept its original start time and this change awaits deployment.
+process kept its original start time during the fixture check.
+
+VM 301 deployment completed (2026-11-20). The exact `9ed4a84` update package
+passed all six isolated browser layouts. The installed Linux recovery helper
+validated source `ba9e1a5`, restored and compared a separate backup copy,
+verified retained evidence and the existing account, and completed the final
+restart with readiness healthy and the collection pause released. Live Chrome
+showed the selected firewall-to-DMZ connection across the top of the minimized
+Map. Open full details showed the saved evidence links and expandable path.
+Minimizing again restored the selected connection summary. Private staging had
+reached its four-upload cap. One older completed upload was moved to private
+archive storage with its receipt and backup retained. The new package occupies
+the freed slot, so the next upload will need another staging slot.
 
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
