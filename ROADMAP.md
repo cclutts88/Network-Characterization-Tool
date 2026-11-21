@@ -936,8 +936,21 @@ remained separately preserved. The initial fixture needed the installed
 helper's exact line endings, the source retirement guard, and the original
 R9 restore expectation. The passing repeat used real Docker and a controlled
 helper process for systemd. Independent review cleared only this rehearsal.
-The CA is installed and verified on VM 301. Reader approval, one accepted
-live pull, live upgrade preflight and installation remain open.
+VM 301 local Proxmox acceptance completed (2026-11-20). The dedicated API-only
+reader and verified CA supported one manual 10-minute Range DNS pull. NCT
+retained 104 sessions and 42,960 exact bytes. After installing `ba9e1a5`, the
+same saved response matched the protected before-update receipt and the
+definition was still paused. The exact recovery console and helper passed
+live preflight. A guarded host Apply used the existing validated plan after
+the browser did not submit Apply. The recovery console displayed backup and
+evaluation steps, verified the existing account, and returned to NCT after
+the final restart. Backup and retained-evidence checks passed with no
+remaining pause or unfinished work. The analyst browser downloaded the
+59,429-byte original Blue Net XML with its prior SHA-256. Both SearchSploit
+indexes were available. Mouse and keyboard selected distinct live Map
+connections with a visible line highlight and no box. Saved source links,
+expandable unknown path detail and Port speeds were verified. Independent
+review cleared local acceptance with the host Apply route documented.
 
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
