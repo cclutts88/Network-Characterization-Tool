@@ -62,8 +62,9 @@ page and create this account:
 Use a unique password generated for this connector. Do not reuse an Arkime
 administrator, OpenSearch or NCT login. Arkime's `arkimeUser` role is the minimum
 standard Viewer role; Arkime does not provide a role limited to only the Sessions API.
-NCT itself enforces the narrower behavior by calling only `GET /api/sessions` and by
-refusing redirects.
+NCT uses `GET /api/sessions` for saved pull windows and `GET /api/session/{id}` for
+operator-requested DNS details from a matching retained session. Both reads use
+the configured viewer and refuse redirects.
 
 If user administration is performed from the Arkime server instead, use the installed
 Arkime user-management command for that Arkime version, assign only `arkimeUser`, and

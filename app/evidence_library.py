@@ -30,6 +30,7 @@ from app.evidence_retirement_sources import (
     NMAP_SCAN_RUN,
     _bounded_regular_json,
 )
+from app.hostname_imports import active_arkime_dns_parent
 
 LOG = logging.getLogger(__name__)
 LOCK = threading.RLock()
@@ -180,7 +181,7 @@ def _tables(db):
     return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
-def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str, str, str]]:
+def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, str, str]]:
     """Read bounded display identity for retained hostname uploads."""
     if root is None:
         return []
@@ -202,6 +203,8 @@ def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str, str, 
         if str(value.get("evidence_id") or "") != child.name:
             continue
         arkime = value.get("arkime_dns")
+        if not active_arkime_dns_parent(db, arkime):
+            continue
         scope_id = str(arkime.get("scope_id", ""))[:200] if isinstance(arkime, dict) else ""
         items.append((
             child.name,
@@ -241,7 +244,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         )""")
         db.executemany(
             "INSERT INTO hostname_catalog VALUES (?,?,?,?,?,?)",
-            _hostname_catalog(hostname_root),
+            _hostname_catalog(hostname_root, db),
         )
         if "scan_runs" in tables:
             scope_sql = "(SELECT scope_id FROM scan_run_scope_contexts c WHERE c.run_id=r.run_id)" if "scan_run_scope_contexts" in tables else "NULL"

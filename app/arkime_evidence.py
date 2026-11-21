@@ -728,6 +728,7 @@ def list_arkime_imports(
 
 def get_arkime_import(
     db_path: Path, import_id: str, *, limit: int = 50, offset: int = 0,
+    receipt_id: str | None = None,
 ) -> dict:
     if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
         raise ArkimeEvidenceError(f"limit must be between 1 and {MAX_PAGE}")
@@ -744,6 +745,14 @@ def get_arkime_import(
         ).fetchone()
         if record is None:
             raise KeyError("Arkime import not found")
+        if receipt_id is not None:
+            selected = db.execute(
+                "SELECT source_ordinal FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?",
+                (import_id, receipt_id),
+            ).fetchone()
+            if selected is None:
+                raise KeyError("Retained Arkime session not found")
+            offset = (int(selected["source_ordinal"]) // limit) * limit
         total = int(db.execute(
             "SELECT COUNT(*) FROM arkime_session_receipts WHERE import_id = ?",
             (import_id,),

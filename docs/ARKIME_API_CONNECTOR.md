@@ -26,8 +26,17 @@ The deployment administrator supplies these settings outside the NCT user interf
 
 NCT uses verified HTTPS, refuses redirects, ignores ambient HTTP proxy settings, asks
 for identity encoding and uses HTTP Digest authentication. The connector sends a GET
-request only to the configured `/api/sessions` endpoint. Arkime and NCT should use a
-trusted certificate chain; disabling certificate verification is unsupported.
+request to the configured viewer's `/api/sessions` endpoint for saved pull windows.
+Pull DNS details reads one session through `/api/session/{id}` and caps the response
+at 1 MiB. It requires a retained session receipt with a matching configured viewer
+and `NCT_ARKIME_DATASET_ID`. Arkime and NCT should use a trusted certificate chain.
+
+In **Show session receipts**, select **DNS details** and check the recorded scope.
+**Pull DNS details** saves the original response and the supported IPv4 DNS answers
+under that scope. **Open saved DNS details** reopens the retained result. The DNS
+observation links to its original JSON and the parent Sessions record. Hostname
+approval remains a separate analyst action. Uploaded Sessions lists without a verified
+viewer binding use the existing saved session JSON import in Hostname Evidence.
 
 For Kubernetes, mount the password and optional CA as read-only Secret volumes and
 set the non-secret values on the single NCT application pod. The current SQLite

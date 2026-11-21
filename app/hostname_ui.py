@@ -171,7 +171,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
       <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Arkime DNS answers">
         <table style="min-width:0;table-layout:fixed;overflow-wrap:anywhere"><thead><tr><th>IP address</th><th>Answer name</th><th>Observation</th><th>Saved source</th></tr></thead><tbody id="arkimeDnsRows"></tbody></table>
       </div>
-      <div class="actions"><button id="arkimeDnsPrevious" type="button" class="secondary" disabled>Previous</button><button id="arkimeDnsNext" type="button" class="secondary" disabled>Next</button></div>
+      <div class="actions"><button id="arkimeDnsPrevious" type="button" class="secondary" disabled>Previous</button><button id="arkimeDnsNext" type="button" class="secondary" disabled>Next</button><button id="arkimeDnsAll" type="button" class="secondary" hidden>Show all saved answers</button></div>
     </section>
     <section id="operatorImport" class="panel">
       <h2>Hostname Upload</h2>
@@ -220,6 +220,7 @@ async function copyCollectionText(button){const target=$(button.dataset.copyTarg
 const dnsPageSize=25;
 let dnsOffset=0,dnsRequest=0,dnsImporting=false;
 async function loadArkimeDns(offset=0){
+  $('arkimeDnsAll').hidden=!focusedDnsEvidence;
   const selected=$('arkimeDnsScope').value,revision=++dnsRequest;
   $('arkimeDnsRows').replaceChildren();
   $('arkimeDnsPrevious').disabled=$('arkimeDnsNext').disabled=true;
@@ -227,17 +228,20 @@ async function loadArkimeDns(offset=0){
   if(!selected){setStatus('arkimeDnsReviewStatus','Choose a Network Scope to review saved answers.');return;}
   setStatus('arkimeDnsReviewStatus','Reading retained answers…');
   try{
-    const response=await fetch(`/api/hostnames/arkime-dns?${new URLSearchParams({scope_id:selected,offset,limit:dnsPageSize})}`),data=await response.json();
+    const params=new URLSearchParams({scope_id:selected,offset,limit:dnsPageSize});if(focusedDnsEvidence)params.set('evidence_id',focusedDnsEvidence);
+    const response=await fetch(`/api/hostnames/arkime-dns?${params}`),data=await response.json();
     if(revision!==dnsRequest)return;
     if(!response.ok)throw new Error(data.detail||'Saved answers could not be loaded');
     dnsOffset=offset;
-    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div></td></tr>`).join('');
+    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div>${record.parent_session_url?`<a href="${esc(record.parent_session_url)}">Open parent Sessions record</a>`:''}</td></tr>`).join('');
     $('arkimeDnsPrevious').disabled=!offset;
     $('arkimeDnsNext').disabled=!data.has_more;
     const range=data.records.length===1?String(offset+1):`${offset+1}–${offset+data.records.length}`;
     setStatus('arkimeDnsReviewStatus',data.records.length?`Showing saved ${data.records.length===1?'answer':'answers'} ${range}.`:'No saved Arkime DNS answers for this scope.');
   }catch(error){if(revision===dnsRequest)setStatus('arkimeDnsReviewStatus',error.message,'bad');}
 }
+const linkedDnsEvidence=new URLSearchParams(location.search).get('evidence');
+let focusedDnsEvidence=linkedDnsEvidence;
 async function initArkimeDns(){
   try{
     const response=await fetch('/api/network-scopes'),scopes=await response.json();
@@ -250,7 +254,8 @@ async function initArkimeDns(){
     }
   }catch(error){$('arkimeDnsScope').replaceChildren(new Option('Network Scopes unavailable',''));setStatus('arkimeDnsReviewStatus',error.message,'bad');}
 }
-$('arkimeDnsScope').onchange=()=>loadArkimeDns();
+$('arkimeDnsScope').onchange=()=>{focusedDnsEvidence=null;loadArkimeDns()};
+$('arkimeDnsAll').onclick=()=>{focusedDnsEvidence=null;loadArkimeDns()};
 $('arkimeDnsPrevious').onclick=()=>loadArkimeDns(Math.max(0,dnsOffset-dnsPageSize));
 $('arkimeDnsNext').onclick=()=>loadArkimeDns(dnsOffset+dnsPageSize);
 $('arkimeDnsForm').onsubmit=async event=>{

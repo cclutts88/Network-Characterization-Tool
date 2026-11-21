@@ -14382,3 +14382,35 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   isolated Linux. No live evidence was retired, and no update was installed.
 - Independent Reviewer cleared local acceptance with the split verification
   recorded. Completed 2026-11-21 09:50 CST.
+
+### Pull DNS details from one retained Arkime session
+
+- Started 2026-11-21 09:56 CST. Add an operator-requested read of one linked
+  session through the configured Arkime connector. Keep the captured scope,
+  exact response, and parent receipt links. Reuse the DNS evidence intake and
+  keep hostname approval separate. Draft the guide with the feature and run
+  the same operator, backend, stability and local Proxmox checks.
+- Session receipts now expose DNS details for one selected row. The existing
+  connector verifies viewer and dataset identity, limits the read to one
+  session, and checks its ID, sensor and start time against the retained receipt.
+  The selected scope and both source links follow the observation. Reopening
+  the saved result uses the original retained bytes. Manual uploads without
+  verified viewer provenance continue through the saved JSON import.
+- The four-step tutorial was exercised during implementation. Its browser
+  walkthrough found the floating guide could cover the last table action.
+  Exact button highlights and additional scroll room fixed the issue. At 900
+  and 1,440 pixels, Chromium verified the guide, scoped same-answer IPv4
+  pairing, exact JSON bytes, parent session jump, and reopening without another
+  Arkime request. The backend observer confirmed one authenticated detail read.
+- Linux stability passed 320 focused Python checks and 25 JavaScript suites.
+  Regressions covered parent retirement during retrieval, altered or oversized
+  details, connector replacement, concurrent requests, interrupted publication,
+  and saved source verification. Hostname approval stays on its existing path.
+- A disposable copy inside Proxmox VM 301 verified 12 source hashes and ran
+  the same feature against a trusted loopback Arkime fixture. It kept the
+  captured scope, proved both source links and byte-identical JSON, and reused
+  the saved result without another viewer request. The guest fixture removed
+  itself. The installed NCT identity and start time matched before and after.
+  Browser interactions were checked separately in isolated Linux.
+- Independent Reviewer cleared local acceptance with the test split documented.
+  Completed 2026-11-21 10:19 CST. No application deployment performed.

@@ -219,7 +219,9 @@ def _stop_active_transport() -> None:
             pass
 
 
-def _fetch_sessions(config: ArkimeConnectorConfig, parameters: dict[str, str]) -> bytes:
+def _fetch_sessions(
+    config: ArkimeConnectorConfig, parameters: dict[str, str], *, session_id: str | None = None,
+) -> bytes:
     global _ACTIVE_TRANSPORT
     caller_is_worker = threading.current_thread() is _WORKER_THREAD
     if caller_is_worker and _WORKER_STOP.is_set():
@@ -235,6 +237,7 @@ def _fetch_sessions(config: ArkimeConnectorConfig, parameters: dict[str, str]) -
         "ca_file": str(config.ca_file) if config.ca_file else None,
         "timeout_seconds": config.timeout_seconds,
         "parameters": parameters,
+        "session_id": session_id,
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")
     process = subprocess.Popen(
         _transport_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,

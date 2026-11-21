@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import csv
+from hashlib import sha256
 import io
 import ipaddress
 import json
 import os
 import re
+from tempfile import TemporaryDirectory
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from app.database import connect_database
 from app.evidence_retirement import (
@@ -17,7 +20,7 @@ from app.evidence_retirement import (
     require_active_encounter,
     require_retirement_authority,
 )
-from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD
+from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT, HOSTNAME_EVIDENCE_UPLOAD
 
 
 DATA_DIR = Path(os.environ.get("ANALYZER_DATA_DIR", "/data"))
@@ -246,22 +249,21 @@ def store_hostname_evidence(
     accountability_pcap: bytes | None = None,
     accountability_filename: str | None = None,
     arkime_scope: dict | None = None,
+    arkime_parent: dict | None = None,
+    evidence_id: str | None = None,
 ) -> dict:
-    parsed = (_arkime_dns_evidence(content) if arkime_scope is not None
+    parsed = (_arkime_dns_evidence(content, parent=arkime_parent) if arkime_scope is not None
               else parse_hostname_evidence_file(content, filename))
-    evidence_id = uuid.uuid4().hex
+    evidence_id = evidence_id or uuid.uuid4().hex
     run_dir = evidence_dir / evidence_id
-    run_dir.mkdir(parents=True, exist_ok=False)
     safe_filename = _safe_name(filename)
     stored_name = f"uploaded-{safe_filename}"
-    (run_dir / stored_name).write_bytes(content)
     pcap_name = None
     if accountability_pcap:
         pcap_name = _safe_name(
             accountability_filename or "hostname-collection-accountability.pcap",
             "hostname-collection-accountability.pcap",
         )
-        (run_dir / "accountability.pcap").write_bytes(accountability_pcap)
     imported_at = _now()
     manifest = {
         "evidence_id": evidence_id,
@@ -278,9 +280,21 @@ def store_hostname_evidence(
             "scope_version": arkime_scope["version"], "session_id": parsed["session_id"],
             "sensor": parsed["sensor"],
         }
-    (run_dir / "manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-    )
+        if arkime_parent is not None:
+            manifest["arkime_dns"]["parent"] = arkime_parent
+            manifest["arkime_dns"]["source_sha256"] = sha256(content).hexdigest()
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".hostname-", dir=evidence_dir) as temporary:
+        staged = Path(temporary)
+        (staged / stored_name).write_bytes(content)
+        if pcap_name is not None:
+            (staged / "accountability.pcap").write_bytes(accountability_pcap)
+        (staged / "manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+        if run_dir.exists():
+            raise FileExistsError(run_dir)
+        staged.rename(run_dir)
     return {
         **parsed,
         "evidence_id": evidence_id,
@@ -295,7 +309,7 @@ def store_hostname_evidence(
     }
 
 
-def _arkime_dns_evidence(content: bytes) -> dict:
+def _arkime_dns_evidence(content: bytes, *, parent: dict | None = None) -> dict:
     """Read one Arkime session detail and keep only same-answer IN/A pairs."""
     if len(content) > MAX_ARKIME_DNS_BYTES:
         raise ValueError("Arkime session detail exceeds the 1 MB limit")
@@ -303,7 +317,7 @@ def _arkime_dns_evidence(content: bytes) -> dict:
         session = json.loads(content.decode("utf-8-sig"))
     except (ValueError, RecursionError) as exc:
         raise ValueError("Upload a valid Arkime session detail JSON file") from exc
-    if not isinstance(session, dict) or not isinstance(session.get("dns"), list):
+    if not isinstance(session, dict):
         raise ValueError("Choose one Arkime session detail with structured DNS answers")
     session_id, sensor = session.get("id"), session.get("node")
     if any(not isinstance(value, str) or not value.strip() or len(value) > 240
@@ -316,8 +330,18 @@ def _arkime_dns_evidence(content: bytes) -> dict:
             observed_at = datetime.fromtimestamp(packet_time / 1000, timezone.utc).isoformat()
         except (ValueError, OverflowError, OSError):
             pass
+    if parent is not None:
+        first_packet = datetime.fromisoformat(parent["first_packet"])
+        if (
+            session_id != parent["session_id"] or sensor != parent["sensor"]
+            or observed_at is None or datetime.fromisoformat(observed_at) != first_packet
+        ):
+            raise ValueError("Arkime returned a different session ID, sensor or start time")
+    dns = session.get("dns", [] if parent is not None else None)
+    if not isinstance(dns, list):
+        raise ValueError("Choose one Arkime session detail with structured DNS answers")
     records = []
-    for group in session["dns"]:
+    for group in dns:
         answers = group.get("answers") if isinstance(group, dict) else None
         if not isinstance(answers, list):
             continue
@@ -350,11 +374,35 @@ def _active_hostname_upload(db, evidence_id: str) -> bool:
     return True
 
 
+def active_arkime_dns_parent(db, arkime: object) -> bool:
+    if not isinstance(arkime, dict) or "parent" not in arkime:
+        return True
+    parent = arkime["parent"]
+    if not isinstance(parent, dict) or not isinstance(parent.get("import_id"), str):
+        return False
+    try:
+        require_active_encounter(
+            db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=parent["import_id"],
+        )
+    except RetiredEvidenceDependency:
+        return False
+    return db.execute(
+        "SELECT 1 FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?",
+        (parent["import_id"], parent.get("receipt_id")),
+    ).fetchone() is not None
+
+
+def arkime_parent_url(parent: dict) -> str:
+    query = urlencode({"sessions": parent["import_id"], "receipt": parent["receipt_id"]})
+    return f"/arkime?{query}#arkimeConnector"
+
+
 def list_hostname_evidence(
     evidence_dir: Path = HOSTNAME_EVIDENCE_DIR,
     *,
     db_path: Path | None = None,
     arkime_scope_id: str | None = None,
+    evidence_id: str | None = None,
 ) -> list[dict]:
     imported: list[dict] = []
     connection = connect_database(db_path, read_only=True) if db_path is not None else None
@@ -364,7 +412,9 @@ def list_hostname_evidence(
             require_retirement_authority(connection)
         if not evidence_dir.exists():
             return []
-        for manifest_path in evidence_dir.glob("*/manifest.json"):
+        paths = (evidence_dir.glob("*/manifest.json") if evidence_id is None
+                 else (evidence_dir / evidence_id / "manifest.json",))
+        for manifest_path in paths:
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -382,6 +432,8 @@ def list_hostname_evidence(
             elif not isinstance(arkime, dict) or arkime.get("scope_id") != arkime_scope_id:
                 continue
             if connection is not None and not _active_hostname_upload(connection, evidence_id):
+                continue
+            if connection is not None and not active_arkime_dns_parent(connection, arkime):
                 continue
             for record in manifest.get("records") or []:
                 if record.get("source") not in _SOURCES:
@@ -405,6 +457,8 @@ def list_hostname_evidence(
                         scope_version=arkime.get("scope_version"),
                         session_id=arkime.get("session_id"), sensor=arkime.get("sensor"),
                     )
+                    if isinstance(arkime.get("parent"), dict):
+                        imported[-1]["parent_session_url"] = arkime_parent_url(arkime["parent"])
     finally:
         if connection is not None:
             connection.close()
@@ -426,6 +480,11 @@ def hostname_evidence_file(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    arkime = manifest.get("arkime_dns")
+    if db_path is not None:
+        with connect_database(db_path, read_only=True) as db:
+            if not active_arkime_dns_parent(db, arkime):
+                return None
     stored_name = str(manifest.get("stored_name") or "")
     if (
         str(manifest.get("evidence_id") or "") != evidence_id
@@ -436,6 +495,12 @@ def hostname_evidence_file(
     path = run_dir / stored_name
     if not path.is_file():
         return None
+    if isinstance(arkime, dict) and "source_sha256" in arkime:
+        if (
+            path.is_symlink() or path.stat().st_size > MAX_ARKIME_DNS_BYTES
+            or sha256(path.read_bytes()).hexdigest() != arkime["source_sha256"]
+        ):
+            return None
     return path, str(manifest.get("filename") or stored_name)
 
 

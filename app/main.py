@@ -3282,11 +3282,48 @@ def arkime_import_detail(
     import_id: str,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    receipt: str | None = Query(default=None, max_length=200),
 ) -> dict:
     try:
-        return get_arkime_import(DB_PATH, import_id, limit=limit, offset=offset)
+        return get_arkime_import(DB_PATH, import_id, limit=limit, offset=offset, receipt_id=receipt)
     except (KeyError, ArkimeEvidenceError, RetiredEvidenceDependency) as exc:
         raise _arkime_error(exc) from exc
+
+
+@app.get("/api/arkime/imports/{import_id}/sessions/{receipt_id}/dns")
+def arkime_session_dns_status(request: Request, import_id: str, receipt_id: str) -> dict:
+    from app.arkime_dns import session_dns_status
+
+    try:
+        result = session_dns_status(DB_PATH, HOSTNAME_EVIDENCE_DIR, DATA_DIR, import_id, receipt_id)
+    except (KeyError, RetiredEvidenceDependency) as exc:
+        raise _arkime_error(exc) from exc
+    except ArkimeConnectorError as exc:
+        raise _arkime_connector_error(exc) from exc
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if result["state"] == "ready" and auth_enabled() and (request.state.analyst or {}).get("role") not in {"analyst", "admin"}:
+        return {"state": "unavailable", "detail": "An analyst or administrator can pull DNS details."}
+    return result
+
+
+@app.post("/api/arkime/imports/{import_id}/sessions/{receipt_id}/dns")
+def arkime_session_dns_pull(request: Request, import_id: str, receipt_id: str) -> dict:
+    from app.arkime_dns import pull_session_dns
+
+    actor = require_passive_importer(request)
+    try:
+        return pull_session_dns(DB_PATH, HOSTNAME_EVIDENCE_DIR, DATA_DIR, import_id, receipt_id, actor=actor)
+    except (KeyError, RetiredEvidenceDependency) as exc:
+        raise _arkime_error(exc) from exc
+    except ArkimeConnectorError as exc:
+        raise _arkime_connector_error(exc) from exc
+    except EvidenceMaintenanceBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/arkime/imports/{import_id}/raw")
@@ -6073,13 +6110,16 @@ async def upload_hostname_server_evidence(
 @app.get("/api/hostnames/arkime-dns")
 def retained_arkime_dns(
     scope_id: str = Query(min_length=1, max_length=200),
+    evidence_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> dict:
     if get_network_scope(DB_PATH, scope_id) is None:
         raise HTTPException(status_code=404, detail="Network Scope not found")
     try:
-        records = list_hostname_evidence(HOSTNAME_EVIDENCE_DIR, db_path=DB_PATH, arkime_scope_id=scope_id)
+        records = list_hostname_evidence(
+            HOSTNAME_EVIDENCE_DIR, db_path=DB_PATH, arkime_scope_id=scope_id, evidence_id=evidence_id,
+        )
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     records.sort(key=lambda record: (record.get("observed_at") or "", record["evidence_id"]), reverse=True)
