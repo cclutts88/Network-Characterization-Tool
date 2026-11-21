@@ -1018,12 +1018,48 @@ installing the new helper and console. Rehearse interruption and recovery
 against that stack. Keep the running application, pending uploads, archived
 uploads, backup files, operation receipts and Arkime configuration intact.
 
+Recovery staging controls deployed on local Proxmox VM 301. Exact candidate
+`cb8c24f` passed the isolated Docker interruption and rollback rehearsal plus
+the HTTPS application update and restore. The fixture simulated the earlier
+journal and helper service. Live preflight verified the actual completed
+journal, previous console, protected backups and pinned images. The real host
+service and the new console passed readiness. NCT stayed on `9ed4a84` with the
+same running process. Staged and archived uploads and update receipts matched
+their prior hashes. The signed-in operator opened the console from NCT,
+reviewed one archived upload at 47 MiB and cancelled the deletion review.
+
 The GUI and tutorial coverage review found three existing interactive tracks
 for Mission Environment setup, authorized Nmap scans and device collection.
-Continue with retained evidence intake and review, followed by schedules,
-Arkime and the investigation views. Cover operator recovery and maintenance
-through the existing console. Track tutorial coverage separately from the
-contextual Operator Guide and the availability of the GUI action itself.
+Eight additional tracks now cover Nmap XML import, saved device configuration
+upload, hostname reconciliation, Arkime Sessions import, Evidence Library,
+Map connection tracing, Arkime DNS answers, and the recovery handoff. Continue
+with scan schedules, configured Arkime pulls, evidence retirement, comparison,
+Hunt, Reach and other maintenance flows. Track tutorial coverage separately
+from the contextual Operator Guide and the availability of the GUI action.
+One-time recovery and Arkime connector provisioning still use their host-side
+administrator runbooks.
+
+Arkime DNS observation intake verified in development and the local Proxmox
+Range (2026-11-20). Hostname Evidence accepts an explicit Network Scope and
+one saved Arkime session detail JSON. It reads name, IPv4 address and TTL from
+the same IN/A answer. The table reports the sensor and session start and links
+to the exact original JSON through Evidence Library. These observations stay
+outside approved hostname selection. Flattened Sessions lists, CNAME aliases
+and IPv6 answers do not supply IPv4 names. Automatic DNS detail fetching is
+separate future work. The disposable Proxmox fixture ran the verified changed
+modules beside the installed NCT, imported an actual saved Arkime 6.3.1
+session, verified its same-answer name and address, downloaded the identical
+source, and found no observation under a different scope. The installed app
+kept its original running process. No application deployment performed.
+
+Linux stability passed 2,935 tests with 25 skips and the existing dependency
+deprecation warning. The focused hostname and library regression suite and
+tutorial runtime passed again after the evidence-maintenance guard and scope
+link corrections. The browser completed the eight tracks at widths of 900
+and 1,440 pixels. Final DNS layout checks kept the source, TTL and sensor
+visible at 900 and 1,024 pixels in Graphite and Sage.
+Independent review cleared this bounded manual import and tutorial batch with
+the documented limits on automatic intake and application deployment.
 
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the

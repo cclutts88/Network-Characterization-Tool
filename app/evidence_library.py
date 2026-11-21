@@ -180,7 +180,7 @@ def _tables(db):
     return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
-def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str]]:
+def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str, str, str]]:
     """Read bounded display identity for retained hostname uploads."""
     if root is None:
         return []
@@ -189,7 +189,7 @@ def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str]]:
         return []
     if root.is_symlink() or not root.is_dir():
         raise OSError("Hostname evidence directory is unsafe")
-    items: list[tuple[str, str, str, str]] = []
+    items = []
     for child in root.iterdir():
         if not RUN.fullmatch(child.name) or child.is_symlink() or not child.is_dir():
             continue
@@ -201,11 +201,15 @@ def _hostname_catalog(root: Path | None) -> list[tuple[str, str, str, str]]:
             continue
         if str(value.get("evidence_id") or "") != child.name:
             continue
+        arkime = value.get("arkime_dns")
+        scope_id = str(arkime.get("scope_id", ""))[:200] if isinstance(arkime, dict) else ""
         items.append((
             child.name,
             str(value.get("imported_at") or "")[:100],
             str(value.get("filename") or child.name)[:500],
             str(value.get("imported_by") or "")[:100],
+            scope_id,
+            "Arkime DNS session detail" if scope_id else "DHCP / DNS server evidence",
         ))
     return items
 
@@ -232,10 +236,11 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         require_retirement_authority(db)
         tables = _tables(db)
         db.execute("""CREATE TEMP TABLE hostname_catalog(
-            evidence_id TEXT PRIMARY KEY, saved_at TEXT, title TEXT, actor TEXT
+            evidence_id TEXT PRIMARY KEY, saved_at TEXT, title TEXT, actor TEXT,
+            scope_id TEXT, source_label TEXT
         )""")
         db.executemany(
-            "INSERT INTO hostname_catalog VALUES (?,?,?,?)",
+            "INSERT INTO hostname_catalog VALUES (?,?,?,?,?,?)",
             _hostname_catalog(hostname_root),
         )
         if "scan_runs" in tables:
@@ -290,8 +295,9 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
             HOSTNAME_EVIDENCE_UPLOAD, "h.evidence_id",
         )
         parts.append(f"""SELECT 'hostname:'||h.evidence_id,'hostname',h.evidence_id,h.saved_at,
-        h.title,h.actor,'DHCP / DNS server evidence','',
-        'Retained hostname server evidence','' FROM hostname_catalog h
+        h.title,h.actor,h.source_label,h.scope_id,
+        CASE WHEN h.scope_id='' THEN 'Retained hostname server evidence' ELSE 'Retained Arkime DNS answers' END,
+        '' FROM hostname_catalog h
         WHERE {hostname_active}""")
         device_attached = False
         try:
@@ -445,6 +451,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
             row['download_url'] = f'/api/arkime/summary-imports/{sid}/raw'
         else:
             row['detail_url'] = ''
-            row['analysis_url'] = '/hostnames#serverEvidence'
+            row['analysis_url'] = (f"/hostnames?scope={quote(row['scope_id'], safe='')}#arkimeDnsEvidence"
+                                   if row['scope_id'] else '/hostnames#serverEvidence')
             row['download_url'] = f'/api/hostnames/evidence/{sid}/file'
     return {"items":rows,"total":total,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}

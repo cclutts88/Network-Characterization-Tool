@@ -537,3 +537,58 @@ def test_normal_device_pulls_include_hostname_recovery_commands():
     assert "show dhcp server leases" in TEMPLATES["vyos"]["router"]
     assert "cat /var/dhcpd/var/db/dhcpd.leases" in TEMPLATES["pfsense"]["firewall"]
     assert "cat /run/dnsmasq.leases" in TEMPLATES["unifi"]["router"]
+
+
+def test_arkime_dns_keeps_same_answer_scope_and_exact_source(tmp_path, monkeypatch):
+    from app.evidence_maintenance import evidence_maintenance
+    from app.network_scopes import create_network_scope
+
+    db_path = tmp_path / "analyzer.db"
+    evidence_dir = tmp_path / "hostname-evidence"
+    monkeypatch.setattr("app.main.DB_PATH", db_path)
+    monkeypatch.setattr("app.main.HOSTNAME_EVIDENCE_DIR", evidence_dir)
+    monkeypatch.setattr("app.hostname_evidence.HOSTNAME_EVIDENCE_DIR", evidence_dir)
+    first = create_network_scope(db_path, label="First", created_by="analyst", reason="Fixture")
+    other = create_network_scope(db_path, label="Other", created_by="analyst", reason="Fixture")
+    content = json.dumps({
+        "id": "session-1", "node": "sensor-blue", "firstPacket": 1700000000000,
+        "dns": [{"queryHost": "queried.example", "answers": [
+            {"type": "CNAME", "class": "IN", "name": "alias.example", "cname": "actual.example"},
+            {"type": "A", "class": "IN", "name": "actual.example.", "ip": "192.0.2.42", "ttl": 360},
+            {"type": "A", "class": "IN", "name": "unpaired.example", "ttl": 100},
+            {"type": "AAAA", "class": "IN", "name": "v6.example", "ip": "2001:db8::1", "ttl": 20},
+        ]}],
+    }).encode()
+    route = "/api/hostnames/arkime-dns"
+    with TestClient(app) as client:
+        with evidence_maintenance(db_path):
+            held = client.post(route, data={"scope_id": first["scope_id"]}, files={
+                "file": ("arkime-detail.json", content, "application/json"),
+            })
+        assert held.status_code == 409
+        assert not list(evidence_dir.glob("*/manifest.json"))
+        bad = client.post(route, data={"scope_id": first["scope_id"]}, files={
+            "file": ("list.json", b'{"data":[{"dns.answers.name":["alias.example"],"dns.answers.ip":["192.0.2.42"]}]}'),
+        })
+        assert bad.status_code == 422
+        response = client.post(route, data={"scope_id": first["scope_id"]}, files={
+            "file": ("arkime-detail.json", content, "application/json"),
+        })
+        assert response.status_code == 201, response.text
+        saved = response.json()
+        first_rows = client.get(route, params={"scope_id": first["scope_id"]}).json()["records"]
+        assert [(r["ip"], r["hostname"], r["sensor"], r["ttl_seconds"]) for r in first_rows] == [
+            ("192.0.2.42", "actual.example", "sensor-blue", 360),
+        ]
+        assert first_rows[0]["observed_at"] == "2023-11-14T22:13:20+00:00"
+        assert not client.get(route, params={"scope_id": other["scope_id"]}).json()["records"]
+        assert not list_hostname_evidence(evidence_dir, db_path=db_path)
+        assert client.get(saved["evidence_url"]).content == content
+        library = client.get("/api/evidence-library", params={"kind": "hostname", "scope": first["scope_id"]}).json()
+        assert library["total"] == 1
+        assert library["items"][0]["analysis_url"] == f"/hostnames?scope={first['scope_id']}#arkimeDnsEvidence"
+        retire_evidence(db_path, source_family=HOSTNAME_EVIDENCE_UPLOAD, encounter_id=saved["evidence_id"],
+                        actor="reviewer", reason="Incorrect scope", adapter=hostname_evidence_upload_adapter(evidence_dir))
+        assert not client.get(route, params={"scope_id": first["scope_id"]}).json()["records"]
+        assert client.get(saved["evidence_url"]).status_code == 404
+        assert (evidence_dir / saved["evidence_id"] / "uploaded-arkime-detail.json").read_bytes() == content

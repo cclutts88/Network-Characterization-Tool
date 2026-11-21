@@ -158,6 +158,21 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
       </form>
       <div id="evidenceImportStatus" class="status" role="status"></div>
     </section>
+    <section id="arkimeDnsEvidence" class="panel">
+      <h2>Import and review saved session details</h2>
+      <p class="hint">Choose the Network Scope these addresses belong to. <a href="/settings/network-scopes">Manage Network Scopes</a> if the right scope is missing. Import one saved Arkime session detail JSON from <code>/api/session/{id}</code>. NCT shows IPv4 DNS answers with their recorded name, sensor and source file. These observations do not set approved names.</p>
+      <form id="arkimeDnsForm" class="collection-upload">
+        <div><label for="arkimeDnsScope">Network Scope</label><select id="arkimeDnsScope" name="scope_id" required><option value="">Loading scopes…</option></select></div>
+        <div><label for="arkimeDnsFile">Session detail JSON (up to 1 MB)</label><input id="arkimeDnsFile" name="file" type="file" accept=".json,application/json" required></div>
+        <button id="arkimeDnsSave" type="submit" disabled>Import DNS answers</button>
+      </form>
+      <p id="arkimeDnsImportStatus" class="status" role="status"></p>
+      <p id="arkimeDnsReviewStatus" class="status" role="status">Choose a Network Scope to review saved answers.</p>
+      <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Arkime DNS answers">
+        <table style="min-width:0;table-layout:fixed;overflow-wrap:anywhere"><thead><tr><th>IP address</th><th>Answer name</th><th>Observation</th><th>Saved source</th></tr></thead><tbody id="arkimeDnsRows"></tbody></table>
+      </div>
+      <div class="actions"><button id="arkimeDnsPrevious" type="button" class="secondary" disabled>Previous</button><button id="arkimeDnsNext" type="button" class="secondary" disabled>Next</button></div>
+    </section>
     <section id="operatorImport" class="panel">
       <h2>Hostname Upload</h2>
       <p class="hint">Upload UTF-8 CSV with <code>ip,hostname</code> columns or TXT with one <code>IP hostname</code> pair per line. This is the same retained import previously shown on Analyze.</p>
@@ -202,6 +217,59 @@ function txtTemplate(){download('NCT-hostname-template.txt',['# NCT hostname tem
 async function importNames(event){event.preventDefault();const file=$('identityFile').files[0];if(!file)return;const body=new FormData();body.append('file',file);setStatus('importStatus','Validating and importing hostname evidence…');try{const response=await fetch('/api/hostnames/import',{method:'POST',body}),data=await response.json();if(!response.ok)throw new Error(data.detail||'Hostname import failed');$('identityFile').value='';const skipped=Number(data.skipped_count||0)+Number(data.duplicate_count||0);setStatus('importStatus',`Retained ${Number(data.retained_count||0)} IP-to-hostname records. ${Number(data.created_count||0)} created, ${Number(data.updated_count||0)} updated${skipped?`, ${skipped} skipped or duplicate rows`:''}.`,'good');await loadWorkspace()}catch(error){setStatus('importStatus',error.message,'bad')}}
 async function importServerEvidence(event){event.preventDefault();const file=$('evidenceFile').files[0];if(!file)return;const pcap=$('accountabilityFile').files[0],body=new FormData();body.append('file',file);if(pcap)body.append('accountability',pcap);setStatus('evidenceImportStatus','Validating and retaining DHCP/DNS server evidence…');try{const response=await fetch('/api/hostnames/evidence/import',{method:'POST',body}),data=await response.json();if(!response.ok)throw new Error(data.detail||'Server evidence import failed');$('evidenceFile').value='';$('accountabilityFile').value='';const counts=data.source_counts||{};setStatus('evidenceImportStatus',`Retained ${Number(data.valid_count||0)} records: ${Number(counts.dhcp||0)} DHCP and ${Number(counts.dns||0)} DNS.${data.accountability_url?' Accountability PCAP attached.':''}`,'good');await loadWorkspace()}catch(error){setStatus('evidenceImportStatus',error.message,'bad')}}
 async function copyCollectionText(button){const target=$(button.dataset.copyTarget);if(!target)return;try{await navigator.clipboard.writeText(target.textContent);const original=button.textContent;button.textContent='Copied';setTimeout(()=>button.textContent=original,1200)}catch(error){setStatus('evidenceImportStatus','Copy was blocked by the browser. Select the command text and copy it manually.','warn')}}
+const dnsPageSize=25;
+let dnsOffset=0,dnsRequest=0,dnsImporting=false;
+async function loadArkimeDns(offset=0){
+  const selected=$('arkimeDnsScope').value,revision=++dnsRequest;
+  $('arkimeDnsRows').replaceChildren();
+  $('arkimeDnsPrevious').disabled=$('arkimeDnsNext').disabled=true;
+  $('arkimeDnsSave').disabled=!selected||dnsImporting;
+  if(!selected){setStatus('arkimeDnsReviewStatus','Choose a Network Scope to review saved answers.');return;}
+  setStatus('arkimeDnsReviewStatus','Reading retained answers…');
+  try{
+    const response=await fetch(`/api/hostnames/arkime-dns?${new URLSearchParams({scope_id:selected,offset,limit:dnsPageSize})}`),data=await response.json();
+    if(revision!==dnsRequest)return;
+    if(!response.ok)throw new Error(data.detail||'Saved answers could not be loaded');
+    dnsOffset=offset;
+    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div></td></tr>`).join('');
+    $('arkimeDnsPrevious').disabled=!offset;
+    $('arkimeDnsNext').disabled=!data.has_more;
+    const range=data.records.length===1?String(offset+1):`${offset+1}–${offset+data.records.length}`;
+    setStatus('arkimeDnsReviewStatus',data.records.length?`Showing saved ${data.records.length===1?'answer':'answers'} ${range}.`:'No saved Arkime DNS answers for this scope.');
+  }catch(error){if(revision===dnsRequest)setStatus('arkimeDnsReviewStatus',error.message,'bad');}
+}
+async function initArkimeDns(){
+  try{
+    const response=await fetch('/api/network-scopes'),scopes=await response.json();
+    if(!response.ok)throw new Error('Network Scopes could not be loaded');
+    $('arkimeDnsScope').replaceChildren(new Option(scopes.length?'Choose a Network Scope':'Create a Network Scope first',''),...scopes.map(scope=>new Option(scope.label,scope.scope_id)));
+    const linkedScope=new URLSearchParams(location.search).get('scope');
+    if(scopes.some(scope=>scope.scope_id===linkedScope)){
+      $('arkimeDnsScope').value=linkedScope;
+      await loadArkimeDns();
+    }
+  }catch(error){$('arkimeDnsScope').replaceChildren(new Option('Network Scopes unavailable',''));setStatus('arkimeDnsReviewStatus',error.message,'bad');}
+}
+$('arkimeDnsScope').onchange=()=>loadArkimeDns();
+$('arkimeDnsPrevious').onclick=()=>loadArkimeDns(Math.max(0,dnsOffset-dnsPageSize));
+$('arkimeDnsNext').onclick=()=>loadArkimeDns(dnsOffset+dnsPageSize);
+$('arkimeDnsForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(dnsImporting)return;
+  const body=new FormData(event.currentTarget);
+  dnsImporting=true;
+  $('arkimeDnsSave').disabled=true;
+  setStatus('arkimeDnsImportStatus','Checking the saved session and retaining usable DNS answers…');
+  try{
+    const response=await fetch('/api/hostnames/arkime-dns',{method:'POST',body}),data=await response.json();
+    if(!response.ok)throw new Error(data.detail||'Arkime DNS import failed');
+    $('arkimeDnsFile').value='';
+    setStatus('arkimeDnsImportStatus',`Retained ${data.valid_count} IPv4 DNS answer${data.valid_count===1?'':'s'} from ${data.sensor}.`,'good');
+    if($('arkimeDnsScope').value===body.get('scope_id'))await loadArkimeDns();
+  }catch(error){setStatus('arkimeDnsImportStatus',error.message,'bad');}
+  finally{dnsImporting=false;$('arkimeDnsSave').disabled=!$('arkimeDnsScope').value;}
+};
+initArkimeDns();
 $('search').oninput=renderRows;$('refresh').onclick=()=>loadWorkspace('Re-reading retained evidence…');$('bulkApply').onclick=applySource;$('csvTemplate').onclick=csvTemplate;$('txtTemplate').onclick=txtTemplate;$('importForm').onsubmit=importNames;$('evidenceImportForm').onsubmit=importServerEvidence;document.querySelectorAll('[data-copy-target]').forEach(button=>button.onclick=()=>copyCollectionText(button));loadWorkspace();
 </script>
 </body>

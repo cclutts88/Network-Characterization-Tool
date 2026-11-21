@@ -118,6 +118,7 @@ from app.storage_health import (
 )
 from app.evidence_maintenance import (
     EvidenceMaintenanceBlocked,
+    evidence_mutation,
     guarded_evidence_mutation,
     recovery_required as evidence_recovery_required,
 )
@@ -245,6 +246,7 @@ from app.network_scopes import (
     NetworkScopeConflict,
     archive_network_scope,
     create_network_scope,
+    get_network_scope,
     list_network_scope_history,
     list_network_scopes,
     update_network_scope,
@@ -426,8 +428,10 @@ from app.host_identities import (
 from app.hostname_evidence import build_hostname_workspace
 from app.hostname_imports import (
     HOSTNAME_EVIDENCE_DIR,
+    MAX_ARKIME_DNS_BYTES,
     hostname_accountability_file,
     hostname_evidence_file,
+    list_hostname_evidence,
     store_hostname_evidence,
 )
 from app.hostname_ui import hostname_page
@@ -6060,6 +6064,47 @@ async def upload_hostname_server_evidence(
             accountability_pcap=pcap_content,
             accountability_filename=pcap_filename,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/hostnames/arkime-dns")
+def retained_arkime_dns(
+    scope_id: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    if get_network_scope(DB_PATH, scope_id) is None:
+        raise HTTPException(status_code=404, detail="Network Scope not found")
+    try:
+        records = list_hostname_evidence(HOSTNAME_EVIDENCE_DIR, db_path=DB_PATH, arkime_scope_id=scope_id)
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    records.sort(key=lambda record: (record.get("observed_at") or "", record["evidence_id"]), reverse=True)
+    return {"records": records[offset:offset + limit], "has_more": offset + limit < len(records)}
+
+
+@app.post("/api/hostnames/arkime-dns", status_code=201)
+async def upload_arkime_dns(
+    request: Request, file: Annotated[UploadFile, File()], scope_id: Annotated[str, Form(max_length=200)],
+) -> dict:
+    actor = require_passive_importer(request)
+    filename = safe_name(file.filename or "arkime-session.json", "arkime-session.json")
+    if Path(filename).suffix.casefold() != ".json":
+        raise HTTPException(status_code=422, detail="Choose one Arkime session detail .json file")
+    content = await file.read(MAX_ARKIME_DNS_BYTES + 1)
+    if len(content) > MAX_ARKIME_DNS_BYTES:
+        raise HTTPException(status_code=413, detail="Arkime session detail exceeds the 1 MB limit")
+    try:
+        with evidence_mutation(DB_PATH), connect_database(DB_PATH) as db:
+            db.execute("BEGIN IMMEDIATE")
+            scope = get_network_scope(DB_PATH, scope_id, connection=db)
+            if not scope or not scope["active"]:
+                raise HTTPException(status_code=422, detail="Choose an active Network Scope for this saved session")
+            return store_hostname_evidence(HOSTNAME_EVIDENCE_DIR, content, filename=filename,
+                                           imported_by=actor, arkime_scope=scope)
+    except EvidenceMaintenanceBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

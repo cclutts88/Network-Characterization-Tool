@@ -34,6 +34,7 @@ _EXPIRY_HEADERS = {
 _OBSERVED_HEADERS = {"observed_at", "collected_at", "timestamp"}
 _HOSTNAME = re.compile(r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?$", re.I)
 _IPV4 = r"(?:\d{1,3}\.){3}\d{1,3}"
+MAX_ARKIME_DNS_BYTES = 1024 * 1024
 
 
 def _now() -> str:
@@ -244,8 +245,10 @@ def store_hostname_evidence(
     imported_by: str,
     accountability_pcap: bytes | None = None,
     accountability_filename: str | None = None,
+    arkime_scope: dict | None = None,
 ) -> dict:
-    parsed = parse_hostname_evidence_file(content, filename)
+    parsed = (_arkime_dns_evidence(content) if arkime_scope is not None
+              else parse_hostname_evidence_file(content, filename))
     evidence_id = uuid.uuid4().hex
     run_dir = evidence_dir / evidence_id
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -269,6 +272,12 @@ def store_hostname_evidence(
         "accountability_filename": pcap_name,
         "records": parsed["records"],
     }
+    if arkime_scope is not None:
+        manifest["arkime_dns"] = {
+            "scope_id": arkime_scope["scope_id"], "scope_label": arkime_scope["label"],
+            "scope_version": arkime_scope["version"], "session_id": parsed["session_id"],
+            "sensor": parsed["sensor"],
+        }
     (run_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
@@ -284,6 +293,49 @@ def store_hostname_evidence(
             if pcap_name else None
         ),
     }
+
+
+def _arkime_dns_evidence(content: bytes) -> dict:
+    """Read one Arkime session detail and keep only same-answer IN/A pairs."""
+    if len(content) > MAX_ARKIME_DNS_BYTES:
+        raise ValueError("Arkime session detail exceeds the 1 MB limit")
+    try:
+        session = json.loads(content.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("Upload a valid Arkime session detail JSON file") from exc
+    if not isinstance(session, dict) or not isinstance(session.get("dns"), list):
+        raise ValueError("Choose one Arkime session detail with structured DNS answers")
+    session_id, sensor = session.get("id"), session.get("node")
+    if any(not isinstance(value, str) or not value.strip() or len(value) > 240
+           for value in (session_id, sensor)):
+        raise ValueError("Arkime session detail must include a session ID and sensor node")
+    packet_time = session.get("firstPacket")
+    observed_at = None
+    if type(packet_time) is int and packet_time > 0:
+        try:
+            observed_at = datetime.fromtimestamp(packet_time / 1000, timezone.utc).isoformat()
+        except (ValueError, OverflowError, OSError):
+            pass
+    records = []
+    for group in session["dns"]:
+        answers = group.get("answers") if isinstance(group, dict) else None
+        if not isinstance(answers, list):
+            continue
+        for answer in answers:
+            if not isinstance(answer, dict) or answer.get("type") != "A" or answer.get("class") != "IN":
+                continue
+            address = _clean_ip(answer.get("ip"))
+            name = _clean_hostname(answer.get("name"))
+            ttl = answer.get("ttl")
+            if not address or not name or type(ttl) is not int or not 0 <= ttl <= 2**32 - 1:
+                continue
+            records.append({"source": "dns", "ip": address, "hostname": name,
+                            "observed_at": observed_at, "ttl_seconds": ttl})
+            if len(records) > 500:
+                raise ValueError("Use an Arkime session detail with at most 500 usable IPv4 answers")
+    if not records:
+        raise ValueError("The session contains no usable DNS IPv4 address answers")
+    return {"records": records, "valid_count": len(records), "session_id": session_id, "sensor": sensor}
 
 
 def _active_hostname_upload(db, evidence_id: str) -> bool:
@@ -302,6 +354,7 @@ def list_hostname_evidence(
     evidence_dir: Path = HOSTNAME_EVIDENCE_DIR,
     *,
     db_path: Path | None = None,
+    arkime_scope_id: str | None = None,
 ) -> list[dict]:
     imported: list[dict] = []
     connection = connect_database(db_path, read_only=True) if db_path is not None else None
@@ -322,6 +375,12 @@ def list_hostname_evidence(
                 or str(manifest.get("evidence_id") or "") != evidence_id
             ):
                 continue
+            arkime = manifest.get("arkime_dns")
+            if arkime_scope_id is None:
+                if "arkime_dns" in manifest:
+                    continue
+            elif not isinstance(arkime, dict) or arkime.get("scope_id") != arkime_scope_id:
+                continue
             if connection is not None and not _active_hostname_upload(connection, evidence_id):
                 continue
             for record in manifest.get("records") or []:
@@ -338,6 +397,14 @@ def list_hostname_evidence(
                         if manifest.get("accountability_filename") else None
                     ),
                 })
+                if arkime_scope_id is not None:
+                    imported[-1].update(
+                        observed_at=record.get("observed_at"),
+                        evidence_label="Arkime session detail",
+                        scope_label=arkime.get("scope_label"),
+                        scope_version=arkime.get("scope_version"),
+                        session_id=arkime.get("session_id"), sensor=arkime.get("sensor"),
+                    )
     finally:
         if connection is not None:
             connection.close()

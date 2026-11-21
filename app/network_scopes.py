@@ -190,7 +190,11 @@ def create_network_scope(db_path: Path, *, label: str, description: str = "",
     return get_network_scope(db_path, scope_id)
 
 
-def get_network_scope(db_path: Path, scope_id: str) -> dict | None:
+def get_network_scope(
+    db_path: Path, scope_id: str, *, connection: sqlite3.Connection | None = None,
+) -> dict | None:
+    if connection is not None:
+        return _snapshot(_scope_row(connection, scope_id))
     init_network_scope_storage(db_path)
     with connect_database(db_path) as db:
         return _snapshot(_scope_row(db, scope_id))
