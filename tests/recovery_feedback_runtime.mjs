@@ -9,6 +9,8 @@ const elements = new Map();
 function element(id) {
   if (!elements.has(id)) elements.set(id, {
     hidden: false, textContent: '', value: '', files: [{}], children: [],
+    open: false, showModal() { this.open = true; },
+    close(value = this.returnValue) { this.open = false; this.returnValue = value; return this.onclose(); },
     removeAttribute(name) {delete this[name];}, replaceChildren() { this.children = []; }, append(child) { this.children.push(child); },
   });
   return elements.get(id);
@@ -60,6 +62,72 @@ state.operation = {phase: 'validated', detail: 'This package passed validation.'
 await vm.runInContext('refresh()', context);
 assert.equal(element('status').textContent, 'This package passed validation.');
 assert.match(element('nextAction').textContent, /choose Apply/);
+
+const postCalls = [];
+let applyResponse;
+context.fetch = async (url, options) => {
+  if (options.method === 'GET') return {ok: true, json: async () => state};
+  postCalls.push([url, JSON.parse(options.body)]);
+  return applyResponse();
+};
+const dialog = element('applyDialog');
+const apply = element('apply');
+state.operation = {phase: 'validated', build_id: 'Candidate A', plan_digest: 'plan-a'};
+await vm.runInContext('refresh()', context);
+apply.onclick();
+assert.match(element('applyRelease').textContent, /Candidate A/);
+dialog.close();
+apply.onclick();
+dialog.close('cancel');
+assert.deepEqual(postCalls, []);
+
+apply.onclick();
+state.operation = {phase: 'validated', build_id: 'Candidate B', plan_digest: 'plan-b'};
+await vm.runInContext('refresh()', context);
+dialog.close('apply');
+assert.deepEqual(postCalls, []);
+assert.match(element('applyFeedback').textContent, /no longer ready/);
+
+applyResponse = async () => ({ok: false, status: 409, json: async () => ({detail: 'Plan needs another review'})});
+apply.onclick();
+await dialog.close('apply');
+assert.match(element('applyFeedback').textContent, /declined.*Plan needs another review/);
+assert.equal(apply.disabled, false);
+
+let finishSubmit;
+applyResponse = () => new Promise(resolve => {finishSubmit = resolve;});
+apply.onclick();
+const pendingApply = dialog.close('apply');
+assert.match(element('applyFeedback').textContent, /Sending/);
+assert.equal(apply.disabled, true);
+apply.onclick();
+assert.equal(dialog.open, false);
+finishSubmit({ok: true, json: async () => ({accepted: true, attempt: 'new-attempt'})});
+await pendingApply;
+assert.deepEqual(postCalls, Array.from({length: 2}, () => ['/api/apply', {plan_digest: 'plan-b'}]));
+assert.match(element('applyFeedback').textContent, /accepted/);
+assert.equal(apply.disabled, true, 'an acknowledgement can precede the first saved step');
+state.operation.apply_rejection = {attempt: 'old-attempt', detail: 'Earlier failure'};
+await vm.runInContext('refresh()', context);
+assert.equal(apply.disabled, true, 'an earlier rejection cannot release the new request');
+state.operation.apply_rejection = {attempt: 'new-attempt', detail: 'Staged image changed after validation'};
+await vm.runInContext('refresh()', context);
+assert.match(element('applyFeedback').textContent, /stopped before installation.*Staged image changed/);
+assert.equal(apply.disabled, false);
+assert.equal(postCalls.length, 2);
+
+state.operation = {phase: 'validated', build_id: 'Candidate C', plan_digest: 'plan-c'};
+await vm.runInContext('refresh()', context);
+assert.equal(element('applyFeedback').textContent, '');
+applyResponse = async () => {throw Error('Connection dropped');};
+apply.onclick();
+await dialog.close('apply');
+assert.match(element('applyFeedback').textContent, /Could not confirm receipt/);
+state.operation.apply_rejection = {attempt: 'unknown-attempt', detail: 'NCT stopped after validation'};
+await vm.runInContext('refresh()', context);
+assert.match(element('applyFeedback').textContent, /recorded a refusal.*NCT stopped after validation/);
+assert.equal(apply.disabled, true, 'a refusal after a lost acknowledgement does not prove request identity');
+assert.equal(postCalls.length, 3, 'status refresh never resends Apply');
 
 for (const phase of ['validated', 'repair_review', 'awaiting_sign_in']) {
   state.operation = {phase};

@@ -896,6 +896,15 @@ class Host:
         state = self.read()
         allowed = {"id", "phase", "detail", "actor", "build_id", "build_commit", "running_build_id", "running_build_commit", "updated_at", "plan_digest", "package_sha256", "controller_sign_in_verified", "evidence_verified", "backup_verified", "backup_at", "quarantine_path", "backup_path", "preserved_paths", "repair_summary", "kind", "completion_kind", "activity", "recovery_outcome", "verification_mode", "apply_failure", "compatible_recovery"}
         value = {k: v for k, v in state.items() if k in allowed}
+        if state["phase"] == "validated":
+            rejection = self.root / ("apply-rejected-" + state["id"] + ".json")
+            try:
+                rejected = json.loads(rejection.read_text())
+            except (OSError, ValueError):
+                rejected = None
+            if (isinstance(rejected, dict) and rejected.get("plan_digest") == state["plan_digest"]
+                    and isinstance(rejected.get("attempt"), str) and isinstance(rejected.get("detail"), str)):
+                value["apply_rejection"] = {key: rejected[key] for key in ("attempt", "detail")}
         marker = state.get("candidate_may_have_written")
         value["recovery_guidance"] = "backup_restore" if marker is True else "original_reconciliation" if marker is False else "unknown"
         value["installed_build_id"] = state.get("original_build", {}).get("build_id")
@@ -2320,12 +2329,14 @@ class Handler(BaseHTTPRequestHandler):
             return host.delete_archived_uploads(body.get("plan_digest"), body.get("confirm"), actor)
         if self.command == "POST" and self.path in {"/apply", "/rollback", "/resume-compatible", "/prepare-repair", "/apply-repair", "/cancel-repair"}:
             body = self.json_body()
+            apply_state = None
             if self.path == "/apply":
                 state = host.read()
                 if state.get("plan_digest") != body.get("plan_digest"):
                     raise ValueError("The displayed plan is no longer current")
                 if state["phase"] != "validated":
                     return host.public()  # Duplicate requests never start a second update.
+                apply_state = state
                 work = lambda: host.apply(body["plan_digest"], actor)
             elif self.path == "/rollback":
                 if body.get("confirm") != "RESTORE":
@@ -2344,21 +2355,33 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Confirm that existing queues and automation may resume")
                 work = lambda: host.cancel_repair(actor)
             if not host.worker_guard.acquire(blocking=False):
+                if apply_state is not None:
+                    raise ValueError("Recovery is already handling a maintenance request. Check the current step.")
                 return {"accepted": True, "operation": host.public()}
             if host.mutex.locked():
                 host.worker_guard.release()
                 raise ValueError("Another maintenance operation is running")
+            attempt = secrets.token_hex(16) if apply_state is not None else None
             def background():
                 try:
                     work()
                 except Exception as exc:
                     # A rejected action never edits another action's live journal.
-                    save(host.root / ("rejected-" + secrets.token_hex(12) + ".json"),
-                         {"actor": actor, "detail": str(exc)[:400], "at": time.time()})
+                    try:
+                        if apply_state is not None:
+                            active = host.read()
+                            if (active["phase"] == "validated" and active["id"] == apply_state["id"]
+                                    and active["plan_digest"] == apply_state["plan_digest"]):
+                                detail = str(exc)[:400] if isinstance(exc, ValueError) else "Recovery could not finish its initial checks. Review the recovery diagnostics."
+                                save(host.root / ("apply-rejected-" + apply_state["id"] + ".json"),
+                                     {"attempt": attempt, "plan_digest": apply_state["plan_digest"], "detail": detail})
+                    finally:
+                        save(host.root / ("rejected-" + secrets.token_hex(12) + ".json"),
+                             {"actor": actor, "detail": str(exc)[:400], "at": time.time()})
                 finally:
                     host.worker_guard.release()
             threading.Thread(target=background, daemon=True).start()
-            return {"accepted": True}
+            return {"accepted": True, **({"attempt": attempt} if attempt else {})}
         if self.command == "POST" and self.path == "/verify-sign-in":
             body = self.json_body()
             return host.confirm(body.get("username", ""), body.get("password", ""), actor)

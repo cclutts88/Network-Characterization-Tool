@@ -1,9 +1,46 @@
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from test_update_recovery_console import planned_host, host_module
+
+
+def test_accepted_apply_reports_preflight_refusal_without_changing_plan(tmp_path, monkeypatch):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    plan = host.current.read_bytes()
+    image = host.root / state["id"] / "release" / "image.tar"
+    image.write_bytes(b"changed since validation")
+    deferred = []
+    monkeypatch.setattr(host_module.threading, "Thread", lambda target, daemon: SimpleNamespace(start=lambda: deferred.append(target)))
+    handler = object.__new__(host_module.Handler)
+    handler.server = SimpleNamespace(host=host, launch_only=False)
+    handler.headers = {"Authorization": "Bearer " + host.token("analyst", "session", 60)}
+    handler.path = "/apply"
+    handler.command = "POST"
+    handler.json_body = lambda: {"plan_digest": state["plan_digest"]}
+
+    accepted = handler.handle_request()
+    assert accepted["accepted"] is True
+    assert "apply_rejection" not in host.public()
+    assert len(deferred) == 1
+    with pytest.raises(ValueError, match="already handling a maintenance request"):
+        handler.handle_request()
+    assert len(deferred) == 1
+    deferred[0]()
+
+    handler.path = "/status"
+    handler.command = "GET"
+    result = handler.handle_request()["operation"]
+    assert result["apply_rejection"] == {
+        "attempt": accepted["attempt"],
+        "detail": "Staged image changed after validation",
+    }
+    assert result["phase"] == "validated"
+    assert host.current.read_bytes() == plan
+    assert not host.worker_guard.locked()
 
 
 def test_activity_throttles_durable_checkpoints_and_preserves_phase_events(tmp_path, monkeypatch):
