@@ -14254,3 +14254,35 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   application. Replacing the independent Recovery service requires a verified
   helper and console upgrade that preserves the validated application package
   and its saved operation. Use the local web path for operator validation.
+
+### 2026-11-21 — VM 301 local Range acceptance resumed
+
+- From local Chrome, confirmed that `9ed4a84` serves NCT. The analyzer was
+  available with no active or pending scans. The saved Blue Net XML matched
+  the previous download byte for byte.
+- A fresh handoff opened the existing Recovery workspace. Verified that
+  exact application build `9f6c453` was ready to apply from `9ed4a84`.
+  The operator has the browser confirmation step. Acceptance of `9f6c453`
+  requires the restart, existing-account, and retained-data checks.
+- Chrome's confirmation left the saved plan in Ready to apply. A read-only
+  check through the local Proxmox console found no saved start or refusal.
+  Submitted the confirmed plan once through the existing Recovery HTTPS
+  service after checking its exact source, commit and archive checksum.
+- Recovery independently restored and verified the cold backup. The candidate
+  reached the existing-account verification step on exact `9f6c453`. Recovery
+  reported passing build, health and retained evidence checks.
+- Completed around 00:35 Chicago time. The existing account passed through
+  the authenticated Recovery service and the final restart reached complete.
+  NCT returned healthy in local Chrome on the exact build. Range was the active
+  scope, the analyzer was available, and the active and pending queues were empty.
+- Downloaded the same Blue Net XML through Chrome before and after the restart.
+  Both downloads were 59,429 bytes with SHA-256
+  `1c2fedbdb2d41b3dedbff167ac407fc8ee424a2d0f6e4966babc4c0b48beba19`.
+  SearchSploit reported available. The configured Arkime connector reported
+  available with verified TLS, and the new Arkime DNS Answers page opened in
+  Chrome. No new collection was started during this pass.
+- Independent Reviewer: CLEAR — DOCUMENTED DEVIATION for the exact application
+  deployment on VM 301. The native confirmation did not start Apply. The
+  authenticated Recovery HTTPS request ran from the local Proxmox console.
+  The separate Recovery fix and the full DNS and scheduled-scan walkthroughs
+  still require their own acceptance.
