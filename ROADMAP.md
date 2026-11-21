@@ -1010,6 +1010,21 @@ console, including cancellation without deletion, permanent deletion and
 byte-identical backup, receipt and evidence preservation. The installed
 VM 301 recovery console still requires a separate upgrade.
 
+Recovery staging controls deployment started (2026-11-20). VM 301 is on the
+exact `9ed4a84` application and `ba9e1a5` recovery console/helper baseline.
+Qualify this mixed stack before live installation. Preserve the previous
+completed helper upgrade's journal, stopped console and rollback files while
+installing the new helper and console. Rehearse interruption and recovery
+against that stack. Keep the running application, pending uploads, archived
+uploads, backup files, operation receipts and Arkime configuration intact.
+
+The GUI and tutorial coverage review found three existing interactive tracks
+for Mission Environment setup, authorized Nmap scans and device collection.
+Continue with retained evidence intake and review, followed by schedules,
+Arkime and the investigation views. Cover operator recovery and maintenance
+through the existing console. Track tutorial coverage separately from the
+contextual Operator Guide and the availability of the GUI action itself.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled

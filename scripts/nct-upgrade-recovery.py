@@ -29,7 +29,7 @@ import tempfile
 import time
 
 from nct_update_host import Docker, Host, canonical, digest_file, save, sync_directory
-from build_nct_range_package import LOCAL_R9_HELPER_SOURCE, verify_manifest
+from build_nct_range_package import LOCAL_R9_SOURCES, verify_manifest
 
 FILES = ("nct_update_host.py", "nct_update_work.py", "nct-range-data-check.py")
 BASE_HASHES = {
@@ -47,13 +47,13 @@ BASELINES = {
         "app_config_digest": "sha256:015d686a5ccd182a8037db34b756ad89223ff4ebfd65b5e0f55244cc128454a5",
         "console_config_digest": "sha256:ce67db8397fa994d52a18eba2e64d89d43d40aa41c03a588e3907deaca3baed9",
     },
-    (LOCAL_R9_HELPER_SOURCE["build_id"], LOCAL_R9_HELPER_SOURCE["build_commit"]): {
-        "files": {
-            **BASE_HASHES,
-            "nct_update_host.py": {LOCAL_R9_HELPER_SOURCE["host_sha256"]},
-        },
-        "app_config_digest": LOCAL_R9_HELPER_SOURCE["app_image_id"],
-        "console_config_digest": LOCAL_R9_HELPER_SOURCE["console_image_id"],
+    **{
+        (source["build_id"], source["build_commit"]): {
+            "files": {**BASE_HASHES, "nct_update_host.py": {source["host_sha256"]}},
+            "app_config_digest": source["app_image_id"],
+            "console_config_digest": source["console_image_id"],
+        }
+        for source in LOCAL_R9_SOURCES
     },
 }
 SERVICE = "nct-recovery-host.service"
@@ -282,14 +282,52 @@ class Upgrade:
         host.wait_url(config["console_url"] + "/health", lambda v: v.get("contract") == "nct-update-v1")
         host.wait_url(config["application_url"] + "/health/readiness", lambda v: v.get("healthy") is True)
 
+    def verified_backup(self, journal):
+        backup = protected(Path(journal["backup"]), True)
+        if backup.parent != self.path.parent or not backup.name.startswith("helper-before-"):
+            raise ValueError("Unexpected helper backup location")
+        if set(journal.get("backup_hashes", {})) != {self.path.name, *FILES}:
+            raise ValueError("Saved helper file hashes are incomplete; recovery halted")
+        for name, expected in journal["backup_hashes"].items():
+            if digest_file(protected(backup / name)) != expected:
+                raise ValueError("Saved helper content changed; recovery halted")
+        return backup
+
+    def archive_finished_upgrade(self, plan):
+        if not os.path.lexists(self.journal_path):
+            return
+        current = protected(self.journal_path)
+        payload = current.read_bytes()
+        journal = json.loads(payload)
+        if (journal.get("contract") != "nct-helper-upgrade-v1"
+            or journal.get("phase") != "complete"
+            or journal.get("config_path") != str(self.path)
+            or journal.get("new_config_sha256") != plan["config_sha256"]
+            or journal.get("unit_sha256") != digest_file(self.unit)
+            or journal.get("new_console_id") != plan["console"]["Id"]
+            or journal.get("new_console_fingerprint") != fingerprint(plan["console"])):
+            raise ValueError("An upgrade journal already exists; inspect it and use --rollback for unfinished work")
+        self.verified_backup(journal)
+        original = journal["old_console"]
+        if fingerprint(self.engine.inspect(original["Id"])) != fingerprint(original):
+            raise ValueError("The previous helper's original console changed; preserve the upgrade journal")
+        archived = current.with_name("helper-upgrade-" + hashlib.sha256(payload).hexdigest() + ".json")
+        try:
+            os.link(current, archived, follow_symlinks=False)
+        except FileExistsError:
+            if not protected(archived).samefile(current):
+                raise ValueError("An unrelated helper upgrade archive already exists") from None
+        sync_directory(current.parent)
+        current.unlink()
+        sync_directory(current.parent)
+
     def apply(self):
         # Hold the same application maintenance lock for the entire transaction.
         lock = os.open(self.config["maintenance_lock"], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if self.journal_path.exists():
-                raise ValueError("An upgrade journal already exists; inspect it and use --rollback for unfinished work")
             plan = self.preflight()
+            self.archive_finished_upgrade(plan)
             backup = self.path.parent / ("helper-before-" + secrets.token_hex(8))
             backup.mkdir(mode=0o700)
             journal = {"contract":"nct-helper-upgrade-v1", "phase":"prepared", "backup":str(backup),
@@ -364,14 +402,7 @@ class Upgrade:
             raise ValueError("Helper configuration changed; recovery halted")
         if digest_file(self.unit) != journal["unit_sha256"]:
             raise ValueError("Helper service configuration changed; preserve the upgrade journal")
-        backup = protected(Path(journal["backup"]), True)
-        if backup.parent != self.path.parent or not backup.name.startswith("helper-before-"):
-            raise ValueError("Unexpected helper backup location")
-        if set(journal.get("backup_hashes", {})) != {self.path.name, *FILES}:
-            raise ValueError("Saved helper file hashes are incomplete; recovery halted")
-        for name, expected in journal["backup_hashes"].items():
-            if name not in {self.path.name, *FILES} or digest_file(protected(backup / name)) != expected:
-                raise ValueError("Saved helper content changed; recovery halted")
+        backup = self.verified_backup(journal)
         self.phase(journal, "rollback_intent")
         self.service("stop")
         name = self.config["console_container"]
@@ -413,16 +444,15 @@ class Upgrade:
     def rollback(self):
         protected(self.path)
         protected(self.path.parent, True)
-        protected(self.journal_path)
         protected(Path(self.config["maintenance_lock"]).parent, True)
-        journal = json.loads(self.journal_path.read_text())
-        if journal.get("contract") != "nct-helper-upgrade-v1" or journal.get("config_path") != str(self.path):
-            raise ValueError("Upgrade journal identity is invalid")
-        if journal["phase"] in {"complete", "rolled_back"}:
-            raise ValueError("This upgrade is already finished; do not replay recovery")
         lock = os.open(self.config["maintenance_lock"], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            journal = json.loads(protected(self.journal_path).read_text())
+            if journal.get("contract") != "nct-helper-upgrade-v1" or journal.get("config_path") != str(self.path):
+                raise ValueError("Upgrade journal identity is invalid")
+            if journal["phase"] in {"complete", "rolled_back"}:
+                raise ValueError("This upgrade is already finished; do not replay recovery")
             self.restore(journal)
         finally:
             os.close(lock)

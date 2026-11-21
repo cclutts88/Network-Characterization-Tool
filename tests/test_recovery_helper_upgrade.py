@@ -3,6 +3,7 @@ import importlib.util
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import shlex
@@ -121,6 +122,36 @@ def test_helper_upgrade_preserves_app_evidence_receipts_and_runtime(tmp_path,mon
 
 class PowerLoss(BaseException):
     pass
+
+
+@pytest.mark.parametrize('condition', ['complete', 'linked', 'unfinished', 'changed_backup', 'conflicting_archive'])
+def test_prior_upgrade_journal_is_preserved_before_replacing_current(tmp_path, monkeypatch, condition):
+    upgrade, engine, _ = fixture(tmp_path, monkeypatch)
+    upgrade.apply()
+    prior = upgrade.journal_path
+    recorded = json.loads(prior.read_text())
+    backup = Path(recorded['backup'])
+    plan = {'console': engine.inspect('console'), 'config_sha256': host_module.digest_file(upgrade.path)}
+    if condition == 'unfinished':
+        recorded['phase'] = 'start_intent'
+        host_module.save(prior, recorded)
+    elif condition == 'changed_backup':
+        (backup/'config.json').write_text('modified')
+    payload = prior.read_bytes()
+    archived = prior.with_name('helper-upgrade-' + hashlib.sha256(payload).hexdigest() + '.json')
+    if condition == 'linked':
+        os.link(prior, archived)
+    elif condition == 'conflicting_archive':
+        archived.write_bytes(payload)
+    if condition in {'complete', 'linked'}:
+        upgrade.archive_finished_upgrade(plan)
+        assert not prior.exists()
+        assert archived.read_bytes() == payload
+        assert all(host_module.digest_file(backup/n) == h for n,h in recorded['backup_hashes'].items())
+    else:
+        with pytest.raises(ValueError):
+            upgrade.archive_finished_upgrade(plan)
+        assert prior.read_bytes() == payload
 
 
 @pytest.mark.parametrize('phase',['prepared','stop_intent','files_intent','config_intent','console_intent','create_intent','rename_intent','start_intent'])

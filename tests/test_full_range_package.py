@@ -109,6 +109,17 @@ def test_local_r9_helper_source_rejects_incompatible_package_modes(tmp_path, opt
                       local_r9_helper_source=True, **options)
 
 
+def test_cleanup_source_is_explicit_and_exclusive(tmp_path):
+    source = package.LOCAL_R9_CLEANUP_SOURCE
+    assert package.gui_update_sources([], local_r9_cleanup_source=True) == [
+        {key: source[key] for key in ('build_id', 'build_commit')}
+    ]
+    assert package.gui_update_sources([]) == []
+    with pytest.raises(ValueError, match="Choose one exact"):
+        package.stage(tmp_path, tmp_path / 'package', 'app', 'console', 'commit', 'r9',
+                      local_r9_helper_source=True, local_r9_cleanup_source=True)
+
+
 def staged(tmp_path):
     root = tmp_path / "stage"
     root.mkdir()
@@ -142,6 +153,31 @@ def test_seal_binds_tested_files_and_includes_checksums_in_one_transfer(tmp_path
         assert "NCT-Air-Gapped-Range-Deployment/PACKAGE-MANIFEST.sha256" in archive.namelist()
         assert "NCT-Air-Gapped-Range-Deployment/VALIDATION.json" in archive.namelist()
     package.verify_manifest(root)
+
+
+def test_seal_requires_cleanup_journal_preservation(tmp_path):
+    root = staged(tmp_path)
+    metadata = root / 'release.json'
+    release = json.loads(metadata.read_text())
+    source = release['helper_upgrade_source'] = package.LOCAL_R9_CLEANUP_SOURCE
+    metadata.write_text(json.dumps(release))
+    package.write_manifest(root)
+    result = evidence(root)
+    proof = {**result, 'images': release['images'], 'source_build': source['build_id'],
+             'source_commit': source['build_commit'], 'old_helper_sha256': source['host_sha256'],
+             'old_console': source['console_image_id']}
+    for key in ('ca_verified', 'app_unchanged_by_helper_upgrade', 'existing_receipt_preserved',
+                'existing_account_preserved', 'app_update_and_backup_restore', 'later_evidence_preserved',
+                'crash_after_create_recovered', 'arkime_connector_configuration_preserved'):
+        proof[key] = True
+    result['helper_upgrade_result'] = proof
+    receipt = tmp_path / 'acceptance.json'
+    receipt.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match='installed-helper upgrade'):
+        package.seal(root, receipt, tmp_path / 'release.zip')
+    proof['prior_helper_journal_preserved'] = True
+    receipt.write_text(json.dumps(result))
+    package.seal(root, receipt, tmp_path / 'release.zip')
 
 
 @pytest.mark.parametrize('damage', [None, 'missing', 'source', 'archive', 'images', 'restore', 'manifest'])

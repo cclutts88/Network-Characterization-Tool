@@ -34,13 +34,13 @@ def main():
     os.umask(0o077)
     sys.path.insert(0,str(args.package/'scripts'))
     import nct_update_host as host_module
-    from build_nct_range_package import LOCAL_R9_HELPER_SOURCE, verify_manifest
+    from build_nct_range_package import LOCAL_R9_CLEANUP_SOURCE, LOCAL_R9_SOURCES, verify_manifest
     spec=importlib.util.spec_from_file_location('helper_upgrade',args.package/'scripts/nct-upgrade-recovery.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     manifest=verify_manifest(args.package)
     release=json.loads((args.package/'release.json').read_text())
     source=release['helper_upgrade_source']
-    local_r9_source = source == LOCAL_R9_HELPER_SOURCE
+    local_r9_source = source in LOCAL_R9_SOURCES
     old_app='network-characterization-tool:'+source['build_id']
     old_console=source['console_image']
     own=Path('/etc/hostname').read_text().strip()
@@ -164,6 +164,34 @@ def main():
         engine.command('start',console)
         upgrade.ready(config)
         engine.command('stop',console)
+        if source == LOCAL_R9_CLEANUP_SOURCE:
+            prior_console = engine.command('create','--name',name+'-prior',old_console).strip()
+            previous = engine.inspect(prior_console)
+            backup = installed/'helper-before-prior'
+            backup.mkdir()
+            backup_hashes = {}
+            for filename in ('config.json', *module.FILES):
+                shutil.copyfile(installed/filename,backup/filename)
+                backup_hashes[filename] = host_module.digest_file(backup/filename)
+            host_module.save(upgrade.journal_path, {
+                'contract':'nct-helper-upgrade-v1', 'phase':'complete',
+                'config_path':str(upgrade.path), 'backup':str(backup), 'backup_hashes':backup_hashes,
+                'unit_sha256':host_module.digest_file(unit), 'old_console':previous,
+                'new_config_sha256':host_module.digest_file(upgrade.path), 'new_console_id':console,
+                'new_console_fingerprint':module.fingerprint(engine.inspect(console)),
+            })
+            previous_journal = upgrade.journal_path.read_bytes()
+            stored = {}
+            archive_id, staged_id = 'a' * 32, 'b' * 32
+            for path in (state/'archived-uploads'/archive_id/'upload.tar.gz',
+                         state/staged_id/'upload.tar.gz', state/'backups'/'original.tar.gz'):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(path.parent.name.encode())
+                stored[path] = host_module.digest_file(path)
+            archived_receipt = state/(archive_id+'.json')
+            host_module.save(archived_receipt, {'phase':'complete', 'id':archive_id,
+                'package_sha256':stored[state/'archived-uploads'/archive_id/'upload.tar.gz']})
+            stored[archived_receipt] = host_module.digest_file(archived_receipt)
         if args.exercise_crash_after_create:
             class InjectedPowerLoss(BaseException):pass
             create=engine.create
@@ -199,6 +227,10 @@ def main():
         request('/api/exchange',{'code':handoff['url'].split('#handoff=')[1]},console=True)
         status=request('/api/status',console=True)
         assert 'runtime' in status and 'observed_at' in status
+        if source == LOCAL_R9_CLEANUP_SOURCE:
+            assert all(host_module.digest_file(p) == h for p,h in stored.items())
+            assert host.staging_status()['used'] == 1
+            assert host.review_archived_uploads()['count'] == 1
         package=next(args.package.glob('nct-update-*.tar.gz'))
         with package.open('rb') as stream:
             with browser.open(urllib.request.Request(config['console_url']+'/api/upload',data=stream,headers={'Content-Type':'application/octet-stream','Content-Length':str(package.stat().st_size),'X-NCT-Recovery':'1'}),timeout=180) as response:
@@ -234,6 +266,13 @@ def main():
                 'systemd_substitution':'controlled exact helper process','app_unchanged_by_helper_upgrade':True,
                 'existing_receipt_preserved':True,'existing_account_preserved':True,'app_update_and_backup_restore':True,'later_evidence_preserved':True}
         result['crash_after_create_recovered']=args.exercise_crash_after_create
+        if source == LOCAL_R9_CLEANUP_SOURCE:
+            archived = installed/('helper-upgrade-'+hashlib.sha256(previous_journal).hexdigest()+'.json')
+            assert archived.read_bytes() == previous_journal
+            assert all(host_module.digest_file(backup/n) == v for n,v in backup_hashes.items())
+            assert module.fingerprint(engine.inspect(prior_console)) == module.fingerprint(previous)
+            assert all(host_module.digest_file(p) == h for p,h in stored.items())
+            result['prior_helper_journal_preserved']=True
         if args.with_arkime_mount:
             result['arkime_connector_configuration_preserved']=True
         host_module.save(root/'acceptance.json',result)

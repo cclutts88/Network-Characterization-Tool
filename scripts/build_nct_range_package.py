@@ -34,6 +34,16 @@ LOCAL_R9_HELPER_SOURCE = {
     "console_image": "nct-recovery-console:0.16.0-range-test-20261118-r9-guide",
     "console_image_id": "sha256:d06a48c723bb79c542cb2a8dee8afc73bc3b96f65bb7e72b5eecfaccf8a3357e",
 }
+LOCAL_R9_CLEANUP_SOURCE = {
+    "build_id": "0.16.0-local-r9-map-summary-9ed4a84",
+    "build_commit": "9ed4a842011dae5d011463f23dc8a8b47ffe1643",
+    "schema_version": 9,
+    "host_sha256": "5c9b0e9144380264b7e57acd49380a7dbd950461fcf794d6221af0412a8867fc",
+    "app_image_id": "sha256:83197fd1594ac487bcb8b8b25c51535a583d225cd638c890ef359668e4f5f509",
+    "console_image": "nct-recovery-console:0.16.0-local-r9-arkime-ba9e1a5",
+    "console_image_id": "sha256:30615f69b2709c88e8b19707c1798fb1444855c37744535693d438f5ad8a150c",
+}
+LOCAL_R9_SOURCES = (LOCAL_R9_HELPER_SOURCE, LOCAL_R9_CLEANUP_SOURCE)
 KNOWN_DEFERRED_WORK = []
 
 
@@ -45,14 +55,15 @@ def digest(path):
     return value.hexdigest()
 
 
-def gui_update_sources(supported_sources, *, local_r9_helper_source=False):
+def gui_update_sources(supported_sources, *, local_r9_helper_source=False, local_r9_cleanup_source=False):
     """Bind the GUI update to every source the full package supports."""
     sources = [
         {"build_id": source["build_id"], "build_commit": source["commit"]}
         for source in supported_sources
     ]
-    if local_r9_helper_source:
-        local_r9 = {key: LOCAL_R9_HELPER_SOURCE[key] for key in ("build_id", "build_commit")}
+    if local_r9_helper_source or local_r9_cleanup_source:
+        source = LOCAL_R9_CLEANUP_SOURCE if local_r9_cleanup_source else LOCAL_R9_HELPER_SOURCE
+        local_r9 = {key: source[key] for key in ("build_id", "build_commit")}
         if local_r9 not in sources:
             sources.append(local_r9)
     return sources
@@ -135,12 +146,14 @@ def normalize_export(raw, output):
 
 
 def stage(source, output, image, console, commit, build_id, existing_r4=False,
-          fresh_install=False, fresh_only=False, *, local_r9_helper_source=False):
+          fresh_install=False, fresh_only=False, *, local_r9_helper_source=False, local_r9_cleanup_source=False):
     if fresh_only and not fresh_install:
         raise ValueError("Fresh-only packaging requires --fresh-install")
     if fresh_only and existing_r4:
         raise ValueError("Fresh-only packaging cannot advertise an existing-install upgrade")
-    if local_r9_helper_source and (existing_r4 or fresh_only):
+    if local_r9_helper_source and local_r9_cleanup_source:
+        raise ValueError("Choose one exact local R9 helper source")
+    if (local_r9_helper_source or local_r9_cleanup_source) and (existing_r4 or fresh_only):
         raise ValueError("The local R9 helper source requires an existing-install update package")
     if image != "network-characterization-tool:" + build_id or console != "nct-recovery-console:" + build_id:
         raise ValueError("Image tags must match the full package's bound launcher names")
@@ -234,8 +247,11 @@ def stage(source, output, image, console, commit, build_id, existing_r4=False,
         # update must accept every exact source admitted by this full package; a
         # narrower update contract would make one advertised upgrade path fail.
         sources = [R4_SOURCE] if existing_r4 else gui_update_sources(
-            release["supported_sources"], local_r9_helper_source=local_r9_helper_source)
-        helper_source = LOCAL_R9_HELPER_SOURCE if local_r9_helper_source else MIXED_FRESH_R2_R3_SOURCE
+            release["supported_sources"], local_r9_helper_source=local_r9_helper_source,
+            local_r9_cleanup_source=local_r9_cleanup_source)
+        helper_source = MIXED_FRESH_R2_R3_SOURCE
+        if local_r9_cleanup_source or local_r9_helper_source:
+            helper_source = LOCAL_R9_CLEANUP_SOURCE if local_r9_cleanup_source else LOCAL_R9_HELPER_SOURCE
         update = build(image, sources, output / ("nct-update-" + build_id + ".tar.gz"))
         release["gui_update"] = {"file":Path(update["path"]).name,"sha256":update["sha256"]}
         release["helper_upgrade_source"] = dict(helper_source)
@@ -321,8 +337,10 @@ def seal(root, acceptance, output):
         source = release["helper_upgrade_source"]
         required = ("ca_verified", "app_unchanged_by_helper_upgrade", "existing_receipt_preserved",
                     "existing_account_preserved", "app_update_and_backup_restore", "later_evidence_preserved", "crash_after_create_recovered")
-        if source == LOCAL_R9_HELPER_SOURCE:
+        if source in LOCAL_R9_SOURCES:
             required += ("arkime_connector_configuration_preserved",)
+        if source == LOCAL_R9_CLEANUP_SOURCE:
+            required += ("prior_helper_journal_preserved",)
         if (proof.get("result") != "pass" or proof.get("tested_manifest_sha256") != tested
             or proof.get("commit") != release["commit"] or proof.get("images") != release["images"]
             or proof.get("source_build") != source["build_id"] or proof.get("source_commit") != source["build_commit"]
@@ -374,7 +392,9 @@ if __name__ == "__main__":
     staging.add_argument("--existing-r4", action="store_true")
     staging.add_argument("--fresh-install", action="store_true")
     staging.add_argument("--fresh-only", action="store_true")
-    staging.add_argument("--local-r9-helper-source", action="store_true")
+    local = staging.add_mutually_exclusive_group()
+    local.add_argument("--local-r9-helper-source", action="store_true")
+    local.add_argument("--local-r9-cleanup-source", action="store_true")
     sealing = sub.add_parser("seal")
     for name in ("root", "acceptance", "output"):
         sealing.add_argument("--" + name, type=Path, required=True)
@@ -382,7 +402,8 @@ if __name__ == "__main__":
     if args.action == "stage":
         value = stage(args.source, args.output, args.image, args.console, args.commit, args.build_id,
                       args.existing_r4, args.fresh_install, args.fresh_only,
-                      local_r9_helper_source=args.local_r9_helper_source)
+                      local_r9_helper_source=args.local_r9_helper_source,
+                      local_r9_cleanup_source=args.local_r9_cleanup_source)
     else:
         value = seal(args.root, args.acceptance, args.output)
     print(json.dumps(value, indent=2))
