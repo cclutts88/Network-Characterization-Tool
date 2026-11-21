@@ -14438,3 +14438,52 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   scroll position.
 - Local Proxmox acceptance completed 2026-11-21 11:41 CST.
   Independent Reviewer cleared the pass with the scroll behavior recorded.
+
+### Guided comparison of retained scans
+
+- Started 2026-11-21 16:38 CST. Reuse Changes Over Time and the existing
+  tutorial controls. Guide the analyst through an earlier baseline, a later
+  result, coverage and evidence review, and the network-wide view. Verify
+  selection, resume, and source links in Linux and on a disposable local
+  Proxmox copy.
+- The five-step tutorial explains comparable coverage and what Not assessed
+  means. It reuses the existing prepared-scan selectors, comparison action,
+  source links and paged network view.
+- The first walkthrough found that the tutorial panel covered Compare scans.
+  Shared scroll space corrected it. The novice then found that the floating
+  step label covered neighboring text at narrow widths. The outline now
+  highlights the field without that floating label in this workspace.
+- Chromium walkthroughs passed in Graphite and Sage, including 900 and
+  1,024 pixels. The analyst could exit and resume, compare distinct prepared
+  results, open an affected address and its original XML, and expand the view
+  from five to six scopes. An empty fixture explained how to prepare results.
+  The backend observer verified that the choices trigger one comparison read
+  and the two requested network pages, with no evidence writes.
+- The full Linux pass returned 2,949 tests passed and 25 skipped. All 26
+  JavaScript checks passed. The disposable VM 301 run matched both changed
+  source hashes, served all five guide targets, and verified both original XML
+  links and the six-scope view. The initial host check looked for the tutorial
+  in the HTML rather than its shared script. The corrected test fetched both
+  and passed. The disposable copy removed itself and the installed NCT's
+  identity and start time matched. Browser interactions were checked in the
+  separate isolated Linux environment.
+- Independent Reviewer cleared local acceptance with that test split recorded.
+  Completed 2026-11-21 16:57 CST.
+
+### Scope-aware hostname evidence design
+
+- The user approved designing a hostname suffix picker for overlapping address
+  ranges. Use the existing scope-plus-IP endpoint identity. A domain rule can
+  suggest a scope for an observed name, with conflicting or unmatched names
+  available for review. Preserve the captured scope, exact source and parent
+  links. Evaluate new observations as they arrive and let operators select
+  older evidence for review. Keep scan authorization on its existing path.
+- The retained VM 301 Arkime DNS response contains multiple source and
+  destination MACs. Design these as link-layer observations with sensor,
+  scope, time and VLAN when available. Pair a MAC with an endpoint only when
+  the local link evidence supports it, then corroborate with DHCP, ARP or
+  switch records when available. The DNS answer's IP can describe a separate
+  host. Show a shared address in each approved scope through Host Inventory,
+  Hunt and Map. Review the existing scoped MAC association view and hostname
+  selection paths for reuse. Schema migration and consumer behavior need a
+  design review before implementation.
