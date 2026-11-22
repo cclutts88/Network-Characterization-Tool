@@ -1427,7 +1427,7 @@ class Host:
             or schema_contract.get("data_layout_contract") != "nct-data-layout-v1"
             or not isinstance(readable, list)
             or not {8, 9, target}.issubset(readable)
-            or (target >= 11 and target - 1 not in readable)
+            or (target >= 11 and not set(range(10, target)).issubset(readable))
         ):
             raise ValueError(
                 "Replacement image cannot provide the exact protected recovery runtime"

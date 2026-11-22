@@ -42,8 +42,8 @@ host_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_module)
 
 
-@pytest.mark.parametrize("target", [11, 12])
-def test_recovery_allows_candidate_only_with_previous_schema_support(monkeypatch, target):
+@pytest.mark.parametrize(("target", "missing"), [(11, 10), (12, 10), (12, 11)])
+def test_recovery_requires_supported_prior_schemas(monkeypatch, target, missing):
     host = object.__new__(host_module.Host)
     runtime = {"build_id": "candidate", "build_commit": "a" * 40,
                "guard_contract": "nct-retirement-guard-v1", "schema": schema.image_schema_contract()}
@@ -51,7 +51,7 @@ def test_recovery_allows_candidate_only_with_previous_schema_support(monkeypatch
     state = {"candidate_image_id": "candidate-image", "manifest": {"build_id": "candidate", "build_commit": "a" * 40}}
     monkeypatch.setattr(host, "runtime_recovery_contract", lambda _: runtime)
     assert host.candidate_runtime_contract(state) == runtime
-    runtime["schema"]["readable_schema_versions"].remove(target - 1)
+    runtime["schema"]["readable_schema_versions"].remove(missing)
     with pytest.raises(ValueError, match="protected recovery runtime"):
         host.candidate_runtime_contract(state)
 
