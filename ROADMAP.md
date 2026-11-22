@@ -14665,3 +14665,16 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   cases recovered. HTTPS handoff, account sign-in, original app start time,
   retained XML, and recovery records passed. Live VM 301 acceptance remains
   pending because Recovery could not be reached from the Windows workstation.
+- Later on 2026-11-22, the local Proxmox ISO route transferred the exact
+  candidate to VM 301, verified its checksums, and restored the empty CD
+  drive. The Recovery helper upgrade completed using a build-specific
+  rollback directory after the adapter correctly refused to reuse the
+  previous upgrade's journal. Both rollback records remain intact.
+- VM 301 still runs `fce57e9`. Trusted HTTPS confirmed readiness, the
+  earlier Recovery operation remained complete, and collection was
+  unpaused. The saved administrator login was rejected before the Map
+  archive was submitted to Recovery. It is staged on the guest. The
+  baseline recorded 206 files and 310 Arkime sessions across three imports,
+  all from `arkimemanager` in `Range`. Application deployment and live
+  link, overlap, and NAT validation remain pending. Independent review
+  cleared this disposition with the documented rollback-directory change.
