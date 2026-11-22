@@ -14612,3 +14612,17 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Chromium exercised four sample outcomes and 15 source links at 320, 736,
   and 1024 pixels in both themes. Design and preview are ready for analyst
   feedback before implementation.
+
+### Overlapping scopes, NAT, and sensor coverage Map design
+
+- Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP
+  review design. Reuse reviewed Saved Network and feed assignments. Show
+  separate same-address endpoints, multi-scope device interfaces, capture
+  points and coverage, and both views of a verified translation.
+- Retain Mission Environment review for a collection scope change.
+  Distinguish documented sensor placement from retained observations and
+  configured NAT from observed cross-scope connections. Keep raw counts
+  and source links for each observation.
+- Isolated Linux Chromium passed five Map selections and 12 sample source
+  links at 320, 736, and 1024 pixels in both themes. Sample placements and
+  traffic illustrate the proposed workflow for analyst review.
