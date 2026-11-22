@@ -14694,3 +14694,24 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   open because the retained captures cover one scope and sensor and there
   are no reviewed sensor placements. No new capture or scope was recorded.
   Independent review cleared local VM 301 acceptance with those limits.
+
+### Bring previously scanned IPs into Hostname Evidence
+
+- Queued 2026-11-22 after VM 301 showed three entries in the legacy
+  Review Hostnames table while scoped scans remained available in Scan
+  History. Build one scoped review view from existing retained evidence.
+- Include every observed IP from existing scans and supported retained
+  sources in the selected scope, including rows with no observed name.
+  Reuse the retained evidence and scope lookups. Opening the view should
+  require no rescan or new collection.
+- Show candidate names with their original source links and observation
+  times when available. Keep the same IP separate in different scopes,
+  and show which name an analyst has approved.
+- Let an analyst manually add a name from an IP row, including when the
+  row has no observed name. Keep the manual entry in the selected scope
+  and record its operator and timestamp. Preserve other candidates and
+  earlier approvals when displaying or changing the selected name.
+- Verify with retained older scans and mixed sources in Linux and on
+  local Proxmox. Cover unnamed IPs, conflicting names, manual entry and
+  persistence, evidence links, and the same IP in two scopes with
+  different names.
