@@ -14626,3 +14626,26 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - Isolated Linux Chromium passed five Map selections and 12 sample source
   links at 320, 736, and 1024 pixels in both themes. Sample placements and
   traffic illustrate the proposed workflow for analyst review.
+
+### Map sensor coverage and overlapping-scope NAT evidence
+
+- Started 2026-11-22. Extend the existing scoped Map, Saved Networks,
+  Arkime receipts, and verified device collection paths. Support SPAN
+  ports, taps, and other or unknown capture points.
+- Version-11 migration retains Saved Network identities and scope history.
+  Exact CIDR reuse requires distinct reviewed scopes. Keep existing
+  Mission Environment checks. The Map overlay reads bounded, retained
+  placements and preserves separate scoped addresses and source links.
+- Mark overlapping feed coverage and matching session pairs as possible
+  duplicates. A runtime NAT match requires both retained Arkime records
+  and the verified firewall collection. Keep each observation and count.
+- Independent review required guards for stale placements, source changes
+  during comparison, and revoked administrators. Focused Linux tests
+  cover these cases, concurrent same-scope saves, interrupted migration,
+  and altered device output. Novice browser checks exercised the overlay,
+  source links, overlap warning, and NAT comparison at 900, 1024, and
+  1440 pixels using retained fixtures.
+- VM 301 acceptance is pending. The installed Recovery helper predates
+  the schema-11 admission change. The Windows workstation could reach
+  the application port but could not reach the Recovery port. Real
+  sensor placements and an original matching NAT event remain to verify.

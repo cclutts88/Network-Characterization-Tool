@@ -1871,7 +1871,7 @@ async def lifespan(_: FastAPI):
         init_storage_health_storage(DB_PATH)
         init_evidence_retirement_storage(DB_PATH)
         complete_schema_migration(DB_PATH, schema_migration)
-        if schema_migration is not None and schema_migration.target_schema_version == 9:
+        while schema_migration is not None and schema_migration.target_schema_version in {9, 10}:
             schema_migration = begin_schema_migration(DB_PATH)
             complete_schema_migration(DB_PATH, schema_migration)
         require_retirement_startup_ready(DB_PATH, DATA_DIR)
@@ -7833,7 +7833,39 @@ def reachability():
 
 from app.network_map import router as network_map_router
 from app.network_map_ui import network_map_page
+from app.map_capture_evidence import (
+    Placement, SessionComparison, capture_placements, compare_capture_sessions, save_capture_placement,
+)
 app.include_router(network_map_router)
+
+
+@app.get("/api/network-map/capture-placements")
+def map_capture_placements(scope_id: str | None = Query(default=None, max_length=100)) -> dict:
+    try:
+        placements, has_more = capture_placements(DB_PATH, scope_id)
+        return {"placements": placements, "has_more": has_more}
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/network-map/capture-placements")
+def map_save_capture_placement(payload: Placement, request: Request) -> dict:
+    actor = require_network_scope_admin(request)
+    try:
+        return save_capture_placement(DB_PATH, payload, actor, session_token=request.cookies.get(SESSION_COOKIE))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (ValueError, LookupError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/network-map/compare-captures")
+def map_compare_captures(payload: SessionComparison) -> dict:
+    try:
+        return compare_capture_sessions(DB_PATH, payload)
+    except (ValueError, LookupError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
 
 @app.get("/network-map")
 def network_map():

@@ -42,6 +42,18 @@ host_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_module)
 
 
+def test_recovery_allows_map_capture_schema_only_with_version_10_source_support(monkeypatch):
+    host = object.__new__(host_module.Host)
+    runtime = {"build_id": "candidate", "build_commit": "a" * 40,
+               "guard_contract": "nct-retirement-guard-v1", "schema": schema.image_schema_contract()}
+    state = {"candidate_image_id": "candidate-image", "manifest": {"build_id": "candidate", "build_commit": "a" * 40}}
+    monkeypatch.setattr(host, "runtime_recovery_contract", lambda _: runtime)
+    assert host.candidate_runtime_contract(state) == runtime
+    runtime["schema"]["readable_schema_versions"].remove(10)
+    with pytest.raises(ValueError, match="protected recovery runtime"):
+        host.candidate_runtime_contract(state)
+
+
 def image_archive(path, *, tags=None, extra=False, multiple=False):
     config = json.dumps({"architecture": "amd64", "os": "linux", "rootfs": {"diff_ids": ["sha256:" + hashlib.sha256(b"retained layer").hexdigest()]}}).encode()
     image_id = "sha256:" + hashlib.sha256(config).hexdigest()

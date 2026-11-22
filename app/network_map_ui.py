@@ -92,6 +92,46 @@ def network_map_page() -> HTMLResponse:
 <body>
   <header><div class="nct-brand" aria-label="NCT, Network Characterization Tool"><strong>NCT</strong><span><b>N</b>etwork <b>C</b>haracterization <b>T</b>ool</span></div></header>
   <main>
+    <template id="mapCaptureTemplate">
+      <section class="panel capture-coverage" id="mapCaptureCoverage" hidden aria-label="Sensor coverage and NAT evidence">
+        <h2>Sensor coverage</h2>
+        <p class="meta" id="mapCaptureStatus" role="status"></p>
+        <div id="mapCaptureFeeds"></div>
+        <div id="mapCaptureDetail" aria-live="polite"></div>
+        <details>
+          <summary>Record or revise a capture placement</summary>
+          <form id="mapCapturePlacement" class="capture-form">
+            <label class="capture-wide">Saved Arkime session link <input name="session" required placeholder="Open a saved session in Arkime and copy its link"></label>
+            <label>Sensor location <input name="location" required maxlength="160" placeholder="Lab rack"></label>
+            <label>Capture point <input name="capture_point" required maxlength="160" placeholder="Switch port or firewall link"></label>
+            <label>Attachment and routing context <input name="attachment" required maxlength="160" placeholder="Device / interface / routing context"></label>
+            <label>Saved Network <select name="saved_network_id"><option value="">Unplaced on graph</option></select></label>
+            <label>Capture method <select name="method"><option value="unknown">Unknown</option><option value="span">SPAN / mirror port</option><option value="tap">Network tap</option><option value="other">Other</option></select></label>
+            <label>Configured visibility <select name="visibility"><option value="unknown">Unknown</option><option value="local_and_gateway">Local and gateway traffic</option><option value="gateway_only">Gateway traffic only</option></select></label>
+            <label>Capture direction <select name="direction"><option value="unknown">Unknown</option><option value="both">Both directions</option><option value="ingress">Ingress</option><option value="egress">Egress</option></select></label>
+            <label>NAT side <select name="nat_side"><option value="unknown">Unknown</option><option value="inside">Inside</option><option value="translated">Translated</option></select></label>
+            <label>Effective time with timezone <input name="effective_from" required placeholder="2026-11-22T14:00:00Z"></label>
+            <label>Previous revision <input name="expected_revision" type="number" value="0" min="0" required></label>
+            <label class="capture-wide">Filters and visibility limits <input name="limits" maxlength="500"></label>
+            <label class="capture-wide">Firewall configuration link for NAT review <input name="device_link" placeholder="Optional saved device configuration link"></label>
+            <label>Firewall interface <input name="device_interface" maxlength="120"></label>
+            <button type="submit">Save reviewed placement</button>
+          </form>
+        </details>
+        <details>
+          <summary>Compare retained sessions or inspect NAT</summary>
+          <form id="mapCaptureCompare" class="capture-form">
+            <label class="capture-wide">First saved session link <input name="before" required></label>
+            <label class="capture-wide">Second saved session link <input name="after" required></label>
+            <label class="capture-wide">Optional retained firewall file link <input name="translation"></label>
+            <label>Event number <input type="number" min="1" max="10000" value="1" name="event"></label>
+            <label>Firewall evidence type <select name="kind"><option value="event">Runtime event</option><option value="config">Saved configuration</option></select></label>
+            <button type="submit">Compare evidence</button>
+          </form>
+          <div id="mapCaptureComparison" aria-live="polite"></div>
+        </details>
+      </section>
+    </template>
     <section class="map-inventory-bar" id="mapSummary" aria-label="Network inventory"><section class="summary"><div class="stat"><strong id="deviceCount">—</strong><span>Network devices</span></div><div class="stat"><strong id="interfaceCount">—</strong><span>Interfaces</span></div><div class="stat"><strong id="subnetCount">—</strong><span>Subnet groups</span></div><div class="stat"><strong id="hostCount">—</strong><span>Observed hosts</span></div><div class="stat"><strong id="macObservationCount">—</strong><span>MAC observations</span></div><div class="stat"><strong id="arpNeighborCount">—</strong><span>ARP neighbors</span></div><div class="stat"><strong id="topologyNeighborCount">—</strong><span>LLDP/CDP links</span></div></section><span class="sr-only" id="summaryCompact">Loading counts…</span><span class="sr-only">Offline OUI database supports retained MAC-vendor evidence. Routed endpoint MACs are learned from router/firewall neighbor-table evidence.</span></section>
     <section class="panel map-layout-panel" id="mapLayoutPanel" aria-label="Map layout workspace"><div class="map-layout-summary"><div class="map-layout-current"><span>Current layout</span><strong id="currentLayoutName">Unsaved working layout</strong></div><div class="map-layout-completeness" id="mapLayoutCompleteness" aria-live="polite"><strong id="mapMissingCount">0</strong><span>objects off canvas</span><small><b id="parkingCountCompact">0</b> parked · <b id="hiddenCountCompact">0</b> hidden</small></div><div class="map-layout-actions" id="workspaceToggleHome"><button id="toggleWorkspace" aria-pressed="false">Expand workspace</button></div></div><div id="layoutDirtyBar" class="layout-dirty-bar" role="status" hidden><strong>Unsaved map changes</strong><span id="layoutDirtyMessage">Save this work before loading another layout or leaving Map.</span><button id="saveCurrentLayout" type="button">Save changes</button><button id="discardLayoutChanges" class="secondary" type="button">Discard changes</button></div><div id="layoutControlGrid" class="map-layout-grid"></div></section>
     <section id="wanReadinessNotice" class="wan-readiness-notice" role="status" hidden><div><strong>WAN gateway not identified</strong><span>Outside orientation and Internet-path assessment may be incomplete. Designate the gateway, or mark the network as intentionally air-gapped.</span></div><a href="/device-config#wanDesignationPanel">Open WAN Designation</a></section>
@@ -186,10 +226,12 @@ function refreshMapScopes() {
 }
 function mapTopologyForScope() {
   const selected=$('mapScopeFilter').value;
-  if(!topology||!selected)return topology;
-  const nodes=topology.nodes.filter(node=>(node.scope_id||node.collection_scope_id||'unresolved')===selected);
+  const source=typeof mapCaptureTopology==='function'?mapCaptureTopology(topology):topology;
+  if(!source||!selected)return source;
+  const nodes=source.nodes.filter(node=>(node.scope_id||node.collection_scope_id||'unresolved')===selected||
+    node.capture_scope_ids?.includes(selected));
   const ids=new Set(nodes.map(node=>node.id));
-  return {nodes,edges:topology.edges.filter(edge=>ids.has(edge.source)&&ids.has(edge.target))};
+  return {nodes,edges:source.edges.filter(edge=>ids.has(edge.source)&&ids.has(edge.target))};
 }
 function buildGroups(source=mapTopologyForScope()) {
   groupHosts=new Map(); if(!source)return;
@@ -637,6 +679,8 @@ function showConnectionDetails(connection) {
     switchport_learning:'Learned MAC address',
     trace_hop:'Observed traceroute hop',
     trace_destination:'Destination associated with the saved traceroute',
+    observed_translation:'Observed translation matched to two saved Arkime sessions',
+    reviewed_scope_attachment:'Reviewed interface attachment',
   }[edge.relation]||'Map association';
   const reports=observations.filter(item=>!item.trace_id);
   const pair=edgePairKey(edge);
@@ -661,6 +705,7 @@ function showConnectionDetails(connection) {
     <p><strong>${esc(source?.label||'Unknown device')} ↔ ${esc(target?.label||'Unknown device')}</strong></p>
     <p class="meta">${esc(relation)}</p>
     <div class="connection-ends">${end('End A',source,left,'source')}${end('End B',target,right,'target')}</div>
+    ${edge.capture_comparison?mapCaptureComparisonDetails(edge.capture_comparison):''}
     <details class="connection-path"><summary>End-to-end path</summary>
       ${paths.length?paths.map(tracePath).join(''):'<p>Only this connection is shown. The path beyond it is unknown.</p>'}
       ${edge.relation==='trace_destination'?'<p>The trace did not record a hop to this destination.</p>':''}
@@ -704,6 +749,7 @@ function bindInterfaceDetails(device, interfaces) {
 }
 
 function renderMap() {
+  if(typeof syncMapCaptureLayer==='function')syncMapCaptureLayer();
   const svg=$('map'),focusedEdge=document.activeElement?.matches('.edge-hit')?document.activeElement.dataset.edgeId:null;
   visibleConnections.clear();
   ensureLockedNodePositions();svg.replaceChildren();currentNodeElements=new Map();wanUplinkElement=null;wanUplinkTerminal=null;updateWanBoundaryMarker(); if(!topology||!topology.nodes.length) { parkingView={nodes:[],edges:[]};renderParkingLot(parkingView);renderLegend(parkingView);mapSize={width:1120,height:720};currentPositions=new Map();svg.setAttribute('viewBox','0 0 1120 720');applyZoom();const text=svgEl('text',{x:560,y:340,'text-anchor':'middle',fill:'#9eb0b8'}); text.textContent='No saved topology evidence is available yet.'; svg.append(text);renderHiddenObjectsList();renderMinimap(); return; }
@@ -744,6 +790,7 @@ function renderMap() {
     if(isNetworkDevice&&!isPortalWan){const interfaceCount=(node.interfaces||[]).length,addressCount=(pos.addressLines||[]).length,line=svgEl('text',{x:48,y:60,class:'node-address'});line.textContent=addressCount?`${interfaceCount} interface${interfaceCount===1?'':'s'} · ${addressCount} address${addressCount===1?'':'es'}`:'No interface IPs parsed';group.append(line);}currentNodeElements.set(node.id,group);if(isGrouped)enableGroupedResize(group,node,pos,positions,edgeVisuals,svg,rect);enableNodeDrag(group,node,pos,positions,edgeVisuals,svg,width,height);group.onclick=event=>{event.stopPropagation();if(group.dataset.dragged==='true'){group.dataset.dragged='false';return;}selectMapNode(node.id,event.shiftKey,true);};group.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();showContextMenu(node.id,event.clientX,event.clientY);};group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectMapNode(node.id,event.shiftKey,true)}};svg.append(group);
   }
     for(const item of edgeVisuals)for(const endpointLabel of [item.sourceEndpointLabel,item.targetEndpointLabel])if(endpointLabel)svg.append(endpointLabel);
+    if(typeof applyCaptureMarkers==='function')applyCaptureMarkers(svg,positions);
     if(editMode)for(const [id,box] of currentPositions)if(!manualPositions.has(id))manualPositions.set(id,{x:box.x,y:box.y});
     applyFilter();applyReachFocus();updateSelectionVisuals();updateEdgeTools();updateConnectionHighlights();updateWanUplinkGeometry();renderMinimap();
     if(focusedEdge)visibleConnections.get(focusedEdge)?.hit.focus({preventScroll:true});
@@ -846,7 +893,7 @@ $('undoLayout').onclick=undoPresentation;$('redoLayout').onclick=redoPresentatio
 $('layoutPreset').onchange=event=>{const before=capturePresentation();layoutMode=event.target.value;clearUnlockedManualPositions();renderMap();requestAnimationFrame(fitMap);commitHistorySnapshot(before,'layout preset');};
   const performResetLayout=()=>{const before=capturePresentation();manualPositions.clear();groupedSizes.clear();edgeRoutes.clear();annotations.clear();lockedNodeIds.clear();hiddenNodeIds.clear();parkedNodeIds.clear();layoutBaselineNodeIds.clear();for(const id of topologyParkingUnitIds())layoutBaselineNodeIds.add(id);protectLockedLayout=false;selectedEdgeId=null;selectedAnnotationId=null;if(!externalWanGatewayId)wanAnchor=null;renderMap();requestAnimationFrame(centerMap);commitHistorySnapshot(before,'reset layout');};
   $('resetLayout').onclick=()=>{if(layoutSaveBlocks('resetting the layout'))return;if(workingLayoutDirty){openUnsavedLayoutDialog('Resetting the layout will replace the current edited map.',performResetLayout);return;}if(confirm('Reset this map layout to its generated arrangement?'))performResetLayout();};
-$('mapScopeFilter').onchange=()=>{selectedNodeIds.clear();selectedId=null;inspectedEdgeId=null;emptyDetails();renderMap();requestAnimationFrame(fitMap);};
+$('mapScopeFilter').onchange=()=>{if(typeof clearMapCaptureComparison==='function')clearMapCaptureComparison();selectedNodeIds.clear();selectedId=null;inspectedEdgeId=null;emptyDetails();renderMap();requestAnimationFrame(fitMap);};
 $('overlayMode').onchange=event=>{const before=capturePresentation();overlayMode=event.target.value;renderMap();updateOverlayLegend();commitHistorySnapshot(before,'analytical overlay');};
   $('edgeStyle').onchange=event=>{const before=capturePresentation();edgeStyle=event.target.value;renderMap();commitHistorySnapshot(before,'connection line style');};
   $('gatewayGrouping').onchange=event=>{const before=capturePresentation();gatewayGrouping=event.target.value==='separate'?'separate':'joined';renderMap();commitHistorySnapshot(before,gatewayGrouping==='joined'?'join gateway groups':'separate gateway groups');};
@@ -875,6 +922,261 @@ new ResizeObserver(()=>{
     syncExpandedDetailsBounds();
     updateMapControlsCanvasBounds();
 }).observe($('mapCanvas'));
+</script>
+<style>
+  .capture-coverage { margin:8px 0; padding:12px; max-height:40vh; overflow:auto; }
+  .capture-coverage[hidden] { display:none; }
+  .capture-coverage h2 { margin:0; }
+  .capture-coverage details { margin-top:8px; }
+  .capture-coverage summary { cursor:pointer; }
+  .capture-coverage .capture-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr)); gap:8px; margin:8px 0; }
+  .capture-form label { display:grid; gap:3px; min-width:0; }
+  .capture-form :is(input,select) { width:100%; min-width:0; }
+  .capture-form .capture-wide { grid-column:1/-1; }
+  #mapCaptureFeeds { display:flex; gap:5px; flex-wrap:wrap; }
+  #mapCaptureFeeds button { max-width:100%; white-space:normal; }
+  #mapCaptureDetail,#mapCaptureComparison { overflow-wrap:anywhere; }
+  .capture-marker { cursor:pointer; }
+  .capture-marker circle { fill:var(--panel); stroke:var(--accent); stroke-width:2px; }
+  .capture-marker text { fill:var(--text); font-size:12px; font-weight:700; }
+  .capture-marker:focus circle { stroke:var(--gateway); stroke-width:4px; }
+</style>
+<script>
+const mapCaptureLayer={
+  placements:[], open:false, request:0, active:null, comparison:null,
+  comparisonRequest:0,
+  root:document.getElementById('mapCaptureTemplate')?.content.firstElementChild,
+};
+
+function mapCaptureTopology(base) {
+  if(!base||!mapCaptureLayer.open)return base;
+  const nodes=new Map(base.nodes.map(node=>[node.id,node])),edges=base.edges.slice();
+  for(const placement of mapCaptureLayer.placements){
+    const {session,local_endpoint,network}=placement;
+    if(!session||!network)continue;
+    const subnet='subnet:'+session.scope_id+':'+network;
+    if(!nodes.has(subnet))continue;
+    if(placement.device_run_id){
+      const prefix='/api/device-configs/'+placement.device_run_id+'/files/';
+      const devices=[...nodes.values()].filter(node=>['device','gateway'].includes(node.kind)&&
+        node.sources?.some(source=>source.url?.startsWith(prefix)));
+      if(devices.length===1){
+        const device=devices[0],capture_scope_ids=[...new Set([...(device.capture_scope_ids||[]),session.scope_id])];
+        nodes.set(device.id,{...device,capture_scope_ids,role_label:capture_scope_ids.length>1?'Multi-scope device':device.role_label});
+        edges.push({id:'capture-attachment:'+placement.feed_id,source:device.id,target:subnet,
+          relation:'reviewed_scope_attachment',label:'Reviewed interface attachment',confidence:'reviewed',
+          interface_label:placement.device_interface,source_interface:placement.device_interface,
+          connection_observations:[{source_interface:placement.device_interface,
+            source:{label:'Saved device configuration',url:prefix+'manifest.json'}}]});
+      }
+    }
+    if(!local_endpoint)continue;
+    const id='ip:'+session.scope_id+':'+local_endpoint;
+    if(nodes.has(id))continue;
+    nodes.set(id,{
+      id,kind:'host',label:local_endpoint,ip:local_endpoint,addresses:[local_endpoint],scope_id:session.scope_id,
+      scope_label:session.scope_label,sources:[{kind:'arkime',label:'Saved Arkime observation',
+        timestamp:session.first_packet,url:session.source_url}],services:[],mac_observations:[],
+    });
+    edges.push({id:'capture-membership:'+id,source:id,target:subnet,relation:'subnet_membership',label:'Reviewed capture placement'});
+  }
+  const comparison=mapCaptureLayer.comparison;
+  if(comparison?.status==='Observed translation'&&comparison.before.network&&comparison.after.network){
+    const source='subnet:'+comparison.before.scope_id+':'+comparison.before.network;
+    const target='subnet:'+comparison.after.scope_id+':'+comparison.after.network;
+    if(nodes.has(source)&&nodes.has(target)){
+      edges.push({id:'translation:'+comparison.before.receipt_id+':'+comparison.after.receipt_id,
+        source,target,relation:'observed_translation',label:'Observed NAT path',confidence:'observed',
+        interface_label:'Observed NAT path',capture_comparison:comparison});
+    }
+  }
+  return {nodes:[...nodes.values()],edges};
+}
+function applyCaptureMarkers(svg,positions) {
+  if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.open)return;
+  const counts=new Map();
+  for(const placement of mapCaptureLayer.placements){
+    if(placement.status!=='Reviewed placement'||!placement.network)continue;
+    const id='subnet:'+placement.scope_id+':'+placement.network,pos=positions.get(id);
+    if(!pos)continue;
+    const nth=counts.get(id)||0;
+    counts.set(id,nth+1);
+    const group=svgEl('g',{class:'capture-marker',transform:'translate('+(pos.x+14+nth*24)+' '+(pos.y+14)+')',
+      role:'button',tabindex:0,'aria-label':'Sensor: '+placement.sensor+' · '+placement.session.scope_label});
+    const label=svgEl('text',{'text-anchor':'middle',y:4});label.textContent='S';
+    group.append(svgEl('circle',{r:10}),label);
+    function open(){showMapCaptureDetail(placement)}
+    group.onclick=open;
+    group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open()}};
+    svg.append(group);
+  }
+}
+
+function mapCaptureText(value) {
+  if(Array.isArray(value))return value.map(mapCaptureText).join(' · ');
+  return String(value||'Unknown').replaceAll('_',' ');
+}
+function mapCaptureLink(label,path) {
+  return path?'<a href="'+esc(path)+'" target="_blank" rel="noopener">'+esc(label)+'</a>':'';
+}
+function showMapCaptureDetail(item) {
+  if(!mapCaptureLayer.open)return;
+  mapCaptureLayer.active=item.feed_id;
+  for(const button of $('mapCaptureFeeds').children)button.setAttribute('aria-pressed',String(button.dataset.feed===item.feed_id));
+  $('mapCaptureDetail').innerHTML='<h3>'+esc(item.sensor||item.capture_point)+'</h3><p>'+esc(item.status)
+    +' · Revision '+item.revision+'</p><dl class="detail-grid">'+[
+      ['Sensor location',item.location],['Capture point',item.capture_point],['Attachment',item.attachment],
+      ['Scope',item.session?.scope_label],['Capture method',item.method==='span'?'SPAN / mirror port':item.method],
+      ['Configured visibility',item.visibility],['Direction',item.direction],['NAT side',item.nat_side],
+      ['Filters and limits',item.limits],['Effective from',item.effective_from],
+      ['Example observed at',item.session?.first_packet],
+    ].map(([name,value])=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(mapCaptureText(value))+'</dd></div>').join('')
+    +'</dl><p>'+esc(item.reason||'')+' '+mapCaptureLink('Open original Arkime session',item.session?.source_url)+'</p>';
+}
+async function mapCaptureApi(url,body) {
+  const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+  const response=await fetch(url,options),data=await response.json();
+  if(!response.ok)throw new Error(Array.isArray(data.detail)?data.detail[0]?.msg||'Check the evidence fields.':data.detail||'Evidence could not be loaded.');
+  return data;
+}
+function mapCaptureValueLink(text) {
+  const url=new URL(text,location.origin);
+  if(url.origin!==location.origin||url.pathname!=='/arkime'||!url.searchParams.get('sessions')||!url.searchParams.get('receipt')){
+    throw new Error('Paste an Arkime link that opens one saved session in this NCT instance.');
+  }
+  return {import_id:url.searchParams.get('sessions'),receipt_id:url.searchParams.get('receipt')};
+}
+function mapCaptureDeviceLink(text) {
+  const url=new URL(text,location.origin),match=url.pathname.match(/^\/api\/device-configs\/([0-9a-f]{32})\/files\/([^/]+)$/);
+  if(url.origin!==location.origin||!match)throw new Error('Paste the retained firewall file link from Device Collection History.');
+  return {run_id:match[1],filename:decodeURIComponent(match[2])};
+}
+function mapCaptureSessionDescription(session) {
+  const endpoint=(address,port)=>port==null?address:(address.includes(':')?'['+address+']':address)+':'+port;
+  return endpoint(session.source_ip,session.source_port)+' → '+endpoint(session.destination_ip,session.destination_port);
+}
+function mapCaptureComparisonDetails(result) {
+  return '<h3>'+esc(result.status)+'</h3><p>'+esc(result.reason)+'</p><ul>'+[result.before,result.after].map(
+    item=>'<li><strong>'+esc(item.scope_label)+'</strong> · '+esc(mapCaptureSessionDescription(item))+
+      ' · '+esc(item.first_packet)+' · '+mapCaptureLink('Open original Arkime session',item.source_url)+'</li>').join('')+
+    '</ul>'+mapCaptureLink('Open saved firewall evidence',result.translation_url);
+}
+function clearMapCaptureComparison() {
+  if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;
+  mapCaptureLayer.comparisonRequest++;
+  mapCaptureLayer.comparison=null;
+  $('mapCaptureComparison').replaceChildren();
+  $('mapCaptureCompare').querySelector('[type=submit]').disabled=false;
+}
+async function refreshMapCaptureLayer() {
+  const sequence=++mapCaptureLayer.request;
+  const status=$('mapCaptureStatus');status.textContent='Reading saved capture placements…';
+  mapCaptureLayer.placements=[];
+  clearMapCaptureComparison();
+  $('mapCaptureFeeds').replaceChildren();
+  $('mapCaptureDetail').replaceChildren();
+  try{
+    const scope=$('mapScopeFilter').value;
+    const url='/api/network-map/capture-placements'+(scope?'?'+new URLSearchParams({scope_id:scope}):'');
+    const data=await mapCaptureApi(url);
+    if(sequence!==mapCaptureLayer.request||!mapCaptureLayer.open)return;
+    mapCaptureLayer.placements=data.placements;
+    const overlap=mapCaptureLayer.placements.some((a,i)=>a.status==='Reviewed placement'&&a.network&&
+      mapCaptureLayer.placements.slice(i+1).some(b=>b.status==='Reviewed placement'&&a.scope_id===b.scope_id&&
+        a.network===b.network&&a.attachment!==b.attachment));
+    status.textContent=overlap?'Possible coverage overlap. Compare the original sessions before combining counts.':
+      data.placements.length?'Select a feed to see its placement, visibility and saved example.':
+      'No reviewed capture placements. Open a saved Arkime session to record a SPAN, tap or other feed.';
+    if(data.has_more)status.textContent+=' Showing 100 placements. Select a scope and refresh to narrow results.';
+    $('mapCaptureFeeds').replaceChildren(...data.placements.map(item=>{
+      const button=document.createElement('button');button.type='button';button.className='secondary';
+      button.dataset.feed=item.feed_id;button.setAttribute('aria-pressed','false');
+      button.textContent=(item.sensor||item.capture_point)+' · '+(item.session?.scope_label||item.status);
+      button.onclick=()=>showMapCaptureDetail(item);return button;
+    }));
+    const active=data.placements.find(item=>item.feed_id===mapCaptureLayer.active);
+    if(active)showMapCaptureDetail(active);
+    else $('mapCaptureDetail').replaceChildren();
+    const networkControl=$('mapCapturePlacement').elements.saved_network_id,previous=networkControl.value;
+    networkControl.replaceChildren(new Option('Unplaced on graph',''),...((topology?.nodes||[]).filter(node=>node.saved_network_id&&node.scope_id).map(
+      node=>new Option(node.scope_label+' · '+node.label,node.saved_network_id))));
+    networkControl.value=[...networkControl.options].some(option=>option.value===previous)?previous:'';
+    renderMap();
+  }catch(error){if(sequence===mapCaptureLayer.request)status.textContent=error.message}
+}
+function syncMapCaptureLayer(){
+  if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;
+  const open=overlayMode==='capture';
+  if(open===mapCaptureLayer.open)return;
+  mapCaptureLayer.open=open;
+  mapCaptureLayer.root.hidden=!open;
+  if(open)refreshMapCaptureLayer();
+  else {mapCaptureLayer.request++;clearMapCaptureComparison();}
+}
+if(mapCaptureLayer.root){
+  const anchor=document.querySelector('.map-toolbar');
+  anchor?.after(mapCaptureLayer.root);
+  const overlay=$('overlayMode');
+  overlay.add(new Option('Overlay: Sensor coverage','capture'));
+  $('refresh').addEventListener('click',async()=>{
+    if(!mapCaptureLayer.open)return;
+    clearMapCaptureComparison();
+    renderMap();
+    await loadMap();
+    if(mapCaptureLayer.open)await refreshMapCaptureLayer();
+  });
+  $('mapCapturePlacement').onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.currentTarget,button=form.querySelector('[type=submit]');button.disabled=true;
+    try{
+      const data=Object.fromEntries(new FormData(form));
+      const reference=mapCaptureValueLink(data.session);delete data.session;
+      data.expected_revision=Number(data.expected_revision);
+      data.saved_network_id=data.saved_network_id||null;
+      data.device_run_id=data.device_link?mapCaptureDeviceLink(data.device_link).run_id:null;
+      data.device_interface=data.device_interface||null;
+      delete data.device_link;
+      await mapCaptureApi('/api/network-map/capture-placements',{...data,...reference});
+      await refreshMapCaptureLayer();
+    }catch(error){$('mapCaptureStatus').textContent=error.message}
+    finally{button.disabled=false}
+  };
+  const compareForm=$('mapCaptureCompare');
+  compareForm.addEventListener('input',()=>{
+    const hadPath=Boolean(mapCaptureLayer.comparison);
+    clearMapCaptureComparison();
+    if(hadPath)renderMap();
+  });
+  compareForm.onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.currentTarget,button=form.querySelector('[type=submit]'),output=$('mapCaptureComparison');
+    clearMapCaptureComparison();
+    const request=mapCaptureLayer.comparisonRequest,scope=$('mapScopeFilter').value;
+    const current=()=>mapCaptureLayer.open&&request===mapCaptureLayer.comparisonRequest&&scope===$('mapScopeFilter').value;
+    renderMap();
+    button.disabled=true;output.textContent='Comparing saved evidence…';
+    try{
+      const data=Object.fromEntries(new FormData(form));
+      const payload={before:mapCaptureValueLink(data.before),after:mapCaptureValueLink(data.after)};
+      if(data.translation){
+        payload.translation={...mapCaptureDeviceLink(data.translation),ordinal:Number(data.event)-1};
+        payload.configured_only=data.kind==='config';
+      }
+      const result=await mapCaptureApi('/api/network-map/compare-captures',payload);
+      if(!current())return;
+      mapCaptureLayer.comparison=result;
+      output.innerHTML=mapCaptureComparisonDetails(result);
+      renderMap();
+    }catch(error){if(current())output.textContent=error.message}
+    finally{if(current())button.disabled=false}
+  };
+  const parameter=new URLSearchParams(location.search).get('captureSession');
+  if(parameter){
+    $('mapCapturePlacement').elements.session.value=parameter;
+    $('mapCaptureCompare').elements.before.value=parameter;
+    overlay.value='capture';overlay.dispatchEvent(new Event('change'));
+  }
+}
 </script>
 </body></html>'''
     )

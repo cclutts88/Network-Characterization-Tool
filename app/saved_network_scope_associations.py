@@ -9,7 +9,7 @@ import uuid
 
 from app.database import connect_database, initialize_once_per_database
 from app.network_scopes import init_network_scope_storage
-from app.saved_networks import init_saved_network_storage
+from app.saved_networks import init_saved_network_storage, require_distinct_saved_network_scope
 
 
 class SavedNetworkScopeConflict(ValueError):
@@ -515,6 +515,7 @@ def insert_saved_network_scope_association(
         )
         revision = int(current["revision"]) + 1
         predecessor_id = current["association_id"]
+    require_distinct_saved_network_scope(db, saved_network_id, scope_id)
     association_id = f"sna_{uuid.uuid4().hex}"
     db.execute(
         """

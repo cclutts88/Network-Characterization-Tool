@@ -170,10 +170,14 @@ def init_saved_network_storage(db_path: Path) -> None:
                 "CREATE UNIQUE INDEX IF NOT EXISTS saved_networks_active_name_unique "
                 "ON saved_networks(lower(name)) WHERE active = 1"
             )
-            db.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS saved_networks_active_cidr_unique "
-                "ON saved_networks(cidr) WHERE active = 1"
-            )
+            scoped_index = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'saved_networks_active_cidr'"
+            ).fetchone()
+            if not scoped_index:
+                db.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS saved_networks_active_cidr_unique "
+                    "ON saved_networks(cidr) WHERE active = 1"
+                )
         info = db_path.stat()
         _SAVED_NETWORK_STORAGE_READY[storage_key] = (info.st_dev, info.st_ino)
 
@@ -276,6 +280,31 @@ def saved_network_integrity_message(exc: sqlite3.IntegrityError) -> str:
     return _duplicate_message(exc)
 
 
+def require_distinct_saved_network_scope(
+    db: sqlite3.Connection, saved_network_id: str, scope_id: str | None,
+) -> None:
+    """Permit exact CIDR reuse only with distinct explicit scopes, inside a write transaction."""
+    duplicates = db.execute(
+        """SELECT other.saved_network_id FROM saved_networks current
+           JOIN saved_networks other ON other.cidr = current.cidr
+             AND other.active = 1 AND other.saved_network_id <> current.saved_network_id
+           WHERE current.saved_network_id = ? AND current.active = 1""",
+        (saved_network_id,),
+    ).fetchall()
+    if not duplicates:
+        return
+    if not scope_id:
+        raise ValueError("A Saved Network already uses this normalized CIDR. Select a distinct Network Scope.")
+    for duplicate in duplicates:
+        row = db.execute(
+            """SELECT scope_id FROM saved_network_scope_associations
+               WHERE saved_network_id = ? ORDER BY revision DESC LIMIT 1""",
+            (duplicate[0],),
+        ).fetchone()
+        if row is None or row[0] is None or row[0] == scope_id:
+            raise ValueError("A Saved Network already uses this normalized CIDR in this scope or has no scope.")
+
+
 def insert_saved_network_record(
     db: sqlite3.Connection, request: SavedNetworkCreate
 ) -> tuple[str, str | None]:
@@ -359,6 +388,7 @@ def create_saved_network(request: SavedNetworkCreate, db_path: Path) -> dict:
     try:
         with connect_database(db_path) as db:
             saved_network_id, normalized_from = insert_saved_network_record(db, request)
+            require_distinct_saved_network_scope(db, saved_network_id, None)
     except sqlite3.IntegrityError as exc:
         raise ValueError(_duplicate_message(exc)) from exc
     return get_saved_network_with_warnings(
@@ -379,6 +409,15 @@ def update_saved_network(
             normalized_from = update_saved_network_record(
                 db, saved_network_id, request
             )
+            has_associations = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'saved_network_scope_associations'"
+            ).fetchone()
+            association = db.execute(
+                """SELECT scope_id FROM saved_network_scope_associations
+                   WHERE saved_network_id = ? ORDER BY revision DESC LIMIT 1""",
+                (saved_network_id,),
+            ).fetchone() if has_associations else None
+            require_distinct_saved_network_scope(db, saved_network_id, association[0] if association else None)
     except sqlite3.IntegrityError as exc:
         raise ValueError(_duplicate_message(exc)) from exc
     return get_saved_network_with_warnings(

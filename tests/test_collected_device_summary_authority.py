@@ -46,7 +46,8 @@ ip route 0.0.0.0 0.0.0.0 192.0.2.1
 """
 
 
-def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True):
+def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True,
+                         config=CONFIG, raw_output="bounded response preview\n"):
     db_path = tmp_path / "analyzer.db"
     config_dir = tmp_path / "device-configs"
     run_dir = config_dir / run_id
@@ -54,8 +55,8 @@ def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True
     init_evidence_retirement_storage(db_path)
     monkeypatch.setattr(device_configs, "DB_PATH", db_path)
     monkeypatch.setattr(device_configs, "CONFIG_DIR", config_dir)
-    (run_dir / "router-config.txt").write_text(CONFIG)
-    (run_dir / "stdout.txt").write_text("bounded response preview\n")
+    (run_dir / "router-config.txt").write_text(config)
+    (run_dir / "stdout.txt").write_text(raw_output)
     (run_dir / "stderr.txt").write_text("")
     if history is not None:
         (run_dir / "command-history.txt").write_text(

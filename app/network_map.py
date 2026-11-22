@@ -2474,7 +2474,6 @@ def _build_topology_uncached() -> dict:
     apply_inference_reviews(identity_nodes, DB_PATH)
     for node in identity_nodes:
         node["os_display"] = os_display(node)
-    add_membership_edges(nodes, edges)
     add_point_to_point_edges(nodes, edges, warnings)
     annotate_subnet_scan_observations(nodes)
     try:
@@ -2482,12 +2481,21 @@ def _build_topology_uncached() -> dict:
         from app.saved_network_scope_associations import attach_scope_associations
 
         saved_networks = attach_scope_associations(DB_PATH, list_saved_networks(DB_PATH))
-        apply_saved_network_names(nodes, [
+        saved_networks = [
             {**record, "scope_id": (record.get("network_scope_association") or {}).get("scope_id")}
             for record in saved_networks
-        ])
+        ]
+        for record in saved_networks:
+            scope = (record.get("network_scope_association") or {}).get("scope")
+            if scope and scope["active"]:
+                ensure_subnet_node(nodes, record["cidr"], {
+                    **source_record("saved_network", record["name"], record["updated_at"], "/scans#savedNetworks"),
+                    "scope_id": scope["scope_id"], "scope_label": scope["label"],
+                })
+        apply_saved_network_names(nodes, saved_networks)
     except sqlite3.Error as exc:
         warnings.append(f"Saved Network names could not be loaded for the map: {exc}")
+    add_membership_edges(nodes, edges)
     node_list = sorted(
         nodes.values(),
         key=lambda item: (

@@ -710,6 +710,9 @@ def capture_network_evidence_snapshot(
                 "saved_networks": _table_rows(
                     db, "saved_networks", where="active = 1", order_by="saved_network_id"
                 ),
+                "saved_network_scope_registry": _table_rows(
+                    db, "network_scopes", order_by="scope_id"
+                ),
                 "saved_network_scopes": _table_rows(
                     db, "saved_network_scope_associations",
                     where="NOT EXISTS (SELECT 1 FROM saved_network_scope_associations successor "

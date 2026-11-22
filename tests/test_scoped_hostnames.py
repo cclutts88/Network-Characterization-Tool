@@ -276,11 +276,11 @@ def test_v9_scoped_migration_preserves_evidence_after_rollback_and_restore(tmp_p
     retry = schema.begin_schema_migration(db)
     assert retry.attempt == 2
     schema.complete_schema_migration(db, retry)
-    assert schema.begin_schema_migration(db) is None
+    assert schema.schema_state(db)["schema_version"] == 10
     assert schema.schema_state(backup)["schema_version"] == 9
     schema.complete_schema_migration(backup, schema.begin_schema_migration(backup))
     for copy in (db, backup):
         with connect_database(copy, read_only=True) as connection:
             assert connection.execute("SELECT hostname FROM analyst_host_identities WHERE ip=?", (ADDRESS,)).fetchone()[0] == "old-name.example"
             assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-        assert schema.begin_schema_migration(copy) is None
+        assert schema.schema_state(copy)["schema_version"] == 10

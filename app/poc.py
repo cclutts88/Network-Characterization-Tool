@@ -79,6 +79,7 @@ from app.saved_networks import (
     get_saved_network_with_warnings,
     init_saved_network_storage,
     insert_saved_network_record,
+    require_distinct_saved_network_scope,
     list_saved_networks,
     normalize_cidr,
     resolve_saved_network_targets,
@@ -8994,6 +8995,8 @@ def save_saved_network_with_context(
                     actor=actor,
                     reason=scope_reason,
                 )
+            else:
+                require_distinct_saved_network_scope(db, saved_network_id, current_scope)
     except sqlite3.IntegrityError as exc:
         if "saved_networks" in str(exc).lower():
             raise ValueError(saved_network_integrity_message(exc)) from exc
