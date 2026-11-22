@@ -707,6 +707,16 @@ class ScopedHostnameDecisionRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     replace: bool = False
 
+
+class ManualScopedHostnameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_id: str = Field(min_length=1, max_length=200)
+    hostname: str = Field(min_length=1, max_length=253)
+    review_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    replace: bool = False
+
+
 class CampaignSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1871,7 +1881,7 @@ async def lifespan(_: FastAPI):
         init_storage_health_storage(DB_PATH)
         init_evidence_retirement_storage(DB_PATH)
         complete_schema_migration(DB_PATH, schema_migration)
-        while schema_migration is not None and schema_migration.target_schema_version in {9, 10}:
+        while schema_migration is not None and schema_migration.target_schema_version in {9, 10, 11}:
             schema_migration = begin_schema_migration(DB_PATH)
             complete_schema_migration(DB_PATH, schema_migration)
         require_retirement_startup_ready(DB_PATH, DATA_DIR)
@@ -6066,6 +6076,67 @@ def hostname_workspace() -> dict:
         return build_hostname_workspace(DB_PATH)
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/hostnames/inventory")
+def scoped_hostname_inventory(
+    request: Request,
+    scope_id: str | None = Query(default=None, min_length=1, max_length=200),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    search: str = Query(default="", max_length=200),
+    filter: Literal["all", "unnamed", "conflict"] = "all",
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
+) -> dict:
+    from app.collection_safety_setup import collection_safety_status_on_connection
+    from app.scoped_hostname_inventory import page_scoped_hostnames
+
+    if scope_id is None:
+        analyst = request.state.analyst or {}
+        with connect_database(DB_PATH, read_only=True) as db:
+            reviewed_scope = collection_safety_status_on_connection(db)["scope"]
+        return {
+            "scopes": list_network_scopes(DB_PATH),
+            "preferred_scope": reviewed_scope["scope_id"] if reviewed_scope and reviewed_scope["active"] else None,
+            "can_name": not auth_enabled() or analyst.get("role") in {"analyst", "admin"},
+        }
+    try:
+        return page_scoped_hostnames(
+            DB_PATH, scope_id, limit=limit, offset=offset, search=search, filter=filter, expected_revision=revision,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Network Scope is unavailable.") from exc
+    except (ValueError, EvidenceRetirementError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get("/api/hostnames/inventory/{ip}")
+def scoped_hostname_endpoint(
+    ip: str, scope_id: str = Query(min_length=1, max_length=200), offset: int = Query(default=0, ge=0),
+) -> dict:
+    from app.scoped_hostnames import review_manual_hostname
+
+    try:
+        return review_manual_hostname(DB_PATH, scope_id, ip, offset=offset)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="This IP has no available retained evidence in the selected scope.") from exc
+    except (ValueError, EvidenceRetirementError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.post("/api/hostnames/inventory/{ip}")
+def save_scoped_hostname_endpoint(request: Request, ip: str, body: ManualScopedHostnameRequest) -> dict:
+    from app.scoped_hostnames import record_manual_hostname
+
+    actor = require_passive_importer(request)
+    try:
+        return record_manual_hostname(
+            DB_PATH, ip=ip, actor=actor, session_token=request.cookies.get(SESSION_COOKIE), **body.model_dump(),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="This IP has no available retained evidence in the selected scope.") from exc
+    except (EvidenceMaintenanceBlocked, EvidenceRetirementError, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
 
 
 @app.get('/api/hostnames/scope-rules')

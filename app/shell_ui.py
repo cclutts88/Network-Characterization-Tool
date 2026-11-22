@@ -441,8 +441,8 @@ SHELL_SCRIPT = r"""
       hostname_review:{title:'Review and Reconcile Hostnames',audience:'Evidence review',summary:'Compare saved hostname sources for one IP and review the selected name.',steps:[
         {id:'overview',path:'/hostnames',hash:'#hostnameOverview',selector:'#hostnameOverview',title:'Check which sources are available',instruction:'Review the listed sources and the amounts of retained evidence before deciding whether more is needed.',dataUse:'The workspace brings together names that appear in supported saved sources.'},
         {id:'import',path:'/hostnames',hash:'#serverEvidence',selector:'#evidenceFile',title:'Add a saved server export if available',instruction:'Choose the authorized DHCP or DNS export. Attach its capture only if it belongs to that collection, then use Upload server evidence.',dataUse:'The original output stays available from the names it supplied.'},
-        {id:'search',path:'/hostnames',hash:'#hostnameReview',selector:'#search',title:'Look up an IP address',instruction:'Find the IP and compare names across the source columns. Open the relevant evidence link when two names disagree.',dataUse:'Names remain associated with their reported source and observation time when available.'},
-        {id:'review',path:'/hostnames',hash:'#hostnameReview',selector:'#hostnameReview table',title:'Approve a name when supported',instruction:'Select a supported name for that IP or record a verified operator name. Leave the current selection alone when the evidence is inconclusive.',dataUse:'Approved names are available for later NCT review alongside the saved source names.'}
+        {id:'search',path:'/hostnames',hash:'#hostnameReview',selector:'#hostnameInventoryScope',title:'Choose the scope and find an IP',instruction:'Choose the Network Scope, then search for an IP or name. Previously scanned IPs can appear before any name is observed.',dataUse:'The same IP is reviewed separately in each scope.'},
+        {id:'review',path:'/hostnames',hash:'#hostnameReview',selector:'#hostnameInventoryTable',title:'Review or enter a name',instruction:'Open Evidence to inspect saved names and source links. Use Add manual name on the IP row when you know its name. Confirm the scope before saving.',dataUse:'A manual selection records your account and time. Earlier choices and observed evidence stay available.'}
       ]},
       arkime_intake:{title:'Import and Review Arkime Sessions',audience:'Evidence intake',summary:'Retain an Arkime export with its actual query and coverage context.',steps:[
         {id:'file',path:'/arkime',hash:'#arkimeUpload',selector:'#arkimeUpload #file',title:'Choose a saved Sessions JSON export',instruction:'Choose the original JSON export from the Arkime Sessions page.',dataUse:'NCT retains the exported session data and records which file was imported.'},
@@ -575,7 +575,7 @@ SHELL_SCRIPT = r"""
           {href:'/hostnames#arkimeDnsEvidence',title:'Arkime DNS answers',description:'Review source-linked IPv4 names from saved Arkime DNS answers in their Network Scope.'},
           {href:'/hostnames#scopedHostnameReview',title:'Scoped hostname review',description:'Review scope suggestions, supporting evidence, and saved decisions.'},
           {href:'/hostnames#operatorImport',title:'Hostname Upload',description:'Upload mission-partner or analyst-provided names while retaining their source separately from observed evidence.'},
-          {href:'/hostnames#hostnameReview',title:'Review hostnames',description:'Compare all attained names by IP and select the identity NCT should carry into later analysis.'}
+          {href:'/hostnames#hostnameReview',title:'Review hostnames',description:'See saved IPs and their names in one scope, review the sources, or add a name manually.'}
         ]}
       ]},
       {label:'Analyze',items:[

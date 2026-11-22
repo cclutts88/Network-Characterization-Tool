@@ -247,6 +247,9 @@ def test_version_10_upgrade_rolls_back_and_resumes(tmp_path, monkeypatch):
     retry = schema.begin_schema_migration(db)
     assert retry.attempt == 2
     schema.complete_schema_migration(db, retry)
-    assert schema.begin_schema_migration(db) is None
     assert schema.schema_state(db)["schema_version"] == 11
     assert get_arkime_import(db, session.import_id)["sessions"][0]["receipt_id"] == session.receipt_id
+    final = schema.begin_schema_migration(db)
+    assert final.target_schema_version == 12
+    schema.complete_schema_migration(db, final)
+    assert schema.begin_schema_migration(db) is None

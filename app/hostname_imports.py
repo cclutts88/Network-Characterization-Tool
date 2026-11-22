@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import re
+import sqlite3
 from tempfile import TemporaryDirectory
 import uuid
 from datetime import datetime, timezone
@@ -454,9 +455,12 @@ def list_hostname_evidence(
     db_path: Path | None = None,
     arkime_scope_id: str | None = None,
     evidence_id: str | None = None,
+    connection: sqlite3.Connection | None = None,
 ) -> list[dict]:
     imported: list[dict] = []
-    connection = connect_database(db_path, read_only=True) if db_path is not None else None
+    opened = connection is None and db_path is not None
+    if opened:
+        connection = connect_database(db_path, read_only=True)
     try:
         if connection is not None:
             # Validate the retirement authority even when no hostname uploads exist.
@@ -512,7 +516,7 @@ def list_hostname_evidence(
                     if isinstance(arkime.get("parent"), dict):
                         imported[-1]["parent_session_url"] = arkime_parent_url(arkime["parent"])
     finally:
-        if connection is not None:
+        if opened:
             connection.close()
     return imported
 

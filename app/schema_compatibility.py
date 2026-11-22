@@ -15,9 +15,9 @@ from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.database import connect_database
 
 
-SCHEMA_CONTRACT_VERSION = 11
-WRITABLE_SCHEMA_VERSION = 11
-READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+SCHEMA_CONTRACT_VERSION = 12
+WRITABLE_SCHEMA_VERSION = 12
+READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 DATA_LAYOUT_CONTRACT = "nct-data-layout-v1"
 LEGACY_MIGRATION_ID = "nct-foundation-data-contract-v1"
 WORK_COORDINATION_MIGRATION_ID = "nct-work-coordination-v2"
@@ -30,7 +30,8 @@ HISTORY_RULES_MIGRATION_ID = "nct-scan-history-rules-v8"
 EVIDENCE_RETIREMENT_MIGRATION_ID = "nct-evidence-retirement-v9"
 SCOPED_HOSTNAMES_MIGRATION_ID = "nct-scoped-hostname-decisions-v10"
 MAP_CAPTURE_MIGRATION_ID = "nct-map-capture-placement-v11"
-MIGRATION_ID = MAP_CAPTURE_MIGRATION_ID
+MANUAL_HOSTNAMES_MIGRATION_ID = "nct-scoped-manual-hostnames-v12"
+MIGRATION_ID = MANUAL_HOSTNAMES_MIGRATION_ID
 MIGRATION_PLAN = (
     LEGACY_MIGRATION_ID,
     WORK_COORDINATION_MIGRATION_ID,
@@ -43,6 +44,7 @@ MIGRATION_PLAN = (
     EVIDENCE_RETIREMENT_MIGRATION_ID,
     SCOPED_HOSTNAMES_MIGRATION_ID,
     MAP_CAPTURE_MIGRATION_ID,
+    MANUAL_HOSTNAMES_MIGRATION_ID,
 )
 
 # Exact version-4 Range images that may have created or subsequently opened the
@@ -827,7 +829,7 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                         raise SchemaCompatibilityError(
                             "The version 9 retirement migration is not exactly resumable."
                         )
-            elif int(schema_version) in {9, 10} and int(schema_version) < WRITABLE_SCHEMA_VERSION:
+            elif int(schema_version) in {9, 10, 11} and int(schema_version) < WRITABLE_SCHEMA_VERSION:
                 _validate_additive_migration_source(connection, int(schema_version), int(contract_version), plan_digest)
             elif int(schema_version) == 5:
                 if SCHEMA_CONTRACT_VERSION >= 7:
@@ -1193,7 +1195,7 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                 connection.execute("""INSERT INTO nct_schema_migrations VALUES (
                     ?,9,?,?,'completed',1,?,?,?,?,?,NULL) ON CONFLICT(migration_id) DO NOTHING""",
                     (EVIDENCE_RETIREMENT_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now, before, before))
-        target_schema_version = {5: 6, 8: 9, 9: 10}.get(current_version, WRITABLE_SCHEMA_VERSION)
+        target_schema_version = {5: 6, 8: 9, 9: 10, 10: 11}.get(current_version, WRITABLE_SCHEMA_VERSION)
         target_migration_id = MIGRATION_PLAN[target_schema_version - 1]
         previous = connection.execute(
             "SELECT attempts, first_started_at FROM nct_schema_migrations WHERE migration_id = ?",
@@ -1240,12 +1242,12 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                    originating_build_commit = excluded.originating_build_commit,
                    updated_at = excluded.updated_at""",
             (
-                current_version if current_version in {5, 6, 7, 8, 9, 10} else SCHEMA_CONTRACT_VERSION,
+                current_version if current_version in {5, 6, 7, 8, 9, 10, 11} else SCHEMA_CONTRACT_VERSION,
                 current_version,
                 DATA_LAYOUT_CONTRACT,
                 (
                     migration_plan_digest(MIGRATION_PLAN[:current_version])
-                    if current_version in {5, 6, 7, 8, 9, 10} else migration_plan_digest()
+                    if current_version in {5, 6, 7, 8, 9, 10, 11} else migration_plan_digest()
                 ),
                 BUILD_ID,
                 BUILD_COMMIT,
@@ -1259,7 +1261,7 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
 def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -> None:
     if attempt is None:
         return
-    if attempt.target_schema_version in {7, 8, 9, 10, 11}:
+    if attempt.target_schema_version in {7, 8, 9, 10, 11, 12}:
         from app.arkime_connector import init_arkime_connector_storage
         from app.arkime_evidence import init_arkime_evidence_storage
         from app.arkime_history import init_arkime_history_storage
@@ -1269,7 +1271,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
         init_arkime_summary_storage(db_path)
         init_arkime_connector_storage(db_path)
         init_arkime_history_storage(db_path)
-    if attempt.target_schema_version in {9, 10, 11}:
+    if attempt.target_schema_version in {9, 10, 11, 12}:
         from app.evidence_retirement import init_evidence_retirement_storage
 
         init_evidence_retirement_storage(db_path)
@@ -1350,7 +1352,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                 raise SchemaCompatibilityError(
                     "Version 9 requires an exact version 8 source or fresh database."
                 )
-        elif attempt.target_schema_version in {10, 11}:
+        elif attempt.target_schema_version in {10, 11, 12}:
             if current_version == 0:
                 if not (
                     _matches_exact_v7_runtime_schema(connection, base_fingerprint=None)
@@ -1365,7 +1367,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
 
                 create_scoped_hostname_schema(connection)
                 after = schema_fingerprint(connection)
-            if attempt.target_schema_version == 11:
+            if current_version < 11 <= attempt.target_schema_version:
                 from app.map_capture_evidence import create_map_capture_schema
 
                 if current_version == 0:
@@ -1378,6 +1380,14 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                     )
                 create_map_capture_schema(connection)
                 after = schema_fingerprint(connection)
+                if attempt.target_schema_version == 12:
+                    connection.execute(
+                        """INSERT INTO nct_schema_migrations VALUES (
+                               ?,11,?,?,'completed',1,?,?,?,?,?,NULL
+                           )""",
+                        (MAP_CAPTURE_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now,
+                         base_fingerprint, after),
+                    )
         else:
             raise SchemaCompatibilityError("The active migration target is unsupported.")
         updated = connection.execute(

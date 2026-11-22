@@ -42,14 +42,16 @@ host_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_module)
 
 
-def test_recovery_allows_map_capture_schema_only_with_version_10_source_support(monkeypatch):
+@pytest.mark.parametrize("target", [11, 12])
+def test_recovery_allows_candidate_only_with_previous_schema_support(monkeypatch, target):
     host = object.__new__(host_module.Host)
     runtime = {"build_id": "candidate", "build_commit": "a" * 40,
                "guard_contract": "nct-retirement-guard-v1", "schema": schema.image_schema_contract()}
+    runtime["schema"]["writable_schema_version"] = target
     state = {"candidate_image_id": "candidate-image", "manifest": {"build_id": "candidate", "build_commit": "a" * 40}}
     monkeypatch.setattr(host, "runtime_recovery_contract", lambda _: runtime)
     assert host.candidate_runtime_contract(state) == runtime
-    runtime["schema"]["readable_schema_versions"].remove(10)
+    runtime["schema"]["readable_schema_versions"].remove(target - 1)
     with pytest.raises(ValueError, match="protected recovery runtime"):
         host.candidate_runtime_contract(state)
 

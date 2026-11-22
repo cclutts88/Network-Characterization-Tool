@@ -21,6 +21,7 @@ from app.evidence_retirement import require_artifact_observation_authority, requ
 from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
 from app.foundation_evidence import scoped_hostname_support
 from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
+from app.scoped_hostname_inventory import address_sources, normalized_endpoint, read_scope
 
 
 class ScopedHostnameConflict(ValueError):
@@ -32,6 +33,7 @@ class ScopedHostnamePermissionError(PermissionError):
 
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_MANUAL_CONTEXT = "nct-scoped-manual-hostname-v1"
 
 _DDL = (
     """CREATE TABLE hostname_scope_rules (
@@ -323,7 +325,97 @@ def record_hostname_decision(
     return {'decision_id': decision_id, 'revision': revision, 'action': action}
 
 
+def _source_anchor(db: sqlite3.Connection, db_path: Path, scope_id: str, source: dict) -> dict | None:
+    anchor = {key: source[key] for key in (
+        "ip", "kind", "source_id", "binding", "receipt", "sha256", "answer_index", "source_label", "source_url",
+    )}
+    if source["kind"] != "dns":
+        return anchor if _verified_canonical_artifact(db_path, anchor["sha256"]) else None
+    try:
+        answer = read_scoped_dns_answer(db, db_path.parent / "hostname-evidence", source["source_id"], source["answer_index"])
+    except (KeyError, RetiredEvidenceDependency):
+        return None
+    if (answer["ip"] != source["ip"] or answer["capture_scope"]["scope_id"] != scope_id
+            or not _verified_parent(db, db_path, answer["parent"])):
+        return None
+    return dict(anchor, sha256=answer["source_sha256"], manifest_sha256=answer["manifest_sha256"])
+
+
+def _manual_review(db: sqlite3.Connection, db_path: Path, scope_id: str, ip: str, *, offset: int = 0) -> dict:
+    require_retirement_authority(db)
+    scope = read_scope(db, scope_id)
+    rows = address_sources(db, db_path, scope_id, ip, limit=26, offset=offset)
+    if not rows and offset == 0:
+        raise KeyError("This IP has no retained evidence in the selected scope.")
+    review_revision, prior = _previous(db, scope_id, ip)
+    anchor = None
+    if scope["active"] and offset == 0:
+        for row in rows[:25]:
+            anchor = _source_anchor(db, db_path, scope_id, row)
+            if anchor is not None:
+                break
+    return {
+        "scope": scope, "ip": ip, "sources": rows[:25], "has_more": len(rows) > 25,
+        "previous": prior, "revision": review_revision,
+        "review_token": _token([scope, ip, review_revision, anchor]) if anchor else None,
+        "anchor": anchor,
+    }
+
+
+def review_manual_hostname(db_path: Path, scope_id: str, ip: str, *, offset: int = 0) -> dict:
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        return _manual_review(db, db_path, scope_id, normalized_endpoint(ip), offset=offset)
+
+
+def record_manual_hostname(
+    db_path: Path, *, scope_id: str, ip: str, hostname: str, review_token: str, request_id: str,
+    actor: str, replace: bool = False, session_token: str | None = None,
+) -> dict:
+    ip = normalized_endpoint(ip)
+    hostname = normalize_hostname(hostname)
+    if not re.fullmatch(r"[a-f0-9]{32}", request_id):
+        raise ValueError("A new decision request ID is required")
+    submission = _token([_MANUAL_CONTEXT, scope_id, ip, hostname, review_token, replace])
+    with evidence_mutation(db_path), connect_database(db_path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        _authorize_write(db, db_path, actor, session_token, {"admin", "analyst"})
+        prior = db.execute("""
+            SELECT decision_id, revision, submission_digest
+            FROM scoped_hostname_decisions WHERE actor=? AND request_id=?
+        """, (actor, request_id)).fetchone()
+        if prior:
+            if prior["submission_digest"] != submission:
+                raise ScopedHostnameConflict("This request ID already recorded a different decision")
+            return {"decision_id": prior["decision_id"], "revision": prior["revision"], "action": "approved"}
+        review = _manual_review(db, db_path, scope_id, ip)
+        if not review["anchor"] or review["review_token"] != review_token:
+            raise ScopedHostnameConflict("The saved evidence or selected name changed. Reopen the IP before saving.")
+        previous = review["previous"]
+        if previous and previous["hostname"] != hostname and not replace:
+            raise ScopedHostnameConflict("Confirm replacing the existing selected name.")
+        decision_id = uuid4().hex
+        revision = review["revision"] + 1
+        context = {"kind": _MANUAL_CONTEXT, "scope": review["scope"], "anchor": review["anchor"]}
+        db.execute("""INSERT INTO scoped_hostname_decisions(
+            decision_id,scope_id,ip,hostname,revision,action,actor,request_id,review_token,submission_digest,reason,recorded_at,context_json
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+            decision_id, scope_id, ip, hostname, revision, "approved", actor, request_id, review_token,
+            submission, "Manual hostname entered by the operator", _utc_now(), _json(context),
+        ))
+    return {"decision_id": decision_id, "revision": revision, "action": "approved"}
+
+
 def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bool:
+    if context.get("kind") == _MANUAL_CONTEXT:
+        scope = context["scope"]["scope_id"]
+        anchor = context["anchor"]
+        rows = address_sources(db, db_path, scope, anchor["ip"], limit=1, anchor=anchor)
+        return bool(rows and _source_anchor(db, db_path, scope, rows[0]) == anchor)
+    if "kind" in context:
+        return False
     answer = context['answer']
     folder = db_path.parent / 'hostname-evidence' / answer['evidence_id']
     source = folder / answer['stored_name']
@@ -368,15 +460,25 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
             require_retirement_authority(db)
         approved = {}
         for row in rows:
-            context = json.loads(row['context_json'])
-            if _active_decision(db, db_path, context):
+            selected = current_hostname_selection(db, db_path, row)
+            if selected['status'] == 'approved':
                 approved[row['scope_id'], row['ip']] = {
-                    'hostname': row['hostname'], 'scope_id': row['scope_id'], 'scope_label': row['scope_label'],
-                    'source_filename': 'Scoped hostname review', 'imported_by': row['actor'],
+                    **{key: value for key, value in selected.items() if key != "status"},
+                    'scope_id': row['scope_id'], 'scope_label': row['scope_label'],
+                    'source_filename': 'Operator entry' if selected["source"] == "manual" else 'Scoped hostname review',
+                    'imported_by': row['actor'],
                     'imported_at': row['recorded_at'], 'version': row['revision'],
-                    'decision_id': row['decision_id'], 'review_url': _decision_url(row['decision_id']),
                 }
         return approved
+
+
+def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row) -> dict:
+    context = json.loads(row["context_json"])
+    return {
+        "hostname": row["hostname"], "decision_id": row["decision_id"], "review_url": _decision_url(row["decision_id"]),
+        "source": "manual" if context.get("kind") == _MANUAL_CONTEXT else "evidence",
+        "status": "approved" if _active_decision(db, db_path, context) else "suspended",
+    }
 
 
 def scoped_hostname_history(
@@ -407,14 +509,21 @@ def scoped_hostname_history(
                     status = 'superseded'
                 elif not row['active'] or not _active_decision(db, db_path, context):
                     status = 'suspended'
+            label_fields = {
+                "source": "manual", "scope_label": context["scope"]["label"], "scope_version": context["scope"]["version"],
+                "anchor": context["anchor"], "review_url": _decision_url(row["decision_id"]),
+            } if context.get("kind") == _MANUAL_CONTEXT else {
+                "source": "evidence", "scope_label": context['rule']['scope_label'],
+                "scope_version": context['rule']['scope_version'], "suffix": context['rule']['suffix'],
+                "rule_version": context['rule']['revision'], "answer": context['answer'],
+                "supporting": context['supporting'], "review_url": _review_url(context['answer']),
+            } if "kind" not in context else {
+                "source": "unknown", "scope_label": row["scope_id"], "review_url": _decision_url(row["decision_id"]),
+            }
             items.append({
                 **{field: row[field] for field in (
                     'decision_id', 'scope_id', 'ip', 'hostname', 'revision', 'actor', 'reason', 'recorded_at',
                 )},
-                'scope_label': context['rule']['scope_label'],
-                'scope_version': context['rule']['scope_version'],
-                'suffix': context['rule']['suffix'], 'rule_version': context['rule']['revision'],
-                'status': status, 'answer': context['answer'], 'supporting': context['supporting'],
-                'review_url': _review_url(context['answer']),
+                **label_fields, 'status': status,
             })
     return {'items': items, 'next_offset': offset + 25 if len(rows) > 25 else None}
