@@ -131,14 +131,14 @@ await eval([
 
 await eval([
   "(async () => {",
-  "function node(tag='div'){return {tag,className:'',dataset:{},children:[],textContent:'',disabled:false,hidden:false,setAttribute(){},querySelector(){return null},insertCell(){const cell=node('td');this.children.push(cell);return cell},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=[...items]}}}",
-  "const document={createElement(tag){const item=node(tag);if(tag==='table'){Object.defineProperty(item,'innerHTML',{set(){item.tBodies=[node('tbody')]}})}return item}};",
+  "function node(tag='div'){return {tag,className:'',dataset:{},children:[],textContent:'',disabled:false,hidden:false,setAttribute(){},querySelector(){return null},querySelectorAll(selector){const descendants=this.children.flatMap(item=>typeof item==='object'?[item,...item.querySelectorAll(selector)]:[]);return descendants.filter(item=>Object.hasOwn(item.dataset,'arkimeDnsSelect'))},insertCell(){const cell=node('td');this.children.push(cell);return cell},append(...items){this.children.push(...items)},after(...items){this.afterItems=items},replaceChildren(...items){this.children=[...items]}}}",
+  "const document={createElement(tag){const item=node(tag);if(tag==='table'){Object.defineProperty(item,'innerHTML',{set(){item.tBodies=[node('tbody')];item.children=item.tBodies}})}return item}};",
   "const esc=value=>String(value??''),requested=[];",
   "const pages=new Map([[100,{sessions:[{source_ordinal:100,session_id:'session-101',source_ip:'192.0.2.1',source_port:1,destination_ip:'198.51.100.1',destination_port:2,transport:'tcp',applications:[],first_packet:'2030-01-01T00:00:00Z',last_packet:'2030-01-01T00:00:01Z',packet_count:1,byte_count:2,source_node:'sensor',vlans:[]}],pagination:{offset:100,total:205,has_more:true}}],[200,{sessions:[{source_ordinal:204,session_id:'session-205',source_ip:'192.0.2.1',source_port:1,destination_ip:'198.51.100.1',destination_port:2,transport:'tcp',applications:[],first_packet:'2030-01-01T00:00:00Z',last_packet:'2030-01-01T00:00:01Z',packet_count:1,byte_count:2,source_node:'sensor',vlans:[]}],pagination:{offset:200,total:205,has_more:false}}]]);",
   "const api=async url=>{requested.push(url);const value=Number(new URL(url,'http://nct').searchParams.get('offset'));return pages.get(value)};",
   "const sessionDnsPanel=()=>()=>{};",
   syncHandler("sessionTable"),
-  handler("loadSessionPage"),
+  multilineHandler("loadSessionPage"),
   "const host=node();const first={sessions:[{source_ordinal:0,session_id:'session-1',source_ip:'192.0.2.1',source_port:1,destination_ip:'198.51.100.1',destination_port:2,transport:'tcp',applications:[],first_packet:'2030-01-01T00:00:00Z',last_packet:'2030-01-01T00:00:01Z',packet_count:1,byte_count:2,source_node:'sensor',vlans:[]}],pagination:{offset:0,total:205,has_more:true}};",
   "sessionTable(first,host,'import-1');",
   "let next=host.children[2].children[1].children[1];await next.onclick();",
@@ -146,6 +146,9 @@ await eval([
   "assert.ok(requested[0].includes('offset=100'),'the first continuation must reach session 101');",
   "assert.ok(requested[1].includes('offset=200'),'the second continuation must reach session 205');",
   "assert.equal(host.children[2].children[0].textContent,'Sessions 201–201 of 205');",
+  "const link=host.querySelectorAll('[data-arkime-dns-select]')[0].afterItems[1];",
+  "assert.equal(link.textContent,'Use saved session on Map');",
+  "assert.ok(link.href.startsWith('/network-map?captureSession='));",
   "})()",
 ].join("\n"));
 
