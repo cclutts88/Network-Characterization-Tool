@@ -14727,3 +14727,31 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - Product implementation must use stable scope IDs and durable, authorized
   decision history. Verify retired or reassigned evidence, stale reviews,
   name propagation, and update/rollback compatibility before acceptance.
+- Implemented on 2026-11-22 in `caf14d5` and validated on candidate
+  `46642aa`. Review Hostnames reads retained scoped scan, Arkime session
+  and DNS, and device interface evidence. It shows unnamed addresses,
+  links saved sources, and records authorized manual names in the existing
+  scoped decision history. The same IP in two scopes stays separate.
+- Review found three follow-ups. Recovery now requires schema 10 and 11
+  readability for schema 12, device authority changes invalidate stale
+  pages, and suspended decisions no longer hide unnamed addresses or match
+  name searches. Regression tests cover all three.
+- The exact candidate passed 124 focused Linux tests with one skipped.
+  The isolated browser run passed at 900, 1024, and 1440 pixels. It opened
+  a saved scan, saved and replaced a manual name, reviewed its history,
+  and checked scope isolation. The new name survived restart. Restoring
+  the original data snapshot brought the earlier build back on schema 11.
+  The novice replay also verified the suspended-name filter and search.
+  Mission Environment, Scan History, Device Collections, Analyze, Hunt,
+  Reach, and Map loaded during the representative read-only walkthrough.
+- Local Proxmox rehearsal passed on the exact candidate on VM 301. An
+  isolated copy of retained data showed 27 Range IPs, 25 with no observed
+  name. The saved scan download worked and a manual name stayed in its
+  scope through restart. All 206 retained file hashes matched. The running
+  application remained on `3af95cf` with its original start time and
+  schema. The test copy used isolated networking with collection disabled.
+- The full Linux regression on `46642aa` passed 2,974 tests with 25 skipped.
+  Novice, backend, and stability checks passed. Independent review cleared
+  the candidate for local acceptance using the isolated copy. Installing
+  it on the live VM is a separate Recovery step and requires a helper that
+  admits schema 12.
