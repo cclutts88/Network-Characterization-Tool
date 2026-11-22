@@ -14660,3 +14660,8 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   The installed-era helper refused the exact candidate in a local
   preflight test. The updated helper admitted it. The deployment archive
   was prepared and hash-checked locally. VM 301 retains its earlier build.
+- A separate disposable Linux systemd rehearsal replaced the installed-era
+  helper, rolled back, and reapplied it. All four interrupted replacement
+  cases recovered. HTTPS handoff, account sign-in, original app start time,
+  retained XML, and recovery records passed. Live VM 301 acceptance remains
+  pending because Recovery could not be reached from the Windows workstation.
