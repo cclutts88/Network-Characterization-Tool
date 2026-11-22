@@ -14715,3 +14715,15 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   local Proxmox. Cover unnamed IPs, conflicting names, manual entry and
   persistence, evidence links, and the same IP in two scopes with
   different names.
+- Design preview verified 2026-11-22. A read-only check on VM 301 found
+  23 retained Range endpoints, including five sampled endpoints without
+  a saved Nmap name. The preview shows sample IPs, a source drill-down,
+  and scoped manual naming from an unnamed row. It asks for confirmation
+  before replacing a selected name and retains earlier choices.
+- Six isolated Linux browser checks at 900, 1024, and 1440 pixels in
+  both themes covered filtering, source examples, saving, replacement,
+  keyboard focus, reload, and the same IP in two scopes. The novice and
+  backend checks passed. Independent review cleared the design preview.
+- Product implementation must use stable scope IDs and durable, authorized
+  decision history. Verify retired or reassigned evidence, stale reviews,
+  name propagation, and update/rollback compatibility before acceptance.
