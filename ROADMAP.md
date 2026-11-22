@@ -14678,3 +14678,19 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   all from `arkimemanager` in `Range`. Application deployment and live
   link, overlap, and NAT validation remain pending. Independent review
   cleared this disposition with the documented rollback-directory change.
+- VM 301 application update completed on 2026-11-22. Kali Blue Firefox
+  opened Recovery from the signed-in application and validated and applied
+  `3af95cf`. Recovery archived one older completed upload to make room,
+  independently restored and checked the cold backup, and verified the
+  existing administrator. After restart, NCT was healthy at schema 11
+  with collection unpaused. Every baseline file checksum and record
+  identity matched, including all 310 retained Arkime sessions.
+- In the live browser, a DNS answer kept its original `Range` scope. Its
+  downloaded JSON matched the pre-update checksum. Its parent link opened
+  the exact Arkime session, and the session passed its original link to
+  Map. A disposable run of the exact installed image on VM 301 kept
+  `10.0.0.25` and its subnet distinct in two sample scopes. Eight focused
+  Linux checks also passed. Live multi-sensor and NAT validation remains
+  open because the retained captures cover one scope and sensor and there
+  are no reviewed sensor placements. No new capture or scope was recorded.
+  Independent review cleared local VM 301 acceptance with those limits.
