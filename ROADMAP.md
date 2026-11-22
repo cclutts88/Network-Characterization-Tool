@@ -14567,3 +14567,34 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   disposable copy used a separate helper replacement and supervised process.
   A trusted helper installer and production service upgrade rehearsal remain
   required before applying the archive to VM 301.
+
+### Scoped hostname Recovery helper upgrade on local VM 301
+
+- Started 2026-11-21. Rehearse the exact `2ad710e` to `a29b881` helper
+  transition against the `cef7af8` application and installed console.
+- Isolated Linux systemd and Docker passed helper upgrade, explicit rollback,
+  repeat apply, failed readiness, and interruptions before replacement, after
+  replacement and before recording completion. The application's start time,
+  existing account, original XML, and saved recovery records matched.
+- The VM's Docker runtime ID differed from the rehearsal. Exported image
+  configuration bytes matched the pinned application and console identities.
+  Refusal of a mismatched image and the full rollback flow passed with this
+  comparison forced in Linux. Independent review cleared the helper preflight.
+- The approved helper replacement completed on VM 301. The `cef7af8`
+  application, console configuration, and completed recovery record matched.
+  The original helper was saved for rollback. The pre-update baseline
+  recorded the existing evidence file hashes and retained record keys.
+- Chrome presented its certificate warning. Verified both endpoint
+  certificates with the VM's installed trust and used the supported,
+  authenticated Recovery endpoints for the application update. The account
+  sign-in, retained Arkime DNS download, and offline reference checks passed
+  before the application archive was submitted for validation.
+- On 2026-11-22, Recovery validated the exact `fce57e9` archive and
+  independently verified the backup before replacing NCT. Existing-account
+  verification completed and the final restart cleared the collection pause.
+- The live application reported ready on `fce57e9` with schema 10. A read-only
+  comparison found zero changed or missing files and zero missing record keys
+  from the captured baseline. Four scoped reviews used the original saved DNS
+  bytes and capture scope, the DNS download and linked Arkime session opened,
+  and both offline reference indexes stayed ready. Local Proxmox acceptance
+  covers this build and this retained-data upgrade on VM 301.
