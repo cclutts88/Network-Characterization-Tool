@@ -115,8 +115,11 @@ _PAGE = """
 SELECT endpoints.*, COALESCE(names.name_count,0) AS name_count,
        latest.context_json, latest.hostname, latest.decision_id, latest.revision, COUNT(*) OVER() AS total
 FROM endpoints LEFT JOIN names USING(ip) LEFT JOIN latest USING(ip)
-WHERE (:search='' OR instr(endpoints.ip,:search)>0 OR names.matches=1 OR instr(latest.hostname,:search)>0)
-  AND (:filter='all' OR (:filter='unnamed' AND names.name_count IS NULL AND latest.hostname IS NULL)
+WHERE (:search='' OR instr(endpoints.ip,:search)>0 OR names.matches=1
+       OR (instr(latest.hostname,:search)>0
+           AND selection_is_active(latest.decision_id,latest.hostname,latest.context_json)))
+  AND (:filter='all' OR (:filter='unnamed' AND names.name_count IS NULL
+       AND NOT selection_is_active(latest.decision_id,latest.hostname,latest.context_json))
        OR (:filter='conflict' AND names.name_count>1))
 ORDER BY endpoints.ip
 LIMIT :limit OFFSET :offset
@@ -161,7 +164,16 @@ def _revision(db: sqlite3.Connection, scope: dict, dns: str) -> str:
             "scoped_hostname_decisions",
         )
     ]
-    value = [scope, tails, retirement_authority_token(db), dns]
+    device_authority = [tuple(row) for row in db.execute("""
+        SELECT authority.run_id, authority.state, authority.revision,
+               authority.artifact_observation_id, authority.artifact_sha256
+        FROM device_collection_authority authority
+        WHERE authority.run_id IN (
+            SELECT run_id FROM device_scope_assignments WHERE scope_id=?
+        )
+        ORDER BY authority.run_id
+    """, (scope["scope_id"],))]
+    value = [scope, tails, device_authority, retirement_authority_token(db), dns]
     return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -181,6 +193,21 @@ def page_scoped_hostnames(
         revision = _revision(db, scope, params["dns"])
         if expected_revision is not None and revision != expected_revision:
             raise FoundationEvidenceConflict("Saved hostname evidence changed. Open the first page again.")
+        selections = {}
+
+        def read_selection(decision_id, hostname, context_json):
+            if decision_id not in selections:
+                selections[decision_id] = current_hostname_selection(db, db_path, {
+                    "decision_id": decision_id, "hostname": hostname, "context_json": context_json,
+                })
+            return selections[decision_id]
+
+        def selection_is_active(decision_id, hostname, context_json):
+            return bool(decision_id and read_selection(decision_id, hostname, context_json)["status"] == "approved")
+
+        # Only filtered selections and approvals visible on this page need
+        # a fresh evidence check. Reuse the result when rendering those rows.
+        db.create_function("selection_is_active", 3, selection_is_active)
         params.update(limit=limit, offset=offset, search=search.strip().casefold(), filter=filter)
         rows = db.execute(_SOURCES + _PAGE, params).fetchall()
         total = rows[0]["total"] if rows else 0
@@ -191,7 +218,8 @@ def page_scoped_hostnames(
             "scope": scope, "revision": revision, "total": total, "has_more": offset + len(rows) < total,
             "items": [{
                 "ip": row["ip"], "name_count": row["name_count"], "last_observed": row["last_observed"],
-                "selection": current_hostname_selection(db, db_path, row) if row["decision_id"] else None,
+                "selection": read_selection(row["decision_id"], row["hostname"], row["context_json"])
+                if row["decision_id"] else None,
             } for row in rows],
         }
 

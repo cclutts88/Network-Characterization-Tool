@@ -472,7 +472,7 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
         return approved
 
 
-def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row) -> dict:
+def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row | dict[str, str]) -> dict:
     context = json.loads(row["context_json"])
     return {
         "hostname": row["hostname"], "decision_id": row["decision_id"], "review_url": _decision_url(row["decision_id"]),

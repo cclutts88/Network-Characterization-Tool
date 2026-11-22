@@ -6,6 +6,7 @@ import pytest
 
 from app import main, schema_compatibility as schema, scoped_hostnames
 from app.database import connect_database
+from app.device_collection_authority import tombstone_device_collection
 from app.evidence_scope_assignments import correct_artifact_scope
 from app.foundation_evidence import FoundationEvidenceConflict
 from app.host_identities import apply_analysis_host_identities
@@ -16,6 +17,8 @@ from app.scoped_hostnames import (
     review_manual_hostname, scoped_hostname_history,
 )
 from test_arkime_evidence import export_bytes, ingest, session_row
+from test_collected_device_summary_authority import CONFIG
+from test_device_observations import _assign_and_process, _complete_summary
 from test_evidence_retirement import _source_v8
 from test_foundation_evidence import assign, lifecycle_xml, observation, process, scope
 
@@ -37,7 +40,7 @@ def add_name(db, scope_id, token, **overrides):
 
 @pytest.fixture
 def saved_scans(tmp_path):
-    db = _source_v8(tmp_path)
+    db = _source_v8(tmp_path).rename(tmp_path / "analyzer.db")
     for version in (9, 10, 11):
         attempt = schema.begin_schema_migration(db)
         assert attempt.target_schema_version == version
@@ -122,9 +125,25 @@ def test_reassignment_suspends_manual_selection_without_reusing_other_scope(save
     )
     selection = page(db, left, search=IP)["items"][0]["selection"]
     assert selection["status"] == "suspended"
+    assert {item["ip"] for item in page(db, left, filter="unnamed")["items"]} == {IP, "192.0.2.91"}
+    assert page(db, left, search="manual.range.test")["total"] == 0
     assert (left, IP) not in approved_scoped_names(db)
     assert scoped_hostname_history(db, ip=IP)["items"][0]["status"] == "suspended"
     assert review_manual_hostname(db, left, IP)["anchor"]["kind"] == "arkime"
+
+
+def test_device_authority_change_invalidates_scoped_pages(saved_scans, tmp_path, monkeypatch):
+    db, left, _, _, _ = saved_scans
+    collection_db, run_id = _complete_summary(tmp_path, monkeypatch, CONFIG, address="10.88.0.1")
+    assert collection_db == db
+    _assign_and_process(db, tmp_path, run_id, {"scope_id": left})
+    before = page(db, left, limit=1)
+    assert before["total"] == 3 and before["has_more"]
+    assert page(db, left, search="10.88.0.1")["items"][0]["ip"] == "10.88.0.1"
+    tombstone_device_collection(db, run_id)
+    with pytest.raises(FoundationEvidenceConflict, match="changed"):
+        page(db, left, limit=1, offset=1, expected_revision=before["revision"])
+    assert page(db, left)["total"] == 2
 
 
 def test_manual_save_rechecks_authorization_and_source_bytes(saved_scans, monkeypatch):
