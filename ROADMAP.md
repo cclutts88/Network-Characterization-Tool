@@ -14649,3 +14649,14 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the schema-11 admission change. The Windows workstation could reach
   the application port but could not reach the Recovery port. Real
   sensor placements and an original matching NAT event remain to verify.
+- Development-ready on 2026-11-22 at product commit `3af95cf`.
+  Independent review cleared the local candidate with field validation
+  pending. The exact Linux suite passed 2,965 tests with 25 skips, and
+  all 24 browser runtime scripts passed. The exact built app passed the
+  three browser widths, including delayed and failed comparison checks.
+- The candidate reuses the verified R9 image dependencies. A disposable
+  cold backup of `fce57e9` upgraded to schema 11, restarted, and restored
+  to the original schema 10 image with the same Arkime bytes and receipt.
+  The installed-era helper refused the exact candidate in a local
+  preflight test. The updated helper admitted it. The deployment archive
+  was prepared and hash-checked locally. VM 301 retains its earlier build.
