@@ -14533,3 +14533,37 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Local acceptance completed 2026-11-21 20:33 CST. The installed recovery
   helper and schema 10 package require their own update and restore rehearsal
   before deployment.
+
+### Scoped hostname Recovery update and rollback rehearsal
+
+- Started 2026-11-21. Build the exact `fce57e9` application update for the
+  accepted `cef7af8` R9 baseline. Rehearse authenticated apply, restart,
+  evidence verification and backup restore on disposable R9 data.
+- The installed `2ad710e` helper refused the schema 10 package during
+  preflight. The R9 process, sign-in, and saved evidence passed verification
+  after the refusal.
+- With the `fce57e9` helper, the isolated browser install passed account,
+  original XML, sample Arkime, and sample offline lookup checks. Restore
+  verified the backup and preserved later data, but then migrated the
+  restored database to schema 10. Recovery kept the original schema 9
+  application stopped when it failed readiness. This is a deployment blocker.
+- The correction records the image used for reconciliation before changing
+  data. Recovery now verifies and uses the original protected image when it
+  can reconcile the backup at its existing schema. The checked-recovery route
+  remains available for older images without the protected retirement guard.
+- The fresh Linux browser rehearsal passed the update and restore with the
+  corrected helper. Both existing-account checks passed and the original XML
+  matched byte for byte. Restore brought back the exact `cef7af8` image and
+  schema 9 with protected retirement authority ready and the update pause
+  cleared. The separate schema 10 copy retained the later XML and Arkime
+  import. An added check initially expected `.xml` extensions; a read-only
+  check through the registry verified the actual stored bytes.
+- The real Arkime connector pulled a synthetic session from a local HTTPS
+  service. Synthetic offline SearchSploit matching passed on both versions.
+  The five focused Linux suites passed 248 tests with one optional skip.
+- Novice, backend, and independent review cleared the isolated rehearsal
+  with the fixture limits documented on 2026-11-21 at 21:27 CST.
+- The application archive remains bound to `fce57e9` and `cef7af8`. The
+  disposable copy used a separate helper replacement and supervised process.
+  A trusted helper installer and production service upgrade rehearsal remain
+  required before applying the archive to VM 301.

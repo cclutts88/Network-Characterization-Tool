@@ -509,6 +509,9 @@ class StorageHost(host_module.Host):
     def runtime_supports_retirement_guard(self, target):
         return True
 
+    def verify_original_restore_contract(self, state):
+        pass
+
     def verify_health(self, state, original=False):
         if getattr(self, "fail_candidate", False) and not original:
             (self.data / "evidence.xml").write_text("candidate damaged bytes")
@@ -1535,7 +1538,8 @@ def test_interruption_after_retirement_reconciliation_resumes_before_app_start(
     original_reconcile = StorageHost.reconcile_retirement_restore
 
     def record_reconciliation(self, image, operation_id):
-        reconciliations.append(operation_id)
+        assert self.read()["restore_reconciliation_image"] == image
+        reconciliations.append((image, operation_id))
         return original_reconcile(self, image, operation_id)
 
     monkeypatch.setattr(
@@ -1561,9 +1565,36 @@ def test_interruption_after_retirement_reconciliation_resumes_before_app_start(
 
     resumed = StorageHost(host.config, engine, reconcile=True)
     resumed.rollback("analyst")
-    assert reconciliations == [host.read()["id"], host.read()["id"]]
+    assert reconciliations == [(engine.inspect("old")["Image"], host.read()["id"])] * 2
     assert resumed.read()["phase"] == "awaiting_restore_sign_in"
     assert engine.inspect("old")["State"]["Running"] is True
+
+
+def test_original_restore_contract_requires_exact_backup_schema(tmp_path):
+    host, engine = planned_host(tmp_path)
+    with sqlite3.connect(host.data / "analyzer.db") as db:
+        db.execute("CREATE TABLE nct_schema_state(singleton, schema_version, data_layout_contract)")
+        db.execute("INSERT INTO nct_schema_state VALUES(1,9,?)", (schema.DATA_LAYOUT_CONTRACT,))
+    contract = {
+        **host.read()["original_build"],
+        "guard_contract": "nct-retirement-guard-v1",
+        "schema": {
+            "writable_schema_version": 9,
+            "readable_schema_versions": [8, 9],
+            "data_layout_contract": schema.DATA_LAYOUT_CONTRACT,
+        },
+    }
+
+    def image_contract(image):
+        assert image == engine.inspect("old")["Image"]
+        return contract
+
+    host.runtime_recovery_contract = image_contract
+    verify = host_module.Host.verify_original_restore_contract
+    verify(host, host.read())
+    contract["schema"]["writable_schema_version"] = 10
+    with pytest.raises(ValueError, match="without changing its schema"):
+        verify(host, host.read())
 
 
 def test_unexplained_missing_data_is_never_treated_as_a_journaled_gap(tmp_path):
@@ -1592,6 +1623,7 @@ def test_restore_never_restarts_an_older_runtime_without_exact_guard_mount(tmp_p
     with pytest.raises(ValueError, match="restart policy remains disabled"):
         host.rollback("analyst")
     original = engine.inspect("old")
+    assert host.read()["restore_reconciliation_image"] == host.read()["candidate_image_id"]
     assert original["State"]["Running"] is False
     assert original["HostConfig"]["RestartPolicy"]["Name"] == "no"
 

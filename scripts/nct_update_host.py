@@ -1398,10 +1398,10 @@ class Host:
             raise ValueError("Replacement image did not accept the exact saved schema")
         save(self.root / state["id"] / ("schema-preview.json" if preview else "schema-preflight.json"), report)
 
-    def candidate_runtime_contract(self, state):
-        """Read the immutable candidate's recovery capability without retained data."""
+    def runtime_recovery_contract(self, image):
+        """Read an exact image's recovery capability without retained data."""
         result = self.run_helper(
-            state["candidate_image_id"], ["--read-only"], [
+            image, ["--read-only"], [
                 "-c",
                 "import json; "
                 "from app.build_info import BUILD_ID,BUILD_COMMIT; "
@@ -1412,7 +1412,10 @@ class Host:
                 "sort_keys=True))",
             ],
         )
-        value = json.loads(result)
+        return json.loads(result)
+
+    def candidate_runtime_contract(self, state):
+        value = self.runtime_recovery_contract(state["candidate_image_id"])
         schema_contract = value.get("schema") or {}
         if (
             value.get("build_id") != state["manifest"]["build_id"]
@@ -1428,6 +1431,25 @@ class Host:
                 "Replacement image cannot provide the exact protected recovery runtime"
             )
         return value
+
+    def verify_original_restore_contract(self, state):
+        image = state["original"]["Image"]
+        value = self.runtime_recovery_contract(image)
+        schema = value.get("schema") or {}
+        original_build = state["original_build"]
+        database = self.data / "analyzer.db"
+        with contextlib.closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            saved = db.execute(
+                "SELECT schema_version, data_layout_contract FROM nct_schema_state WHERE singleton=1"
+            ).fetchone()
+        if (
+            value.get("build_id") != original_build["build_id"]
+            or value.get("build_commit") != original_build["build_commit"]
+            or value.get("guard_contract") != "nct-retirement-guard-v1"
+            or not saved or saved[0] not in schema.get("readable_schema_versions", [])
+            or (schema.get("writable_schema_version"), schema.get("data_layout_contract")) != saved
+        ):
+            raise ValueError("Original image cannot reconcile this backup without changing its schema")
 
     def prepare_compatible_recovery_proof(self, state):
         contract = self.candidate_runtime_contract(state)
@@ -1663,9 +1685,14 @@ class Host:
         self.phase(state, "restore_intent", actor=actor, controller_sign_in_verified=False, evidence_verified=False, completion_kind=outcome,
             detail="Restoring the verified backup and preserving later evidence separately." if restoring else "Checking and restarting the original installation. No backup data swap is being performed.")
         self.activity(state, "recovery", state["detail"], force=True)
-        if state.get("candidate_may_have_written"):
+        if restoring:
             if not state.get("backup_verified"):
                 raise ValueError("No verified pre-update backup; old image will remain stopped")
+            original_guarded = self.runtime_supports_retirement_guard(original)
+            reconciliation_image = original["Image"] if original_guarded else state["candidate_image_id"]
+            if state.get("restore_reconciliation_image", reconciliation_image) != reconciliation_image:
+                raise ValueError("The recorded restore reconciliation image changed")
+            self.phase(state, "restore_intent", restore_reconciliation_image=reconciliation_image)
             before = json.loads((self.root / state["id"] / "before.json").read_text())
             if not state.get("swap"):
                 self.mark_retirement_restore_hold(
@@ -1688,8 +1715,10 @@ class Host:
                 before,
                 verify_snapshot=not state.get("restore_data_verified", False),
             )
+            if original_guarded:
+                self.verify_original_restore_contract(state)
             retirement = self.reconcile_retirement_restore(
-                state["candidate_image_id"], state["id"],
+                reconciliation_image, state["id"],
             )
             self.phase(
                 state,
@@ -1714,7 +1743,9 @@ class Host:
             lock[0] = None
         self.hold_collection(state)
         refreshed_original = self.engine.inspect(original["Id"])
-        if restoring and not self.runtime_supports_retirement_guard(refreshed_original):
+        if restoring and self.runtime_supports_retirement_guard(refreshed_original) != original_guarded:
+            raise ValueError("Original retirement guard configuration changed during restore")
+        if restoring and not original_guarded:
             try:
                 proof = self.compatible_recovery_proof(state)
             except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
