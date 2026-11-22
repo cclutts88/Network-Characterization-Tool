@@ -41,7 +41,9 @@ from app.network_evidence_cache import (
 from app.poc import DATA_DIR, DB_PATH, RUNS_DIR_NAME
 from app.ip_sort import ip_sort_key
 from app.identity_overrides import apply_inference_reviews, apply_os_overrides
-from app.host_identities import apply_topology_host_identities
+from app.host_identities import (
+    apply_topology_host_identities, retained_nmap_import_scopes, retained_nmap_run_scopes,
+)
 from app.nmap_base_analysis import scan_run_has_registered_nmap_xml
 from app.nmap_topology_analysis import (
     analyze_scan_run_nmap_topology,
@@ -190,8 +192,15 @@ def merge_service_observation(
             known.add(signature)
 
 
+def _scoped_node_id(kind: str, key: str, scope_id: object = None) -> str:
+    return f"{kind}:{scope_id}:{key}" if scope_id else f"{kind}:{key}"
+
+
 def ensure_ip_node(nodes: dict[str, dict], ip: str, **values: object) -> dict:
-    node_id = f"ip:{ip}"
+    source = values.get("source")
+    scope = source if isinstance(source, dict) else {}
+    scope_id = scope.get("scope_id")
+    node_id = _scoped_node_id("ip", ip, scope_id)
     node = nodes.setdefault(
         node_id,
         {
@@ -214,6 +223,8 @@ def ensure_ip_node(nodes: dict[str, dict], ip: str, **values: object) -> dict:
             "sources": [],
         },
     )
+    if scope_id:
+        node.update(scope_id=scope_id, scope_label=scope.get("scope_label"))
     if ip not in node.setdefault("addresses", []):
         node["addresses"].append(ip)
     for key in ("hostname", "role", "vendor", "mac", "os", "state"):
@@ -224,7 +235,6 @@ def ensure_ip_node(nodes: dict[str, dict], ip: str, **values: object) -> dict:
     elif values.get("kind") == "gateway" and node["kind"] == "host":
         node["kind"] = "gateway"
     node["label"] = node.get("hostname") or node.get("role") or ip
-    source = values.get("source")
     if isinstance(source, dict):
         add_source(node, source)
     for service in values.get("services") or []:
@@ -304,7 +314,8 @@ def add_mac_observation(node: dict, observation: dict, source: dict) -> bool:
 
 
 def ensure_subnet_node(nodes: dict[str, dict], network: str, source: dict | None = None) -> dict:
-    node_id = f"subnet:{network}"
+    scope = source or {}
+    node_id = _scoped_node_id("subnet", network, scope.get("scope_id"))
     node = nodes.setdefault(
         node_id,
         {
@@ -319,6 +330,8 @@ def ensure_subnet_node(nodes: dict[str, dict], network: str, source: dict | None
             "sources": [],
         },
     )
+    if scope.get("scope_id"):
+        node.update(scope_id=scope["scope_id"], scope_label=scope.get("scope_label"))
     if source:
         add_source(node, source)
     return node
@@ -345,12 +358,12 @@ def apply_subnet_zone(subnet: dict, zone: str | None, source: dict | None = None
 def apply_saved_network_names(nodes: dict[str, dict], saved_networks: list[dict]) -> None:
     """Attach an exact active Saved Network reference without inferring containment."""
     records_by_cidr = {
-        str(item.get("cidr") or ""): item
+        (item.get("scope_id"), str(item.get("cidr") or "")): item
         for item in saved_networks
         if item.get("active", True)
     }
     for subnet in (node for node in nodes.values() if node.get("kind") == "subnet"):
-        record = records_by_cidr.get(str(subnet.get("network") or ""))
+        record = records_by_cidr.get((subnet.get("scope_id"), str(subnet.get("network") or "")))
         if not record:
             continue
         name = str(record.get("name") or "").strip()
@@ -368,7 +381,7 @@ def ensure_interface_node(nodes: dict[str, dict], device: dict, name: str,
                           address: str | None = None, source: dict | None = None,
                           mac: str | None = None) -> dict:
     safe = re.sub(r"[^A-Za-z0-9_.:-]+", "-", name or "interface")[:64]
-    node_id = f"interface:{device['ip']}:{safe}"
+    node_id = _scoped_node_id("interface", f"{device['ip']}:{safe}", device.get("scope_id"))
     if node_id in nodes and nodes[node_id]["interface"] != name:
         node_id = f"{node_id}:{quote(name, safe='')}"
     node = nodes.setdefault(
@@ -387,6 +400,8 @@ def ensure_interface_node(nodes: dict[str, dict], device: dict, name: str,
             "sources": [],
         },
     )
+    if device.get("scope_id"):
+        node.update(scope_id=device["scope_id"], scope_label=device.get("scope_label"))
     if address and not node.get("address"):
         node["address"] = address
     if address and address not in node.setdefault("addresses", []):
@@ -422,6 +437,7 @@ def ensure_topology_neighbor_node(
             (
                 item for item in nodes.values()
                 if normalize_mac(item.get("mac")) == chassis_mac
+                and item.get("scope_id") == source.get("scope_id")
                 and item.get("kind") in {"device", "gateway", "host"}
             ),
             None,
@@ -432,6 +448,7 @@ def ensure_topology_neighbor_node(
             (
                 item for item in nodes.values()
                 if item.get("kind") in {"device", "gateway", "host"}
+                and item.get("scope_id") == source.get("scope_id")
                 and str(item.get("hostname") or item.get("label") or "").lower() == lowered
             ),
             None,
@@ -439,7 +456,7 @@ def ensure_topology_neighbor_node(
     if node is None:
         identity = chassis_mac or neighbor_name or observation.get("chassis_id") or "unknown"
         safe_identity = re.sub(r"[^A-Za-z0-9_.:-]+", "-", str(identity))[:100]
-        node_id = f"topology:{safe_identity}"
+        node_id = _scoped_node_id("topology", safe_identity, source.get("scope_id"))
         node = nodes.setdefault(
             node_id,
             {
@@ -462,6 +479,8 @@ def ensure_topology_neighbor_node(
                 "sources": [],
             },
         )
+        if source.get("scope_id"):
+            node.update(scope_id=source["scope_id"], scope_label=source.get("scope_label"))
     if node.get("kind") != "gateway":
         node["kind"] = "device"
     capabilities = str(observation.get("capabilities") or "").lower()
@@ -688,6 +707,7 @@ def imported_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str]) -> 
         name: columns.index(name)
         for name in ("sha256", "filename", "imported_at", "analysis_json")
     }
+    scopes = retained_nmap_import_scopes(DB_PATH, [row[indexes["sha256"]] for row in selected["rows"]])
     count = 0
     for row in selected["rows"]:
         sha256, filename, imported_at, analysis_json = (
@@ -702,6 +722,7 @@ def imported_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str]) -> 
         source = source_record(
             "nmap_import", filename, imported_at, f"/api/imports/{sha256}"
         )
+        source.update(scopes.get(sha256) or {})
         count += add_analysis_hosts(nodes, analysis, source, edges)
     return count
 
@@ -748,13 +769,15 @@ def automated_scan_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str
     except sqlite3.Error:
         return 0
     manifest_index = selected["columns"].index("manifest_json")
-    count = 0
+    manifests = []
     for row in selected["rows"]:
-        manifest_json = row[manifest_index]
         try:
-            manifest = json.loads(manifest_json)
+            manifests.append(json.loads(row[manifest_index]))
         except (TypeError, json.JSONDecodeError):
             continue
+    scopes = retained_nmap_run_scopes(DB_PATH, [item.get("run_id") for item in manifests])
+    count = 0
+    for manifest in manifests:
         run_id = manifest.get("run_id")
         if not run_id:
             continue
@@ -788,7 +811,16 @@ def automated_scan_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str
             manifest.get("completed_at") or manifest.get("created_at"),
             f"/api/scan-runs/{run_id}/artifacts/xml",
         )
+        source.update(scopes.get(run_id) or {})
         count += add_analysis_hosts(nodes, {"hosts": hosts}, source, edges)
+        if source.get("scope_id"):
+            for target in manifest.get("targets") or []:
+                try:
+                    network = ipaddress.ip_network(target, strict=False)
+                except ValueError:
+                    continue
+                if network.prefixlen < network.max_prefixlen:
+                    ensure_subnet_node(nodes, str(network), source)
     return count
 
 
@@ -1520,7 +1552,7 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
                        device: dict, alias_ip: str, aliases: dict[str, str]) -> None:
     if alias_ip not in device.setdefault("addresses", []):
         device["addresses"].append(alias_ip)
-    alias_id = f"ip:{alias_ip}"
+    alias_id = _scoped_node_id("ip", alias_ip, device.get("scope_id"))
     aliases[alias_ip] = device["id"]
     if alias_id == device["id"]:
         return
@@ -1564,7 +1596,9 @@ def config_result_text(run_dir: Path, manifest: dict) -> tuple[str, str | None]:
     return "", None
 
 
-def configuration_identity_node(nodes: dict[str, dict], *values: object) -> dict | None:
+def configuration_identity_node(
+    nodes: dict[str, dict], *values: object, scope_id: str | None = None,
+) -> dict | None:
     """Return one unambiguous existing IP node identified by a saved device name."""
     expected = {
         str(value).strip().rstrip(".").casefold()
@@ -1576,6 +1610,8 @@ def configuration_identity_node(nodes: dict[str, dict], *values: object) -> dict
     matches: list[dict] = []
     for node in nodes.values():
         if node.get("kind") not in {"host", "device", "gateway"}:
+            continue
+        if node.get("scope_id") != scope_id:
             continue
         if not valid_ip(node.get("ip")):
             continue
@@ -1649,7 +1685,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
     if selection_error:
         warnings.append(selection_error)
     parsed_devices: set[str] = set()
-    aliases: dict[str, str] = {}
+    scoped_aliases: dict[str | None, dict[str, str]] = {}
     count = 0
     for path, manifest in manifests:
         operation = manifest.get("operation")
@@ -1669,6 +1705,11 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             manifest.get("completed_at") or manifest.get("created_at"),
             f"/api/device-configs/{run_id}/files/manifest.json",
         )
+        setup = manifest.get("collection_safety_setup")
+        collection_scope = setup.get("scope_id") if isinstance(setup, dict) else None
+        if collection_scope:
+            source.update(scope_id=collection_scope, scope_label=setup.get("scope_label"))
+        aliases = scoped_aliases.setdefault(collection_scope, {})
         text: str | None = None
         filename: str | None = None
         interfaces: list[dict] | None = None
@@ -1695,6 +1736,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 nodes,
                 manifest.get("device_name"),
                 device_address,
+                scope_id=collection_scope,
             )
             if node is None:
                 text, filename = config_result_text(path.parent, manifest)
@@ -1705,7 +1747,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 interface_ips = configuration_interface_ips(interfaces or [])
                 for interface_ip in interface_ips:
                     alias_id = aliases.get(interface_ip)
-                    candidate = nodes.get(alias_id) if alias_id else nodes.get(f"ip:{interface_ip}")
+                    candidate = nodes.get(alias_id or _scoped_node_id("ip", interface_ip, collection_scope))
                     if candidate and candidate.get("kind") in {"host", "device", "gateway"}:
                         node = candidate
                         break
@@ -1782,8 +1824,6 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         output_source = source_record(
             "configuration_output", filename or "configuration output", source["timestamp"], evidence_url,
         )
-        setup = manifest.get("collection_safety_setup")
-        collection_scope = setup.get("scope_id") if isinstance(setup, dict) else None
         if evidence_url:
             add_source(node, output_source)
         for interface in interfaces:
@@ -1860,6 +1900,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             source["timestamp"],
             evidence_url,
         )
+        if collection_scope:
+            neighbor_source.update(scope_id=collection_scope, scope_label=source.get("scope_label"))
         for observation in neighbors:
             observation_ip = observation["ip"]
             if observation_ip in aliases and aliases[observation_ip] in nodes:
@@ -1894,6 +1936,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             source["timestamp"],
             evidence_url,
         )
+        if collection_scope:
+            topology_source.update(scope_id=collection_scope, scope_label=source.get("scope_label"))
         for observation in topology_neighbors:
             local_interface = observation.get("local_interface")
             origin = interface_nodes.get(local_interface)
@@ -1973,6 +2017,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 continue
             candidates = []
             for candidate in nodes.values():
+                if candidate.get("scope_id") != collection_scope:
+                    continue
                 if candidate["id"] == node["id"] or candidate.get("kind") in {"interface", "subnet"}:
                     continue
                 candidate_macs = {normalize_mac(candidate.get("mac"))}
@@ -2115,6 +2161,8 @@ def add_membership_edges(nodes: dict[str, dict], edges: dict[tuple[str, str, str
             continue
         address = ipaddress.ip_address(ip)
         for network, subnet in networks:
+            if node.get("scope_id") != subnet.get("scope_id"):
+                continue
             if address.version != network.version:
                 continue
             if address not in network:
@@ -2254,6 +2302,8 @@ def annotate_subnet_scan_observations(nodes: dict[str, dict]) -> None:
         observations = []
         seen: set[tuple[str, str]] = set()
         for device in scanned_devices:
+            if device.get("scope_id") != subnet.get("scope_id"):
+                continue
             for observation in device.get("scan_observations") or []:
                 ip = valid_ip(observation.get("ip"))
                 if not ip or ipaddress.ip_address(ip) not in network:
@@ -2429,8 +2479,13 @@ def _build_topology_uncached() -> dict:
     annotate_subnet_scan_observations(nodes)
     try:
         from app.saved_networks import list_saved_networks
+        from app.saved_network_scope_associations import attach_scope_associations
 
-        apply_saved_network_names(nodes, list_saved_networks(DB_PATH))
+        saved_networks = attach_scope_associations(DB_PATH, list_saved_networks(DB_PATH))
+        apply_saved_network_names(nodes, [
+            {**record, "scope_id": (record.get("network_scope_association") or {}).get("scope_id")}
+            for record in saved_networks
+        ])
     except sqlite3.Error as exc:
         warnings.append(f"Saved Network names could not be loaded for the map: {exc}")
     node_list = sorted(

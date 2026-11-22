@@ -243,6 +243,7 @@ await eval(`(() => {
   let systemPage=1,systemPageSize=1;
   ${syncHandler("findingGroupKey")}
   ${syncHandler("findingGroups")}
+  ${syncHandler("scopeEvidence")}
   ${syncHandler("findingRowMarkup")}
   ${syncHandler("summaryServiceCells")}
   ${syncHandler("renderFindingSummaries")}

@@ -184,7 +184,43 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
       </form>
       <div id="importStatus" class="status" role="status"></div>
     </section>
+    <section id="scopedHostnameReview" class="panel">
+      <h2>Scoped hostname review</h2>
+      <p class="hint">Open a saved Arkime DNS answer to review a name. A suffix suggests a scope. Approval requires retained evidence from that scope.</p>
+      <details id="hostnameScopeRules" class="collector" hidden>
+        <summary>Scope rules</summary>
+        <div class="collector-body">
+          <form id="hostnameScopeRuleForm" class="actions">
+            <label>Hostname suffix <input id="hostnameRuleSuffix" placeholder=".test" maxlength="254" required></label>
+            <label>Suggested Network Scope <select id="hostnameRuleScope"><option value="">Remove suggestion</option></select></label>
+            <button type="submit">Save rule</button>
+          </form>
+          <ul id="hostnameScopeRuleList"></ul>
+          <div id="hostnameRuleStatus" class="status" role="status"></div>
+        </div>
+      </details>
+      <div id="scopedHostnameContext"></div>
+      <div id="scopedHostnameStatus" class="status" role="status"></div>
+      <form id="scopedHostnameDecision" hidden>
+        <label>Decision reason <input id="scopedHostnameReason" maxlength="500" required></label>
+        <label id="scopedHostnameReplaceLabel" hidden><input id="scopedHostnameReplace" type="checkbox" style="width:auto"> Replace the previously approved name</label>
+        <div class="actions"><button type="submit" value="approved">Approve scoped name</button><button type="submit" class="secondary" value="declined">Decline suggestion</button><button type="button" id="scopedHostnameReload" class="secondary">Reload review</button></div>
+      </form>
+      <details id="scopedHostnameHistory" class="collector">
+        <summary>Scoped decision history</summary>
+        <div class="collector-body">
+          <form id="scopedHistoryFilter" class="actions">
+            <label>Filter by IP address <input id="scopedHistoryAddress" maxlength="64" placeholder="Any address"></label>
+            <button type="submit" class="secondary">Find decisions</button>
+          </form>
+          <div id="scopedHistoryRows"></div>
+          <div id="scopedHistoryStatus" class="status" role="status"></div>
+          <button type="button" id="scopedHistoryMore" class="secondary" hidden>Load more decisions</button>
+        </div>
+      </details>
+    </section>
     <section id="hostnameReview" class="panel">
+      <p class="hint"><strong>Unscoped legacy names.</strong> Entries here keep their previous selection and source. Use scoped hostname review to approve names for a specific Network Scope.</p>
       <div class="controls">
         <div><label for="search">Find an IP or hostname</label><input id="search" type="search" placeholder="IP address or any attained name"></div>
         <div><label for="bulkSource">Choose one retained source</label><select id="bulkSource"></select></div>
@@ -233,7 +269,7 @@ async function loadArkimeDns(offset=0){
     if(revision!==dnsRequest)return;
     if(!response.ok)throw new Error(data.detail||'Saved answers could not be loaded');
     dnsOffset=offset;
-    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div>${record.parent_session_url?`<a href="${esc(record.parent_session_url)}">Open parent Sessions record</a>`:''}</td></tr>`).join('');
+    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div>${record.parent_session_url?`<a href="${esc(record.parent_session_url)}">Open parent Sessions record</a>`:''}<div><a href="${esc(scopedHostnameLink(selected,record))}">Review scope</a></div></td></tr>`).join('');
     $('arkimeDnsPrevious').disabled=!offset;
     $('arkimeDnsNext').disabled=!data.has_more;
     const range=data.records.length===1?String(offset+1):`${offset+1}–${offset+data.records.length}`;
@@ -275,6 +311,120 @@ $('arkimeDnsForm').onsubmit=async event=>{
   finally{dnsImporting=false;$('arkimeDnsSave').disabled=!$('arkimeDnsScope').value;}
 };
 initArkimeDns();
+function scopedHostnameLink(scope,record){return '/hostnames?'+new URLSearchParams({scope,evidence:record.evidence_id,answer:record.answer_index})+'#scopedHostnameReview';}
+const scopedParams=new URLSearchParams(location.search);
+let scopedReview=null,scopedRole='',scopedDecisionAttempt=null,editingRule=null;
+let scopedHistoryOffset=null,scopedHistoryRequest=0;
+const scopedReviewPath=()=>`/api/hostnames/scoped-review/${encodeURIComponent(scopedParams.get('evidence'))}/${encodeURIComponent(scopedParams.get('answer'))}`;
+async function hostnameReviewRequest(url,options){
+  const response=await fetch(url,options),data=await response.json();
+  if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:'The hostname review request could not be completed.');error.status=response.status;throw error;}
+  return data;
+}
+async function loadHostnameScopeRules(){
+  const data=await hostnameReviewRequest('/api/hostnames/scope-rules');
+  $('hostnameScopeRuleList').replaceChildren(...data.rules.map(rule=>{
+    const item=document.createElement('li'),button=document.createElement('button');
+    button.type='button';button.className='secondary';button.textContent=`.${rule.suffix} · ${rule.scope_label||'Removed'} · version ${rule.revision}`;
+    button.onclick=()=>{editingRule=rule;$('hostnameRuleSuffix').value='.'+rule.suffix;$('hostnameRuleScope').value=rule.scope_id||'';};
+    item.append(button);return item;
+  }));
+}
+function renderScopedHostnameReview(review){
+  const answer=review.answer,rule=review.rule;
+  const renderSupport=item=>`<li><strong>${esc(item.scope_label)}</strong> · ${esc(item.names.join(', '))} · <a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a>${item.macs.length?`<div class="hint">Endpoint MAC evidence ${esc(item.macs.map(mac=>mac.mac+(mac.locally_administered?' (locally administered)':'')).join(', '))}</div>`:''}</li>`;
+  $('scopedHostnameContext').innerHTML=`<h3>${esc(answer.hostname)} · ${esc(answer.ip)}</h3>
+    <p>Captured in <strong>${esc(answer.capture_scope.label)}</strong> · version ${esc(answer.capture_scope.version)} · ${esc(answer.sensor)}</p>
+    <p>${rule?`Suggested scope <strong>${esc(rule.scope_label)}</strong> · rule .${esc(rule.suffix)}`:'Needs review · no active suffix rule'}</p>
+    <p><a href="${esc(answer.evidence_url)}">Original JSON</a>${answer.parent_session_url?` · <a href="${esc(answer.parent_session_url)}">Parent Sessions record</a>`:''}</p>
+    ${review.supporting.length?`<h3>Supporting scoped evidence</h3><ul>${review.supporting.map(renderSupport).join('')}</ul>`:'<p class="hint">No retained endpoint receipt matches this name, address, and observation window in the suggested scope.</p>'}
+    ${review.conflicting.length?`<h3>Conflicting evidence</h3><ul>${review.conflicting.map(renderSupport).join('')}</ul>`:''}
+    ${review.unavailable_source_count?`<p class="hint">Approval is paused because ${esc(review.unavailable_source_count)} retained source records could not be verified.</p>`:''}
+    ${review.previous?`<p>Previous approval <a href="${esc(review.previous.review_url)}">${esc(review.previous.hostname)}</a></p>`:''}
+    ${Object.values(answer.link_participant_macs).flat().length?`<details><summary>MACs seen on the captured link</summary><p class="hint">These addresses describe the session participants. Endpoint MAC evidence appears only with its supporting scoped record.</p><p>Source ${esc(answer.link_participant_macs.source.join(', ')||'unknown')} · Destination ${esc(answer.link_participant_macs.destination.join(', ')||'unknown')}</p></details>`:''}`;
+  const form=$('scopedHostnameDecision');form.hidden=!rule||scopedRole==='viewer';
+  form.querySelector('[value="approved"]').disabled=!review.approve_ready;
+  form.querySelector('[value="declined"]').disabled=false;
+  $('scopedHostnameReplaceLabel').hidden=!review.previous||review.previous.hostname===answer.hostname;
+  $('scopedHostnameReplace').checked=false;
+}
+async function loadScopedHistory(offset=0,decision=''){
+  const request=++scopedHistoryRequest,ip=$('scopedHistoryAddress').value.trim();
+  const params=new URLSearchParams({ip,decision,offset:String(offset)});
+  if(!offset)$('scopedHistoryRows').replaceChildren();
+  $('scopedHistoryMore').hidden=true;
+  setStatus('scopedHistoryStatus','Loading saved decisions…');
+  try{
+    const page=await hostnameReviewRequest('/api/hostnames/scoped-decisions?'+params);
+    if(request!==scopedHistoryRequest)return;
+    const statusLabels={approved:'Approved',declined:'Declined',superseded:'Replaced',suspended:'Suspended · review again'};
+    $('scopedHistoryRows').insertAdjacentHTML('beforeend',page.items.map(item=>`
+      <article class="review-card">
+        <h3>${esc(item.hostname)} · ${esc(item.ip)} · ${esc(item.scope_label)}</h3>
+        <p>${esc(statusLabels[item.status])} · ${esc(new Date(item.recorded_at).toLocaleString())} · ${esc(item.actor)}</p>
+        <p>${esc(item.reason)}</p>
+        <p class="hint">Scope version ${esc(item.scope_version)} · rule .${esc(item.suffix)} version ${esc(item.rule_version)} · captured in ${esc(item.answer.capture_scope.label)}</p>
+        <a href="${esc(item.review_url)}">Open answer review</a>
+        <ul>${item.supporting.map(source=>`<li><a href="${esc(source.source.source_url)}">${esc(source.source.label)}</a></li>`).join('')}</ul>
+      </article>`).join(''));
+    scopedHistoryOffset=page.next_offset;$('scopedHistoryMore').hidden=scopedHistoryOffset===null;
+    setStatus('scopedHistoryStatus',page.items.length?'':'No matching decisions.');
+  }catch(error){if(request===scopedHistoryRequest)setStatus('scopedHistoryStatus',error.message,'bad');}
+}
+async function loadScopedHostnameReview(){
+  if(!scopedParams.has('answer')||!scopedParams.has('evidence'))return;
+  scopedReview=null;scopedDecisionAttempt=null;$('scopedHostnameDecision').hidden=true;
+  setStatus('scopedHostnameStatus','Checking the saved answer and scoped observations…');
+  try{scopedReview=await hostnameReviewRequest(scopedReviewPath());renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',scopedReview.approve_ready?'Ready for review.':'Needs review · check the source and scope support.');}
+  catch(error){$('scopedHostnameContext').replaceChildren();setStatus('scopedHostnameStatus',error.message,'bad');}
+}
+async function initScopedHostnames(){
+  if(location.hash!=='#scopedHostnameReview')return;
+  try{
+    const auth=await hostnameReviewRequest('/api/auth/me');scopedRole=auth.analyst?.role||'';
+    if(!auth.authentication_enabled||scopedRole==='admin'){
+      const scopes=await hostnameReviewRequest('/api/network-scopes');
+      $('hostnameRuleScope').replaceChildren(new Option('Remove suggestion',''),...scopes.map(scope=>new Option(scope.label,scope.scope_id)));
+      await loadHostnameScopeRules();$('hostnameScopeRules').hidden=false;
+    }
+    await loadScopedHostnameReview();
+    if(scopedParams.has('decision')){
+      $('scopedHostnameHistory').open=true;
+      await loadScopedHistory(0,scopedParams.get('decision'));
+    }
+  }catch(error){setStatus('scopedHostnameStatus',error.message,'bad');}
+}
+$('hostnameScopeRuleForm').onsubmit=async event=>{
+  event.preventDefault();const suffix=$('hostnameRuleSuffix').value.trim().replace(/^\./,'').replace(/\.$/,'').toLowerCase(), button=event.submitter;button.disabled=true;
+  try{
+    await hostnameReviewRequest('/api/hostnames/scope-rules',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({suffix,scope_id:$('hostnameRuleScope').value||null,expected_revision:editingRule?.suffix===suffix?editingRule.revision:0})});
+    editingRule=null;$('hostnameScopeRuleForm').reset();
+    await loadHostnameScopeRules();await loadScopedHostnameReview();setStatus('hostnameRuleStatus','Scope rule saved.','good');
+  }catch(error){setStatus('hostnameRuleStatus',error.message,'bad');if(error.status===409){editingRule=null;await loadHostnameScopeRules();}}
+  finally{button.disabled=false;}
+};
+$('scopedHostnameReload').onclick=loadScopedHostnameReview;
+$('scopedHostnameHistory').ontoggle=()=>{
+  if($('scopedHostnameHistory').open&&!scopedHistoryRequest&&!scopedParams.has('decision'))void loadScopedHistory();
+};
+$('scopedHistoryFilter').onsubmit=event=>{event.preventDefault();void loadScopedHistory();};
+$('scopedHistoryMore').onclick=()=>{if(scopedHistoryOffset!==null)void loadScopedHistory(scopedHistoryOffset);};
+$('scopedHostnameDecision').onsubmit=async event=>{
+  event.preventDefault();if(!scopedReview)return;
+  const button=event.submitter,action=button.value,reason=$('scopedHostnameReason').value.trim(),replace=$('scopedHostnameReplace').checked;
+  const request={review_token:scopedReview.review_token,action,reason,replace};
+  const identity=JSON.stringify(request);
+  if(scopedDecisionAttempt?.identity!==identity){scopedDecisionAttempt={identity,id:[...crypto.getRandomValues(new Uint8Array(16))].map(value=>value.toString(16).padStart(2,'0')).join('')};}
+  const actions=[...$('scopedHostnameDecision').querySelectorAll('[type=submit]')];actions.forEach(item=>item.disabled=true);
+  try{
+    await hostnameReviewRequest(scopedReviewPath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,request_id:scopedDecisionAttempt.id})});
+    const name=scopedReview.answer.hostname,scope=scopedReview.rule.scope_label;$('scopedHostnameReason').value='';await loadScopedHostnameReview();
+    if($('scopedHostnameHistory').open)void loadScopedHistory();
+    setStatus('scopedHostnameStatus',action==='approved'?`${name} approved for ${scope}.`:'Scope suggestion declined.','good');
+  }catch(error){if(error.status===409)await loadScopedHostnameReview();else if(scopedReview)renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',error.message,'bad');}
+};
+initScopedHostnames();
+window.addEventListener('hashchange',initScopedHostnames);
 $('search').oninput=renderRows;$('refresh').onclick=()=>loadWorkspace('Re-reading retained evidence…');$('bulkApply').onclick=applySource;$('csvTemplate').onclick=csvTemplate;$('txtTemplate').onclick=txtTemplate;$('importForm').onsubmit=importNames;$('evidenceImportForm').onsubmit=importServerEvidence;document.querySelectorAll('[data-copy-target]').forEach(button=>button.onclick=()=>copyCollectionText(button));loadWorkspace();
 </script>
 </body>

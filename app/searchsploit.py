@@ -662,7 +662,9 @@ def enrich_hunting_with_searchsploit(
         if not candidates:
             continue
         for match_key, finding in keyed_findings.items():
+            scope = {"scope_id": finding["scope_id"], "scope_label": finding.get("scope_label")} if finding.get("scope_id") else {}
             matches.append({
+                **scope,
                 "match_key": match_key,
                 "host_key": finding.get("host_key"),
                 "ip": finding.get("ip"),

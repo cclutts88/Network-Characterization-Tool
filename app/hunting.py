@@ -5,6 +5,7 @@ import ipaddress
 import json
 
 from app.comparison import canonical_host_key
+from app.host_identities import scoped_address
 from app.ip_sort import ip_sort_key
 from app.identity_overrides import inference_signature
 from app.os_inference import authoritative_os, infer_os_identity
@@ -486,6 +487,8 @@ def build_hunting_analysis(
                 finding = {
                     "host_key": canonical_host_key(host),
                     "ip": host.get("ip"),
+                    "scope_id": host.get("scope_id"),
+                    "scope_label": host.get("scope_label"),
                     "hostname": host.get("hostname"),
                     "os": host.get("os"),
                     "os_group": host.get("os_group"),
@@ -539,6 +542,8 @@ def build_hunting_analysis(
         hosts.append({
             "host_key": canonical_host_key(host),
             "ip": host.get("ip"),
+            "scope_id": host.get("scope_id"),
+            "scope_label": host.get("scope_label"),
             "hostname": host.get("hostname"),
             "analyst_hostname": host.get("analyst_hostname"),
             "hostname_aliases": list(host.get("hostname_aliases") or []),
@@ -649,7 +654,7 @@ def correlate_hunting_identity(
     for node in topology.get("nodes") or []:
         for value in [node.get("ip"), *(node.get("addresses") or [])]:
             if value:
-                nodes_by_ip[str(value)] = node
+                nodes_by_ip[scoped_address(node, value)] = node
 
     hosts = [dict(item) for item in result.get("hosts") or []]
     hosts_by_key = {}
@@ -658,7 +663,7 @@ def correlate_hunting_identity(
         key = str(host.get("host_key") or "")
         hosts_by_key[key] = host
         if host.get("ip"):
-            hosts_by_ip[str(host["ip"])] = host
+            hosts_by_ip[scoped_address(host)] = host
         direct_mac = str(host.get("mac") or "").strip()
         if direct_mac:
             source_ref = next(iter(host.get("source_refs") or []), {})
@@ -671,7 +676,7 @@ def correlate_hunting_identity(
                 "timestamp": host.get("last_observed"),
                 "detail": "MAC address reported directly in the selected Nmap evidence.",
             }
-        node = nodes_by_ip.get(str(host.get("ip") or ""))
+        node = nodes_by_ip.get(scoped_address(host))
         if not node:
             continue
         if not host.get("hostname") and node.get("hostname"):
@@ -728,7 +733,7 @@ def correlate_hunting_identity(
     for item in result.get("findings") or []:
         finding = dict(item)
         identity = hosts_by_key.get(str(finding.get("host_key") or ""), {})
-        for field in ("hostname", "mac", "vendor", "device_type", "mac_provenance"):
+        for field in ("hostname", "mac", "vendor", "device_type", "mac_provenance", "analyst_hostname"):
             if identity.get(field) not in (None, "", {}):
                 finding[field] = identity[field]
         findings.append(finding)
@@ -747,7 +752,8 @@ def correlate_hunting_identity(
                 str(value) for value in [node.get("ip"), *(node.get("addresses") or [])]
                 if value
             ]
-            host = next((hosts_by_ip[value] for value in addresses if value in hosts_by_ip), None)
+            host = next((hosts_by_ip[key] for value in addresses
+                         if (key := scoped_address(node, value)) in hosts_by_ip), None)
             role = str(node.get("role") or "network_device").strip()
             timestamp = max(
                 (str(item.get("timestamp") or "") for item in configuration_sources),
@@ -760,6 +766,8 @@ def correlate_hunting_identity(
                 host = {
                     "host_key": host_key,
                     "ip": node.get("ip"),
+                    "scope_id": node.get("scope_id"),
+                    "scope_label": node.get("scope_label"),
                     "hostname": node.get("hostname") or node.get("label"),
                     "mac": node.get("mac"),
                     "vendor": node.get("vendor"),

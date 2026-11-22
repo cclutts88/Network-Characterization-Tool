@@ -14498,3 +14498,38 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   across Host Inventory, Hunt, and Map. The sample made no network requests.
 - Independent Reviewer cleared the design at 17:45 CST. Migration, application
   changes, and runtime acceptance are tracked as implementation work.
+
+### Scoped hostname review implementation
+
+- Started 2026-11-21 19:32 CST. Review saved Arkime answers, preserve both
+  original evidence links and capture scope, and record approvals for one
+  address within one Network Scope. Carry that scope through current evidence
+  views and exports. Keep IP-only decisions in the legacy review.
+- Implementation uses independently assigned Nmap receipts that report the
+  same address and hostname during the DNS observation window. Current DHCP,
+  ARP, and device exports lack the scope and timing needed for this approval
+  path. Arkime session MACs appear as link observations. A MAC reported for
+  the endpoint in an assigned Nmap receipt appears with that supporting source.
+- The novice verified the scoped approval and history workflow at 900 and
+  1,024 pixels. A shared IP stayed separate in Host Inventory, Hunt, and
+  Map, with links to each review. The walkthrough found the tutorial
+  covered the review link. Added room to scroll and verified both widths again.
+- The exact R9 schema 9 copy retained the original DNS, scan and legacy
+  hostname evidence after migration and restart. An interruption during
+  migration rolled back the database change and the retry succeeded. The
+  restored schema 9 copy opened in R9 and upgraded again in the development
+  build.
+- Linux stability passed 2,957 Python checks, with 25 skips, and 25
+  JavaScript checks. Scoped Hunt matches reuse the same saved candidate
+  assessment. Reach reports separate scoped services and report uncertainty
+  when one address could mean more than one endpoint.
+- A disposable run in Proxmox VM 301 verified 27 source files against the
+  installed R9 image, upgraded a sample database from schema 9, and checked
+  both original Arkime links, both scoped names, filtered inventory export,
+  and Map. Both decisions and their source files survived restart. The test
+  copy removed itself, and the live NCT process kept its original start time.
+- The Independent Reviewer cleared the implementation with the retained Nmap
+  support limitation and split Linux browser and Proxmox checks documented.
+  Local acceptance completed 2026-11-21 20:33 CST. The installed recovery
+  helper and schema 10 package require their own update and restore rehearsal
+  before deployment.

@@ -60,7 +60,7 @@ def network_inventory_search_text(host: dict) -> str:
         host.get("ip"), host.get("hostname"), analyst_hostname.get("hostname"),
         *(host.get("hostname_aliases") or []), host.get("mac"), host.get("vendor"),
         host.get("os"), host.get("os_display"), host.get("effective_os"),
-        host.get("os_group"), host.get("device_type"), host.get("subnet"),
+        host.get("os_group"), host.get("device_type"), host.get("subnet"), host.get("scope_label"),
         *(host.get("categories") or []),
     ]
     for item in network_inventory_services(host):
@@ -101,7 +101,7 @@ def _host_sort_key(host: dict, sort: str) -> tuple:
 
 
 def _filtered_hosts(
-    model: dict, *, search: str = "", subnet: str = "", sort: str = "ip",
+    model: dict, *, search: str = "", subnet: str = "", sort: str = "ip", scope: str = "",
 ) -> list[dict]:
     if sort not in NETWORK_INVENTORY_SORTS:
         raise ValueError(f"Unsupported network inventory sort: {sort}")
@@ -112,7 +112,8 @@ def _filtered_hosts(
         if (
             not selected_subnet
             or str(host.get("subnet") or "Unmapped") == selected_subnet
-        ) and (not term or term in network_inventory_search_text(host))
+        ) and (not scope or str(host.get("scope_id") or "unresolved") == scope)
+        and (not term or term in network_inventory_search_text(host))
     ]
     if sort == "last":
         hosts.sort(key=lambda host: (
@@ -148,10 +149,11 @@ def page_network_inventory(
     search: str = "",
     subnet: str = "",
     sort: str = "ip",
+    scope: str = "",
     expected_revision: str | None = None,
 ) -> dict:
     revision = _verify_revision(model, expected_revision)
-    hosts = _filtered_hosts(model, search=search, subnet=subnet, sort=sort)
+    hosts = _filtered_hosts(model, search=search, subnet=subnet, sort=sort, scope=scope)
     visible = hosts[offset:offset + limit]
     visible_keys = {str(host.get("host_key") or "") for host in visible}
     findings = [
@@ -165,6 +167,13 @@ def page_network_inventory(
     result.update({
         "hosts": visible,
         "findings": findings,
+        "network_scopes": [
+            {"scope_id": scope_id, "label": label}
+            for scope_id, label in sorted({
+                (host.get("scope_id") or "unresolved", host.get("scope_label") or "Unresolved")
+                for host in model.get("hosts") or []
+            }, key=lambda item: (item[1].casefold(), item[0]))
+        ],
         "source_revision": revision,
         "pagination": {
             "limit": limit,
@@ -173,7 +182,7 @@ def page_network_inventory(
             "has_more": offset + len(visible) < len(hosts),
             "revision": revision,
         },
-        "filter": {"search": search, "subnet": subnet, "sort": sort},
+        "filter": {"search": search, "subnet": subnet, "sort": sort, "scope": scope},
     })
     return deepcopy(result)
 
@@ -183,6 +192,7 @@ def filtered_network_inventory_ips(
     *,
     search: str = "",
     subnet: str = "",
+    scope: str = "",
     expected_revision: str | None = None,
 ) -> dict:
     revision = _verify_revision(model, expected_revision)
@@ -190,7 +200,7 @@ def filtered_network_inventory_ips(
         {
             str(host.get("ip")).strip()
             for host in _filtered_hosts(
-                model, search=search, subnet=subnet, sort="ip"
+                model, search=search, subnet=subnet, sort="ip", scope=scope,
             )
             if str(host.get("ip") or "").strip()
         },
@@ -199,20 +209,34 @@ def filtered_network_inventory_ips(
     return {"ips": ips, "count": len(ips), "source_revision": revision}
 
 
+def filtered_network_inventory_endpoints(
+    model: dict, *, search: str = "", subnet: str = "", scope: str = "",
+    expected_revision: str | None = None,
+) -> list[dict]:
+    _verify_revision(model, expected_revision)
+    return [
+        {
+            "ip": host.get("ip"), "hostname": host.get("hostname"),
+            "scope_id": host.get("scope_id"), "scope_label": host.get("scope_label") or "Unresolved",
+            "hostname_review": (host.get("analyst_hostname") or {}).get("review_url"),
+        }
+        for host in _filtered_hosts(model, search=search, subnet=subnet, scope=scope)
+    ]
+
+
 def network_inventory_outliers(
     model: dict,
     *,
     threshold: int,
     subnet: str = "",
+    scope: str = "",
     expected_revision: str | None = None,
 ) -> dict:
     revision = _verify_revision(model, expected_revision)
     selected_subnet = subnet.strip()
     members_by_os: dict[str, list[dict]] = defaultdict(list)
-    for host in model.get("hosts") or []:
+    for host in _filtered_hosts(model, subnet=selected_subnet, scope=scope):
         if host.get("evidence_origin") == "configuration_only":
-            continue
-        if selected_subnet and str(host.get("subnet") or "Unmapped") != selected_subnet:
             continue
         name = str(
             host.get("os_display") or host.get("effective_os") or host.get("os")

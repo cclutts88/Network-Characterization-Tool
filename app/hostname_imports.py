@@ -397,6 +397,57 @@ def arkime_parent_url(parent: dict) -> str:
     return f"/arkime?{query}#arkimeConnector"
 
 
+def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int) -> dict:
+    """Verify the exact original DNS answer selected for one hostname review."""
+    if not re.fullmatch(r'[a-f0-9]{32}', evidence_id) or not 0 <= index < 500:
+        raise KeyError('Saved DNS answer not found')
+    require_active_encounter(db, source_family=HOSTNAME_EVIDENCE_UPLOAD, encounter_id=evidence_id)
+    folder = evidence_dir / evidence_id
+    manifest_path = folder / 'manifest.json'
+    try:
+        if folder.is_symlink() or manifest_path.is_symlink() or manifest_path.stat().st_size > MAX_ARKIME_DNS_BYTES:
+            raise ValueError('Unsafe saved DNS manifest')
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        arkime = manifest['arkime_dns']
+        if manifest['evidence_id'] != evidence_id or not active_arkime_dns_parent(db, arkime):
+            raise ValueError('Saved DNS parent evidence is unavailable')
+        stored_name = manifest['stored_name']
+        if Path(stored_name).name != stored_name:
+            raise ValueError('Unsafe saved DNS filename')
+        source_path = folder / stored_name
+        if source_path.is_symlink() or source_path.stat().st_size > MAX_ARKIME_DNS_BYTES:
+            raise ValueError('Unsafe saved DNS source')
+        raw = source_path.read_bytes()
+        digest = sha256(raw).hexdigest()
+        if arkime.get('source_sha256', digest) != digest:
+            raise ValueError('Saved DNS source changed')
+        parent = arkime.get('parent')
+        parsed = _arkime_dns_evidence(raw, parent=parent)
+        if parsed['records'] != manifest['records'] or parsed['session_id'] != arkime['session_id'] or parsed['sensor'] != arkime['sensor']:
+            raise ValueError('The source no longer matches the retained DNS answers')
+        result = parsed['records'][index]
+        session = json.loads(raw.decode('utf-8-sig'))
+        participants = {}
+        for direction in ('source', 'destination'):
+            endpoint = session.get(direction)
+            macs = endpoint.get('mac') if isinstance(endpoint, dict) else None
+            values = macs if isinstance(macs, list) else [macs]
+            participants[direction] = sorted({value.lower() for value in values if isinstance(value, str) and
+                                              re.fullmatch(r'(?:[\da-f]{2}:){5}[\da-f]{2}', value, re.I)})[:16]
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        raise KeyError('Saved DNS answer could not be verified') from exc
+    return {
+        **result, 'evidence_id': evidence_id, 'answer_index': index,
+        'capture_scope': {'scope_id': arkime['scope_id'], 'label': arkime['scope_label'], 'version': arkime['scope_version']},
+        'source_sha256': digest, 'manifest_sha256': sha256(manifest_bytes).hexdigest(), 'stored_name': stored_name,
+        'evidence_url': f'/api/hostnames/evidence/{evidence_id}/file',
+        'parent': parent,
+        'parent_session_url': arkime_parent_url(parent) if parent else None,
+        'sensor': parsed['sensor'], 'link_participant_macs': participants,
+    }
+
+
 def list_hostname_evidence(
     evidence_dir: Path = HOSTNAME_EVIDENCE_DIR,
     *,
@@ -435,7 +486,7 @@ def list_hostname_evidence(
                 continue
             if connection is not None and not active_arkime_dns_parent(connection, arkime):
                 continue
-            for record in manifest.get("records") or []:
+            for index, record in enumerate(manifest.get("records") or []):
                 if record.get("source") not in _SOURCES:
                     continue
                 imported.append({
@@ -452,6 +503,7 @@ def list_hostname_evidence(
                 if arkime_scope_id is not None:
                     imported[-1].update(
                         observed_at=record.get("observed_at"),
+                        answer_index=index,
                         evidence_label="Arkime session detail",
                         scope_label=arkime.get("scope_label"),
                         scope_version=arkime.get("scope_version"),

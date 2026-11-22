@@ -36,7 +36,7 @@ function namedFunction(name, esc) {
 await eval([
   "(async () => {",
   `let currentNetwork={source_revision:${JSON.stringify(revisionA)}},networkPage=1,networkRequest=0;`,
-  "const controls={networkPageSize:{value:'25'},networkSearch:{value:'first'},networkSubnet:{value:''},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{}};",
+  "const controls={networkPageSize:{value:'25'},networkSearch:{value:'first'},networkSubnet:{value:''},networkScopeFilter:{value:'development'},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{}};",
   "const $=id=>controls[id];",
   "const statuses=[],renders=[],pending=[];",
   "const setStatus=(id,message,kind='')=>statuses.push({id,message,kind});",
@@ -60,7 +60,7 @@ await eval([
 await eval([
   "(async () => {",
   `let currentNetwork={source_revision:${JSON.stringify(revisionA)}},networkPage=3,networkRequest=0;`,
-  "const controls={networkPageSize:{value:'25'},networkSearch:{value:''},networkSubnet:{value:''},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{}};",
+  "const controls={networkPageSize:{value:'25'},networkSearch:{value:''},networkSubnet:{value:''},networkScopeFilter:{value:'development'},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{}};",
   "const $=id=>controls[id];",
   "const renders=[],urls=[];",
   "const setStatus=()=>{};",
@@ -80,7 +80,7 @@ await eval([
 await eval([
   "(async () => {",
   `let currentNetwork=null,networkPage=1,networkRequest=0;`,
-  "const controls={networkPageSize:{value:'25'},networkSearch:{value:''},networkSubnet:{value:''},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{},networkOutliersPanel:{open:true}};",
+  "const controls={networkPageSize:{value:'25'},networkSearch:{value:''},networkSubnet:{value:''},networkScopeFilter:{value:'development'},networkFocus:{value:'ip'},networkOverview:{classList:{remove:()=>{}}},networkStatus:{},networkOutliersPanel:{open:true}};",
   "const $=id=>controls[id];",
   "const setStatus=()=>{},renderNetworkOverview=data=>{currentNetwork=data};",
   "let lfaLoads=0;const loadNetworkOutliers=async()=>{lfaLoads+=1};",
@@ -94,7 +94,7 @@ await eval([
 await eval([
   "(async () => {",
   `let currentNetwork={source_revision:${JSON.stringify(revisionA)}},networkLfaRequest=0;`,
-  "const controls={networkOutliersPanel:{open:true},lfaThreshold:{value:'20',setAttribute:()=>{}},networkSubnet:{value:''},networkOutliersResult:{innerHTML:''}};",
+  "const controls={networkOutliersPanel:{open:true},lfaThreshold:{value:'20',setAttribute:()=>{}},networkSubnet:{value:''},networkScopeFilter:{value:'development'},networkOutliersResult:{innerHTML:''}};",
   "const $=id=>controls[id];",
   "const esc=value=>String(value);",
   "let revisionSeenByRefresh='not called',refreshes=0,requests=0;",

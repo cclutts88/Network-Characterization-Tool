@@ -33,9 +33,11 @@ from app.derived_contracts import (
     NMAP_TOPOLOGY_VERSION,
 )
 from app.mac_enrichment import oui_search_paths
+from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_scopes
+from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 2
+NETWORK_MODEL_CONTRACT_VERSION = 3
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",
@@ -699,9 +701,6 @@ def capture_network_evidence_snapshot(
             artifact_rows = _scan_artifact_rows(db, relevant_run_ids)
             imports = select_map_import_rows(db)
             mutable = {
-                "host_identities": _table_rows(
-                    db, "analyst_host_identities", order_by="length(ip), ip"
-                ),
                 "os_overrides": _table_rows(
                     db, "host_os_overrides", order_by="identity_key"
                 ),
@@ -710,6 +709,12 @@ def capture_network_evidence_snapshot(
                 ),
                 "saved_networks": _table_rows(
                     db, "saved_networks", where="active = 1", order_by="saved_network_id"
+                ),
+                "saved_network_scopes": _table_rows(
+                    db, "saved_network_scope_associations",
+                    where="NOT EXISTS (SELECT 1 FROM saved_network_scope_associations successor "
+                          "WHERE successor.predecessor_id=saved_network_scope_associations.association_id)",
+                    order_by="saved_network_id",
                 ),
             }
             app_settings_exists = db.execute(
@@ -725,7 +730,13 @@ def capture_network_evidence_snapshot(
                 if app_settings_exists
                 else {"columns": [], "rows": []}
             )
-    except sqlite3.Error as exc:
+        import_sha = imports["columns"].index("sha256")
+        mutable["scoped_names"] = sorted(approved_scoped_names(db_path).items())
+        mutable["nmap_run_scopes"] = retained_nmap_run_scopes(db_path, sorted(relevant_run_ids))
+        mutable["nmap_import_scopes"] = retained_nmap_import_scopes(
+            db_path, [row[import_sha] for row in imports["rows"]],
+        )
+    except (sqlite3.Error, EvidenceRetirementError, OSError) as exc:
         return _uncacheable_snapshot(
             groups, f"Mutable context cannot be fingerprinted: {exc}",
             retirement_token=retirement_token,

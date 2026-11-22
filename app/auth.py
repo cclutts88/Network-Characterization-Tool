@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -189,20 +190,21 @@ def create_session(db_path: Path, username: str) -> tuple[str, str]:
     return token, expires.isoformat()
 
 
-def session_identity(db_path: Path, token: str | None) -> dict | None:
+def session_identity(
+    db_path: Path, token: str | None, *, connection: sqlite3.Connection | None = None,
+) -> dict | None:
     if not token:
         return None
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     now = utc_now().isoformat()
-    with connect_database(db_path) as db:
-        db.row_factory = sqlite3.Row
+    with (nullcontext(connection) if connection is not None else connect_database(db_path)) as db:
         row = db.execute(
             """SELECT u.username, u.display_name, u.role, s.expires_at
                FROM analyst_sessions s JOIN analyst_users u ON u.username = s.username
                WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0""",
             (token_hash, now),
         ).fetchone()
-    return dict(row) if row is not None else None
+    return dict(zip(("username", "display_name", "role", "expires_at"), row)) if row is not None else None
 
 
 def end_session(db_path: Path, token: str | None) -> None:

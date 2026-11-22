@@ -277,6 +277,7 @@ from app.poc import (
 )
 from app.saved_network_scope_associations import (
     SavedNetworkScopeConflict,
+    attach_scope_associations,
     resolve_reviewed_scope_context,
 )
 from app.device_configs import (
@@ -382,6 +383,7 @@ from app.network_inventory import (
     NETWORK_INVENTORY_SORTS,
     NetworkEvidenceUnavailableError,
     StaleNetworkEvidenceError,
+    filtered_network_inventory_endpoints,
     filtered_network_inventory_ips,
     network_inventory_outliers,
     page_network_inventory,
@@ -418,10 +420,13 @@ from app.network_semantics import (
     set_external_wan_gateway,
 )
 from app.host_identities import (
+    annotate_scan_scope,
     apply_analysis_host_identities,
     import_host_identities,
     init_host_identity_storage,
     list_host_identities,
+    retained_nmap_import_scopes,
+    retained_nmap_run_scopes,
     select_host_identities,
     select_host_identity,
 )
@@ -685,6 +690,22 @@ class HostnameSelectionRequest(BaseModel):
 
 class HostnameBulkSelectionRequest(BaseModel):
     source: Literal["nmap", "dhcp", "dns", "lldp", "cdp", "config"]
+
+
+class HostnameScopeRuleRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    suffix: str = Field(min_length=1, max_length=254)
+    scope_id: str | None = Field(default=None, max_length=100)
+    expected_revision: int = Field(ge=0)
+
+
+class ScopedHostnameDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    review_token: str = Field(pattern=r'^[a-f0-9]{64}$')
+    action: Literal['approved', 'declined']
+    request_id: str = Field(pattern=r'^[a-f0-9-]{32,36}$')
+    reason: str = Field(min_length=1, max_length=500)
+    replace: bool = False
 
 class CampaignSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1850,6 +1871,9 @@ async def lifespan(_: FastAPI):
         init_storage_health_storage(DB_PATH)
         init_evidence_retirement_storage(DB_PATH)
         complete_schema_migration(DB_PATH, schema_migration)
+        if schema_migration is not None and schema_migration.target_schema_version == 9:
+            schema_migration = begin_schema_migration(DB_PATH)
+            complete_schema_migration(DB_PATH, schema_migration)
         require_retirement_startup_ready(DB_PATH, DATA_DIR)
         from app.evidence_library import rebuild_device_index
         rebuild_device_index(DB_PATH, CONFIG_DIR)
@@ -4957,6 +4981,7 @@ async def import_xml(request: Request, file: Annotated[UploadFile, File()]) -> d
             )
 
     from app.network_map import build_topology
+    annotate_scan_scope(analysis, retained_nmap_import_scopes(DB_PATH, [digest]).get(digest))
     response_analysis = enrich_analysis_macs(
         analysis,
         build_topology(),
@@ -4990,7 +5015,7 @@ def analyze_scan_run(run_id: str) -> dict:
     manifest = next(item for item in group if item["run_id"] == run_id)
     analysis = retained["analysis"]
     description = retained["group"]
-    current_annotations = _read_current_scan_annotations(analysis)
+    current_annotations = _read_current_scan_annotations(analysis, _shared_run_scope(group))
     return {
         "run_id": run_id,
         "display_name": manifest.get("display_name") or f"Scan {run_id[:8]}",
@@ -5002,7 +5027,7 @@ def analyze_scan_run(run_id: str) -> dict:
     }
 
 
-def _read_current_scan_annotations(analysis: dict) -> list[dict]:
+def _read_current_scan_annotations(analysis: dict, scope: dict | None = None) -> list[dict]:
     """Read current analyst decisions without initializing or mutating storage."""
     if not DB_PATH.is_file():
         return []
@@ -5013,6 +5038,12 @@ def _read_current_scan_annotations(analysis: dict) -> list[dict]:
     }
     if not annotations:
         return []
+    if scope:
+        from app.scoped_hostnames import approved_scoped_names
+
+        for (_, ip), identity in approved_scoped_names(DB_PATH, scope["scope_id"]).items():
+            if ip in annotations:
+                annotations[ip].update(scope, analyst_hostname=identity)
     with connect_database(DB_PATH, read_only=True) as db:
         db.row_factory = sqlite3.Row
         tables = {
@@ -5020,11 +5051,6 @@ def _read_current_scan_annotations(analysis: dict) -> list[dict]:
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             ).fetchall()
         }
-        if "analyst_host_identities" in tables:
-            for row in db.execute("SELECT * FROM analyst_host_identities").fetchall():
-                value = dict(row)
-                if value.get("ip") in annotations:
-                    annotations[value["ip"]]["analyst_hostname"] = value
         if "host_os_overrides" in tables:
             by_mac = {
                 str(host.get("mac") or "").lower(): str(host.get("ip") or "")
@@ -5041,9 +5067,28 @@ def _read_current_scan_annotations(analysis: dict) -> list[dict]:
     ]
 
 
-def _run_group_analysis(manifests: list[dict]) -> dict:
+def _shared_run_scope(manifests: list[dict], scopes: dict[str, dict] | None = None) -> dict | None:
+    run_ids = [item["run_id"] for item in manifests]
+    if not run_ids:
+        return None
+    current = retained_nmap_run_scopes(DB_PATH, run_ids) if scopes is None else scopes
+    first = current.get(run_ids[0])
+    return first if first is not None and all(current.get(run_id) == first for run_id in run_ids) else None
+
+
+def _require_matching_comparison_scope(before: list[dict], after: list[dict]) -> dict | None:
+    scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for item in before + after])
+    first, second = _shared_run_scope(before, scopes), _shared_run_scope(after, scopes)
+    if scopes and (first is None or second is None or first["scope_id"] != second["scope_id"]):
+        raise HTTPException(status_code=422, detail="Choose two saved results from the same Network Scope.")
+    return first
+
+
+def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = None) -> dict:
     init_poc_storage(DB_PATH)
     analyses = []
+    if scopes is None:
+        scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for item in manifests])
     for manifest in manifests:
         xml_path = run_directory(manifest["run_id"]) / "scan.xml"
         if not xml_path.is_file():
@@ -5059,7 +5104,13 @@ def _run_group_analysis(manifests: list[dict]) -> dict:
             xml_path,
             registration_expected=registration_expected,
         )
-        analyses.append(result["payload"])
+        analysis = result["payload"]
+        if manifest["run_id"] in scopes:
+            analysis = annotate_scan_scope(
+                {**analysis, "hosts": [dict(host) for host in analysis.get("hosts") or []]},
+                scopes[manifest["run_id"]],
+            )
+        analyses.append(analysis)
     merged = merge_analyses(analyses)
     partial_notes = [
         str(manifest.get("execution_note") or "A scan phase did not complete.")
@@ -5075,10 +5126,13 @@ def _run_group_analysis(manifests: list[dict]) -> dict:
     return merged
 
 
-def _run_group_analysis_with_overrides(manifests: list[dict]) -> dict:
+def _run_group_analysis_with_overrides(
+    manifests: list[dict], *, scopes: dict[str, dict] | None = None,
+    identities: dict[tuple[str, str], dict] | None = None,
+) -> dict:
     """Apply current analyst identity only to presentation/correlation views."""
-    analysis = apply_analysis_os_overrides(_run_group_analysis(manifests), DB_PATH)
-    return apply_analysis_host_identities(analysis, DB_PATH)
+    analysis = apply_analysis_os_overrides(_run_group_analysis(manifests, scopes), DB_PATH)
+    return apply_analysis_host_identities(analysis, DB_PATH, identities=identities)
 
 
 def _comparison_evidence(manifests: list[dict], description: dict | None = None) -> dict:
@@ -5299,8 +5353,12 @@ def _hunting_group_is_complete(group: list[dict]) -> bool:
     )
 
 
-def _hunting_scope_tokens(group: list[dict]) -> tuple[str, ...]:
+def _hunting_scope_tokens(group: list[dict], scopes: dict[str, dict] | None = None) -> tuple[str, ...]:
     first = group[0]
+    scope = _shared_run_scope(group, scopes)
+    if scope is None and scopes and any(item["run_id"] in scopes for item in group):
+        return (f"run:{first.get('run_id')}",)
+    prefix = f"scope:{scope['scope_id']}:" if scope else ""
     saved_ids = sorted({
         str(item)
         for manifest in group
@@ -5308,7 +5366,7 @@ def _hunting_scope_tokens(group: list[dict]) -> tuple[str, ...]:
         if item
     })
     if saved_ids:
-        return tuple(f"saved:{item}" for item in saved_ids)
+        return tuple(f"{prefix}saved:{item}" for item in saved_ids)
     targets = sorted({
         str(item)
         for manifest in group
@@ -5320,7 +5378,7 @@ def _hunting_scope_tokens(group: list[dict]) -> tuple[str, ...]:
         )
         if item
     })
-    return tuple(f"target:{item}" for item in targets) or (
+    return tuple(f"{prefix}target:{item}" for item in targets) or (
         f"run:{first.get('run_id')}",
     )
 
@@ -5371,8 +5429,9 @@ def _latest_hunting_groups(
         reverse=True,
     )
     selected, covered = [], set()
+    scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for group in groups for item in group])
     for group in groups:
-        tokens = set(_hunting_scope_tokens(group))
+        tokens = set(_hunting_scope_tokens(group, scopes))
         if tokens and tokens.issubset(covered):
             continue
         selected.append(group)
@@ -5416,8 +5475,11 @@ def _capture_network_evidence_snapshot():
 
 def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
     from app.network_map import build_topology
+    from app.scoped_hostnames import approved_scoped_names
 
     analyses, sources, scope_summaries = [], [], []
+    scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for group in groups for item in group])
+    identities = approved_scoped_names(DB_PATH) if scopes else {}
     for group in groups:
         description = describe_run_group(group)
         evidence = _comparison_evidence(group, description)
@@ -5428,7 +5490,7 @@ def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
             "evidence": evidence,
         }
         analysis = build_hunting_analysis(
-            _run_group_analysis_with_overrides(group),
+            _run_group_analysis_with_overrides(group, scopes=scopes, identities=identities),
             evidence=source,
             subnets=scope_subnets,
         )
@@ -5894,6 +5956,7 @@ def analyze_current_network_page(
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     sort: str = Query(default="ip"),
     revision: str | None = Query(default=None, min_length=64, max_length=64),
 ) -> dict:
@@ -5908,6 +5971,7 @@ def analyze_current_network_page(
                 offset=offset,
                 search=search,
                 subnet=subnet,
+                scope=scope,
                 sort=sort,
                 expected_revision=revision,
             ),
@@ -5925,6 +5989,7 @@ def analyze_current_network_page(
 def analyze_current_network_outliers(
     threshold: int = Query(default=20, ge=1, le=50),
     subnet: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     revision: str | None = Query(default=None, min_length=64, max_length=64),
 ) -> dict:
     """Calculate LFA from the complete exact-source filtered network model."""
@@ -5933,6 +5998,7 @@ def analyze_current_network_outliers(
             _latest_network_evidence(),
             threshold=threshold,
             subnet=subnet,
+            scope=scope,
             expected_revision=revision,
         )
     except (
@@ -5947,6 +6013,7 @@ def analyze_current_network_outliers(
 def analyze_current_network_ips(
     search: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     revision: str | None = Query(default=None, min_length=64, max_length=64),
 ) -> dict:
     """Return every IP matching the current filters, independent of visible page."""
@@ -5955,6 +6022,7 @@ def analyze_current_network_ips(
             _latest_network_evidence(),
             search=search,
             subnet=subnet,
+            scope=scope,
             expected_revision=revision,
         )
     except (
@@ -5963,6 +6031,26 @@ def analyze_current_network_ips(
         NetworkEvidenceSourceChanged,
     ) as exc:
         _current_network_revision_conflict(exc)
+
+
+@app.get("/api/analysis/network/endpoints.csv")
+def export_current_network_endpoints(
+    search: str = Query(default="", max_length=200),
+    subnet: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
+    revision: str | None = Query(default=None, min_length=64, max_length=64),
+) -> StreamingResponse:
+    try:
+        rows = filtered_network_inventory_endpoints(
+            _latest_network_evidence(), search=search, subnet=subnet, scope=scope,
+            expected_revision=revision,
+        )
+    except (NetworkEvidenceUnavailableError, StaleNetworkEvidenceError, NetworkEvidenceSourceChanged) as exc:
+        _current_network_revision_conflict(exc)
+    return csv_download(
+        rows_to_csv(rows, ("ip", "hostname", "scope_id", "scope_label", "hostname_review")),
+        "NCT-host-inventory.csv",
+    )
 
 
 @app.get("/api/hostnames/identities")
@@ -5978,6 +6066,94 @@ def hostname_workspace() -> dict:
         return build_hostname_workspace(DB_PATH)
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get('/api/hostnames/scope-rules')
+def hostname_scope_rules() -> dict:
+    from app.scoped_hostnames import list_scope_rules
+
+    return {'rules': list_scope_rules(DB_PATH)}
+
+
+@app.get('/api/nmap-observations/{observation_id}/raw')
+def download_retained_nmap_observation(observation_id: str) -> FileResponse:
+    from app.scoped_hostnames import retained_nmap_observation_file
+
+    try:
+        path, filename = retained_nmap_observation_file(DB_PATH, observation_id)
+    except (KeyError, FileNotFoundError, RetiredEvidenceDependency):
+        raise HTTPException(status_code=404, detail='Retained Nmap observation is unavailable.') from None
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return FileResponse(path, filename=filename, media_type='application/xml')
+
+
+def _scoped_hostname_error(exc: Exception) -> HTTPException:
+    from app.foundation_evidence import FoundationEvidenceConflict
+    from app.scoped_hostnames import ScopedHostnameConflict, ScopedHostnamePermissionError
+
+    if isinstance(exc, ScopedHostnamePermissionError):
+        return HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, (KeyError, RetiredEvidenceDependency)):
+        return HTTPException(status_code=404, detail='The saved DNS answer is unavailable.')
+    if isinstance(exc, (EvidenceMaintenanceBlocked, FoundationEvidenceConflict, ScopedHostnameConflict)):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, EvidenceRetirementError):
+        return HTTPException(status_code=503, detail=str(exc))
+    if isinstance(exc, sqlite3.Error):
+        return HTTPException(status_code=503, detail='Scoped hostname review is temporarily unavailable.')
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+@app.put('/api/hostnames/scope-rules')
+def put_hostname_scope_rule(request: Request, body: HostnameScopeRuleRequest) -> dict:
+    from app.scoped_hostnames import save_scope_rule
+
+    actor = require_network_scope_admin(request)
+    try:
+        return save_scope_rule(DB_PATH, actor=actor, session_token=request.cookies.get(SESSION_COOKIE), **body.model_dump())
+    except (EvidenceMaintenanceBlocked, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get('/api/hostnames/scoped-review/{evidence_id}/{answer_index}')
+def get_scoped_hostname_review(evidence_id: str, answer_index: int) -> dict:
+    from app.scoped_hostnames import review_scoped_hostname
+
+    try:
+        return review_scoped_hostname(DB_PATH, evidence_id, answer_index)
+    except (EvidenceRetirementError, KeyError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get('/api/hostnames/scoped-decisions')
+def get_scoped_hostname_decisions(
+    ip: str = Query(default='', max_length=64),
+    decision: str = Query(default='', max_length=32),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    from app.scoped_hostnames import scoped_hostname_history
+
+    try:
+        return scoped_hostname_history(DB_PATH, ip=ip, decision_id=decision, offset=offset)
+    except (ValueError, EvidenceRetirementError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.post('/api/hostnames/scoped-review/{evidence_id}/{answer_index}')
+def post_scoped_hostname_review(
+    request: Request, evidence_id: str, answer_index: int, body: ScopedHostnameDecisionRequest,
+) -> dict:
+    from app.scoped_hostnames import record_hostname_decision
+
+    actor = require_passive_importer(request)
+    try:
+        return record_hostname_decision(
+            DB_PATH, evidence_id=evidence_id, answer_index=answer_index, actor=actor,
+            session_token=request.cookies.get(SESSION_COOKIE), **body.model_dump(),
+        )
+    except (EvidenceMaintenanceBlocked, EvidenceRetirementError, KeyError, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
 
 
 @app.post("/api/hostnames/select")
@@ -6194,8 +6370,11 @@ def analyze_current_network_changes(
             status_code=422, detail={"code": exc.code, "message": str(exc)},
         ) from exc
     by_scope: dict[tuple[str, ...], list[dict]] = {}
+    current_scopes = retained_nmap_run_scopes(
+        DB_PATH, [run["run_id"] for item in metadata for run in item["manifests"]],
+    )
     for item in metadata:
-        by_scope.setdefault(_hunting_scope_tokens(item["manifests"]), []).append(item)
+        by_scope.setdefault(_hunting_scope_tokens(item["manifests"], current_scopes), []).append(item)
     ordered_scopes = sorted(
         by_scope.items(),
         key=lambda entry: (
@@ -6886,14 +7065,22 @@ def _saved_network_for_report(saved_network_id: str) -> tuple[dict, list[dict]]:
     )
     if network is None:
         raise HTTPException(status_code=404, detail="Saved Network was not found")
+    network = _report_networks_with_scope([network])[0]
     return network, networks
+
+
+def _report_networks_with_scope(networks: list[dict]) -> list[dict]:
+    return [
+        {**network, "scope_id": (network.get("network_scope_association") or {}).get("scope_id")}
+        for network in attach_scope_associations(DB_PATH, networks)
+    ]
 
 
 @app.get("/api/reachability/exposure-reports")
 def list_retained_exposure_reports() -> dict:
     retirement_token = _hunting_retirement_token()
     hunting = _latest_network_evidence()
-    networks = list_saved_networks(DB_PATH)
+    networks = _report_networks_with_scope(list_saved_networks(DB_PATH))
     result = {
         "status": "exposure_report_catalog_complete",
         "reports": list_exposure_report_summaries(
@@ -6912,7 +7099,7 @@ def get_retained_exposure_report(saved_network_id: str) -> dict:
     record = get_exposure_report(DB_PATH, saved_network_id, active_only=True)
     if record is None:
         raise HTTPException(status_code=404, detail="No exposure report has been generated for this Saved Network")
-    current = exposure_port_snapshot(_latest_network_evidence(), network["cidr"])
+    current = exposure_port_snapshot(_latest_network_evidence(), network["cidr"], network.get("scope_id"))
     result = {
         "status": "retained_exposure_report_complete",
         "summary": exposure_report_status(record, current),
@@ -6947,7 +7134,7 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
             DB_PATH,
             saved_network=target,
             generated_by=generated_by,
-            port_snapshot=exposure_port_snapshot(hunting, target["cidr"]),
+            port_snapshot=exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id")),
             report=report,
             source_dependencies=_exposure_report_dependencies(
                 hunting, device_analyses,
@@ -6963,7 +7150,7 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
         "status": "retained_exposure_report_generated",
         "summary": exposure_report_status(
             get_exposure_report(DB_PATH, saved_network_id, active_only=True),
-            exposure_port_snapshot(hunting, target["cidr"]),
+            exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id")),
         ),
         "report": report,
     }
@@ -7061,10 +7248,11 @@ def compare_hunting_scans(before: str, after: str) -> dict:
     before_saved = _completed_prepared_scan_group_or_http(before, capability="Hunt comparison")
     after_saved = _completed_prepared_scan_group_or_http(after, capability="Hunt comparison")
     before_group, after_group = before_saved["manifests"], after_saved["manifests"]
+    scope = _require_matching_comparison_scope(before_group, after_group)
     _require_active_hunting_groups(before_group, after_group)
     before_description, after_description = before_saved["group"], after_saved["group"]
     before_result = build_hunting_analysis(
-        before_saved["analysis"],
+        annotate_scan_scope(before_saved["analysis"], scope),
         evidence={
             **before_description,
             "comparison_name": _comparison_name(before_group, before_description),
@@ -7073,7 +7261,7 @@ def compare_hunting_scans(before: str, after: str) -> dict:
         subnets=_hunting_subnets(before_group),
     )
     after_result = build_hunting_analysis(
-        after_saved["analysis"],
+        annotate_scan_scope(after_saved["analysis"], scope),
         evidence={
             **after_description,
             "comparison_name": _comparison_name(after_group, after_description),
@@ -7310,6 +7498,7 @@ def compare_selected_scan_groups(first: str, second: str) -> dict:
     selected.sort(key=lambda item: item["group"].get("completed_at") or item["group"].get("created_at") or "")
     selected_groups = [item["manifests"] for item in selected]
     before_group, after_group = selected_groups
+    _require_matching_comparison_scope(before_group, after_group)
     before_description, after_description = selected[0]["group"], selected[1]["group"]
     before_evidence = _comparison_evidence(before_group, before_description)
     after_evidence = _comparison_evidence(after_group, after_description)
@@ -7348,10 +7537,15 @@ def compare_scan_run_to_previous_scope(run_id: str) -> dict:
         raise HTTPException(
             status_code=422, detail={"code": exc.code, "message": str(exc)},
         ) from exc
+    current_scopes = retained_nmap_run_scopes(
+        DB_PATH, [run["run_id"] for item in metadata for run in item["manifests"]],
+    )
+    scope_key = _hunting_scope_tokens(current["manifests"], current_scopes)
     baseline_metadata = next((
         item for item in metadata
         if item["group"].get("group_id") != current_description.get("group_id")
         and (item["group"].get("scope") or {}).get("fingerprint") == fingerprint
+        and _hunting_scope_tokens(item["manifests"], current_scopes) == scope_key
         and (item["group"].get("completed_at") or item["group"].get("created_at") or "") < current_time
     ), None)
     if baseline_metadata is None:
@@ -7365,6 +7559,7 @@ def compare_scan_run_to_previous_scope(run_id: str) -> dict:
         baseline_metadata["selection_run_id"], capability="Scan comparison",
     )
     before_manifests, after_manifests = baseline["manifests"], current["manifests"]
+    _require_matching_comparison_scope(before_manifests, after_manifests)
     before_description, after_description = baseline["group"], current_description
     before_evidence = _comparison_evidence(before_manifests, before_description)
     after_evidence = _comparison_evidence(after_manifests, after_description)
@@ -7462,6 +7657,7 @@ def export_import_host_summary(sha256: str) -> StreamingResponse:
     if item is None:
         raise HTTPException(status_code=404, detail="Import not found")
     apply_analysis_os_overrides(item["analysis"], DB_PATH)
+    annotate_scan_scope(item["analysis"], retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
     apply_analysis_host_identities(item["analysis"], DB_PATH)
     content = rows_to_csv(host_summary_rows(item["analysis"]), HOST_SUMMARY_FIELDS)
     try:
@@ -7488,6 +7684,7 @@ def export_import_ports(sha256: str) -> StreamingResponse:
     if item is None:
         raise HTTPException(status_code=404, detail="Import not found")
     apply_analysis_os_overrides(item["analysis"], DB_PATH)
+    annotate_scan_scope(item["analysis"], retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
     apply_analysis_host_identities(item["analysis"], DB_PATH)
     content = rows_to_csv(port_level_rows(item["analysis"]), PORT_LEVEL_FIELDS)
     try:

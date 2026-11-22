@@ -10026,15 +10026,16 @@ def import_history_detail(sha256: str) -> dict:
     if item is None:
         raise HTTPException(status_code=404, detail="Import not found")
     from app.identity import enrich_analysis_macs
+    from app.host_identities import annotate_scan_scope, apply_analysis_host_identities, retained_nmap_import_scopes
     from app.network_map import build_topology
+    analysis = annotate_scan_scope(item.get("analysis") or {}, retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
     item["analysis"] = enrich_analysis_macs(
-        item.get("analysis") or {},
+        analysis,
         build_topology(),
         direct_source_label=item.get("filename") or "Imported Nmap XML",
         direct_source_url=f"/api/imports/{sha256}/raw",
     )
     from app.identity_overrides import apply_analysis_os_overrides
     item["analysis"] = apply_analysis_os_overrides(item["analysis"], DB_PATH)
-    from app.host_identities import apply_analysis_host_identities
     item["analysis"] = apply_analysis_host_identities(item["analysis"], DB_PATH)
     return item

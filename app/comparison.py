@@ -466,7 +466,9 @@ def canonical_host_key(host: dict) -> str:
     raw_ip = str(host.get("ip") or "").strip()
     if raw_ip:
         try:
-            return str(ipaddress.ip_address(raw_ip))
+            address = str(ipaddress.ip_address(raw_ip))
+            scope_id = host.get("scope_id")
+            return f"{scope_id}:{address}" if scope_id else address
         except ValueError:
             pass
     return str(host.get("hostname") or host.get("name") or "").strip().lower()

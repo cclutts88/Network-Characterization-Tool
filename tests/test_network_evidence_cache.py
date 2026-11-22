@@ -896,12 +896,6 @@ def test_exact_database_rows_invalidate_without_timestamp_or_length_changes(tmp_
             ),
         ),
         (
-            "INSERT INTO analyst_host_identities "
-            "(ip, hostname, source_filename, imported_by, imported_at, selection_source, version) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ("10.0.0.1", "alpha", "manual", "a", "t", "operator_input", 1),
-        ),
-        (
             "INSERT INTO host_os_overrides VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             ("ip:10.0.0.1", "10.0.0.1", None, "Linux", "a", "r", None, "t", "t"),
         ),

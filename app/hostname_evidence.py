@@ -265,6 +265,8 @@ def build_hostname_workspace(
             existing.update(candidate)
 
     for node in topology.get("nodes") or []:
+        if node.get("scope_id"):
+            continue
         addresses = []
         for value in [node.get("ip"), node.get("address"), *(node.get("addresses") or [])]:
             address = _ip(value)

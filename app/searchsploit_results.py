@@ -25,6 +25,8 @@ from app.database import connect_database
 from app.evidence_retirement import require_active_encounter, require_retirement_authority
 from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN
 from app.hunting import build_hunting_analysis
+from app.host_identities import retained_nmap_run_scopes
+from app.hunt_inventory import finding_match_key
 from app.nmap_base_analysis import _parse_nmap_xml, _verified_observation_bytes
 from app.searchsploit import (
     enrich_hunting_with_searchsploit,
@@ -237,10 +239,13 @@ def _candidate_key(candidate: dict) -> str:
     ))
 
 
-def _merge_payloads(results: list[dict]) -> dict:
+def _merge_payloads(results: list[tuple[dict, dict | None]]) -> dict:
     matches: dict[str, dict] = {}
-    for result in results:
+    for result, scope in results:
         for item in result["payload"].get("matches") or []:
+            if scope and item.get("host_key"):
+                item = {**item, **scope, "host_key": f"{scope['scope_id']}:{item['host_key']}"}
+                item["match_key"] = finding_match_key(item)
             key = str(item.get("match_key") or "")
             if not key:
                 continue
@@ -304,6 +309,7 @@ def load_retained_searchsploit_candidates(db_path: Path, run_ids: list[str]) -> 
     run_ids = list(dict.fromkeys(str(value) for value in run_ids if value))
     if not run_ids:
         return _no_evidence_payload()
+    scopes = retained_nmap_run_scopes(db_path, run_ids)
     placeholders = ",".join("?" for _ in run_ids)
     with connect_database(db_path, read_only=True) as db:
         db.execute("BEGIN")
@@ -347,6 +353,7 @@ def load_retained_searchsploit_candidates(db_path: Path, run_ids: list[str]) -> 
         for job in jobs:
             jobs_by_observation.setdefault(str(job[1]), job)
         loaded_by_result: dict[str, dict] = {}
+        scoped_results: dict[tuple[str, str], tuple[dict, dict | None]] = {}
         encounters = []
         source_states = []
         for run_id, observation_id in observations:
@@ -373,8 +380,11 @@ def load_retained_searchsploit_candidates(db_path: Path, run_ids: list[str]) -> 
                 )
                 continue
             loaded_by_result.setdefault(str(output_id), retained)
+            scope = scopes.get(run_id)
+            scoped_results.setdefault((str(output_id), (scope or {}).get("scope_id", "")), (retained, scope))
             encounters.append({
                 "run_id": run_id,
+                **(scope or {}),
                 "observation_id": observation_id,
                 "result_id": output_id,
                 "prepared_at": retained["generated_at"],
@@ -392,7 +402,7 @@ def load_retained_searchsploit_candidates(db_path: Path, run_ids: list[str]) -> 
                     "offline-candidate assessment."
                 ),
             })
-    merged = _merge_payloads(retained_results)
+    merged = _merge_payloads(list(scoped_results.values()))
     complete = bool(source_states) and all(item["state"] == "completed" for item in source_states)
     status = (
         "retained_candidates_complete" if complete

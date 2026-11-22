@@ -58,7 +58,7 @@ def test_import_updates_retained_hostname_and_keeps_audit_fields(tmp_path):
     assert retained[0]["version"] == 2
 
 
-def test_imported_hostname_fills_blank_but_does_not_replace_scanner_name(tmp_path):
+def test_legacy_names_remain_available_without_changing_analysis(tmp_path):
     db_path = tmp_path / "analyzer.db"
     import_host_identities(
         db_path,
@@ -73,14 +73,13 @@ def test_imported_hostname_fills_blank_but_does_not_replace_scanner_name(tmp_pat
 
     apply_analysis_host_identities(analysis, db_path)
 
-    assert analysis["hosts"][0]["hostname"] == "mako-eng-core-rtr"
-    assert analysis["hosts"][0]["hostname_origin"] == "analyst_import"
+    assert analysis["hosts"][0]["hostname"] == ""
     assert analysis["hosts"][1]["hostname"] == "scanner-name"
-    assert analysis["hosts"][1]["hostname_conflict"] is True
-    assert analysis["hosts"][1]["hostname_aliases"] == ["analyst-name"]
+    assert all("analyst_hostname" not in host for host in analysis["hosts"])
+    assert [item["hostname"] for item in list_host_identities(db_path)] == ["mako-eng-core-rtr", "analyst-name"]
 
 
-def test_topology_uses_imported_name_for_an_unnamed_observed_host(tmp_path):
+def test_topology_leaves_unresolved_host_unlabelled_by_legacy_name(tmp_path):
     db_path = tmp_path / "analyzer.db"
     import_host_identities(
         db_path,
@@ -95,6 +94,6 @@ def test_topology_uses_imported_name_for_an_unnamed_observed_host(tmp_path):
     apply_topology_host_identities(nodes, db_path)
 
     node = nodes["ip:10.10.10.1"]
-    assert node["hostname"] == "mako-eng-core-rtr"
-    assert node["label"] == "mako-eng-core-rtr"
-    assert node["sources"][0]["kind"] == "analyst_host_identity"
+    assert "hostname" not in node
+    assert node["label"] == "10.10.10.1"
+    assert not node["sources"]

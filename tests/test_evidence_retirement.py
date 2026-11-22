@@ -304,7 +304,7 @@ def test_mid_ddl_interruption_rolls_back_and_v8_migration_retries(
     assert retry.attempt == 2
     init_evidence_retirement_storage(path)
     schema.complete_schema_migration(path, retry)
-    assert schema.begin_schema_migration(path) is None
+    assert schema.schema_state(path)["schema_version"] == 9
 
 
 def test_content_hash_can_never_be_a_retirement_identity(tmp_path):
@@ -430,11 +430,11 @@ def test_v8_to_v9_migration_retries_and_cold_restore_is_exact(tmp_path):
     retry = schema.begin_schema_migration(path)
     assert retry.attempt == 2
     schema.complete_schema_migration(path, retry)
-    assert schema.begin_schema_migration(path) is None
     assert schema.schema_state(path)["schema_version"] == 9
     restored = tmp_path / "restored-v9.db"
     shutil.copy2(path, restored)
-    assert schema.begin_schema_migration(restored) is None
+    assert schema.schema_state(restored)["schema_version"] == 9
+    assert schema.schema_state(restored)["schema_fingerprint_matches"]
 
 
 def test_v8_schema_drift_is_refused_before_migration(tmp_path):
@@ -445,12 +445,12 @@ def test_v8_schema_drift_is_refused_before_migration(tmp_path):
         schema.begin_schema_migration(path)
 
 
-def test_fresh_v9_bootstrap_seals_retirement_and_history(tmp_path):
-    path = tmp_path / "fresh-v9.db"
+def test_current_bootstrap_seals_retirement_and_history(tmp_path):
+    path = tmp_path / "fresh.db"
     attempt = schema.begin_schema_migration(path)
     init_poc_storage(path)
     schema.complete_schema_migration(path, attempt)
     assert schema.begin_schema_migration(path) is None
     state = schema.schema_state(path)
-    assert state["schema_version"] == 9
+    assert state["schema_version"] == schema.WRITABLE_SCHEMA_VERSION
     assert state["schema_fingerprint_matches"]

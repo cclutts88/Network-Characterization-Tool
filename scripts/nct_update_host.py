@@ -1418,10 +1418,11 @@ class Host:
             value.get("build_id") != state["manifest"]["build_id"]
             or value.get("build_commit") != state["manifest"]["build_commit"]
             or value.get("guard_contract") != "nct-retirement-guard-v1"
-            or schema_contract.get("writable_schema_version") != 9
+            or schema_contract.get("writable_schema_version") not in {9, 10}
             or schema_contract.get("data_layout_contract") != "nct-data-layout-v1"
             or 8 not in schema_contract.get("readable_schema_versions", [])
             or 9 not in schema_contract.get("readable_schema_versions", [])
+            or schema_contract.get("writable_schema_version") not in schema_contract.get("readable_schema_versions", [])
         ):
             raise ValueError(
                 "Replacement image cannot provide the exact protected recovery runtime"

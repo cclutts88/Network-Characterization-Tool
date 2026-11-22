@@ -32,7 +32,7 @@ def init_exposure_report_storage(db_path: Path) -> None:
         )
 
 
-def exposure_port_snapshot(hunting: dict, cidr: str) -> list[str]:
+def exposure_port_snapshot(hunting: dict, cidr: str, scope_id: str | None = None) -> list[str]:
     try:
         network = ipaddress.ip_network(cidr, strict=False)
     except ValueError:
@@ -43,6 +43,9 @@ def exposure_port_snapshot(hunting: dict, cidr: str) -> list[str]:
     for finding in hunting.get("findings") or []:
         if finding.get("evidence_kind") == "device_configuration":
             continue
+        finding_scope = finding.get("scope_id")
+        if scope_id and finding_scope != scope_id:
+            continue
         try:
             address = ipaddress.ip_address(str(finding.get("ip") or ""))
             port = int(finding.get("port"))
@@ -52,7 +55,8 @@ def exposure_port_snapshot(hunting: dict, cidr: str) -> list[str]:
         if address.version != 4 or address not in network or not protocol:
             continue
         state = str(finding.get("state") or "open").strip().lower()
-        snapshot.add(f"{address}|{protocol}|{port}|{state}")
+        description = f"{address}|{protocol}|{port}|{state}"
+        snapshot.add(f"{description}|{finding_scope}" if finding_scope else description)
     return sorted(snapshot)
 
 
@@ -258,7 +262,7 @@ def list_exposure_report_summaries(
         }
         record = retained_reports.get(saved_network_id)
         if record:
-            current = exposure_port_snapshot(hunting, str(network.get("cidr") or ""))
+            current = exposure_port_snapshot(hunting, str(network.get("cidr") or ""), network.get("scope_id"))
             base.update(exposure_report_status(record, current))
         summaries.append(base)
     return summaries

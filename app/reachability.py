@@ -80,6 +80,30 @@ def _retained_service_port(item: dict) -> tuple[int | None, bool]:
     return port, False
 
 
+def _overlapping_scope_addresses(hunting: dict) -> set[str]:
+    indexed = hunting.get("_reachability_overlap_addresses")
+    if indexed is not None:
+        return indexed
+    scopes: dict[str, set[str]] = {}
+    for item in hunting.get("hosts") or []:
+        if item.get("ip"):
+            scopes.setdefault(str(item["ip"]), set()).add(str(item.get("scope_id") or ""))
+    return {address for address, values in scopes.items() if len(values) > 1}
+
+
+def _require_unambiguous_reach_endpoints(hunting: dict, *endpoints: Endpoint) -> None:
+    overlap = _overlapping_scope_addresses(hunting)
+    for endpoint in endpoints:
+        if isinstance(endpoint.value, ipaddress.IPv4Address):
+            ambiguous = str(endpoint.value) in overlap
+        elif isinstance(endpoint.value, ipaddress.IPv4Network):
+            ambiguous = any(ipaddress.ip_address(address) in endpoint.value for address in overlap)
+        else:
+            ambiguous = False
+        if ambiguous:
+            raise ValueError("This endpoint contains an address used in multiple Network Scopes. Reach cannot attribute a single retained route.")
+
+
 def _prepare_reachability_inputs(
     hunting: dict, device_analyses: list[dict],
 ) -> tuple[dict, list[dict]]:
@@ -108,6 +132,7 @@ def _prepare_reachability_inputs(
     prepared_hunting = {
         **hunting,
         "_reachability_hosts_by_ip": hosts_by_ip,
+        "_reachability_overlap_addresses": _overlapping_scope_addresses(hunting),
         "_reachability_findings_by_endpoint": findings_by_endpoint,
         "_reachability_finding_conflicts_by_host_protocol": (
             finding_conflicts_by_host_protocol
@@ -2004,6 +2029,7 @@ def evaluate_reachability_range(
     """Summarize only evidence-backed targets inside a broad destination range."""
     source = parse_endpoint(source_text, external=source_external)
     destination = parse_endpoint(destination_text)
+    _require_unambiguous_reach_endpoints(hunting, source, destination)
     if destination.kind != "network" or not isinstance(
         destination.value, ipaddress.IPv4Network
     ):
@@ -2924,6 +2950,9 @@ def evaluate_reachability(
     source_external: bool = False,
     _include_path_options: bool = True,
 ) -> dict:
+    _require_unambiguous_reach_endpoints(
+        hunting, parse_endpoint(source_text, external=source_external), parse_endpoint(destination_text),
+    )
     values = {
         "source_text": source_text,
         "destination_text": destination_text,
@@ -4296,18 +4325,22 @@ def classify_searchsploit_exposure(
     exposure_by_endpoint: dict[tuple[str, str, int], dict] = {}
     for original in enrichment.get("matches") or []:
         match = dict(original)
+        unknown_reason = "The matched finding does not contain a usable IPv4 service endpoint."
         try:
             destination = str(ipaddress.ip_address(str(match.get("ip") or "")))
             protocol = str(match.get("protocol") or "").lower()
             port = int(match.get("port") or 0)
             if protocol not in {"tcp", "udp"} or not 1 <= port <= 65535:
                 raise ValueError
+            if destination in _overlapping_scope_addresses(indexed_hunting):
+                unknown_reason = "This address occurs in multiple Network Scopes."
+                raise ValueError
         except (TypeError, ValueError):
             exposure = {
                 "classification": "unknown",
                 "label": "Exposure unknown",
                 "confidence": "low",
-                "summary": "The matched finding does not contain a usable IPv4 service endpoint.",
+                "summary": unknown_reason,
                 "external": None,
                 "internal": [],
             }
@@ -4408,7 +4441,7 @@ REPORT_OUTCOMES = (
 )
 
 
-def _report_service_key(ip: object, protocol: object, port: object) -> str | None:
+def _report_service_key(ip: object, protocol: object, port: object, scope_id: object = None) -> str | None:
     try:
         address = ipaddress.ip_address(str(ip or "").strip())
         protocol_text = str(protocol or "").strip().lower()
@@ -4419,12 +4452,13 @@ def _report_service_key(ip: object, protocol: object, port: object) -> str | Non
         return None
     if not 1 <= port_number <= 65535:
         return None
-    return f"{address}|{protocol_text}|{port_number}"
+    endpoint = f"{address}|{protocol_text}|{port_number}"
+    return f"{scope_id}|{endpoint}" if scope_id else endpoint
 
 
 def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
     hosts_by_ip = {
-        str(item.get("ip") or ""): item for item in hunting.get("hosts") or []
+        (item.get("scope_id"), str(item.get("ip") or "")): item for item in hunting.get("hosts") or []
         if item.get("ip")
     }
     services: dict[str, dict] = {}
@@ -4432,16 +4466,19 @@ def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
         if finding.get("evidence_kind") == "device_configuration":
             continue
         key = _report_service_key(
-            finding.get("ip"), finding.get("protocol"), finding.get("port")
+            finding.get("ip"), finding.get("protocol"), finding.get("port"), finding.get("scope_id"),
         )
         if not key:
             continue
-        host = hosts_by_ip.get(str(finding.get("ip") or ""), {})
+        host = hosts_by_ip.get((finding.get("scope_id"), str(finding.get("ip") or "")), {})
         service = services.setdefault(key, {
             "service_key": key,
             "host_key": finding.get("host_key") or host.get("host_key"),
             "ip": str(finding.get("ip")),
             "hostname": finding.get("hostname") or host.get("hostname"),
+            "scope_id": finding.get("scope_id"),
+            "scope_label": finding.get("scope_label") or host.get("scope_label"),
+            "analyst_hostname": finding.get("analyst_hostname") or host.get("analyst_hostname"),
             "mac": finding.get("mac") or host.get("mac"),
             "vendor": finding.get("vendor") or host.get("vendor"),
             "os": finding.get("os") or host.get("os"),
@@ -4468,7 +4505,7 @@ def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
 
     candidate_keys: dict[str, set[tuple[str, str]]] = {}
     for match in searchsploit.get("matches") or []:
-        key = _report_service_key(match.get("ip"), match.get("protocol"), match.get("port"))
+        key = _report_service_key(match.get("ip"), match.get("protocol"), match.get("port"), match.get("scope_id"))
         if not key or key not in services:
             continue
         service = services[key]
@@ -4509,12 +4546,14 @@ def build_source_exposure_report(
 ) -> dict:
     """Evaluate retained observed services for one Saved Network target."""
     searchsploit = searchsploit or {"status": "not_requested", "matches": []}
+    hunting, device_analyses = _prepare_reachability_inputs(hunting, device_analyses)
     services = _exposure_report_services(hunting, searchsploit)
     target = None
     target_cidr = ""
     target_saved_network_id = ""
     if target_network:
         target_cidr = str(target_network.get("cidr") or "").strip()
+        target_scope = target_network.get("scope_id")
         try:
             parsed_target = ipaddress.ip_network(target_cidr, strict=False)
         except ValueError as exc:
@@ -4524,6 +4563,7 @@ def build_source_exposure_report(
         services = [
             service for service in services
             if ipaddress.ip_address(service["ip"]) in parsed_target
+            and (not target_scope or service.get("scope_id") == target_scope)
         ]
         target_saved_network_id = str(target_network.get("saved_network_id") or "")
         target = {
@@ -4531,6 +4571,8 @@ def build_source_exposure_report(
             "name": target_network.get("name") or target_cidr,
             "cidr": str(parsed_target),
         }
+        if target_scope:
+            target["scope_id"] = target_scope
     sources = [{
         "source_id": "external:internet",
         "kind": "external",

@@ -1708,6 +1708,54 @@ def _reported_macs(endpoint_facts: dict) -> list[dict]:
     return [found[key] for key in sorted(found)]
 
 
+def scoped_hostname_support(
+    db: sqlite3.Connection, ip: str, observed_at: Decimal, *, scope_id: str | None = None,
+) -> list[dict]:
+    """Read retained, current, time-compatible endpoint receipts for one address."""
+    from app.evidence_retirement import retired_dependency
+    from app.evidence_retirement_sources import (
+        NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency,
+    )
+
+    endpoints = db.execute('''
+        SELECT endpoint.entity_id, endpoint.scope_id, scope.label
+        FROM endpoint_entities endpoint
+        JOIN network_scopes scope ON scope.scope_id = endpoint.scope_id
+        WHERE endpoint.address=? AND scope.active=1 AND (? IS NULL OR endpoint.scope_id=?)
+        ORDER BY endpoint.scope_id LIMIT 21
+    ''', (ip, scope_id, scope_id)).fetchall()
+    if len(endpoints) > 20:
+        raise FoundationEvidenceConflict('This address belongs to too many scopes to review together')
+    support = []
+    for endpoint in endpoints:
+        rows = db.execute(_LATEST_OBSERVATION_CANDIDATES_SQL, (
+            endpoint['scope_id'], endpoint['entity_id'], NMAP_ENDPOINT_PARSER, 251,
+        )).fetchall()
+        if len(rows) > 250:
+            raise FoundationEvidenceConflict('Too many retained receipts for this scoped address')
+        for row in rows:
+            record, interval, _ = _supported_observation_candidate(row)
+            if (interval is None or not interval[0] <= observed_at <= interval[1]
+                    or record['presence']['classification'] != 'confirmed'):
+                continue
+            source = record['source']
+            family = {'nmap_scan': NMAP_SCAN_RUN, 'nmap_import': NMAP_IMPORT}.get(source['source_kind'])
+            if family is None or retired_dependency(db, artifact_observation_dependency(family, source['observation_id'])):
+                continue
+            facts = _json(row['endpoint_facts_json'])
+            names = sorted({str(item['name']).rstrip('.').lower() for item in facts.get('hostnames', []) if item.get('name')})
+            if not names:
+                continue
+            support.append({
+                'scope_id': endpoint['scope_id'], 'scope_label': endpoint['label'],
+                'endpoint_id': endpoint['entity_id'], 'names': names,
+                'macs': _reported_macs(facts), 'source': source,
+                'assignment': record['assignment'], 'assessment': record['assessment'],
+                'collection_window': record['collection_window'],
+            })
+    return support
+
+
 def _assignment_set_revision(rows: list[sqlite3.Row]) -> str:
     identities = sorted({
         (str(row["assignment_id"]), int(row["revision"]), str(row["assessment_id"]))

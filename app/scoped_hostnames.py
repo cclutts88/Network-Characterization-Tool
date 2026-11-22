@@ -1,0 +1,420 @@
+"""Reviewed names for exact, scoped address endpoints."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from functools import lru_cache
+from hashlib import sha256
+import ipaddress
+import json
+from pathlib import Path
+import re
+import sqlite3
+from uuid import uuid4
+from urllib.parse import urlencode
+
+from app.artifacts import artifact_root_for, canonical_artifact_path, sha256_file
+from app.auth import auth_enabled, session_identity
+from app.database import connect_database
+from app.evidence_maintenance import evidence_mutation
+from app.evidence_retirement import require_artifact_observation_authority, require_retirement_authority, retired_dependency
+from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
+from app.foundation_evidence import scoped_hostname_support
+from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
+
+
+class ScopedHostnameConflict(ValueError):
+    """The review context changed or the requested relationship is unsupported."""
+
+
+class ScopedHostnamePermissionError(PermissionError):
+    """The signed-in account can no longer record this change."""
+
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+_DDL = (
+    """CREATE TABLE hostname_scope_rules (
+           suffix TEXT NOT NULL,
+           revision INTEGER NOT NULL CHECK(revision > 0),
+           scope_id TEXT REFERENCES network_scopes(scope_id),
+           actor TEXT NOT NULL,
+           recorded_at TEXT NOT NULL,
+           PRIMARY KEY(suffix, revision)
+       )""",
+    """CREATE TABLE scoped_hostname_decisions (
+           decision_id TEXT PRIMARY KEY,
+           scope_id TEXT NOT NULL REFERENCES network_scopes(scope_id),
+           ip TEXT NOT NULL,
+           hostname TEXT NOT NULL,
+           revision INTEGER NOT NULL CHECK(revision > 0),
+           action TEXT NOT NULL CHECK(action IN ('approved','declined')),
+           actor TEXT NOT NULL,
+           request_id TEXT NOT NULL,
+           review_token TEXT NOT NULL,
+           submission_digest TEXT NOT NULL,
+           reason TEXT NOT NULL,
+           recorded_at TEXT NOT NULL,
+           context_json TEXT NOT NULL,
+           UNIQUE(scope_id, ip, revision),
+           UNIQUE(actor, request_id)
+       )""",
+    """CREATE INDEX scoped_hostname_approved_endpoint
+       ON scoped_hostname_decisions(scope_id, ip, revision DESC) WHERE action = 'approved'""",
+)
+
+
+def create_scoped_hostname_schema(db: sqlite3.Connection) -> None:
+    """Create the versioned schema in the caller's migration transaction."""
+    for statement in _DDL:
+        db.execute(statement)
+    for table in ('hostname_scope_rules', 'scoped_hostname_decisions'):
+        for operation in ('UPDATE', 'DELETE'):
+            db.execute(f'''CREATE TRIGGER {table}_no_{operation.lower()} BEFORE {operation} ON {table}
+                BEGIN SELECT RAISE(ABORT, 'Scoped hostname records are immutable'); END''')
+
+
+def normalize_hostname(value: str) -> str:
+    name = value.strip().removesuffix('.').lower()
+    if len(name) > 253 or not all(_LABEL.fullmatch(part) for part in name.split('.')):
+        raise ValueError('Enter a valid DNS name using complete labels')
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return name
+    raise ValueError('Use a DNS name instead of an IP address')
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def _token(value: object) -> str:
+    return sha256(_json(value).encode()).hexdigest()
+
+
+def _authorize_write(db: sqlite3.Connection, db_path: Path, actor: str, session_token: str | None, roles: set[str]) -> None:
+    if auth_enabled():
+        session = session_identity(db_path, session_token, connection=db)
+        if not session or session['username'] != actor or session['role'] not in roles:
+            raise ScopedHostnamePermissionError('Your account can no longer save this change. Sign in again or check your role.')
+
+
+def _current_rules(db: sqlite3.Connection) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT rule.suffix, rule.revision, rule.scope_id, rule.actor, rule.recorded_at,
+               scope.label AS scope_label, scope.version AS scope_version, scope.active
+        FROM hostname_scope_rules rule
+        LEFT JOIN network_scopes scope ON scope.scope_id = rule.scope_id
+        WHERE NOT EXISTS (SELECT 1 FROM hostname_scope_rules later
+                          WHERE later.suffix = rule.suffix AND later.revision > rule.revision)
+        ORDER BY length(rule.suffix) DESC, rule.suffix
+    """)]
+
+
+def list_scope_rules(db_path: Path) -> list[dict]:
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        return _current_rules(db)
+
+
+def match_scope_rule(hostname: str, rules: list[dict]) -> dict | None:
+    name = normalize_hostname(hostname)
+    return max((rule for rule in rules if rule['active'] and (
+        name == rule['suffix'] or name.endswith('.' + rule['suffix'])
+    )), key=lambda rule: len(rule['suffix']), default=None)
+
+
+def save_scope_rule(
+    db_path: Path, *, suffix: str, scope_id: str | None, expected_revision: int, actor: str,
+    session_token: str | None = None,
+) -> dict:
+    suffix = normalize_hostname(suffix.strip().removeprefix('.'))
+    with evidence_mutation(db_path), connect_database(db_path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN IMMEDIATE')
+        _authorize_write(db, db_path, actor, session_token, {'admin'})
+        row = db.execute(
+            'SELECT revision, scope_id FROM hostname_scope_rules WHERE suffix=? ORDER BY revision DESC LIMIT 1',
+            (suffix,),
+        ).fetchone()
+        revision = row['revision'] if row else 0
+        if revision != expected_revision:
+            raise ScopedHostnameConflict('This suffix rule changed. Reload it before saving.')
+        if scope_id is not None and db.execute(
+            'SELECT 1 FROM network_scopes WHERE scope_id=? AND active=1', (scope_id,),
+        ).fetchone() is None:
+            raise ValueError('Choose an active Network Scope')
+        if row is None or row['scope_id'] != scope_id:
+            db.execute('INSERT INTO hostname_scope_rules VALUES (?,?,?,?,?)',
+                       (suffix, revision + 1, scope_id, actor, _utc_now()))
+        return next(item for item in _current_rules(db) if item['suffix'] == suffix)
+
+
+def _file_stamp(path: Path) -> tuple[int, int, int, int, int]:
+    if path.resolve(strict=True) != path.absolute() or not path.is_file():
+        raise OSError('Evidence is not a regular canonical file')
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@lru_cache(maxsize=1024)
+def _verified_digest(path: Path, stamp: tuple[int, int, int, int, int]) -> str:
+    digest, size = sha256_file(path)
+    if size != stamp[2] or _file_stamp(path) != stamp:
+        raise OSError('Evidence changed while it was verified')
+    return digest
+
+
+def _matches_file(path: Path, digest: str) -> bool:
+    try:
+        stamp = _file_stamp(path)
+        return _verified_digest(path, stamp) == digest and _file_stamp(path) == stamp
+    except (OSError, RuntimeError):
+        return False
+
+
+def _verified_canonical_artifact(db_path: Path, digest: str) -> bool:
+    if not re.fullmatch(r'[a-f0-9]{64}', digest):
+        return False
+    return _matches_file(canonical_artifact_path(artifact_root_for(db_path), digest), digest)
+
+
+def _verified_parent(db: sqlite3.Connection, db_path: Path, parent: dict | None) -> bool:
+    if parent is None:
+        return True
+    if not active_arkime_dns_parent(db, {'parent': parent}):
+        return False
+    row = db.execute('''
+        SELECT observation.sha256 FROM arkime_imports parent
+        JOIN artifact_observations observation ON observation.observation_id=parent.observation_id
+        WHERE parent.import_id=?
+    ''', (parent['import_id'],)).fetchone()
+    return row is not None and _verified_canonical_artifact(db_path, row[0])
+
+
+def retained_nmap_observation_file(db_path: Path, observation_id: str) -> tuple[Path, str]:
+    if not re.fullmatch(r'[a-f0-9]{32}(?:[a-f0-9]{32})?', observation_id):
+        raise KeyError('Retained observation is unavailable')
+    with connect_database(db_path, read_only=True) as db:
+        db.execute('BEGIN')
+        require_retirement_authority(db)
+        require_artifact_observation_authority(db)
+        row = db.execute('''
+            SELECT observation.sha256, observation.original_filename, artifact.size_bytes
+            FROM artifact_observations observation JOIN artifact_registry artifact USING (sha256)
+            WHERE observation.observation_id=? AND observation.source_kind='nmap_import'
+        ''', (observation_id,)).fetchone()
+        if row is None or retired_dependency(db, artifact_observation_dependency(NMAP_IMPORT, observation_id)):
+            raise KeyError('Retained observation is unavailable')
+        path = canonical_artifact_path(artifact_root_for(db_path), row[0])
+        if not _verified_canonical_artifact(db_path, row[0]):
+            raise KeyError('Retained observation is unavailable')
+        return path, row[1] or 'scan.xml'
+
+
+def _previous(db: sqlite3.Connection, scope_id: str, ip: str) -> tuple[int, dict | None]:
+    revision = db.execute('SELECT COALESCE(MAX(revision), 0) FROM scoped_hostname_decisions WHERE scope_id=? AND ip=?',
+                          (scope_id, ip)).fetchone()[0]
+    prior = db.execute('''
+        SELECT decision_id, revision, hostname, action FROM scoped_hostname_decisions
+        WHERE scope_id=? AND ip=? AND action='approved' ORDER BY revision DESC LIMIT 1
+    ''', (scope_id, ip)).fetchone()
+    approved = dict(prior) if prior else None
+    if approved:
+        approved['review_url'] = _decision_url(approved['decision_id'])
+    return revision, approved
+
+
+def _review_url(answer: dict) -> str:
+    query = urlencode({'scope': answer['capture_scope']['scope_id'], 'evidence': answer['evidence_id'],
+                       'answer': answer['answer_index']})
+    return '/hostnames?' + query + '#scopedHostnameReview'
+
+
+def _decision_url(decision_id: str) -> str:
+    return '/hostnames?' + urlencode({'decision': decision_id}) + '#scopedHostnameReview'
+
+
+def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_index: int) -> dict:
+    require_retirement_authority(db)
+    answer = read_scoped_dns_answer(db, db_path.parent / 'hostname-evidence', evidence_id, answer_index)
+    if not _verified_parent(db, db_path, answer['parent']):
+        raise KeyError('Saved DNS parent source could not be verified')
+    answer['hostname'] = normalize_hostname(answer['hostname'])
+    rule = match_scope_rule(answer['hostname'], _current_rules(db))
+    scope_id = rule['scope_id'] if rule else None
+    records = []
+    unavailable = []
+    if scope_id and answer['observed_at']:
+        observed = datetime.fromisoformat(answer['observed_at'])
+        for item in scoped_hostname_support(db, answer['ip'], Decimal(str(observed.timestamp()))):
+            source = item['source']
+            if not _verified_canonical_artifact(db_path, source['sha256']):
+                unavailable.append(source['observation_id'])
+                continue
+            if source['source_kind'] == 'nmap_import':
+                source['source_url'] = f"/api/nmap-observations/{source['observation_id']}/raw"
+            records.append(item)
+    name = answer['hostname']
+    supporting = [item for item in records if item['scope_id'] == scope_id and name in item['names']]
+    conflicting = [item for item in records if (item['scope_id'] == scope_id) != (name in item['names'])]
+    revision, previous = _previous(db, scope_id, answer['ip']) if scope_id else (0, None)
+    return {
+        'answer': answer, 'rule': rule, 'supporting': supporting, 'conflicting': conflicting,
+        'previous': previous, 'revision': revision,
+        'unavailable_source_count': len(unavailable),
+        'approve_ready': bool(supporting and not conflicting and not unavailable),
+    }
+
+
+def review_scoped_hostname(db_path: Path, evidence_id: str, answer_index: int) -> dict:
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN')
+        review = _review(db, db_path, evidence_id, answer_index)
+    return {**review, 'review_token': _token(review)}
+
+
+def record_hostname_decision(
+    db_path: Path, *, evidence_id: str, answer_index: int, review_token: str,
+    action: str, actor: str, request_id: str, reason: str, replace: bool = False,
+    session_token: str | None = None,
+) -> dict:
+    reason = reason.strip()
+    if action not in {'approved', 'declined'} or not reason or len(reason) > 500:
+        raise ValueError('Choose a decision and enter a reason of up to 500 characters')
+    if not re.fullmatch(r'[a-f0-9]{32}', request_id):
+        raise ValueError('A new decision request ID is required')
+    submission = _token([evidence_id, answer_index, review_token, action, reason, replace])
+    with evidence_mutation(db_path), connect_database(db_path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN IMMEDIATE')
+        _authorize_write(db, db_path, actor, session_token, {'admin', 'analyst'})
+        prior = db.execute('''
+            SELECT decision_id, revision, submission_digest
+            FROM scoped_hostname_decisions WHERE actor=? AND request_id=?
+        ''', (actor, request_id)).fetchone()
+        if prior is not None:
+            if prior['submission_digest'] != submission:
+                raise ScopedHostnameConflict('This request ID already recorded a different decision')
+            return {'decision_id': prior['decision_id'], 'revision': prior['revision'], 'action': action}
+        review = _review(db, db_path, evidence_id, answer_index)
+        if _token(review) != review_token or not review['rule']:
+            raise ScopedHostnameConflict('The review changed. Reload and confirm the evidence again.')
+        if action == 'approved' and not review['approve_ready']:
+            raise ScopedHostnameConflict('An approval requires compatible scoped evidence with no conflicting match.')
+        answer = review['answer']
+        previous = review['previous']
+        if action == 'approved' and previous and previous['hostname'] != answer['hostname'] and not replace:
+            raise ScopedHostnameConflict('Review and confirm replacing the existing approved name.')
+        decision_id = uuid4().hex
+        revision = review['revision'] + 1
+        db.execute('''INSERT INTO scoped_hostname_decisions(
+            decision_id,scope_id,ip,hostname,revision,action,actor,request_id,review_token,submission_digest,reason,recorded_at,context_json
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+            decision_id, review['rule']['scope_id'], answer['ip'], answer['hostname'], revision, action,
+            actor, request_id, review_token, submission, reason, _utc_now(), _json(review),
+        ))
+    return {'decision_id': decision_id, 'revision': revision, 'action': action}
+
+
+def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bool:
+    answer = context['answer']
+    folder = db_path.parent / 'hostname-evidence' / answer['evidence_id']
+    source = folder / answer['stored_name']
+    if (not _matches_file(source, answer['source_sha256'])
+            or not _matches_file(folder / 'manifest.json', answer['manifest_sha256'])):
+        return False
+    if not _active_hostname_upload(db, answer['evidence_id']):
+        return False
+    if not _verified_parent(db, db_path, answer.get('parent')):
+        return False
+    for support in context['supporting']:
+        assignment_id = support['assignment']['assignment_id']
+        if db.execute('''SELECT 1 FROM artifact_scope_assignments a WHERE a.assignment_id=?
+            AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments later WHERE later.supersedes_assignment_id=a.assignment_id)
+        ''', (assignment_id,)).fetchone() is None:
+            return False
+        item = support['source']
+        family = NMAP_SCAN_RUN if item['source_kind'] == 'nmap_scan' else NMAP_IMPORT
+        if (retired_dependency(db, artifact_observation_dependency(family, item['observation_id']))
+                or not _verified_canonical_artifact(db_path, item['sha256'])):
+            return False
+    return True
+
+
+def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tuple[str, str], dict]:
+    if not db_path.is_file():
+        return {}
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN')
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='scoped_hostname_decisions'").fetchone():
+            return {}
+        rows = db.execute('''
+            SELECT decision.*, scope.label AS scope_label FROM scoped_hostname_decisions decision
+            JOIN network_scopes scope ON scope.scope_id=decision.scope_id AND scope.active=1
+            WHERE decision.action='approved' AND (? IS NULL OR decision.scope_id=?)
+            AND NOT EXISTS (SELECT 1 FROM scoped_hostname_decisions newer
+                WHERE newer.scope_id=decision.scope_id AND newer.ip=decision.ip
+                  AND newer.action='approved' AND newer.revision > decision.revision)
+        ''', (scope_id, scope_id)).fetchall()
+        if rows:
+            require_retirement_authority(db)
+        approved = {}
+        for row in rows:
+            context = json.loads(row['context_json'])
+            if _active_decision(db, db_path, context):
+                approved[row['scope_id'], row['ip']] = {
+                    'hostname': row['hostname'], 'scope_id': row['scope_id'], 'scope_label': row['scope_label'],
+                    'source_filename': 'Scoped hostname review', 'imported_by': row['actor'],
+                    'imported_at': row['recorded_at'], 'version': row['revision'],
+                    'decision_id': row['decision_id'], 'review_url': _decision_url(row['decision_id']),
+                }
+        return approved
+
+
+def scoped_hostname_history(
+    db_path: Path, *, ip: str = '', decision_id: str = '', offset: int = 0,
+) -> dict:
+    if ip:
+        ip = str(ipaddress.ip_address(ip.strip()))
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN')
+        rows = db.execute('''
+            SELECT decision.*, scope.active,
+                EXISTS(SELECT 1 FROM scoped_hostname_decisions newer
+                    WHERE newer.scope_id=decision.scope_id AND newer.ip=decision.ip
+                      AND newer.action='approved' AND newer.revision > decision.revision) AS superseded
+            FROM scoped_hostname_decisions decision JOIN network_scopes scope ON scope.scope_id=decision.scope_id
+            WHERE (?='' OR decision.ip=?) AND (?='' OR decision.decision_id=?)
+            ORDER BY decision.recorded_at DESC, decision.decision_id DESC LIMIT 26 OFFSET ?
+        ''', (ip, ip, decision_id, decision_id, offset)).fetchall()
+        if rows:
+            require_retirement_authority(db)
+        items = []
+        for row in rows[:25]:
+            context = json.loads(row['context_json'])
+            status = row['action']
+            if status == 'approved':
+                if row['superseded']:
+                    status = 'superseded'
+                elif not row['active'] or not _active_decision(db, db_path, context):
+                    status = 'suspended'
+            items.append({
+                **{field: row[field] for field in (
+                    'decision_id', 'scope_id', 'ip', 'hostname', 'revision', 'actor', 'reason', 'recorded_at',
+                )},
+                'scope_label': context['rule']['scope_label'],
+                'scope_version': context['rule']['scope_version'],
+                'suffix': context['rule']['suffix'], 'rule_version': context['rule']['revision'],
+                'status': status, 'answer': context['answer'], 'supporting': context['supporting'],
+                'review_url': _review_url(context['answer']),
+            })
+    return {'items': items, 'next_offset': offset + 25 if len(rows) > 25 else None}

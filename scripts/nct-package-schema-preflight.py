@@ -43,21 +43,16 @@ def audit(db_path, build_id, commit, required=8):
         copied = Path(temporary) / "analyzer.db"
         shutil.copyfile(db_path, copied)
         # Exact current ledger/fingerprint validation, on a disposable copy only.
-        attempt = begin_schema_migration(copied)
-        if required == WRITABLE_SCHEMA_VERSION:
-            if attempt is not None:
-                raise ValueError("The exact current-schema source unexpectedly requires migration")
-        elif attempt is None or attempt.target_schema_version != WRITABLE_SCHEMA_VERSION:
-            raise ValueError(
-                "Expected the reviewed version-8 to version-9 retirement migration"
-            )
-        else:
+        for target in range(required + 1, WRITABLE_SCHEMA_VERSION + 1):
+            attempt = begin_schema_migration(copied)
+            if attempt is None or attempt.target_schema_version != target:
+                raise ValueError(f"Expected the reviewed migration to schema {target}")
             complete_schema_migration(copied, attempt)
         if begin_schema_migration(copied) is not None:
             raise ValueError("Replacement schema did not remain verified after migration")
     if digest(db_path) != original_hash:
         raise ValueError("Stopped source changed during compatibility checking")
-    return {"status": "pass", "compatibility": "exact-source-v%d-to-v9-disposable-image-gate" % required,
+    return {"status": "pass", "compatibility": f"exact-source-v{required}-to-v{WRITABLE_SCHEMA_VERSION}-disposable-image-gate",
         "schema_version": required, "database_sha256": original_hash,
         "retained_running_build_id": build_id, "retained_running_build_commit": commit}
 

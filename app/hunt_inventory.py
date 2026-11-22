@@ -127,7 +127,7 @@ def _search_text(item: dict) -> str:
         item.get("os"), item.get("scanner_os"), item.get("effective_os"),
         analyst_os.get("os_name"), analyst_os.get("reason"), item.get("os_group"),
         item.get("os_display"), item.get("os_filter"),
-        *(os_inference.get("evidence") or []), item.get("subnet"),
+        *(os_inference.get("evidence") or []), item.get("subnet"), item.get("scope_label"),
         item.get("device_type"), item.get("category"), item.get("protocol"),
         item.get("port"), item.get("service"), item.get("product"),
         item.get("version"), *services, *(item.get("categories") or []),
@@ -322,7 +322,7 @@ def hunt_findings_csv(
     writer.writerow([
         "IP", "Hostname", "Subnet", "Device type", "Dataset", "Protocol",
         "Port", "Service", "Product", "Version", "Evidence states",
-        "Match basis", "Last observed",
+        "Match basis", "Last observed", "Network Scope", "Scope ID", "Hostname review",
     ])
     for item in findings:
         writer.writerow([_csv_safe(value) for value in (
@@ -331,6 +331,8 @@ def hunt_findings_csv(
             item.get("port"), item.get("service"), item.get("product"),
             item.get("version"), "; ".join(item.get("evidence_states") or []),
             "; ".join(item.get("match_basis") or []), item.get("last_observed"),
+            item.get("scope_label") or "Unresolved", item.get("scope_id"),
+            (item.get("analyst_hostname") or {}).get("review_url"),
         )])
     body = output.getvalue().encode("utf-8-sig")
     if len(body) > HUNT_EXPORT_MAX_BYTES:

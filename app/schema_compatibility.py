@@ -15,9 +15,9 @@ from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.database import connect_database
 
 
-SCHEMA_CONTRACT_VERSION = 9
-WRITABLE_SCHEMA_VERSION = 9
-READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+SCHEMA_CONTRACT_VERSION = 10
+WRITABLE_SCHEMA_VERSION = 10
+READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 DATA_LAYOUT_CONTRACT = "nct-data-layout-v1"
 LEGACY_MIGRATION_ID = "nct-foundation-data-contract-v1"
 WORK_COORDINATION_MIGRATION_ID = "nct-work-coordination-v2"
@@ -28,7 +28,8 @@ VLAN_EVIDENCE_MIGRATION_ID = "nct-scoped-vlan-evidence-v6"
 ARKIME_RUNTIME_MIGRATION_ID = "nct-arkime-and-runtime-schema-v7"
 HISTORY_RULES_MIGRATION_ID = "nct-scan-history-rules-v8"
 EVIDENCE_RETIREMENT_MIGRATION_ID = "nct-evidence-retirement-v9"
-MIGRATION_ID = EVIDENCE_RETIREMENT_MIGRATION_ID
+SCOPED_HOSTNAMES_MIGRATION_ID = "nct-scoped-hostname-decisions-v10"
+MIGRATION_ID = SCOPED_HOSTNAMES_MIGRATION_ID
 MIGRATION_PLAN = (
     LEGACY_MIGRATION_ID,
     WORK_COORDINATION_MIGRATION_ID,
@@ -39,6 +40,7 @@ MIGRATION_PLAN = (
     ARKIME_RUNTIME_MIGRATION_ID,
     HISTORY_RULES_MIGRATION_ID,
     EVIDENCE_RETIREMENT_MIGRATION_ID,
+    SCOPED_HOSTNAMES_MIGRATION_ID,
 )
 
 # Exact version-4 Range images that may have created or subsequently opened the
@@ -620,6 +622,35 @@ def _begin_history_rules(connection, contract, plan_digest, recorded):
     connection.execute("INSERT INTO nct_schema_migration_intents VALUES (?,?,?,?,?,?)", (HISTORY_RULES_MIGRATION_ID, migration_plan_digest(), recorded, json.dumps(pair, sort_keys=True), json.dumps(_history_prior_ledger(connection)), schema_fingerprint(connection, excluded_names=HISTORY_TRIGGER_NAMES)))
 
 
+def _validate_scoped_hostname_migration_source(
+    db: sqlite3.Connection, contract_version: int, plan_digest: str,
+) -> None:
+    recorded = db.execute('SELECT schema_fingerprint FROM nct_schema_state WHERE singleton=1').fetchone()[0]
+    if (contract_version != 9 or plan_digest != migration_plan_digest(MIGRATION_PLAN[:9])
+            or not recorded or schema_fingerprint(db) != recorded):
+        raise SchemaCompatibilityError('Scoped hostname migration requires a sealed version 9 schema.')
+    ledger = {
+        row[0]: row[1:] for row in db.execute('''
+            SELECT migration_id, target_schema_version, status, attempts,
+                   before_schema_fingerprint, after_schema_fingerprint, completed_at, error_summary
+            FROM nct_schema_migrations
+        ''')
+    }
+    pending = ledger.pop(SCOPED_HOSTNAMES_MIGRATION_ID, None)
+    if set(ledger) != set(MIGRATION_PLAN[:9]) or any(
+        ledger[migration][:2] != (target, 'completed') or not ledger[migration][4]
+        for target, migration in enumerate(MIGRATION_PLAN[:9], 1)
+    ) or ledger[EVIDENCE_RETIREMENT_MIGRATION_ID][4] != recorded:
+        raise SchemaCompatibilityError('The saved version 9 migration ledger is inconsistent.')
+    if pending is not None:
+        version, status, attempts, before, after, completed, error = pending
+        valid_status = (status == 'started' and after is None and error is None) or (
+            status == 'failed' and after == recorded and bool(error)
+        )
+        if version != 10 or attempts < 1 or before != recorded or completed is not None or not valid_status:
+            raise SchemaCompatibilityError('The scoped hostname migration is not exactly resumable.')
+
+
 def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
     """Start or resume the image-owned migration before other schema writers run."""
     now = _utc_now()
@@ -792,6 +823,8 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                         raise SchemaCompatibilityError(
                             "The version 9 retirement migration is not exactly resumable."
                         )
+            elif int(schema_version) == 9 and WRITABLE_SCHEMA_VERSION == 10:
+                _validate_scoped_hostname_migration_source(connection, int(contract_version), plan_digest)
             elif int(schema_version) == 5:
                 if SCHEMA_CONTRACT_VERSION >= 7:
                     raise SchemaCompatibilityError(
@@ -994,7 +1027,7 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
             connection.execute(
                 "SELECT schema_fingerprint FROM nct_schema_state WHERE singleton=1"
             ).fetchone()[0]
-            if current_version in {7, 8}
+            if current_version in {7, 8, 9}
             else schema_fingerprint(connection)
         )
         if current_version == 0:
@@ -1152,10 +1185,15 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                         now, now, now, before, before,
                     ),
                 )
+            if WRITABLE_SCHEMA_VERSION >= 10:
+                connection.execute("""INSERT INTO nct_schema_migrations VALUES (
+                    ?,9,?,?,'completed',1,?,?,?,?,?,NULL) ON CONFLICT(migration_id) DO NOTHING""",
+                    (EVIDENCE_RETIREMENT_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now, before, before))
         target_migration_id = (
-            VLAN_EVIDENCE_MIGRATION_ID if current_version == 5 else MIGRATION_ID
+            VLAN_EVIDENCE_MIGRATION_ID if current_version == 5 else
+            EVIDENCE_RETIREMENT_MIGRATION_ID if current_version == 8 else MIGRATION_ID
         )
-        target_schema_version = 6 if current_version == 5 else WRITABLE_SCHEMA_VERSION
+        target_schema_version = {5: 6, 8: 9}.get(current_version, WRITABLE_SCHEMA_VERSION)
         previous = connection.execute(
             "SELECT attempts, first_started_at FROM nct_schema_migrations WHERE migration_id = ?",
             (target_migration_id,),
@@ -1201,12 +1239,12 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                    originating_build_commit = excluded.originating_build_commit,
                    updated_at = excluded.updated_at""",
             (
-                current_version if current_version in {5, 6, 7, 8} else SCHEMA_CONTRACT_VERSION,
+                current_version if current_version in {5, 6, 7, 8, 9} else SCHEMA_CONTRACT_VERSION,
                 current_version,
                 DATA_LAYOUT_CONTRACT,
                 (
                     migration_plan_digest(MIGRATION_PLAN[:current_version])
-                    if current_version in {5, 6, 7, 8} else migration_plan_digest()
+                    if current_version in {5, 6, 7, 8, 9} else migration_plan_digest()
                 ),
                 BUILD_ID,
                 BUILD_COMMIT,
@@ -1220,7 +1258,7 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
 def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -> None:
     if attempt is None:
         return
-    if attempt.target_schema_version in {7, 8, 9}:
+    if attempt.target_schema_version in {7, 8, 9, 10}:
         from app.arkime_connector import init_arkime_connector_storage
         from app.arkime_evidence import init_arkime_evidence_storage
         from app.arkime_history import init_arkime_history_storage
@@ -1230,12 +1268,13 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
         init_arkime_summary_storage(db_path)
         init_arkime_connector_storage(db_path)
         init_arkime_history_storage(db_path)
-    if attempt.target_schema_version == 9:
+    if attempt.target_schema_version in {9, 10}:
         from app.evidence_retirement import init_evidence_retirement_storage
 
         init_evidence_retirement_storage(db_path)
     now = _utc_now()
     with connect_database(db_path) as connection:
+        connection.execute('BEGIN IMMEDIATE')
         after = schema_fingerprint(connection)
         active = connection.execute(
             """SELECT before_schema_fingerprint FROM nct_schema_migrations
@@ -1310,6 +1349,20 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                 raise SchemaCompatibilityError(
                     "Version 9 requires an exact version 8 source or fresh database."
                 )
+        elif attempt.target_schema_version == 10:
+            if current_version == 9:
+                if after != base_fingerprint:
+                    raise SchemaCompatibilityError('Version 9 changed before scoped hostname migration.')
+            elif current_version != 0 or not (
+                _matches_exact_v7_runtime_schema(connection, base_fingerprint=None)
+                and _history_pair(connection) == _history_target()
+                and _matches_exact_v9_retirement_schema(connection, base_fingerprint=None)
+            ):
+                raise SchemaCompatibilityError('Scoped hostname bootstrap requires the complete foundation schema.')
+            from app.scoped_hostnames import create_scoped_hostname_schema
+
+            create_scoped_hostname_schema(connection)
+            after = schema_fingerprint(connection)
         else:
             raise SchemaCompatibilityError("The active migration target is unsupported.")
         updated = connection.execute(

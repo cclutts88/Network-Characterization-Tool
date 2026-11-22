@@ -329,71 +329,134 @@ def select_host_identities(
     return {"updated_count": len(saved), "selections": saved}
 
 
-def apply_analysis_host_identities(analysis: dict, db_path: Path) -> dict:
-    identities = {item["ip"]: item for item in list_host_identities(db_path)}
-    for host in analysis.get("hosts") or []:
-        identity = identities.get(str(host.get("ip") or ""))
-        if not identity:
-            continue
-        evidence = {
-            "hostname": identity["hostname"],
-            "source_filename": identity["source_filename"],
-            "imported_by": identity["imported_by"],
-            "imported_at": identity["imported_at"],
-            "version": identity["version"],
-        }
-        observed = str(host.get("hostname") or "").strip()
-        host["analyst_hostname"] = evidence
-        aliases = list(dict.fromkeys([
-            *(host.get("hostname_aliases") or []), identity["hostname"]
-        ]))
-        host["hostname_aliases"] = aliases
-        selected = identity.get("selection_source") not in {None, "", "operator_import"}
-        if selected and observed and observed.casefold() != identity["hostname"].casefold():
-            host.setdefault("observed_hostname", observed)
-            host["hostname_conflict"] = True
-            host["hostname_aliases"] = list(dict.fromkeys([*aliases, observed]))
-        if not observed or selected:
-            host["hostname"] = identity["hostname"]
-            host["hostname_origin"] = "analyst_import"
-        elif observed.casefold() != identity["hostname"].casefold():
-            host["hostname_conflict"] = True
+def scoped_address(host: dict, address: object = None) -> tuple[str, str]:
+    value = str(address or host.get("ip") or host.get("address") or "").strip()
+    try:
+        value = str(ipaddress.ip_address(value))
+    except ValueError:
+        pass
+    return str(host.get("scope_id") or ""), value
+
+
+def retained_nmap_run_scopes(db_path: Path, run_ids: list[str]) -> dict[str, dict]:
+    """Read the explicit scope recorded for each run, including later corrections."""
+    run_ids = list(dict.fromkeys(item for item in run_ids if item))
+    if not run_ids or not db_path.is_file():
+        return {}
+    with connect_database(db_path, read_only=True) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"scan_run_scope_contexts", "network_scopes"} <= tables:
+            return {}
+        selection = "SELECT frozen.scope_id, scope.label"
+        joins = ""
+        if {"artifact_scope_assignments", "artifact_observations"} <= tables:
+            selection = "SELECT COALESCE(corrected.scope_id, frozen.scope_id), COALESCE(destination.label, scope.label)"
+            joins = """
+                LEFT JOIN artifact_observations observation ON observation.source_kind='nmap_scan'
+                    AND observation.source_ref=frozen.run_id AND observation.original_filename='scan.xml'
+                LEFT JOIN artifact_scope_assignments corrected ON corrected.artifact_observation_id=observation.observation_id
+                    AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments next
+                        WHERE next.supersedes_assignment_id=corrected.assignment_id)
+                LEFT JOIN network_scopes destination ON destination.scope_id=corrected.scope_id
+            """
+        groups: dict[str, set[tuple[str, str]]] = {}
+        for start in range(0, len(run_ids), 500):
+            batch = run_ids[start:start + 500]
+            markers = ",".join("?" for _ in batch)
+            for scope, label, run_id in db.execute(f"""
+                {selection}, frozen.run_id FROM scan_run_scope_contexts frozen
+                JOIN network_scopes scope ON scope.scope_id=frozen.scope_id
+                {joins}
+                WHERE frozen.run_id IN ({markers})
+            """, batch):
+                groups.setdefault(run_id, set()).add((scope, label))
+    return {
+        run_id: {"scope_id": scope, "scope_label": label}
+        for run_id, group in groups.items() if len(group) == 1
+        for scope, label in group
+    }
+
+
+def retained_nmap_import_scopes(db_path: Path, digests: list[str]) -> dict[str, dict]:
+    """Resolve a hash-based view only when each encounter has the same scope."""
+    digests = list(dict.fromkeys(digests))
+    if not digests or not db_path.is_file():
+        return {}
+    with connect_database(db_path, read_only=True) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"artifact_observations", "artifact_scope_assignments", "network_scopes"} <= tables:
+            return {}
+        groups: dict[str, set[tuple[str | None, str | None]]] = {}
+        for start in range(0, len(digests), 500):
+            batch = digests[start:start + 500]
+            markers = ",".join("?" for _ in batch)
+            for digest, scope, label in db.execute(f"""
+                SELECT observation.sha256, assignment.scope_id, scope.label
+                FROM artifact_observations observation
+                LEFT JOIN artifact_scope_assignments assignment ON assignment.artifact_observation_id=observation.observation_id
+                    AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments next
+                        WHERE next.supersedes_assignment_id=assignment.assignment_id)
+                LEFT JOIN network_scopes scope ON scope.scope_id=assignment.scope_id
+                WHERE observation.source_kind='nmap_import' AND observation.sha256 IN ({markers})
+            """, batch):
+                groups.setdefault(digest, set()).add((scope, label))
+    return {
+        digest: {"scope_id": scope, "scope_label": label}
+        for digest, group in groups.items() if len(group) == 1
+        for scope, label in group if scope
+    }
+
+
+def annotate_scan_scope(analysis: dict, scope: dict | None) -> dict:
+    if scope:
+        for host in analysis.get("hosts") or []:
+            host.update(scope)
+    return analysis
+
+
+def _apply_scoped_name(host: dict, identity: dict) -> None:
+    observed = str(host.get("hostname") or "").strip()
+    name = identity["hostname"]
+    aliases = [*(host.get("hostname_aliases") or []), name]
+    if observed and observed.rstrip(".").casefold() != name.casefold():
+        host.setdefault("observed_hostname", observed)
+        host["hostname_conflict"] = True
+        aliases.append(observed)
+    host["hostname"] = name
+    host["hostname_origin"] = "analyst_scoped_review"
+    host["hostname_aliases"] = list(dict.fromkeys(aliases))
+    host["analyst_hostname"] = dict(identity)
+
+
+def apply_analysis_host_identities(
+    analysis: dict, db_path: Path, *, identities: dict[tuple[str, str], dict] | None = None,
+) -> dict:
+    from app.scoped_hostnames import approved_scoped_names
+
+    hosts = analysis.get("hosts") or []
+    if any(host.get("scope_id") for host in hosts):
+        if identities is None:
+            identities = approved_scoped_names(db_path)
+        for host in hosts:
+            identity = identities.get(scoped_address(host))
+            if identity:
+                _apply_scoped_name(host, identity)
     return analysis
 
 
 def apply_topology_host_identities(nodes: dict[str, dict], db_path: Path) -> None:
-    identities = {item["ip"]: item for item in list_host_identities(db_path)}
+    apply_analysis_host_identities({"hosts": nodes.values()}, db_path)
     for node in nodes.values():
-        ip = str(node.get("ip") or node.get("address") or "")
-        identity = identities.get(ip)
-        if not identity:
+        identity = node.get("analyst_hostname")
+        if identity is None:
             continue
-        observed = str(node.get("hostname") or "").strip()
-        node["analyst_hostname"] = dict(identity)
-        node["hostname_aliases"] = list(dict.fromkeys([
-            *(node.get("hostname_aliases") or []), identity["hostname"]
-        ]))
-        selected = identity.get("selection_source") not in {None, "", "operator_import"}
-        if selected and observed and observed.casefold() != identity["hostname"].casefold():
-            node.setdefault("observed_hostname", observed)
-            node["hostname_conflict"] = True
-            node["hostname_aliases"] = list(dict.fromkeys([*node["hostname_aliases"], observed]))
-        if not observed or selected:
-            node["hostname"] = identity["hostname"]
-            node["hostname_origin"] = "analyst_import"
-            if node.get("kind") == "host" and str(node.get("label") or "") in {ip, observed}:
-                node["label"] = identity["hostname"]
-        elif observed.casefold() != identity["hostname"].casefold():
-            node["hostname_conflict"] = True
-        sources = node.setdefault("sources", [])
-        if not any(
-            item.get("kind") == "analyst_host_identity" and item.get("ip") == ip
-            for item in sources
-        ):
-            sources.append({
-                "kind": "analyst_host_identity",
-                "ip": ip,
-                "label": f"Analyst hostname import · {identity['source_filename']}",
-                "timestamp": identity["imported_at"],
-                "imported_by": identity["imported_by"],
-            })
+        if node.get("kind") == "host":
+            node["label"] = identity["hostname"]
+        node.setdefault("sources", []).append({
+            "kind": "analyst_host_identity",
+            "ip": node.get("ip"),
+            "label": "Scoped hostname review",
+            "url": identity["review_url"],
+            "timestamp": identity["imported_at"],
+            "imported_by": identity["imported_by"],
+        })

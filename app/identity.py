@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.host_identities import scoped_address
 
 TOPOLOGY_SOURCE_RANK = {
     "arp_neighbor_table": 4,
@@ -11,12 +12,12 @@ TOPOLOGY_SOURCE_RANK = {
 }
 
 
-def _topology_nodes_by_ip(topology: dict) -> dict[str, dict]:
+def _topology_nodes_by_ip(topology: dict) -> dict[tuple[str, str], dict]:
     result = {}
     for node in topology.get("nodes") or []:
         for value in [node.get("ip"), *(node.get("addresses") or [])]:
             if value:
-                result[str(value)] = node
+                result[scoped_address(node, value)] = node
     return result
 
 
@@ -59,7 +60,7 @@ def enrich_analysis_macs(
             }
             hosts.append(host)
             continue
-        node = nodes_by_ip.get(str(host.get("ip") or ""))
+        node = nodes_by_ip.get(scoped_address(host))
         observation = _best_mac_observation(node or {})
         if not observation:
             hosts.append(host)

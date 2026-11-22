@@ -369,16 +369,16 @@ def test_device_restart_recovery_rejects_mismatched_and_symlinked_paths(
     assert json.loads((outside / 'manifest.json').read_text())['status'] == 'running'
 
 
-def test_selected_dns_names_visible_without_losing_scanner_evidence(tmp_path):
+def test_legacy_selected_dns_name_does_not_overwrite_scanner_evidence(tmp_path):
     path = tmp_path/'test.db'
     select_host_identity(path, ip='10.0.0.2', hostname='server.example', selection_source='dns', imported_by='analyst')
     analysis = {'hosts': [{'ip': '10.0.0.2', 'hostname': 'old-scanner-name'}]}
     apply_analysis_host_identities(analysis, path)
-    assert analysis['hosts'][0]['hostname'] == 'server.example'
-    assert analysis['hosts'][0]['observed_hostname'] == 'old-scanner-name'
+    assert analysis['hosts'][0]['hostname'] == 'old-scanner-name'
+    assert 'analyst_hostname' not in analysis['hosts'][0]
     nodes = {'node': {'kind': 'host', 'ip': '10.0.0.2', 'hostname': 'old-scanner-name', 'label': 'old-scanner-name'}}
     apply_topology_host_identities(nodes, path)
-    assert nodes['node']['label'] == 'server.example'
+    assert nodes['node']['label'] == 'old-scanner-name'
 
 
 def test_cisco_key_collection_retains_history_first(tmp_path, monkeypatch):

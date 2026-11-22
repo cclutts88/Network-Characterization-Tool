@@ -304,7 +304,11 @@ def test_supported_intake_saves_candidates_and_reuses_exact_content_for_encounte
     )
     assert retained["status"] == "retained_candidates_complete"
     assert len(assessment_calls) == 1
-    assert retained["match_count"] == 1
+    assert retained["match_count"] == 2
+    assert retained["matched_host_count"] == 2
+    assert {item["scope_id"] for item in retained["matches"]} == {
+        item["scope_id"] for item in retained["encounters"]
+    }
     assert len(retained["encounters"]) == 2
     assert {item["observation_id"] for item in retained["encounters"]} == {
         first_observation["observation_id"], second_observation["observation_id"],
