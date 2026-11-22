@@ -14755,3 +14755,16 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the candidate for local acceptance using the isolated copy. Installing
   it on the live VM is a separate Recovery step and requires a helper that
   admits schema 12.
+- VM 301 deployment started on 2026-11-22. The rehearsed helper replaces
+  `c105a337` with `97dc4bb1` and uses a separate rollback journal. The
+  exact helper upgrade, four simulated failures, rollback, and repeat
+  apply passed in isolated Linux. The actual Recovery console also applied
+  `46642aa`, verified the original sign-in and evidence at schema 12, and
+  restored the exact schema-11 application. Later sample evidence remained
+  in the separately retained data.
+- VM 301 verified the transferred archive and protected helper preflight.
+  The existing application remains `3af95cf`. The saved admin login was
+  rejected during preflight, before either live upgrade started. The
+  evidence baseline records 48,551 files, 23 scoped endpoints, and zero
+  scoped hostname decisions. The pending step is verified administrator
+  sign-in before replacement and final checks.
