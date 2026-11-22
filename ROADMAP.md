@@ -14598,3 +14598,17 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   bytes and capture scope, the DNS download and linked Arkime session opened,
   and both offline reference indexes stayed ready. Local Proxmox acceptance
   covers this build and this retained-data upgrade on VM 301.
+
+### Scoped DHCP and ARP hostname review design
+
+- Started 2026-11-22 at 09:34 Central. Design a review of two scopes with a
+  shared IP using retained DHCP assignment and local ARP evidence.
+- Require a verified scope and lease interval for DHCP approval support.
+  Same-segment ARP can corroborate the lease or identify a conflict. The
+  original DNS answer, Arkime session, DHCP row, and ARP output remain
+  inspectable from the review. Preserve the capture scope.
+- Completed design review at 09:38 Central. Independent review cleared the
+  corrected rule for credible conflicts found after approval. Isolated Linux
+  Chromium exercised four sample outcomes and 15 source links at 320, 736,
+  and 1024 pixels in both themes. Design and preview are ready for analyst
+  feedback before implementation.
