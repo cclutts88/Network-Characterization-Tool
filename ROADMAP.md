@@ -14765,6 +14765,21 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - VM 301 verified the transferred archive and protected helper preflight.
   The existing application remains `3af95cf`. The saved admin login was
   rejected during preflight, before either live upgrade started. The
-  evidence baseline records 48,551 files, 23 scoped endpoints, and zero
+  evidence baseline records 48,051 files, 23 scoped endpoints, and zero
   scoped hostname decisions. The pending step is verified administrator
   sign-in before replacement and final checks.
+- VM 301 completed the update to `46642aa` on 2026-11-22. The live
+  helper upgrade preserved the original application and Recovery operation.
+  Firefox opened Recovery from the signed-in NCT session, validated the
+  exact archive, and applied it. Recovery independently restored and
+  verified the backup, verified the existing administrator account, and
+  restarted NCT. The new build is ready at schema 12 and the update pause
+  cleared.
+- All 48,051 baseline file checksums and prior record identities matched,
+  including 310 retained Arkime sessions and both legacy manual hostname
+  records. There were zero scoped hostname decisions before and after the
+  update. In the live browser, Review Hostnames showed 27 Range IPs,
+  including 25 with no observed name. A saved scan download matched its
+  original checksum. The scoped manual name dialog opened, and the legacy
+  names displayed. Manual save and decision history were exercised in the
+  isolated candidate rehearsal. Independent review cleared local acceptance.
