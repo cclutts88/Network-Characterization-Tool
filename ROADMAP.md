@@ -14854,6 +14854,15 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   locators. The backend and independent reviewers cleared the revised
   design for operator review. Confirm the first source format and operator
   flow before implementing the native importer.
+- On 2026-11-24 the Range source was confirmed using read-only VyOS
+  commands on VyOS-Core (VM 105), running 2026.08.19-0012-rolling.
+  Use its saved IPv4 lease table as the first format. The nine-column
+  table used offset-free `YYYY-MM-DD HH:MM:SS` timestamps, and the
+  router clock reported UTC. Ten active workstation rows and 13
+  configured reservations were observed separately. Import only
+  sufficiently timed lease rows as lease evidence. The redacted
+  sample preserves observed headings and timestamps. The operator
+  workflow remains open for review.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux

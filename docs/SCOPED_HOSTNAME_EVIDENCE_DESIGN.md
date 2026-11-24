@@ -150,7 +150,13 @@ existing evidence, catalog, retirement, and scoped-hostname suite passed
 native format adapter and its schema, recovery, and Range checks remain
 implementation work after operator review.
 
-An ISC DHCPv4 lease file is one candidate for the first DHCP format. Its
+The first format is the saved IPv4 lease table from VyOS-Core in the Range.
+The observed table names its nine columns, reports lease start and expiration
+as `YYYY-MM-DD HH:MM:SS`, and omits timezone offsets. Preserve the original
+line and use a reviewed time basis. Do not rely on whitespace token counts
+to locate fields. Count a separate configured reservation only as configuration.
+
+An ISC DHCPv4 lease file is a separate candidate. Its
 latest declaration describes the state recorded in that file. Correlation
 with an earlier DNS answer needs evidence for the time of the answer. A
 later release with no verified transition time leaves that earlier claim
@@ -159,8 +165,7 @@ history because the server periodically rewrites the file. Require a
 complete active lease, explicit start and end, a full hostname, a usable
 unicast MAC, and evidence that covers the answer time. Version the parser
 and preserve the original block locator. Short names, unsupported clock
-formats, and incomplete leases remain in **Needs review**. Verify the
-actual vendor export used in the Range before selecting the first format.
+formats, and incomplete leases remain in **Needs review**.
 [ISC DHCP lease file format](https://kb.isc.org/docs/isc-dhcp-44-manual-pages-dhcpdleases)
 
 For a retained ARP command, show the device, command, local interface and
