@@ -14821,6 +14821,18 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Linux. The earlier Proxmox browser walkthrough covers the Guide and
   navigation changes. Backend and independent review cleared this
   rehearsal with those limits. No application or helper was deployed.
+- The same exact archive also passed the full operator workflow in
+  CA-verified Chromium on disposable Linux. Updates opened Recovery
+  directly. Cancel kept the package ready, and the next confirmation
+  applied it once. The browser completed both existing-account checks
+  and the restore. The updated guide rendered, and the original files
+  and scoped approvals survived every stage. The post-update XML was
+  absent from the restored workspace and matched its separately
+  preserved copy. Both browser runs removed their containers and
+  temporary services. The first run sampled guide visibility before
+  the page finished loading. The second waited for the rendered guide
+  and verification forms. The application and archive were unchanged.
+  Novice, backend and independent review cleared the browser rehearsal.
 
 ### Native DHCP and ARP source import design
 
