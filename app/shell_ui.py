@@ -344,6 +344,8 @@ SHELL_SCRIPT = r"""
       body.nct-guide-stacked #nct-operator-guide{
         position:relative;inset:auto;z-index:auto;width:auto!important;max-width:none;
         margin:16px 32px;max-height:min(55dvh,calc(100dvh - var(--nct-header-height) - 28px));
+        /* Let the workspace keep its scroll position when Guide text changes on hover. */
+        overflow-anchor:none;
       }
       body.nct-guide-stacked #nct-operator-guide #nct-guide-resize{
         top:auto;bottom:0;cursor:ns-resize;

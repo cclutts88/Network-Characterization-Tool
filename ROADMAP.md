@@ -14762,6 +14762,37 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the installed VM data were outside this check.
 - The VM 301 update package remains pinned to e7ea960 and schema 12 input.
 
+### Explain the existing scoped hostname review in How NCT Works
+
+- Started 2026-11-24. Add the missing guide section for the reviewed
+  DHCP and ARP CSV workflow installed on VM 301. Identify where an
+  administrator retains the original, where an analyst opens its source
+  links and approves a name, and when evidence needs further review.
+- The browser walkthrough reproduced a moving source link in the narrow
+  layout. As the Guide text changed on hover, browser scroll anchoring
+  moved the workspace between pointer down and pointer up. Exclude the
+  stacked Guide from scroll anchoring to keep links in place as its
+  guidance changes.
+- Isolated Linux Chromium walked all three guide links and opened a
+  saved DNS answer at 900 and 1,024 px in Graphite and Sage. The eight
+  combinations verified top and bottom docking, opening and closing, and
+  pinning and unpinning. The novice and backend reviews cleared the
+  guide and the stacked scroll change. Focused Linux passed 147 checks
+  with two skips. All 25 browser runtime scripts passed separately.
+- Local Proxmox verified all 143 application files at SHA-256
+  51eb3e9722890c516004b8f86f9a797285d82dbc5d07b91a6d285e1a3b5e7561
+  and matched the served guide. Kali Blue Chromium at 900 px in Sage
+  followed the guide and all three links with sample evidence, including
+  a pointer click on the saved DNS answer's Review scope link. The
+  browser fixture used sign-in disabled. Early checks waited on a URL
+  pattern that timed out. The passing check verified the browser's
+  actual path and fragment. The rehearsal was removed after verifying
+  the installed container, image, and start time.
+- The full Debian suite passed 2,994 tests with 25 skips and one
+  dependency warning. Independent review cleared the guide correction,
+  scroll fix, and isolated Range acceptance with the fixture limits
+  recorded. The verified correction awaits separate deployment.
+
 ### Native DHCP and ARP source import design
 
 - Drafted 2026-11-23 for operator review. Reuse Hostname Evidence and

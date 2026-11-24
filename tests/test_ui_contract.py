@@ -565,6 +565,8 @@ def test_operator_guide_docks_in_page_flow_on_narrow_windows():
     assert "guideToggle.after(guide)" in SHELL_SCRIPT
     assert "focus.focus({preventScroll:true})" in SHELL_SCRIPT
     assert "position:relative;inset:auto;z-index:auto;width:auto!important" in SHELL_SCRIPT
+    stacked_guide = SHELL_SCRIPT.split("body.nct-guide-stacked #nct-operator-guide{", 1)[1].split("}", 1)[0]
+    assert "overflow-anchor:none" in stacked_guide
     assert "const isSideGuideOpen=()=>!isGuideStacked()" in SHELL_SCRIPT
     assert "body.nct-shell.nct-guide-open #nct-sidebar{display:none}" not in SHELL_SCRIPT
 

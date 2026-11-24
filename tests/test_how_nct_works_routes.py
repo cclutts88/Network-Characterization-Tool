@@ -17,6 +17,13 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     html = how_nct_works_page().body.decode()
 
     assert "Built-in README · Living operator guide" in html
+    assert 'href="#scoped-hostnames"' in html
+    assert 'href="/hostnames#scopedHostnameReview"' in html
+    assert 'href="/hostnames#arkimeDnsEvidence"' in html
+    assert 'href="/hostnames#hostnameReview"' in html
+    assert "<strong>Review scope</strong> beside a saved answer" in html
+    assert "Saving the CSV leaves the approval decision with the analyst." in html
+    assert "When required evidence is retired, the affected name is suspended" in html
     assert "The ingestion pipeline" in html
     for phase in (
         "Collect or import", "Retain original evidence", "Record the observation",
