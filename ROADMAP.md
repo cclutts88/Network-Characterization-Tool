@@ -14613,6 +14613,58 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   and 1024 pixels in both themes. Design and preview are ready for analyst
   feedback before implementation.
 
+### Scoped DHCP and ARP hostname review implementation
+
+- Started 2026-11-23. Extend the existing scoped hostname review, evidence
+  downloads, and approval history with administrator-reviewed DHCP and ARP
+  exports. Reuse the exact reviewed Saved Network scope association.
+- A qualifying DHCP lease can support a name in that scope. Local ARP can
+  confirm or dispute the matching lease only on the same verified segment.
+  Unknown timing, unsupported MAC values, and proxy ARP remain in Needs
+  review. The original DNS and Arkime capture scope and source links stay
+  with the observation.
+- Schema 13 adds immutable export records, source rows, and conflict
+  suspensions. A credible conflict freezes the old approval until a new
+  analyst decision. Optional agreeing ARP can be retired without affecting
+  an otherwise sufficient lease. Recovery admits the additive upgrade.
+- This first implementation accepts original CSVs in the documented format.
+  Existing DHCP hostname imports and unstructured device output remain
+  observations. Native vendor formats and collection-file linking require
+  a separately verified adapter with source and interval provenance.
+- Independent review found that a later lease can make an earlier ARP row
+  a conflicting source. The suspension now records that original row and
+  survives retirement of the conflict. Backend checks separated historical
+  rows from the approval limit and verified failed-import cleanup. A hard
+  stop before a database commit can leave an unpublished file on disk.
+  The file cannot appear in Evidence Library, download, or support a name.
+- Novice testing improved Saved Network setup, CSV examples, stale selection
+  recovery, and the Operator Guide. Added focused tests for duplicate
+  submissions, a later conflict, old lease history, changed sources,
+  reassigned networks, and interrupted migration.
+- Isolated Linux upgrade from 46642aa and restore of the starting snapshot
+  both passed. The new build retained both scoped decisions and the old
+  approval stayed suspended after restart. Chromium verified original links,
+  approvals, conflict history, and the Guide at 900 and 1024 pixels in
+  Graphite SOC and Cthulhu Depths.
+- Linux regression passed 2,992 tests with 25 skips. The final catalog
+  integrity check passed in the 115-test focused run. Recovery checks
+  passed 150 tests with one skip. All 26 browser runtime checks passed.
+  Independent review cleared the reviewed CSV implementation with its
+  format and abrupt-interruption limits documented.
+- Local Proxmox acceptance passed on 2026-11-23. The disposable container
+  on VM 301 verified the exact 143 application files at fingerprint
+  a15668d72302e93beb12695daf0a169ea5ef65c9494ef6fb6413ea8fad59e341.
+  The retained DNS answer kept its Arkime capture scope. Both the DHCP
+  and ARP links for Development and User Network returned their original
+  sample CSV bytes. Address 192.0.2.42 retained build.dev.test in Development
+  and desktop.users.mil in User Network before and after restart.
+- Two disk-backed baseline starts timed out. The rerun passed with
+  memory-backed scratch storage and the same application files. The
+  disposable data and container were removed. The installed 46642aa
+  image, container identity, and start time matched before and after.
+  Independent review cleared the disposable acceptance with this storage
+  deviation. Actual device exports and installation remain separate.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP

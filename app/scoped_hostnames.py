@@ -21,6 +21,7 @@ from app.evidence_retirement import require_artifact_observation_authority, requ
 from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
 from app.foundation_evidence import scoped_hostname_support
 from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
+from app.hostname_network_evidence import network_hostname_support
 from app.scoped_hostname_inventory import address_sources, normalized_endpoint, read_scope
 
 
@@ -265,12 +266,20 @@ def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_inde
     name = answer['hostname']
     supporting = [item for item in records if item['scope_id'] == scope_id and name in item['names']]
     conflicting = [item for item in records if (item['scope_id'] == scope_id) != (name in item['names'])]
+    network = network_hostname_support(db, db_path, answer, scope_id) if scope_id else None
+    required_lease = None
+    if network and not supporting and network['supporting']:
+        required_lease = network['supporting'][0]
+    ready = bool(supporting or required_lease) and not conflicting and not unavailable
+    if network and (network['conflicting'] or network['overflow']):
+        ready = False
     revision, previous = _previous(db, scope_id, answer['ip']) if scope_id else (0, None)
     return {
         'answer': answer, 'rule': rule, 'supporting': supporting, 'conflicting': conflicting,
         'previous': previous, 'revision': revision,
         'unavailable_source_count': len(unavailable),
-        'approve_ready': bool(supporting and not conflicting and not unavailable),
+        'network_evidence': network, 'required_lease': required_lease,
+        'approve_ready': ready,
     }
 
 
@@ -408,6 +417,20 @@ def record_manual_hostname(
     return {"decision_id": decision_id, "revision": revision, "action": "approved"}
 
 
+def _network_suspension(db: sqlite3.Connection, decision_id: str) -> dict | None:
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_network_suspensions'").fetchone():
+        return None
+    recorded = db.execute(
+        "SELECT evidence_id, ordinal, reason FROM hostname_network_suspensions WHERE decision_id=?", (decision_id,),
+    ).fetchone()
+    if recorded is None:
+        return None
+    evidence_id, ordinal, reason = recorded
+    return {"ordinal": ordinal, "reason": reason, "source_url": (
+        f"/api/hostnames/evidence/{evidence_id}/file" if _active_hostname_upload(db, evidence_id) else None
+    )}
+
+
 def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bool:
     if context.get("kind") == _MANUAL_CONTEXT:
         scope = context["scope"]["scope_id"]
@@ -437,6 +460,13 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
         if (retired_dependency(db, artifact_observation_dependency(family, item['observation_id']))
                 or not _verified_canonical_artifact(db_path, item['sha256'])):
             return False
+    network = network_hostname_support(db, db_path, answer, context['rule']['scope_id'], include_context=False)
+    if network['overflow'] or network['conflicting']:
+        return False
+    required = context.get('required_lease')
+    if required:
+        fields = ('evidence_id', 'ordinal', 'association_id', 'source_sha256', 'manifest_sha256')
+        return any(all(item[key] == required[key] for key in fields) for item in network['supporting'])
     return True
 
 
@@ -474,10 +504,11 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
 
 def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row | dict[str, str]) -> dict:
     context = json.loads(row["context_json"])
+    active = not _network_suspension(db, row["decision_id"]) and _active_decision(db, db_path, context)
     return {
         "hostname": row["hostname"], "decision_id": row["decision_id"], "review_url": _decision_url(row["decision_id"]),
         "source": "manual" if context.get("kind") == _MANUAL_CONTEXT else "evidence",
-        "status": "approved" if _active_decision(db, db_path, context) else "suspended",
+        "status": "approved" if active else "suspended",
     }
 
 
@@ -504,10 +535,11 @@ def scoped_hostname_history(
         for row in rows[:25]:
             context = json.loads(row['context_json'])
             status = row['action']
+            suspension = _network_suspension(db, row['decision_id']) if status == 'approved' else None
             if status == 'approved':
                 if row['superseded']:
                     status = 'superseded'
-                elif not row['active'] or not _active_decision(db, db_path, context):
+                elif suspension or not row['active'] or not _active_decision(db, db_path, context):
                     status = 'suspended'
             label_fields = {
                 "source": "manual", "scope_label": context["scope"]["label"], "scope_version": context["scope"]["version"],
@@ -516,7 +548,8 @@ def scoped_hostname_history(
                 "source": "evidence", "scope_label": context['rule']['scope_label'],
                 "scope_version": context['rule']['scope_version'], "suffix": context['rule']['suffix'],
                 "rule_version": context['rule']['revision'], "answer": context['answer'],
-                "supporting": context['supporting'], "review_url": _review_url(context['answer']),
+                "supporting": context['supporting'], "network_evidence": context.get('network_evidence'),
+                "review_url": _review_url(context['answer']),
             } if "kind" not in context else {
                 "source": "unknown", "scope_label": row["scope_id"], "review_url": _decision_url(row["decision_id"]),
             }
@@ -524,6 +557,6 @@ def scoped_hostname_history(
                 **{field: row[field] for field in (
                     'decision_id', 'scope_id', 'ip', 'hostname', 'revision', 'actor', 'reason', 'recorded_at',
                 )},
-                **label_fields, 'status': status,
+                **label_fields, 'status': status, 'network_suspension': suspension,
             })
     return {'items': items, 'next_offset': offset + 25 if len(rows) > 25 else None}

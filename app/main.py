@@ -6187,6 +6187,33 @@ def put_hostname_scope_rule(request: Request, body: HostnameScopeRuleRequest) ->
         raise _scoped_hostname_error(exc) from exc
 
 
+@app.post('/api/hostnames/network-evidence', status_code=201)
+async def upload_hostname_network_evidence(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    saved_network_id: Annotated[str, Form(min_length=1, max_length=200)],
+    association_id: Annotated[str, Form(min_length=1, max_length=200)],
+    cidr: Annotated[str, Form(min_length=1, max_length=32)],
+    reviewed: Annotated[bool, Form()],
+) -> dict:
+    from starlette.concurrency import run_in_threadpool
+    from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES
+    from app.hostname_network_evidence import retain_network_export
+
+    actor = require_network_scope_admin(request)
+    if not reviewed or Path(file.filename or '').suffix.lower() != '.csv':
+        raise HTTPException(status_code=422, detail='Review the source and segment, then choose an original CSV export.')
+    content = await file.read(MAX_HOSTNAME_NETWORK_EXPORT_BYTES + 1)
+    try:
+        return await run_in_threadpool(
+            retain_network_export, DB_PATH, content, filename=file.filename, saved_network_id=saved_network_id,
+            expected_association_id=association_id, expected_cidr=cidr, actor=actor,
+            session_token=request.cookies.get(SESSION_COOKIE),
+        )
+    except (EvidenceMaintenanceBlocked, EvidenceRetirementError, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
 @app.get('/api/hostnames/scoped-review/{evidence_id}/{answer_index}')
 def get_scoped_hostname_review(evidence_id: str, answer_index: int) -> dict:
     from app.scoped_hostnames import review_scoped_hostname

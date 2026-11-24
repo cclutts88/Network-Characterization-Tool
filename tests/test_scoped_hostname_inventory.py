@@ -57,7 +57,6 @@ def saved_scans(tmp_path):
     attempt = schema.begin_schema_migration(db)
     assert attempt.target_schema_version == 12
     schema.complete_schema_migration(db, attempt)
-    assert schema.begin_schema_migration(db) is None
     return db, left["scope_id"], right["scope_id"], unnamed, assignment
 
 
@@ -203,4 +202,4 @@ def test_version_12_manual_context_migration_resumes_after_interruption(saved_sc
     assert retry.target_schema_version == 12
     assert retry.attempt == 2
     schema.complete_schema_migration(db, retry)
-    assert schema.begin_schema_migration(db) is None
+    assert schema.schema_state(db)["schema_version"] == 12

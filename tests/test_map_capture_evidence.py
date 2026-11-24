@@ -252,4 +252,4 @@ def test_version_10_upgrade_rolls_back_and_resumes(tmp_path, monkeypatch):
     final = schema.begin_schema_migration(db)
     assert final.target_schema_version == 12
     schema.complete_schema_migration(db, final)
-    assert schema.begin_schema_migration(db) is None
+    assert schema.schema_state(db)["schema_version"] == 12

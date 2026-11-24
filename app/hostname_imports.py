@@ -39,6 +39,7 @@ _OBSERVED_HEADERS = {"observed_at", "collected_at", "timestamp"}
 _HOSTNAME = re.compile(r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?$", re.I)
 _IPV4 = r"(?:\d{1,3}\.){3}\d{1,3}"
 MAX_ARKIME_DNS_BYTES = 1024 * 1024
+MAX_HOSTNAME_NETWORK_EXPORT_BYTES = 2_000_000
 
 
 def _now() -> str:
@@ -252,9 +253,14 @@ def store_hostname_evidence(
     arkime_scope: dict | None = None,
     arkime_parent: dict | None = None,
     evidence_id: str | None = None,
+    network_evidence: dict | None = None,
 ) -> dict:
-    parsed = (_arkime_dns_evidence(content, parent=arkime_parent) if arkime_scope is not None
-              else parse_hostname_evidence_file(content, filename))
+    if network_evidence is not None:
+        parsed = {"records": []}
+    elif arkime_scope is not None:
+        parsed = _arkime_dns_evidence(content, parent=arkime_parent)
+    else:
+        parsed = parse_hostname_evidence_file(content, filename)
     evidence_id = evidence_id or uuid.uuid4().hex
     run_dir = evidence_dir / evidence_id
     safe_filename = _safe_name(filename)
@@ -275,6 +281,8 @@ def store_hostname_evidence(
         "accountability_filename": pcap_name,
         "records": parsed["records"],
     }
+    if network_evidence is not None:
+        manifest["network_evidence"] = network_evidence
     if arkime_scope is not None:
         manifest["arkime_dns"] = {
             "scope_id": arkime_scope["scope_id"], "scope_label": arkime_scope["label"],
@@ -299,6 +307,7 @@ def store_hostname_evidence(
     return {
         **parsed,
         "evidence_id": evidence_id,
+        "stored_name": stored_name,
         "source_filename": safe_filename,
         "imported_by": manifest["imported_by"],
         "imported_at": imported_at,
@@ -429,6 +438,13 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
             raise ValueError('The source no longer matches the retained DNS answers')
         result = parsed['records'][index]
         session = json.loads(raw.decode('utf-8-sig'))
+        last_packet = session.get("lastPacket")
+        observation_end = None
+        if type(last_packet) is int and last_packet > 0:
+            try:
+                observation_end = datetime.fromtimestamp(last_packet / 1000, timezone.utc).isoformat()
+            except (ValueError, OverflowError, OSError):
+                pass
         participants = {}
         for direction in ('source', 'destination'):
             endpoint = session.get(direction)
@@ -446,6 +462,7 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
         'parent': parent,
         'parent_session_url': arkime_parent_url(parent) if parent else None,
         'sensor': parsed['sensor'], 'link_participant_macs': participants,
+        'observation_end': observation_end,
     }
 
 
@@ -526,17 +543,33 @@ def hostname_evidence_file(
 ) -> tuple[Path, str] | None:
     if not re.fullmatch(r"[a-f0-9]{32}", evidence_id):
         return None
+    retained_network = None
     if db_path is not None:
         with connect_database(db_path, read_only=True) as db:
             if not _active_hostname_upload(db, evidence_id):
                 return None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_network_exports'").fetchone():
+                retained_network = db.execute(
+                    "SELECT stored_name, source_sha256, manifest_sha256 FROM hostname_network_exports WHERE evidence_id=?",
+                    (evidence_id,),
+                ).fetchone()
     run_dir = evidence_dir / evidence_id
     manifest_path = run_dir / "manifest.json"
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if retained_network and (run_dir.is_symlink() or manifest_path.is_symlink()):
+            return None
+        manifest_bytes = manifest_path.read_bytes()
+        if retained_network and sha256(manifest_bytes).hexdigest() != retained_network[2]:
+            return None
+        manifest = json.loads(manifest_bytes)
     except (OSError, ValueError):
         return None
+    if not isinstance(manifest, dict):
+        return None
     arkime = manifest.get("arkime_dns")
+    network = manifest.get("network_evidence")
+    if network is not None and retained_network is None:
+        return None
     if db_path is not None:
         with connect_database(db_path, read_only=True) as db:
             if not active_arkime_dns_parent(db, arkime):
@@ -551,10 +584,17 @@ def hostname_evidence_file(
     path = run_dir / stored_name
     if not path.is_file():
         return None
-    if isinstance(arkime, dict) and "source_sha256" in arkime:
+    expected_digest = (
+        retained_network[1] if retained_network
+        else arkime.get("source_sha256") if isinstance(arkime, dict) else None
+    )
+    if retained_network and stored_name != retained_network[0]:
+        return None
+    if expected_digest:
         if (
-            path.is_symlink() or path.stat().st_size > MAX_ARKIME_DNS_BYTES
-            or sha256(path.read_bytes()).hexdigest() != arkime["source_sha256"]
+            run_dir.is_symlink() or path.is_symlink()
+            or path.stat().st_size > (MAX_HOSTNAME_NETWORK_EXPORT_BYTES if retained_network else MAX_ARKIME_DNS_BYTES)
+            or sha256(path.read_bytes()).hexdigest() != expected_digest
         ):
             return None
     return path, str(manifest.get("filename") or stored_name)

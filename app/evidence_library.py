@@ -190,29 +190,46 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
         return []
     if root.is_symlink() or not root.is_dir():
         raise OSError("Hostname evidence directory is unsafe")
+    has_network_exports = "hostname_network_exports" in _tables(db)
     items = []
     for child in root.iterdir():
         if not RUN.fullmatch(child.name) or child.is_symlink() or not child.is_dir():
             continue
+        registered = db.execute(
+            "SELECT scope_id, source, manifest_sha256 FROM hostname_network_exports WHERE evidence_id=?",
+            (child.name,),
+        ).fetchone() if has_network_exports else None
+        manifest_path = child / "manifest.json"
         try:
-            value = _bounded_regular_json(
-                child / "manifest.json", MAX_HOSTNAME_MANIFEST_BYTES,
-            )
+            if registered:
+                raw = read_manifest_bytes(manifest_path)
+                if hashlib.sha256(raw).hexdigest() != registered[2]:
+                    continue
+                value = json.loads(raw)
+            else:
+                value = _bounded_regular_json(manifest_path, MAX_HOSTNAME_MANIFEST_BYTES)
         except (OSError, ValueError, EvidenceRetirementError):
             continue
-        if str(value.get("evidence_id") or "") != child.name:
+        if not isinstance(value, dict) or value.get("evidence_id") != child.name:
             continue
-        arkime = value.get("arkime_dns")
-        if not active_arkime_dns_parent(db, arkime):
+        if registered:
+            scope_id, source, _ = registered
+            status = "Reviewed DHCP export" if source == "dhcp" else "Reviewed ARP export"
+        elif "network_evidence" not in value:
+            arkime = value.get("arkime_dns")
+            if not active_arkime_dns_parent(db, arkime):
+                continue
+            scope_id = str(arkime.get("scope_id", ""))[:200] if isinstance(arkime, dict) else ""
+            status = "Arkime DNS session detail" if scope_id else "DHCP / DNS server evidence"
+        else:
             continue
-        scope_id = str(arkime.get("scope_id", ""))[:200] if isinstance(arkime, dict) else ""
         items.append((
             child.name,
             str(value.get("imported_at") or "")[:100],
             str(value.get("filename") or child.name)[:500],
             str(value.get("imported_by") or "")[:100],
             scope_id,
-            "Arkime DNS session detail" if scope_id else "DHCP / DNS server evidence",
+            status,
         ))
     return items
 
@@ -456,5 +473,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
             row['detail_url'] = ''
             row['analysis_url'] = (f"/hostnames?scope={quote(row['scope_id'], safe='')}#arkimeDnsEvidence"
                                    if row['scope_id'] else '/hostnames#serverEvidence')
+            if row['status'] in {'Reviewed DHCP export', 'Reviewed ARP export'}:
+                row['analysis_url'] = '/hostnames#scopedHostnameReview'
             row['download_url'] = f'/api/hostnames/evidence/{sid}/file'
     return {"items":rows,"total":total,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}

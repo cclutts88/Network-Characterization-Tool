@@ -68,6 +68,17 @@ Reuse the existing ingestion, review, and evidence retention paths. Current gene
 
 Before implementation can be accepted, test one IP in two scopes, DHCP-only approval, missing timing, sequential lease reuse, contradictory overlapping leases, credible ARP disagreement before and after approval, absent or retired optional ARP, proxy ARP, ambiguous authority, retired or modified required sources, and concurrent analyst decisions. Verify links and scoped projections in isolated Linux and on local Proxmox.
 
+The initial implementation accepts an original UTF-8 CSV in the format shown
+by the template in **Review a DHCP or ARP export**. An administrator reviews
+one source, authority and segment per file and selects the Saved Network
+actually served. File and row locators open the exact retained bytes.
+`source-utc` requires UTC timestamps. `source-offset` requires timestamps with
+an explicit UTC offset. Use the same reviewed segment label across DHCP and
+ARP only when they describe the same local network. The initial adapter
+requires a directly retained CSV. Vendor-specific conversion or linking to
+unstructured device output needs a separate adapter that verifies the
+original file, source identity, and observation window.
+
 ## Proposed Map view for overlapping scopes
 
 **Set up the association once.** Allow the same range in different explicitly assigned scopes. Show Saved Networks by scope and range, such as Development · `10.0.0.0/24` and User · `10.0.0.0/24`. Selecting a scoped Saved Network supplies its reviewed scope to routine collection when it matches the currently reviewed Mission Environment. A mismatch blocks collection and takes the operator to the existing review for that scope. Retain the existing collection authorization checks and frozen historical records. Plan a compatibility migration for the current active-CIDR uniqueness rule and preserve existing Saved Network identities.

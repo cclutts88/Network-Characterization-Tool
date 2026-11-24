@@ -212,6 +212,35 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
           <div id="hostnameRuleStatus" class="status" role="status"></div>
         </div>
       </details>
+      <details id="hostnameNetworkImport" class="collector" hidden>
+        <summary>Review a DHCP or ARP export</summary>
+        <div class="collector-body">
+          <p class="hint">Choose the Saved Network that the DHCP authority or local ARP observer actually served. Check the segment and timezone-aware start and end against the original export before binding it to a scope. Use the same verified segment label in both exports only when they describe the same local network.</p>
+          <form id="hostnameNetworkImportForm">
+            <label for="hostnameNetworkSaved">Reviewed Saved Network</label>
+            <select id="hostnameNetworkSaved" name="saved_network_id" required></select>
+            <p id="hostnameNetworkMissing" class="hint" hidden>Create a <a href="/scans#savedNetworkPanel">Saved Network</a> and select its Network Scope. Return here and reload this page.</p>
+            <label for="hostnameNetworkFile">Original DHCP or ARP CSV</label>
+            <input id="hostnameNetworkFile" type="file" name="file" accept=".csv,text/csv" required>
+            <label><input name="reviewed" type="checkbox" value="true" required> I verified the authority, segment, and evidence times</label>
+            <div class="actions">
+              <button type="submit" id="hostnameNetworkSave">Save reviewed export</button>
+              <button type="button" id="hostnameNetworkTemplate" class="secondary">CSV template</button>
+            </div>
+          </form>
+          <details class="collector">
+            <summary>CSV format and examples</summary>
+            <div class="collector-body">
+              <p class="hint">Choose an original CSV that matches the template. To retain older leases or hostname files as observations, use <a href="/hostnames#serverEvidence">DHCP and DNS evidence</a>.</p>
+              <p class="hint">Use one authority and segment per export. A DHCP row uses a full hostname and state <code>active</code>. An ARP row can leave the name blank and uses state <code>local</code> for a verified local observation. Use <code>source-utc</code> for UTC or <code>source-offset</code> for an explicit timezone offset.</p>
+              <p class="hint">Example DHCP row <code style="overflow-wrap:anywhere">dhcp,lab-dhcp,lab-vlan17,192.0.2.42,build.dev.test,02:12:22:33:44:55,2030-01-01T00:05:00Z,2030-01-01T01:00:00Z,source-utc,active</code></p>
+              <p class="hint">Example ARP row <code style="overflow-wrap:anywhere">arp,lab-switch,lab-vlan17,192.0.2.42,,02:12:22:33:44:55,2030-01-01T00:08:00Z,2030-01-01T00:12:00Z,source-utc,local</code></p>
+              <p class="hint">Use only times and fields supported by your source. Expiry alone, proxy ARP, and uncertain times stay in Needs review.</p>
+            </div>
+          </details>
+          <div id="hostnameNetworkStatus" class="status" role="status"></div>
+        </div>
+      </details>
       <div id="scopedHostnameContext"></div>
       <div id="scopedHostnameStatus" class="status" role="status"></div>
       <form id="scopedHostnameDecision" hidden>
@@ -373,6 +402,57 @@ async function loadHostnameScopeRules(){
     item.append(button);return item;
   }));
 }
+async function loadHostnameNetworkOptions(){
+  const networks=await hostnameReviewRequest('/api/saved-networks');
+  const eligible=networks.filter(item=>item.active&&item.network_scope_association?.scope?.active);
+  const select=$('hostnameNetworkSaved');
+  $('hostnameNetworkMissing').hidden=Boolean(eligible.length);
+  select.replaceChildren(new Option(eligible.length?'Choose a Saved Network':'Add a reviewed Saved Network first',''));
+  for(const item of eligible){
+    const association=item.network_scope_association;
+    const option=new Option(`${item.name} · ${item.cidr} · ${association.scope.label}`,item.saved_network_id);
+    option.dataset.association=association.association_id;
+    option.dataset.cidr=item.cidr;
+    select.append(option);
+  }
+}
+let hostnameNetworkOptionsLoaded=false;
+$('hostnameNetworkImport').ontoggle=async()=>{
+  if(!$('hostnameNetworkImport').open||hostnameNetworkOptionsLoaded)return;
+  try{await loadHostnameNetworkOptions();hostnameNetworkOptionsLoaded=true;}
+  catch(error){setStatus('hostnameNetworkStatus',error.message,'bad');}
+};
+$('hostnameNetworkTemplate').onclick=()=>{
+  const link=document.createElement('a');
+  link.download='nct-dhcp-arp-evidence.csv';
+  const url=URL.createObjectURL(new Blob([
+    'source,authority,segment,ip,hostname,mac,valid_from,valid_until,clock_basis,state\n',
+  ],{type:'text/csv'}));
+  link.href=url;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('hostnameNetworkImportForm').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,button=event.submitter;
+  const option=$('hostnameNetworkSaved').selectedOptions[0];
+  if(!option?.dataset.association)return;
+  const body=new FormData(form);
+  body.set('association_id',option.dataset.association);
+  body.set('cidr',option.dataset.cidr);
+  button.disabled=true;
+  setStatus('hostnameNetworkStatus','Saving original evidence…');
+  try{
+    const saved=await hostnameReviewRequest('/api/hostnames/network-evidence',{method:'POST',body});
+    form.reset();
+    setStatus('hostnameNetworkStatus',`Retained ${saved.record_count} source records.`,'good');
+    await loadScopedHostnameReview();
+  }catch(error){
+    setStatus('hostnameNetworkStatus',error.message,'bad');
+    if(error.status===409){
+      try{await loadHostnameNetworkOptions();}
+      catch{hostnameNetworkOptionsLoaded=false;}
+    }
+  }finally{button.disabled=false;}
+};
 const inventorySize=25;
 let inventoryInit, inventoryRequest=0, inventoryOffset=0, inventoryRevision='', inventoryTimer, canManualName=false;
 let inventoryDetailRequest=0, inventoryDetail=null, inventoryAttempt=null, inventorySourceOffset=0;
@@ -518,10 +598,12 @@ function renderScopedHostnameReview(review){
   const renderSupport=item=>`<li><strong>${esc(item.scope_label)}</strong> · ${esc(item.names.join(', '))} · <a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a>${item.macs.length?`<div class="hint">Endpoint MAC evidence ${esc(item.macs.map(mac=>mac.mac+(mac.locally_administered?' (locally administered)':'')).join(', '))}</div>`:''}</li>`;
   $('scopedHostnameContext').innerHTML=`<h3>${esc(answer.hostname)} · ${esc(answer.ip)}</h3>
     <p>Captured in <strong>${esc(answer.capture_scope.label)}</strong> · version ${esc(answer.capture_scope.version)} · ${esc(answer.sensor)}</p>
+    ${answer.observed_at?`<p class="hint">DNS session started ${esc(new Date(answer.observed_at).toISOString())}</p>`:''}
     <p>${rule?`Suggested scope <strong>${esc(rule.scope_label)}</strong> · rule .${esc(rule.suffix)}`:'Needs review · no active suffix rule'}</p>
     <p><a href="${esc(answer.evidence_url)}">Original JSON</a>${answer.parent_session_url?` · <a href="${esc(answer.parent_session_url)}">Parent Sessions record</a>`:''}</p>
-    ${review.supporting.length?`<h3>Supporting scoped evidence</h3><ul>${review.supporting.map(renderSupport).join('')}</ul>`:'<p class="hint">No retained endpoint receipt matches this name, address, and observation window in the suggested scope.</p>'}
+    ${review.supporting.length?`<h3>Supporting scoped evidence</h3><ul>${review.supporting.map(renderSupport).join('')}</ul>`:review.network_evidence?.supporting.length?'':'<p class="hint">No retained evidence supports this name, address, and time in the suggested scope.</p>'}
     ${review.conflicting.length?`<h3>Conflicting evidence</h3><ul>${review.conflicting.map(renderSupport).join('')}</ul>`:''}
+    ${renderNetworkHostnameEvidence(review.network_evidence)}
     ${review.unavailable_source_count?`<p class="hint">Approval is paused because ${esc(review.unavailable_source_count)} retained source records could not be verified.</p>`:''}
     ${review.previous?`<p>Previous approval <a href="${esc(review.previous.review_url)}">${esc(review.previous.hostname)}</a></p>`:''}
     ${Object.values(answer.link_participant_macs).flat().length?`<details><summary>MACs seen on the captured link</summary><p class="hint">These addresses describe the session participants. Endpoint MAC evidence appears only with its supporting scoped record.</p><p>Source ${esc(answer.link_participant_macs.source.join(', ')||'unknown')} · Destination ${esc(answer.link_participant_macs.destination.join(', ')||'unknown')}</p></details>`:''}`;
@@ -530,6 +612,20 @@ function renderScopedHostnameReview(review){
   form.querySelector('[value="declined"]').disabled=false;
   $('scopedHostnameReplaceLabel').hidden=!review.previous||review.previous.hostname===answer.hostname;
   $('scopedHostnameReplace').checked=false;
+}
+function renderNetworkHostnameEvidence(evidence){
+  if(!evidence)return '';
+  const groups=[
+    ['Supporting DHCP leases',evidence.supporting],['Corroborating local ARP',evidence.corroborating],
+    ['Conflicting DHCP or ARP',evidence.conflicting],['DHCP or ARP needing review',evidence.uncertain],
+  ];
+  const entries=groups.filter(([,rows])=>rows.length).map(([title,rows])=>`<h3>${esc(title)}</h3><ul>${rows.map(row=>`
+    <li><a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> · row ${esc(row.ordinal)}
+    <div>${esc(row.scope_label)} · ${esc(row.network_label||'Saved Network')} · ${esc(row.authority)} · ${esc(row.segment)}</div>
+    <div class="hint">${esc([row.hostname,row.mac,row.valid_from,row.valid_until,row.clock_basis].filter(Boolean).join(' · '))}</div>
+    ${row.issue?`<div class="hint">${esc(row.issue)}</div>`:''}</li>`).join('')}</ul>`).join('');
+  return entries+(evidence.context_more?'<p class="hint">Additional historical rows remain in the original exports.</p>':'')
+    +(evidence.overflow?'<p class="hint">Needs review · this address has more overlapping source records than can be verified together.</p>':'');
 }
 async function loadScopedHistory(offset=0,decision=''){
   const request=++scopedHistoryRequest,ip=$('scopedHistoryAddress').value.trim();
@@ -546,9 +642,12 @@ async function loadScopedHistory(offset=0,decision=''){
         <h3>${esc(item.hostname)} · ${esc(item.ip)} · ${esc(item.scope_label)}</h3>
         <p>${esc(statusLabels[item.status])} · ${esc(new Date(item.recorded_at).toLocaleString())} · ${esc(item.actor)}</p>
         <p>${esc(item.reason)}</p>
+        ${item.network_suspension?`<p class="hint">${esc(item.network_suspension.reason)} An analyst must review the name again.
+          ${item.network_suspension.source_url?`<a href="${esc(item.network_suspension.source_url)}">Open conflicting export</a> · row ${esc(item.network_suspension.ordinal)}`:'The conflicting export was retired.'}</p>`:''}
         ${item.source==='manual'?`<p class="hint">Operator entry · scope version ${esc(item.scope_version)}</p><a href="${esc(item.anchor.source_url)}">Open source for this IP</a>`:item.answer?
           `<p class="hint">Scope version ${esc(item.scope_version)} · rule .${esc(item.suffix)} version ${esc(item.rule_version)} · captured in ${esc(item.answer.capture_scope.label)}</p>
           <a href="${esc(item.review_url)}">Open answer review</a>
+          ${renderNetworkHostnameEvidence(item.network_evidence)}
           <ul>${item.supporting.map(source=>`<li><a href="${esc(source.source.source_url)}">${esc(source.source.label)}</a></li>`).join('')}</ul>`:''}
       </article>`).join(''));
     scopedHistoryOffset=page.next_offset;$('scopedHistoryMore').hidden=scopedHistoryOffset===null;
@@ -570,6 +669,7 @@ async function initScopedHostnames(){
       const scopes=await hostnameReviewRequest('/api/network-scopes');
       $('hostnameRuleScope').replaceChildren(new Option('Remove suggestion',''),...scopes.map(scope=>new Option(scope.label,scope.scope_id)));
       await loadHostnameScopeRules();$('hostnameScopeRules').hidden=false;
+      $('hostnameNetworkImport').hidden=false;
     }
     await loadScopedHostnameReview();
     if(scopedParams.has('decision')){
