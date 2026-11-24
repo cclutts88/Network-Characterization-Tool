@@ -14665,6 +14665,77 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Independent review cleared the disposable acceptance with this storage
   deviation. Actual device exports and installation remain separate.
 
+### VM 301 Recovery update for scoped DHCP and ARP
+
+- Started 2026-11-23. Prepare the exact e7ea960 image and admit only the
+  installed 46642aa source. The verified application update archive has
+  SHA-256 aea5e379e3766b323e6981accddb1644b5e9247227b7797eb5ecd8d52bc8aa7f.
+- Isolated Linux systemd verified the exact helper transition, rollback
+  after four interruption points, and repeat apply. The authenticated
+  Recovery workflow installed schema 13, restarted, restored 46642aa
+  at schema 12, and preserved evidence added after the update separately.
+  Independent review cleared preparation for the exact source.
+- VM 301 recorded a baseline of original evidence and retained record
+  identities. The protected helper change from 97dc4bb1 to 8d9d1c6b
+  completed with the running application and Recovery operation unchanged.
+  Application Apply required an authenticated operator Recovery page. The
+  Windows trust check rejected the server signature. Its locally trusted
+  lab CA has the same name as the issuer but a different key. Use an
+  existing trusted operator browser. The exact package checksum was
+  reverified and the archive is available on the workstation.
+- On 2026-11-24 the operator opened the authenticated Recovery console.
+  Recovery accepted the uploaded archive and reported Ready to apply for
+  the exact 46642aa to e7ea960 transition. The operator confirmed Apply.
+  Recovery independently restored and matched the cold backup, verified
+  retained evidence and reported e7ea960 running. The operator verified
+  the existing account and Recovery returned to the authenticated NCT
+  Mission Environment page.
+- The independent acceptance check matched 288 original file hashes and
+  310 retained Arkime session identities. The application reported ready
+  at schema 13, Recovery completed, and the temporary collection pause
+  cleared. The browser showed 27 saved Range IPs and opened a linked
+  retained Arkime record.
+- With zero reviewed DHCP/ARP exports on the installed instance, the
+  exact installed image used a disposable, memory-backed sample on the
+  same VM. Its four original download links returned the submitted bytes.
+  The shared IP resolved to separate names in Development and User
+  Network before and after restart. Scratch data was removed and the live
+  container identity and start time remained the same. Independent review
+  cleared deployment with the sample-data and navigation limits recorded.
+
+### Open hostname tasks from the sidebar without needing a reload
+
+- Started 2026-11-24 after VM 301's inventory stayed on Loading scopes
+  when opened from another hostname task. Chromium on a disposable copy
+  of e7ea960 reproduced the missing inventory request. Direct reload
+  loaded the saved scope. Use the shared task navigation event to start
+  each hostname panel. Verify both directions, direct links, and Back and
+  Forward navigation without duplicate reads or evidence changes.
+- The shared navigation event now starts the panels on sidebar entry.
+  Rapid revisits reuse the pending review request and an older response
+  cannot replace the current one. Saving evidence or a scoped decision
+  refreshes the selected scope's inventory on return.
+- The novice browser run passed direct links, both sidebar directions,
+  Back and Forward, rapid switching and the approved name appearing
+  without a page reload. The backend reviewer confirmed that a failed
+  save does not trigger an inventory refresh. The Debian suite passed
+  2,994 tests with 25 skips and a dependency warning. All 25 browser
+  runtime scripts passed in a separate Linux run.
+- Local Proxmox verified all 143 application files at SHA-256
+  e221f23cdb8dae9935c0600cd88bde59d870ad7fda96fb1d7bf88cabb1121824
+  and matched the page served to Kali Blue Chromium. Sidebar navigation
+  and Back and Forward passed. The browser retained a sample DHCP file,
+  approved its scoped name, and displayed that name in Development
+  without a page reload. The rehearsal removed its files and verified the
+  installed application identity and start time.
+- The initial cold start timed out. The passing rehearsal initialized
+  its disposable data using the installed image before applying the
+  candidate source and verified upload and approval responses without
+  browser request interception. The fixture used sample evidence with
+  sign-in disabled. Viewer controls were reviewed in source. Independent
+  review cleared the fix and local acceptance with these limits. The
+  sidebar fix awaits a separate deployment.
+
 ### Complete staged migrations before starting NCT
 
 - Started 2026-11-23 after the Recovery review found that older schema

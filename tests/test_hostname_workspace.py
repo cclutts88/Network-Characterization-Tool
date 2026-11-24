@@ -151,6 +151,7 @@ def test_hostname_page_moves_import_and_explains_zero_touch_refresh():
     assert 'aria-label="Primary"' not in html
     assert SHELL_SCRIPT.index("title:'Nmap scans'") < SHELL_SCRIPT.index("title:'Hostname evidence'") < SHELL_SCRIPT.index("title:'Current network'")
     assert "No network contact" in html
+    assert "window.addEventListener('nct:taskchange',activateHostnameTask)" in html
     assert "Hostname Upload" in html
     assert 'id="identityFile"' in html
     assert "/api/hostnames/import" in html

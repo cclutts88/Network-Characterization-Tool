@@ -442,6 +442,8 @@ $('hostnameNetworkImportForm').onsubmit=async event=>{
   setStatus('hostnameNetworkStatus','Saving original evidence…');
   try{
     const saved=await hostnameReviewRequest('/api/hostnames/network-evidence',{method:'POST',body});
+    inventoryNeedsRefresh=true;
+    void initHostnameInventory();
     form.reset();
     setStatus('hostnameNetworkStatus',`Retained ${saved.record_count} source records.`,'good');
     await loadScopedHostnameReview();
@@ -455,6 +457,7 @@ $('hostnameNetworkImportForm').onsubmit=async event=>{
 };
 const inventorySize=25;
 let inventoryInit, inventoryRequest=0, inventoryOffset=0, inventoryRevision='', inventoryTimer, canManualName=false;
+let inventoryNeedsRefresh=false;
 let inventoryDetailRequest=0, inventoryDetail=null, inventoryAttempt=null, inventorySourceOffset=0;
 const scopedRequestId=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(value=>value.toString(16).padStart(2,'0')).join('');
 const inventoryScope=()=>$('hostnameInventoryScope').value;
@@ -462,7 +465,15 @@ const inventoryPath=ip=>'/api/hostnames/inventory'+(ip?'/'+encodeURIComponent(ip
 const inventoryTime=value=>value?new Date(value).toLocaleString():'Time unknown';
 async function initHostnameInventory(){
   if(location.hash!=='#hostnameReview')return;
-  if(inventoryInit)return inventoryInit;
+  if(inventoryInit){
+    if(inventoryNeedsRefresh){
+      inventoryNeedsRefresh=false;
+      await inventoryInit;
+      await loadHostnameInventory();
+    }
+    return inventoryInit;
+  }
+  inventoryNeedsRefresh=false;
   inventoryInit=(async()=>{
     const data=await hostnameReviewRequest(inventoryPath());
     canManualName=data.can_name;
@@ -654,15 +665,26 @@ async function loadScopedHistory(offset=0,decision=''){
     setStatus('scopedHistoryStatus',page.items.length?'':'No matching decisions.');
   }catch(error){if(request===scopedHistoryRequest)setStatus('scopedHistoryStatus',error.message,'bad');}
 }
+let scopedReviewRequest=0, scopedInitInProgress=false;
 async function loadScopedHostnameReview(){
   if(!scopedParams.has('answer')||!scopedParams.has('evidence'))return;
+  const request=++scopedReviewRequest;
   scopedReview=null;scopedDecisionAttempt=null;$('scopedHostnameDecision').hidden=true;
   setStatus('scopedHostnameStatus','Checking the saved answer and scoped observations…');
-  try{scopedReview=await hostnameReviewRequest(scopedReviewPath());renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',scopedReview.approve_ready?'Ready for review.':'Needs review · check the source and scope support.');}
-  catch(error){$('scopedHostnameContext').replaceChildren();setStatus('scopedHostnameStatus',error.message,'bad');}
+  try{
+    const review=await hostnameReviewRequest(scopedReviewPath());
+    if(request!==scopedReviewRequest)return;
+    scopedReview=review;
+    renderScopedHostnameReview(scopedReview);
+    setStatus('scopedHostnameStatus',scopedReview.approve_ready?'Ready for review.':'Needs review · check the source and scope support.');
+  }catch(error){
+    if(request!==scopedReviewRequest)return;
+    $('scopedHostnameContext').replaceChildren();setStatus('scopedHostnameStatus',error.message,'bad');
+  }
 }
 async function initScopedHostnames(){
-  if(location.hash!=='#scopedHostnameReview')return;
+  if(location.hash!=='#scopedHostnameReview'||scopedInitInProgress)return;
+  scopedInitInProgress=true;
   try{
     const auth=await hostnameReviewRequest('/api/auth/me');scopedRole=auth.analyst?.role||'';
     if(!auth.authentication_enabled||scopedRole==='admin'){
@@ -677,6 +699,7 @@ async function initScopedHostnames(){
       await loadScopedHistory(0,scopedParams.get('decision'));
     }
   }catch(error){setStatus('scopedHostnameStatus',error.message,'bad');}
+  finally{scopedInitInProgress=false;}
 }
 $('hostnameScopeRuleForm').onsubmit=async event=>{
   event.preventDefault();const suffix=$('hostnameRuleSuffix').value.trim().replace(/^\./,'').replace(/\.$/,'').toLowerCase(), button=event.submitter;button.disabled=true;
@@ -699,19 +722,29 @@ $('scopedHostnameDecision').onsubmit=async event=>{
   const request={review_token:scopedReview.review_token,action,reason,replace};
   const identity=JSON.stringify(request);
   if(scopedDecisionAttempt?.identity!==identity){scopedDecisionAttempt={identity,id:scopedRequestId()};}
+  const name=scopedReview.answer.hostname,scope=scopedReview.rule.scope_label;
   const actions=[...$('scopedHostnameDecision').querySelectorAll('[type=submit]')];actions.forEach(item=>item.disabled=true);
   try{
     await hostnameReviewRequest(scopedReviewPath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,request_id:scopedDecisionAttempt.id})});
-    const name=scopedReview.answer.hostname,scope=scopedReview.rule.scope_label;$('scopedHostnameReason').value='';await loadScopedHostnameReview();
+    inventoryNeedsRefresh=true;
+    void initHostnameInventory();
+    $('scopedHostnameReason').value='';await loadScopedHostnameReview();
     if($('scopedHostnameHistory').open)void loadScopedHistory();
     setStatus('scopedHostnameStatus',action==='approved'?`${name} approved for ${scope}.`:'Scope suggestion declined.','good');
   }catch(error){if(error.status===409)await loadScopedHostnameReview();else if(scopedReview)renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',error.message,'bad');}
 };
-initScopedHostnames();
-window.addEventListener('hashchange',initScopedHostnames);
 $('search').oninput=renderRows;$('refresh').onclick=()=>loadWorkspace('Re-reading retained evidence…');$('bulkApply').onclick=applySource;$('csvTemplate').onclick=csvTemplate;$('txtTemplate').onclick=txtTemplate;$('importForm').onsubmit=importNames;$('evidenceImportForm').onsubmit=importServerEvidence;document.querySelectorAll('[data-copy-target]').forEach(button=>button.onclick=()=>copyCollectionText(button));
-initHostnamePanel();
-window.addEventListener('hashchange',initHostnamePanel);
+let activeHostnameTask;
+function activateHostnameTask(){
+  const task=location.hash;
+  if(task!==activeHostnameTask){
+    activeHostnameTask=task;
+    void initScopedHostnames();
+  }
+  initHostnamePanel();
+}
+window.addEventListener('nct:taskchange',activateHostnameTask);
+activateHostnameTask();
 </script>
 </body>
 </html>'''
