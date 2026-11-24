@@ -79,6 +79,111 @@ requires a directly retained CSV. Vendor-specific conversion or linking to
 unstructured device output needs a separate adapter that verifies the
 original file, source identity, and observation window.
 
+## Native DHCP and ARP source preview
+
+Proposed workflow for review. In **Hostname Evidence → Review a DHCP or ARP
+export**, an administrator chooses an original export or a retained device
+collection output. The preview identifies its format, collecting source and
+time. The administrator confirms each included group against the Saved
+Network and segment actually served. A matching CIDR can suggest where to
+look. When scopes share that CIDR, the address alone leaves the group
+unassigned. The preview shows what can support a decision, what needs
+review, and what is outside the selected group. Each finding identifies a
+lease block or command row. Before saving, that locator opens the selected
+sample or file in the preview. After saving, it opens the preserved original.
+
+One native lease file can carry several served networks. Keep the original
+bytes as one retained artifact. Each confirmed group references that same
+artifact and carries its own immutable reviewed network, scope, authority,
+segment, and exact record locators. Unassigned records remain visible at
+their original locations and supply no scoped support. The current CSV
+workflow binds one file to one reviewed Saved Network and rejects addresses
+outside it. At confirmation, verify the original file hash and current
+scope and Saved Network versions again. Opening the inventory and decision
+views reads the indexed records.
+
+### Source and review identities
+
+The current CSV evidence ID identifies both the original source and its
+single binding. Keep existing CSV IDs and row references valid. For a
+native source, distinguish its retained encounter, each immutable binding
+revision, and each locator within its original bytes. A locator belongs
+to at most one active binding for that encounter. A conflicting assignment
+requires resolving the existing binding before another can take effect.
+Use the existing artifact, scoped review, and retirement paths. The first
+implementation must account for how each existing consumer resolves a
+dependence on a native row or an older CSV row.
+
+An exact retry of the same verified encounter and binding reuses the
+existing record. A new capture or retained device receipt is a separate
+encounter even when the bytes match. Reuse retained content where supported,
+while keeping each observation and its verified source times. An upload
+or preview timestamp cannot stand in for an unverified observation time.
+
+Correcting one binding creates a new revision and suspends approvals that
+require that binding. The original remains available to other groups.
+Retiring a source through Evidence Library suspends approvals that require
+the source and disables its download for every binding. A name supported
+by verified DHCP can remain approved after retirement of optional agreeing
+ARP. A recorded conflict suspension requires renewed analyst review even
+after its source has been retired.
+An ARP record selected from a retained collection references its existing
+parent receipt, original output, and locator. Parent retirement or a
+failed verification has the same effect for every dependent binding.
+Preserve decision history and show the reason an original is unavailable.
+
+### Integration with retained evidence
+
+| Step | Existing NCT path to extend | Acceptance check |
+| --- | --- | --- |
+| Retain an original native upload | The [Artifact Registry](../app/artifacts.py) can store bytes once and give each collection encounter its own observation. Extend [hostname evidence retention and download](../app/hostname_imports.py) to resolve the new original through that observation. Keep one hostname encounter and manifest for the upload so [Evidence Library retirement](../app/evidence_retirement_sources.py) still has one authority. | Retry exactly and receive the original encounter. Retain another capture with identical bytes and a different verified observation time. Both encounters point to the same bytes and retain their own times. |
+| Reference ARP from a retained device collection | Reuse the verified [Device Collection receipt and download](../app/device_configs.py). Bind the command output's exact file identity, checksum, and locator to the parent encounter. If the original per-command output cannot be verified, leave it in Needs review. | Reopening review returns the existing device artifact. Original archive contents and retention ownership stay with Device Collections. |
+| Record and review scope | Extend the current [DHCP and ARP indexed review](../app/hostname_network_evidence.py) alongside its existing CSV path. Store the active Saved Network association with each group. Recheck source and association availability at confirmation. Carry the required row's exact binding revision and locator in the existing [scoped hostname decision](../app/scoped_hostnames.py). | A reassigned or corrected group invalidates its dependent approval while the other group and file remain available. Require a fresh review of the new binding. Earlier CSV references continue to resolve. |
+| Catalog and retire | Keep one upload encounter in [Evidence Library](../app/evidence_library.py) and filter by the matching set of reviewed scopes without multiplying rows or counts. Retire the encounter through the existing authority. For device output, use the parent collection's retirement event. | Two scopes can find the same upload. Retiring either kind of original removes its download and suspends approvals that require it, leaving the decision histories visible. A distinct active encounter with the same bytes stays available. |
+| Display approved names | Keep the existing approved scoped name lookup used by Host Inventory, Hunt, and Map. Use the current review result and cache boundaries for those consumers. | The same IP keeps its independent name in each scope. Every view drops only the name whose required support changed. Opening a view reads indexed evidence without parsing source files again. |
+
+A Linux check of the existing Artifact Registry retained one set of sample
+bytes with two separate observation times. An exact retry reused the first
+observation, and a retry that changed its time was rejected. The focused
+existing evidence, catalog, retirement, and scoped-hostname suite passed
+107 cases. Those checks establish the current paths being reused. The
+native format adapter and its schema, recovery, and Range checks remain
+implementation work after operator review.
+
+An ISC DHCPv4 lease file is one candidate for the first DHCP format. Its
+latest declaration describes the state recorded in that file. Correlation
+with an earlier DNS answer needs evidence for the time of the answer. A
+later release with no verified transition time leaves that earlier claim
+in **Needs review**. The latest declaration does not establish a complete
+history because the server periodically rewrites the file. Require a
+complete active lease, explicit start and end, a full hostname, a usable
+unicast MAC, and evidence that covers the answer time. Version the parser
+and preserve the original block locator. Short names, unsupported clock
+formats, and incomplete leases remain in **Needs review**. Verify the
+actual vendor export used in the Range before selecting the first format.
+[ISC DHCP lease file format](https://kb.isc.org/docs/isc-dhcp-44-manual-pages-dhcpdleases)
+
+For a retained ARP command, show the device, command, local interface and
+collection time from the saved receipt. Link the original command output.
+Only source records with a verified local IP–MAC association and an explicit
+observation window can support or dispute a lease. A neighbor table's state
+and collection time alone leave the row in **Needs review**. Label cached,
+proxy and incomplete entries so analysts can see what the device reported.
+[iproute2 neighbor table reference](https://kernel.googlesource.com/pub/scm/network/iproute2/iproute2/+/refs/heads/main/man/man8/ip-neighbour.8)
+
+For example, `192.0.2.42` can have an active lease for `build.dev.test` in
+Development and `desktop.users.mil` in User Network. Each preview carries
+the reviewed source and segment for that scope. Each decision continues to
+use its own evidence and manual review. Host Inventory, Hunt and Map read
+the existing approved names for the selected scoped endpoint.
+
+Verify source links and locations, overlapping ranges, latest versus
+superseded leases, ambiguous bindings, time gaps, read failures, duplicate
+imports, correction of one group, retirement of a parent and every
+dependent group, and restart without parsing saved copies again. Include
+identical bytes from two distinct collection receipts with distinct
+observation times.
+
 ## Proposed Map view for overlapping scopes
 
 **Set up the association once.** Allow the same range in different explicitly assigned scopes. Show Saved Networks by scope and range, such as Development · `10.0.0.0/24` and User · `10.0.0.0/24`. Selecting a scoped Saved Network supplies its reviewed scope to routine collection when it matches the currently reviewed Mission Environment. A mismatch blocks collection and takes the operator to the existing review for that scope. Retain the existing collection authorization checks and frozen historical records. Plan a compatibility migration for the current active-CIDR uniqueness rule and preserve existing Saved Network identities.

@@ -14762,6 +14762,37 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the installed VM data were outside this check.
 - The VM 301 update package remains pinned to e7ea960 and schema 12 input.
 
+### Native DHCP and ARP source import design
+
+- Drafted 2026-11-23 for operator review. Reuse Hostname Evidence and
+  preview the original export or retained device output with its reviewed
+  source, segment, time and precise record link. A valid lease or ARP
+  observation supports the existing scoped decision. Ambiguous and
+  incomplete rows stay in Needs review. The first vendor format and
+  operator flow remain open for design review.
+- On 2026-11-24, the runnable sample preview demonstrated separate reviewed
+  groups within one original file, overlapping scope assignments, source
+  line links, and uncertain lease release and ARP times. The novice check
+  prompted a visible distinction between proposed and confirmed scopes.
+  Linux Chromium passed the final preview at 1,024 px in Graphite and
+  900 px in Sage. The preview starts with example files and uses no NCT data.
+- Backend review identified that the current CSV ID also serves as its
+  binding ID. The design now preserves that CSV identity and separates
+  the native source encounter, binding revisions, and source record
+  locators. The backend and independent reviewers cleared the revised
+  design for operator review. Confirm the first source format and operator
+  flow before implementing the native importer.
+- The storage handoff traces proposed native records through the existing
+  Artifact Registry, Hostname Evidence, Device Collections, Evidence
+  Library retirement, and approved scoped-name lookup. The existing Linux
+  registry reused one original for two separate observations, returned the
+  same observation on exact retry, and rejected a change to its recorded
+  time. The focused existing-feature suite passed 107 cases. The design
+  records the required shared-storage changes and compatibility checks.
+  Independent review clarified that retirement suspends approvals requiring
+  the source. Losing optional agreeing ARP can leave a DHCP-supported name
+  approved. A recorded conflict requires renewed analyst review.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP
