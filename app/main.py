@@ -155,6 +155,7 @@ from app.scan_work_recovery import (
 )
 from app.device_contact_work import init_device_contact_work_storage
 from app.schema_compatibility import (
+    WRITABLE_SCHEMA_VERSION,
     begin_schema_migration,
     complete_schema_migration,
     fail_schema_migration,
@@ -1881,7 +1882,7 @@ async def lifespan(_: FastAPI):
         init_storage_health_storage(DB_PATH)
         init_evidence_retirement_storage(DB_PATH)
         complete_schema_migration(DB_PATH, schema_migration)
-        while schema_migration is not None and schema_migration.target_schema_version in {9, 10, 11}:
+        while schema_migration is not None and 9 <= schema_migration.target_schema_version < WRITABLE_SCHEMA_VERSION:
             schema_migration = begin_schema_migration(DB_PATH)
             complete_schema_migration(DB_PATH, schema_migration)
         require_retirement_startup_ready(DB_PATH, DATA_DIR)

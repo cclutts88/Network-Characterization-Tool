@@ -3,6 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
 from hashlib import sha256
 from uuid import uuid4
 
@@ -302,3 +307,40 @@ def test_version_13_additive_migration_restarts_without_data_loss(tmp_path, monk
     assert schema.begin_schema_migration(db) is None
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT label FROM network_scopes").fetchone()[0] == "Pre-existing scope"
+
+
+@pytest.mark.parametrize("starting_version", [9, 11])
+def test_real_startup_finishes_staged_schema_upgrades(tmp_path, starting_version):
+    legacy = _source_v8(tmp_path)
+    for version in range(9, starting_version + 1):
+        step = schema.begin_schema_migration(legacy)
+        assert step.target_schema_version == version
+        schema.complete_schema_migration(legacy, step)
+    retained = scope(legacy, "Retained historical scope")["scope_id"]
+    with sqlite3.connect(legacy) as source, sqlite3.connect(tmp_path / "analyzer.db") as target:
+        source.backup(target)
+
+    startup_check = """
+import sqlite3
+import sys
+from fastapi.testclient import TestClient
+from app.main import DB_PATH, app
+from app.schema_compatibility import WRITABLE_SCHEMA_VERSION
+
+with TestClient(app) as client, sqlite3.connect(DB_PATH) as db:
+    assert client.get('/health/readiness').json()['healthy']
+    version = db.execute('SELECT schema_version FROM nct_schema_state').fetchone()[0]
+    assert version == WRITABLE_SCHEMA_VERSION, (version, WRITABLE_SCHEMA_VERSION)
+    assert db.execute('SELECT label FROM network_scopes WHERE scope_id=?', (sys.argv[1],)).fetchone()[0] == 'Retained historical scope'
+"""
+    env = os.environ | {
+        "ANALYZER_DATA_DIR": str(tmp_path), "NCT_AUTH_MODE": "disabled",
+        "NCT_ACTIVE_COLLECTION_MODE": "disabled", "NCT_ARKIME_API_ENABLED": "0",
+        "NCT_RETIREMENT_GUARD_MODE": "disabled",
+    }
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, "-c", startup_check, retained],
+            cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=45,
+        )
+        assert result.returncode == 0, result.stderr
