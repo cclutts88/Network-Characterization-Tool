@@ -14793,6 +14793,35 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   scroll fix, and isolated Range acceptance with the fixture limits
   recorded. The verified correction awaits separate deployment.
 
+### Rehearse the combined hostname fixes through Recovery
+
+- Started 2026-11-24. Exercise the exact e7ea960 source and 5da80d6
+  candidate together in disposable Linux. Use the installed Recovery
+  helper generation and verify the prior account and retained evidence
+  both after the update and after restore.
+- Docker loaded the verified e7ea960 archive. Its runtime identifier
+  differs from the archive's configuration digest. The candidate's
+  143 tracked application files matched the normalized Proxmox
+  fingerprint for 5da80d6. The unchanged helper had SHA-256
+  8d9d1c6bc51c8839277359e15adf6d2c58265db4f6017b2e20e674581febea5b.
+- The trusted HTTPS rehearsal archive had SHA-256
+  aea3ff9dee9cb18f2f2d55c7b30fff19af633431f1bdf67af917e2484f9397db.
+  The existing test account verified after update and restore. The
+  final restart after each sign-in passed, and restore returned to
+  the exact starting image. Both builds reported schema 13.
+- The original XML and four sample DHCP and ARP files matched byte for
+  byte in all three phases. The two approved names at one IP kept
+  their separate scopes. Restore preserved the XML imported after
+  update in a separate location. Both temporary services and their
+  containers were removed.
+- The first fixture was refused when it tried to save sample hostname
+  rules directly with authentication enabled. The successful fixture
+  used the signed-in administrator workflow for the rules. This
+  rehearsal used sample data and authenticated Recovery requests in
+  Linux. The earlier Proxmox browser walkthrough covers the Guide and
+  navigation changes. Backend and independent review cleared this
+  rehearsal with those limits. No application or helper was deployed.
+
 ### Native DHCP and ARP source import design
 
 - Drafted 2026-11-23 for operator review. Reuse Hostname Evidence and
