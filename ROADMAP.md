@@ -15041,6 +15041,46 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   A broader choice of which capabilities to show is a separate design
   discussion. Retain accessible original evidence for deeper review.
 
+### Recovery helper qualification for optional ARP
+
+- Started 2026-11-25 at 10:03 Central. Reuse the existing protected
+  Recovery handoff, replacement and restore. Extend the helper's explicit
+  compatibility list to schema 16 and test that it still rejects unknown
+  versions. Rehearse an upgrade from the installed schema-15 build,
+  interrupted helper replacement, application restart and cold restore with
+  disposable data in Linux and local Proxmox.
+- Isolated Linux passed 143 focused tests with one skip. The exact update
+  and helper passed authenticated Recovery apply and restore, including four
+  faults in helper replacement, explicit rollback and repeat apply. The
+  upload, backup, pause release, and restore use the existing Recovery
+  paths. Both prior DHCP approvals and original DNS/XML evidence survived.
+  The ARP original added after the update was verified in the preserved
+  post-backup data. Actual Chromium replay checked existing prompts with
+  controlled responses. The protected Linux rehearsal exercised the
+  authenticated service separately.
+- The old build's disposable startup on local Proxmox waited for disk
+  synchronization in its temporary schema-reference database. Using a
+  bounded memory-backed temporary directory in the test app let startup
+  complete. Keep a disk-backed restart check in live-install planning.
+  Recovery staging remains on a protected filesystem with the normal
+  free-space reserve.
+- Disposable local Proxmox qualification completed 2026-11-25. The first
+  pass covered the four helper interruptions. The successful repeat used
+  the identical 145 application files and exact helper to complete the
+  authenticated update and cold restore. Both prior approvals and original
+  evidence survived. The ARP original and XML added after backup were
+  verified separately. Test time limits interrupted earlier runs. The
+  running installation remained on `7be4f8d`, and the test services were
+  removed.
+- Sign-in can become visible before Recovery finishes the preceding step.
+  The disposable run confirmed the temporary busy response during update
+  and restore, then verified the same account after the lock cleared.
+  Before live installation, check disk-backed restart and align the
+  sign-in prompt with when Recovery can accept it.
+- The final Linux suite passed 3,015 tests with 25 skips, and all 25
+  interface runtime checks passed. Independent review cleared the
+  disposable qualification with these deployment limitations recorded.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP
