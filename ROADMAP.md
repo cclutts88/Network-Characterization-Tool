@@ -14905,6 +14905,11 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   short names and remained in Needs review. Evidence Library reopened the
   saved import, its source line matched the preview, and the retained
   download matched the router's original checksum.
+- Short-hostname review design started on 2026-11-24. Reuse Scoped
+  Hostname Review to compare saved VyOS rows with retained DNS answers
+  and show both originals. Require independent scope evidence and
+  verified time coverage for a proposed full name. The design is open
+  for operator review before implementation.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux

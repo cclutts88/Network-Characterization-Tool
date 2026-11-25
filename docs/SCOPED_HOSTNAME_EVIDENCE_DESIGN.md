@@ -189,6 +189,65 @@ dependent group, and restart without parsing saved copies again. Include
 identical bytes from two distinct collection receipts with distinct
 observation times.
 
+## Review a short name from a saved VyOS lease
+
+The VM 105 import verified ten lease rows with short names. Open **Review
+DNS match** on a saved short-name row in **Scoped Hostname Review**. Show the
+short name, IP, reviewed pool and scope, and observed lease window beside
+the full name reported by a retained DNS answer. Show the DNS observation
+time and the evidence that places the answer address in that scope. Open
+the exact original lease line, the saved DNS answer, its parent session,
+and the source that supports the scope from this review.
+
+| Review state | Operator outcome |
+| --- | --- |
+| One supported full name | Review the sources and use the existing **Approve scoped name** action with a reason. |
+| Conflicting evidence | Show the competing names or other conflicting evidence with source links. Keep the row in **Needs review**. |
+| Missing evidence | Say which check is missing, such as a saved DNS answer, verified scope, complete timing, or available original. Leave the row in **Needs review**. |
+
+The first slice uses saved VyOS IPv4 leases and retained Arkime DNS answers.
+Require a direct IPv4 answer with the identical address and an exact,
+case-insensitive match between the lease's short label and the full name's
+first DNS label. Recheck local active state, valid unicast MAC, start and
+expiry, verified clock, and the current reviewed pool binding independently
+of the short-name error. The complete DNS observation window must fall
+inside the supported lease interval, ending before the capture or expiry
+boundary as applicable. A configured reservation and a lease with an
+invalid clock or state remain review context even if the text matches.
+
+Require separately verified evidence that places the actual DNS answer
+address in the same scope for that observation window. The DNS capture
+scope, suffix rule, short name, and address match alone cannot supply
+that evidence. An existing suffix rule must agree with the reviewed scope
+for the current approval flow. Show missing or conflicting rules in the
+existing Scope rules workflow. Another independently established scope
+has its own review for a reused address. Multiple distinct plausible full
+names within the reviewed scope or a credible conflicting claim require
+further review. Collapse repeat observations of the same eligible full
+name while retaining links to their originals.
+
+Use the existing DNS evidence reader, scoped hostname decision and history,
+and approved name lookup used by Host Inventory, Hunt and Map. Keep the
+short name in the immutable lease record. Find candidate locators for the
+selected address and time through a bounded local lookup. The existing
+Arkime listing walks stored manifests. During implementation, check whether
+an existing index can carry exact answer locators before adding a derived
+locator index. Verify original bytes only for the bounded candidates. An
+incomplete search, including a limit reached, stays in **Needs review**.
+
+On approval, recheck the DNS answer and parent session, original lease
+line, binding and association revisions, independent scope source, and
+current decision. Record their exact references with the decision. Retiring
+required evidence or changing the reviewed binding suspends the dependent
+approval. A credible conflict found later also requires renewed review.
+Repeated confirmation of the same decision returns one decision.
+
+Accept with a retained short lease from before this addition, a supported
+full-name match, two competing names, a reused IP in another scope, missing
+and partial timing, nonlocal and inactive leases, and stale confirmation.
+Verify both source links, retirement and late conflicts, repeat submission,
+restart, and imported evidence preservation in Linux and local Proxmox.
+
 ## Proposed Map view for overlapping scopes
 
 **Set up the association once.** Allow the same range in different explicitly assigned scopes. Show Saved Networks by scope and range, such as Development · `10.0.0.0/24` and User · `10.0.0.0/24`. Selecting a scoped Saved Network supplies its reviewed scope to routine collection when it matches the currently reviewed Mission Environment. A mismatch blocks collection and takes the operator to the existing review for that scope. Retain the existing collection authorization checks and frozen historical records. Plan a compatibility migration for the current active-CIDR uniqueness rule and preserve existing Saved Network identities.
