@@ -76,7 +76,7 @@ def _utc(value: str, basis: str) -> str | None:
     return timestamp.astimezone(timezone.utc).isoformat()
 
 
-def _row(record: dict[str, str], ordinal: int) -> dict:
+def _row(record: dict[str, str], ordinal: int, *, require_full_hostname: bool = True) -> dict:
     from app.scoped_hostnames import normalize_hostname
 
     source = record["source"].lower()
@@ -98,7 +98,7 @@ def _row(record: dict[str, str], ordinal: int) -> dict:
     basis = record["clock_basis"].lower()
     start, end = _utc(record["valid_from"], basis), _utc(record["valid_until"], basis)
     state = record["state"].lower()
-    if source == "dhcp" and "." not in name:
+    if source == "dhcp" and (not name or (require_full_hostname and "." not in name)):
         issue = "The DHCP hostname needs a verified full domain name."
     elif basis not in {"source-utc", "source-offset"} or not start or not end or (
         datetime.fromisoformat(start) >= datetime.fromisoformat(end)
@@ -244,6 +244,7 @@ def _record_conflict_suspensions(db: sqlite3.Connection, db_path: Path, evidence
             continue
         conflicts = network_hostname_support(
             db, db_path, context["answer"], recorded_scope, preferred_evidence_id=evidence_id, include_context=False,
+            comparison_lease=context.get("vyos_lease"),
         )["conflicting"]
         if conflicts:
             conflict = conflicts[0]
@@ -254,6 +255,7 @@ def _record_conflict_suspensions(db: sqlite3.Connection, db_path: Path, evidence
 def network_hostname_support(
     db: sqlite3.Connection, db_path: Path, answer: dict, scope_id: str, *,
     preferred_evidence_id: str = "", include_context: bool = True,
+    comparison_lease: dict | None = None,
 ) -> dict:
     from app.scoped_hostnames import _matches_file
 
@@ -265,8 +267,8 @@ def network_hostname_support(
     ).fetchone():
         return result
     observed = datetime.fromisoformat(observed_at)
-    end_text = answer.get("observation_end")
-    if answer.get("parent"):
+    end_text = answer.get("verified_observation_end") if comparison_lease else answer.get("observation_end")
+    if answer.get("parent") and not comparison_lease:
         parent = answer["parent"]
         end_row = db.execute(
             "SELECT last_packet FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?",
@@ -367,12 +369,16 @@ def network_hostname_support(
     supporting = [lease for lease in named_leases if lease["covers_answer"]]
     result["supporting"] = supporting
     for lease in leases:
-        if lease not in named_leases or any(other["mac"] != lease["mac"] for other in named_leases):
+        if (lease not in named_leases or any(other["mac"] != lease["mac"] for other in named_leases)
+                or comparison_lease and lease["mac"] != comparison_lease["mac"]):
             result["conflicting"].append(lease | {"issue": "An overlapping DHCP assignment disagrees with the suggested scope, name, or MAC."})
         elif not lease["covers_answer"]:
             result["uncertain"].append(lease | {"issue": "The lease covers only part of the retained DNS observation."})
+    peers_for_segment = supporting
+    if comparison_lease:
+        peers_for_segment = [*supporting, comparison_lease["binding"] | {"mac": comparison_lease["mac"]}]
     for observation in arp:
-        peers = [lease for lease in supporting
+        peers = [lease for lease in peers_for_segment
                  if lease["saved_network_id"] == observation["saved_network_id"]
                  and lease["segment"] == observation["segment"]]
         if not peers:

@@ -409,9 +409,9 @@ def arkime_parent_url(parent: dict) -> str:
     return f"/arkime?{query}#arkimeConnector"
 
 
-def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int) -> dict:
-    """Verify the exact original DNS answer selected for one hostname review."""
-    if not re.fullmatch(r'[a-f0-9]{32}', evidence_id) or not 0 <= index < 500:
+def read_scoped_dns_source(db, evidence_dir: Path, evidence_id: str) -> tuple[list[dict], dict]:
+    """Verify one original DNS source and return its exact answer records."""
+    if not re.fullmatch(r'[a-f0-9]{32}', evidence_id):
         raise KeyError('Saved DNS answer not found')
     require_active_encounter(db, source_family=HOSTNAME_EVIDENCE_UPLOAD, encounter_id=evidence_id)
     folder = evidence_dir / evidence_id
@@ -438,7 +438,6 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
         parsed = _arkime_dns_evidence(raw, parent=parent)
         if parsed['records'] != manifest['records'] or parsed['session_id'] != arkime['session_id'] or parsed['sensor'] != arkime['sensor']:
             raise ValueError('The source no longer matches the retained DNS answers')
-        result = parsed['records'][index]
         session = json.loads(raw.decode('utf-8-sig'))
         last_packet = session.get("lastPacket")
         observation_end = None
@@ -454,10 +453,10 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
             values = macs if isinstance(macs, list) else [macs]
             participants[direction] = sorted({value.lower() for value in values if isinstance(value, str) and
                                               re.fullmatch(r'(?:[\da-f]{2}:){5}[\da-f]{2}', value, re.I)})[:16]
-    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         raise KeyError('Saved DNS answer could not be verified') from exc
-    return {
-        **result, 'evidence_id': evidence_id, 'answer_index': index,
+    return parsed['records'], {
+        'evidence_id': evidence_id,
         'capture_scope': {'scope_id': arkime['scope_id'], 'label': arkime['scope_label'], 'version': arkime['scope_version']},
         'source_sha256': digest, 'manifest_sha256': sha256(manifest_bytes).hexdigest(), 'stored_name': stored_name,
         'evidence_url': f'/api/hostnames/evidence/{evidence_id}/file',
@@ -466,6 +465,16 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
         'sensor': parsed['sensor'], 'link_participant_macs': participants,
         'observation_end': observation_end,
     }
+
+
+def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int) -> dict:
+    """Verify the exact original DNS answer selected for one hostname review."""
+    if not 0 <= index < 500:
+        raise KeyError('Saved DNS answer not found')
+    records, source = read_scoped_dns_source(db, evidence_dir, evidence_id)
+    if index >= len(records):
+        raise KeyError('Saved DNS answer not found')
+    return records[index] | source | {"answer_index": index}
 
 
 def list_hostname_evidence(
@@ -538,6 +547,8 @@ def list_hostname_evidence(
         if opened:
             connection.close()
     return imported
+
+
 
 
 def hostname_evidence_file(

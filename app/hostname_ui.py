@@ -263,6 +263,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
             <details class="collector">
               <summary>Review lease rows and source lines</summary>
               <div id="hostnameVyosRows" class="collector-body"></div>
+              <p class="hint">For a saved short name, use Review DNS match to compare the lease with a saved Arkime DNS answer and verify its scope.</p>
               <div class="actions">
                 <button id="hostnameVyosPrevious" type="button" class="secondary">Previous rows</button>
                 <button id="hostnameVyosNext" type="button" class="secondary">Next rows</button>
@@ -279,6 +280,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
           <div id="hostnameVyosStatus" class="status" role="status"></div>
         </div>
       </details>
+      <div id="shortHostnameContext" tabindex="-1" hidden></div>
       <div id="scopedHostnameContext"></div>
       <div id="scopedHostnameStatus" class="status" role="status"></div>
       <form id="scopedHostnameDecision" hidden>
@@ -425,7 +427,7 @@ function scopedHostnameLink(scope,record){return '/hostnames?'+new URLSearchPara
 const scopedParams=new URLSearchParams(location.search);
 let scopedReview=null,scopedRole='',scopedDecisionAttempt=null,editingRule=null;
 let scopedHistoryOffset=null,scopedHistoryRequest=0;
-const scopedReviewPath=()=>`/api/hostnames/scoped-review/${encodeURIComponent(scopedParams.get('evidence'))}/${encodeURIComponent(scopedParams.get('answer'))}`;
+const scopedReviewPath=(id,index)=>`/api/hostnames/scoped-review/${encodeURIComponent(id)}/${encodeURIComponent(index)}`;
 async function hostnameReviewRequest(url,options){
   const response=await fetch(url,options),data=await response.json();
   if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:'The hostname review request could not be completed.');error.status=response.status;throw error;}
@@ -482,13 +484,15 @@ function renderVyosRows(){
     const confirmed=binding?.current&&option?.value===binding.saved_network_id&&
       option?.dataset.association===binding.association_id&&Number(option?.dataset.scopeVersion)===binding.scope_version&&
       change.segment===binding.segment;
-    const issue=row.issue||(confirmed?'Eligible for scoped review within the verified time window.':
+    const shortName=vyosReview.evidence_id&&row.hostname&&!row.hostname.includes('.');
+    const issue=(shortName?'Needs review · short hostname':row.issue)||(confirmed?'Eligible for scoped review within the verified time window.':
       binding?.binding_id&&!binding.current?'The saved association changed. Review and confirm this pool again.':
       option?.value?'Proposed scope. Confirm and save this pool before using its leases.':'No confirmed scope for this pool.');
     return '<div class="callout"><strong>'+esc(row.ip||'Unknown address')+' · '+esc(row.reported_hostname||'Unnamed')+'</strong>'+
       '<p>'+esc(row.pool||'Unassigned')+' · '+esc(row.state||'Unknown state')+'</p>'+
       '<p>'+esc(row.reported_start||'Unknown start')+' to '+esc(row.reported_end||'Unknown expiry')+'</p>'+
-      '<p>'+esc(issue)+'</p>'+line+'</div>';
+      '<p>'+esc(issue)+'</p>'+line+(shortName?
+        ' <button type="button" class="secondary" data-dns-lease-line="'+esc(row.ordinal)+'">Review DNS match</button>':'')+'</div>';
   }).join('');
   $('hostnameVyosPrevious').disabled=vyosPage===0;
   $('hostnameVyosNext').disabled=start+vyosPageSize>=vyosReview.rows.length;
@@ -543,6 +547,12 @@ async function renderVyosReview(data,revision=vyosRevision){
 }
 $('hostnameVyosPrevious').onclick=()=>{vyosPage-=1;renderVyosRows();};
 $('hostnameVyosNext').onclick=()=>{vyosPage+=1;renderVyosRows();};
+$('hostnameVyosRows').onclick=event=>{
+  const button=event.target.closest('[data-dns-lease-line]');
+  if(!button||!vyosReview?.evidence_id)return;
+  shortHostnameSelection={id:vyosReview.evidence_id,ordinal:Number(button.dataset.dnsLeaseLine)};
+  void loadScopedHostnameReview({focus:true});
+};
 $('hostnameVyosVerified').onchange=()=>{$('hostnameVyosSave').disabled=!$('hostnameVyosVerified').checked||vyosSaving;};
 $('hostnameVyosForm').oninput=clearVyosPreview;
 $('hostnameVyosForm').onsubmit=async event=>{
@@ -790,7 +800,7 @@ function renderScopedHostnameReview(review){
   const renderSupport=item=>`<li><strong>${esc(item.scope_label)}</strong> · ${esc(item.names.join(', '))} · <a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a>${item.macs.length?`<div class="hint">Endpoint MAC evidence ${esc(item.macs.map(mac=>mac.mac+(mac.locally_administered?' (locally administered)':'')).join(', '))}</div>`:''}</li>`;
   $('scopedHostnameContext').innerHTML=`<h3>${esc(answer.hostname)} · ${esc(answer.ip)}</h3>
     <p>Captured in <strong>${esc(answer.capture_scope.label)}</strong> · version ${esc(answer.capture_scope.version)} · ${esc(answer.sensor)}</p>
-    ${answer.observed_at?`<p class="hint">DNS session started ${esc(new Date(answer.observed_at).toISOString())}</p>`:''}
+    ${answer.observed_at?`<p class="hint">DNS session started ${esc(new Date(answer.observed_at).toISOString())}${answer.verified_observation_end?` · ended ${esc(answer.verified_observation_end)}`:''}</p>`:''}
     <p>${rule?`Suggested scope <strong>${esc(rule.scope_label)}</strong> · rule .${esc(rule.suffix)}`:'Needs review · no active suffix rule'}</p>
     <p><a href="${esc(answer.evidence_url)}">Original JSON</a>${answer.parent_session_url?` · <a href="${esc(answer.parent_session_url)}">Parent Sessions record</a>`:''}</p>
     ${review.supporting.length?`<h3>Supporting scoped evidence</h3><ul>${review.supporting.map(renderSupport).join('')}</ul>`:review.network_evidence?.supporting.length?'':'<p class="hint">No retained evidence supports this name, address, and time in the suggested scope.</p>'}
@@ -805,15 +815,32 @@ function renderScopedHostnameReview(review){
   $('scopedHostnameReplaceLabel').hidden=!review.previous||review.previous.hostname===answer.hostname;
   $('scopedHostnameReplace').checked=false;
 }
-function renderNetworkHostnameEvidence(evidence){
+function renderShortHostnameMatch(match){
+  const lease=match.lease;
+  const row=$('shortHostnameContext');
+  row.hidden=false;
+  row.innerHTML=`<h3>Review DNS match · ${esc(lease.hostname)} · ${esc(lease.ip)}</h3>
+    <p>Pool ${esc(lease.pool)} · ${esc(lease.binding?.scope_label||'Scope needs review')}${lease.binding?.segment?` · ${esc(lease.binding.segment)}`:''}</p>
+    <p class="hint">Lease window ${esc(lease.valid_from||'Unknown start')} to ${esc(lease.valid_until)} (capture)</p>
+    <p><a target="_blank" rel="noopener" href="${esc(lease.source_line_url)}">Original lease line ${esc(lease.ordinal)}</a></p>
+    ${match.issue?`<p>${esc(match.issue)}</p>`:''}
+    ${match.candidates.length?`<details ${match.review?'':'open'}><summary>Saved DNS candidates (${match.candidates.length} full names)</summary>
+    <ul>${match.candidates.map(candidate=>`<li><strong>${esc(candidate.answer.hostname)}</strong> · ${esc(candidate.issue||'Supported in this scope')}
+      <ul>${candidate.originals.map((original,index)=>`<li><a href="${esc(original.evidence_url)}">Original DNS answer${candidate.originals.length>1?' '+(index+1):''}</a>
+        · <a href="${esc(original.parent_session_url)}">Parent Sessions record</a>${original.observed_at?` · ${esc(original.observed_at)}`:''}</li>`).join('')}</ul>
+      ${candidate.conflicting.length?`<ul>${candidate.conflicting.map(item=>`<li><a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a> · ${esc(item.scope_label)} · ${esc(item.names.join(', '))}</li>`).join('')}</ul>`:''}
+      ${match.review?'':renderNetworkHostnameEvidence(candidate.network_evidence)}</li>`).join('')}</ul></details>`:''}`;
+}
+function renderNetworkHostnameEvidence(evidence,unavailableSource=''){
   if(!evidence)return '';
   const groups=[
     ['Supporting DHCP leases',evidence.supporting],['Corroborating local ARP',evidence.corroborating],
     ['Conflicting DHCP or ARP',evidence.conflicting],['DHCP or ARP needing review',evidence.uncertain],
   ];
   const entries=groups.filter(([,rows])=>rows.length).map(([title,rows])=>`<h3>${esc(title)}</h3><ul>${rows.map(row=>`
-    <li><a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> ·
-    ${row.source_line_url?'<a target="_blank" rel="noopener" href="'+esc(row.source_line_url)+'">Original line '+esc(row.ordinal)+'</a>':'row '+esc(row.ordinal)}
+    <li>${row.source_url===unavailableSource?`Original ${esc(row.source.toUpperCase())} export unavailable · row ${esc(row.ordinal)}`:
+      `<a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> ·
+      ${row.source_line_url?'<a target="_blank" rel="noopener" href="'+esc(row.source_line_url)+'">Original line '+esc(row.ordinal)+'</a>':'row '+esc(row.ordinal)}`}
     <div>${esc(row.scope_label)} · ${esc(row.network_label||'Saved Network')} · ${esc(row.authority)} · ${esc(row.segment)}</div>
     <div class="hint">${esc([row.hostname,row.mac,row.valid_from,row.valid_until,row.clock_basis].filter(Boolean).join(' · '))}</div>
     ${row.issue?`<div class="hint">${esc(row.issue)}</div>`:''}</li>`).join('')}</ul>`).join('');
@@ -835,30 +862,44 @@ async function loadScopedHistory(offset=0,decision=''){
         <h3>${esc(item.hostname)} · ${esc(item.ip)} · ${esc(item.scope_label)}</h3>
         <p>${esc(statusLabels[item.status])} · ${esc(new Date(item.recorded_at).toLocaleString())} · ${esc(item.actor)}</p>
         <p>${esc(item.reason)}</p>
+        ${item.suspension_detail?`<p class="hint">${esc(item.suspension_detail)}</p>`:''}
         ${item.network_suspension?`<p class="hint">${esc(item.network_suspension.reason)} An analyst must review the name again.
-          ${item.network_suspension.source_url?`<a href="${esc(item.network_suspension.source_url)}">Open conflicting export</a> · row ${esc(item.network_suspension.ordinal)}`:'The conflicting export was retired.'}</p>`:''}
+          ${item.network_suspension.source_url?`<a href="${esc(item.network_suspension.source_url)}">Open conflicting source</a>${item.network_suspension.ordinal?' · row '+esc(item.network_suspension.ordinal):''}`:'The conflicting source is unavailable.'}</p>`:''}
         ${item.source==='manual'?`<p class="hint">Operator entry · scope version ${esc(item.scope_version)}</p><a href="${esc(item.anchor.source_url)}">Open source for this IP</a>`:item.answer?
           `<p class="hint">Scope version ${esc(item.scope_version)} · rule .${esc(item.suffix)} version ${esc(item.rule_version)} · captured in ${esc(item.answer.capture_scope.label)}</p>
-          <a href="${esc(item.review_url)}">Open answer review</a>
-          ${renderNetworkHostnameEvidence(item.network_evidence)}
+          ${!item.vyos_lease||item.vyos_lease.source_line_url?`<a href="${esc(item.review_url)}">Open answer review</a>`:''}
+          ${item.vyos_lease?` ${item.vyos_lease.source_line_url?`· <a target="_blank" rel="noopener" href="${esc(item.vyos_lease.source_line_url)}">Original lease line ${esc(item.vyos_lease.ordinal)}</a>`:''}
+            · <a href="${esc(item.answer.evidence_url)}">Original DNS answer</a>
+            · <a href="${esc(item.answer.parent_session_url)}">Parent Sessions record</a>`:''}
+          ${renderNetworkHostnameEvidence(item.network_evidence,item.vyos_lease&&!item.vyos_lease.source_line_url?
+            '/api/hostnames/evidence/'+encodeURIComponent(item.vyos_lease.evidence_id)+'/file':'')}
           <ul>${item.supporting.map(source=>`<li><a href="${esc(source.source.source_url)}">${esc(source.source.label)}</a></li>`).join('')}</ul>`:''}
       </article>`).join(''));
     scopedHistoryOffset=page.next_offset;$('scopedHistoryMore').hidden=scopedHistoryOffset===null;
     setStatus('scopedHistoryStatus',page.items.length?'':'No matching decisions.');
   }catch(error){if(request===scopedHistoryRequest)setStatus('scopedHistoryStatus',error.message,'bad');}
 }
-let scopedReviewRequest=0, scopedInitInProgress=false;
-async function loadScopedHostnameReview(){
-  if(!scopedParams.has('answer')||!scopedParams.has('evidence'))return;
+let scopedReviewRequest=0, scopedInitInProgress=false, shortHostnameSelection=null;
+async function loadScopedHostnameReview({focus=false}={}){
+  const lease=shortHostnameSelection;
+  if(!lease&&(!scopedParams.has('answer')||!scopedParams.has('evidence')))return;
   const request=++scopedReviewRequest;
   scopedReview=null;scopedDecisionAttempt=null;$('scopedHostnameDecision').hidden=true;
+  if(focus)$('scopedHostnameReason').value='';
+  $('shortHostnameContext').hidden=true;
+  $('scopedHostnameContext').replaceChildren();
   setStatus('scopedHostnameStatus','Checking the saved answer and scoped observations…');
   try{
-    const review=await hostnameReviewRequest(scopedReviewPath());
+    const data=await hostnameReviewRequest(lease?`/api/hostnames/vyos-leases/${encodeURIComponent(lease.id)}/lines/${lease.ordinal}/dns-match`:
+      scopedReviewPath(scopedParams.get('evidence'),scopedParams.get('answer')));
     if(request!==scopedReviewRequest)return;
-    scopedReview=review;
-    renderScopedHostnameReview(scopedReview);
-    setStatus('scopedHostnameStatus',scopedReview.approve_ready?'Ready for review.':'Needs review · check the source and scope support.');
+    if(lease){
+      renderShortHostnameMatch(data);
+      if(focus)$('shortHostnameContext').focus();
+    }
+    scopedReview=lease?data.review:data;
+    if(scopedReview)renderScopedHostnameReview(scopedReview);
+    setStatus('scopedHostnameStatus',scopedReview?.approve_ready?'Ready for review.':'Needs review · check the source and scope support.');
   }catch(error){
     if(request!==scopedReviewRequest)return;
     $('scopedHostnameContext').replaceChildren();setStatus('scopedHostnameStatus',error.message,'bad');
@@ -883,6 +924,9 @@ async function initScopedHostnames(){
       $('hostnameVyosSource').hidden=true;
       try{await renderVyosReview(await hostnameReviewRequest('/api/hostnames/vyos-leases/'+encodeURIComponent(vyosId)));}
       catch(error){setStatus('hostnameVyosStatus',error.message,'bad');}
+    }
+    if(vyosId&&/^[1-9][0-9]*$/.test(scopedParams.get('lease')||'')){
+      shortHostnameSelection={id:vyosId,ordinal:Number(scopedParams.get('lease'))};
     }
     await loadScopedHostnameReview();
     if(scopedParams.has('decision')){
@@ -910,19 +954,25 @@ $('scopedHistoryMore').onclick=()=>{if(scopedHistoryOffset!==null)void loadScope
 $('scopedHostnameDecision').onsubmit=async event=>{
   event.preventDefault();if(!scopedReview)return;
   const button=event.submitter,action=button.value,reason=$('scopedHostnameReason').value.trim(),replace=$('scopedHostnameReplace').checked;
-  const request={review_token:scopedReview.review_token,action,reason,replace};
+  const activeReview=scopedReview;
+  const request={review_token:activeReview.review_token,action,reason,replace};
+  if(activeReview.vyos_lease){
+    request.vyos_lease={evidence_id:activeReview.vyos_lease.evidence_id,ordinal:activeReview.vyos_lease.ordinal};
+  }
   const identity=JSON.stringify(request);
   if(scopedDecisionAttempt?.identity!==identity){scopedDecisionAttempt={identity,id:scopedRequestId()};}
   const name=scopedReview.answer.hostname,scope=scopedReview.rule.scope_label;
   const actions=[...$('scopedHostnameDecision').querySelectorAll('[type=submit]')];actions.forEach(item=>item.disabled=true);
   try{
-    await hostnameReviewRequest(scopedReviewPath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,request_id:scopedDecisionAttempt.id})});
+    await hostnameReviewRequest(scopedReviewPath(activeReview.answer.evidence_id,activeReview.answer.answer_index),
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,request_id:scopedDecisionAttempt.id})});
     inventoryNeedsRefresh=true;
     void initHostnameInventory();
+    if(scopedReview!==activeReview)return;
     $('scopedHostnameReason').value='';await loadScopedHostnameReview();
     if($('scopedHostnameHistory').open)void loadScopedHistory();
     setStatus('scopedHostnameStatus',action==='approved'?`${name} approved for ${scope}.`:'Scope suggestion declined.','good');
-  }catch(error){if(error.status===409)await loadScopedHostnameReview();else if(scopedReview)renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',error.message,'bad');}
+  }catch(error){if(scopedReview!==activeReview)return;if(error.status===409)await loadScopedHostnameReview();else renderScopedHostnameReview(scopedReview);setStatus('scopedHostnameStatus',error.message,'bad');}
 };
 $('search').oninput=renderRows;$('refresh').onclick=()=>loadWorkspace('Re-reading retained evidence…');$('bulkApply').onclick=applySource;$('csvTemplate').onclick=csvTemplate;$('txtTemplate').onclick=txtTemplate;$('importForm').onsubmit=importNames;$('evidenceImportForm').onsubmit=importServerEvidence;document.querySelectorAll('[data-copy-target]').forEach(button=>button.onclick=()=>copyCollectionText(button));
 let activeHostnameTask;

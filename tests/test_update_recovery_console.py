@@ -42,7 +42,7 @@ host_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_module)
 
 
-@pytest.mark.parametrize(("target", "missing"), [(11, 10), (12, 10), (12, 11)])
+@pytest.mark.parametrize(("target", "missing"), [(11, 10), (12, 10), (12, 11), (15, 14)])
 def test_recovery_requires_supported_prior_schemas(monkeypatch, target, missing):
     host = object.__new__(host_module.Host)
     runtime = {"build_id": "candidate", "build_commit": "a" * 40,

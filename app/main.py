@@ -700,6 +700,12 @@ class HostnameScopeRuleRequest(BaseModel):
     expected_revision: int = Field(ge=0)
 
 
+class ShortHostnameLeaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    ordinal: int = Field(ge=1)
+
+
 class ScopedHostnameDecisionRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     review_token: str = Field(pattern=r'^[a-f0-9]{64}$')
@@ -707,6 +713,7 @@ class ScopedHostnameDecisionRequest(BaseModel):
     request_id: str = Field(pattern=r'^[a-f0-9-]{32,36}$')
     reason: str = Field(min_length=1, max_length=500)
     replace: bool = False
+    vyos_lease: ShortHostnameLeaseRequest | None = None
 
 
 class ManualScopedHostnameRequest(BaseModel):
@@ -6326,6 +6333,16 @@ def get_scoped_hostname_review(evidence_id: str, answer_index: int) -> dict:
 
     try:
         return review_scoped_hostname(DB_PATH, evidence_id, answer_index)
+    except (EvidenceRetirementError, KeyError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get('/api/hostnames/vyos-leases/{evidence_id}/lines/{ordinal}/dns-match')
+def get_short_hostname_dns_match(evidence_id: str, ordinal: int) -> dict:
+    from app.short_hostname_review import review_short_hostname
+
+    try:
+        return review_short_hostname(DB_PATH, evidence_id, ordinal)
     except (EvidenceRetirementError, KeyError, ValueError, sqlite3.Error) as exc:
         raise _scoped_hostname_error(exc) from exc
 

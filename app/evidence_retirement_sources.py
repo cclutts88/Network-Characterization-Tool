@@ -43,7 +43,8 @@ def artifact_observation_dependency(
 ) -> EvidenceDependency:
     return EvidenceDependency(
         source_family=source_family,
-        identity_namespace=artifact_observation_namespace(observation_id),
+        identity_namespace=("observation_id" if source_family == NMAP_IMPORT
+                            else artifact_observation_namespace(observation_id)),
         identity_value=observation_id,
     )
 

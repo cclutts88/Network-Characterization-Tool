@@ -125,6 +125,10 @@ def ingest_assigned_nmap_observation(
                    VALUES (?, ?, ?, ?)""",
                 (assignment_id, assessment_id, utc_now(), linked_by),
             )
+            if parser_version == NMAP_ENDPOINT_PARSER:
+                from app.short_hostname_review import suspend_for_new_nmap_observation
+
+                suspend_for_new_nmap_observation(db, db_path, assessment_id, observation_id)
             if transaction_finalize is not None:
                 transaction_finalize(db, assessment_created, assessment_id)
             replay = {

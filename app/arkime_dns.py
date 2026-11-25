@@ -1,9 +1,11 @@
 """A bounded, operator-requested DNS detail for one retained Arkime session."""
 from __future__ import annotations
 
+from contextlib import ExitStack, suppress
 from hashlib import sha256
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 from threading import Lock
 from urllib.parse import urlencode
@@ -24,6 +26,7 @@ from app.scan_work_recovery import passive_contact_paused
 
 _DNS_PULL_LOCK = Lock()
 _DNS_SOURCE_CONTRACT = "arkime-session-dns-v1"
+_PENDING_DNS = ".pending-arkime-dns"
 
 
 def _selected_session(db, import_id: str, receipt_id: str) -> dict:
@@ -102,6 +105,40 @@ def _saved_detail(db, evidence_dir: Path, parent: dict) -> dict | None:
     return {"state": "saved", "valid_count": count, **_record_links(parent, evidence_id)}
 
 
+def _indexed_stage(db, evidence_dir: Path, parent: dict) -> dict | None:
+    """Find a saved, unpublished source after interruption following the database commit."""
+    evidence_id = _evidence_id(parent)
+    stage_root = evidence_dir / _PENDING_DNS
+    if not (stage_root / evidence_id).exists():
+        return None
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='short_hostname_dns_sources'").fetchone():
+        return None
+    row = db.execute("""SELECT source_sha256, manifest_sha256 FROM short_hostname_dns_sources
+        WHERE evidence_id=? AND parent_id=?""", (evidence_id, parent["import_id"])).fetchone()
+    if not row:
+        return None
+    if stage_root.is_symlink():
+        raise ArkimeConnectorConflict("The saved DNS publication staging path could not be verified.")
+    saved = _saved_detail(db, stage_root, parent)
+    from app.hostname_imports import read_scoped_dns_source
+
+    _, source = read_scoped_dns_source(db, stage_root, evidence_id)
+    if (source["source_sha256"], source["manifest_sha256"]) != tuple(row):
+        raise ArkimeConnectorConflict("The saved DNS publication could not be verified.")
+    return saved
+
+
+def _remove_empty_stage(stage_root: Path) -> None:
+    with suppress(OSError):
+        stage_root.rmdir()
+
+
+def _publish_dns(evidence_dir: Path, evidence_id: str) -> None:
+    stage_root = evidence_dir / _PENDING_DNS
+    (stage_root / evidence_id).rename(evidence_dir / evidence_id)
+    _remove_empty_stage(stage_root)
+
+
 def _contact_config(db, data_dir: Path, parent: dict) -> ArkimeConnectorConfig:
     if not parent["pull_run_id"]:
         raise ArkimeConnectorConflict(
@@ -137,6 +174,8 @@ def session_dns_status(db_path: Path, evidence_dir: Path, data_dir: Path, import
         try:
             if evidence_mutations_blocked(db_path):
                 raise ArkimeConnectorConflict("Evidence changes are paused. Review System Health.")
+            if _indexed_stage(db, evidence_dir, parent):
+                return {"state": "ready", "scope_label": parent["scope_label"]}
             _contact_config(db, data_dir, parent)
         except ArkimeConnectorConflict as exc:
             return {"state": "unavailable", "detail": str(exc)}
@@ -146,6 +185,8 @@ def session_dns_status(db_path: Path, evidence_dir: Path, data_dir: Path, import
 def pull_session_dns(
     db_path: Path, evidence_dir: Path, data_dir: Path, import_id: str, receipt_id: str, *, actor: str,
 ) -> dict:
+    from app.short_hostname_review import index_and_check_new_dns
+
     if not _DNS_PULL_LOCK.acquire(blocking=False):
         raise ArkimeConnectorConflict("Another DNS detail pull is in progress. Try again when it finishes.")
     try:
@@ -157,9 +198,22 @@ def pull_session_dns(
                 return saved
             if evidence_mutations_blocked(db_path):
                 raise ArkimeConnectorConflict("Evidence changes are paused. Review System Health.")
-            config = _contact_config(db, data_dir, parent)
+            config = None if _indexed_stage(db, evidence_dir, parent) else _contact_config(db, data_dir, parent)
+        if config is None:
+            with evidence_mutation(db_path), connect_database(db_path) as db:
+                db.execute("BEGIN IMMEDIATE")
+                if _selected_session(db, import_id, receipt_id) != parent:
+                    raise ArkimeConnectorConflict("The session changed during publication.")
+                saved = _saved_detail(db, evidence_dir, parent)
+                if saved:
+                    return saved
+                staged = _indexed_stage(db, evidence_dir, parent)
+                if not staged:
+                    raise ArkimeConnectorConflict("The saved DNS publication changed. Try again.")
+                _publish_dns(evidence_dir, staged["evidence_id"])
+                return staged
         content = _fetch_sessions(config, {}, session_id=parent["session_id"])
-        with evidence_mutation(db_path), connect_database(db_path) as db:
+        with evidence_mutation(db_path), ExitStack() as unpublished, connect_database(db_path) as db:
             db.execute("BEGIN IMMEDIATE")
             current = _selected_session(db, import_id, receipt_id)
             if current != parent or _contact_config(db, data_dir, current) != config:
@@ -168,12 +222,28 @@ def pull_session_dns(
             if saved:
                 return saved
             evidence_id = _evidence_id(parent)
+            stage_root = evidence_dir / _PENDING_DNS
+            pending = stage_root / evidence_id
+            if stage_root.is_symlink():
+                raise ArkimeConnectorConflict("The saved DNS publication staging path could not be verified.")
+            staged = _indexed_stage(db, evidence_dir, parent)
+            if staged:
+                _publish_dns(evidence_dir, evidence_id)
+                return staged
+            if pending.exists():
+                shutil.rmtree(pending)
+            unpublished.callback(_remove_empty_stage, stage_root)
             stored = store_hostname_evidence(
-                evidence_dir, content, filename=f"arkime-dns-{evidence_id}.json", imported_by=actor,
+                stage_root, content, filename=f"arkime-dns-{evidence_id}.json", imported_by=actor,
                 arkime_scope={"scope_id": parent["scope_id"], "label": parent["scope_label"],
                               "version": parent["scope_version"]},
                 arkime_parent=parent, evidence_id=evidence_id,
             )
+            unpublished.callback(shutil.rmtree, pending, ignore_errors=True)
+            index_and_check_new_dns(db, db_path, stage_root, stored)
+            db.commit()
+            unpublished.pop_all()
+            _publish_dns(evidence_dir, evidence_id)
         return {"state": "saved", "valid_count": stored["valid_count"], **_record_links(parent, evidence_id)}
     finally:
         _DNS_PULL_LOCK.release()

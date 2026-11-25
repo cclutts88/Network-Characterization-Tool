@@ -168,29 +168,25 @@ def verified_vyos_source(db: sqlite3.Connection, db_path: Path, evidence_id: str
     return original if encounter else None
 
 
-def _existing_group(db: sqlite3.Connection, evidence_id: str, pool: str) -> sqlite3.Row | None:
-    return db.execute("""SELECT b.binding_id, e.saved_network_id, e.association_id, e.scope_version, e.segment
-        FROM hostname_vyos_bindings b JOIN hostname_network_exports e ON e.evidence_id=b.binding_id
-        WHERE b.evidence_id=? AND b.pool=?
-          AND NOT EXISTS(SELECT 1 FROM hostname_vyos_bindings n WHERE n.predecessor_id=b.binding_id)""",
-        (evidence_id, pool)).fetchone()
-
-
-def _detail(db: sqlite3.Connection, source: sqlite3.Row) -> dict:
-    evidence_id = source["evidence_id"]
-    rows = json.loads(source["rows_json"])
-    groups = dict.fromkeys(row["pool"] for row in rows if row["pool"])
-    for binding in db.execute("""SELECT b.pool, b.binding_id, e.saved_network_id, e.association_id,
-            e.scope_version, e.segment, b.reviewed_by, b.reviewed_at, b.reason,
+def _current_groups(db: sqlite3.Connection, evidence_id: str, pool: str | None = None) -> sqlite3.Cursor:
+    return db.execute("""SELECT b.pool, b.binding_id, e.saved_network_id, e.association_id, e.scope_version, e.segment,
+            e.scope_id, e.cidr, s.label AS scope_label, b.reviewed_by, b.reviewed_at, b.reason,
             n.active=1 AND n.cidr=e.cidr AND s.active=1 AND s.version=e.scope_version
                 AND NOT EXISTS(SELECT 1 FROM saved_network_scope_associations later
                                WHERE later.predecessor_id=e.association_id) AS current
         FROM hostname_vyos_bindings b JOIN hostname_network_exports e ON e.evidence_id=b.binding_id
         JOIN saved_networks n ON n.saved_network_id=e.saved_network_id
         JOIN network_scopes s ON s.scope_id=e.scope_id
-        WHERE b.evidence_id=? AND NOT EXISTS(
-            SELECT 1 FROM hostname_vyos_bindings successor WHERE successor.predecessor_id=b.binding_id
-        )""", (evidence_id,)):
+        WHERE b.evidence_id=? AND (? IS NULL OR b.pool=?)
+          AND NOT EXISTS(SELECT 1 FROM hostname_vyos_bindings n WHERE n.predecessor_id=b.binding_id)""",
+        (evidence_id, pool, pool))
+
+
+def _detail(db: sqlite3.Connection, source: sqlite3.Row) -> dict:
+    evidence_id = source["evidence_id"]
+    rows = json.loads(source["rows_json"])
+    groups = dict.fromkeys(row["pool"] for row in rows if row["pool"])
+    for binding in _current_groups(db, evidence_id):
         groups[binding["pool"]] = dict(binding)
     history = db.execute("""SELECT b.pool,b.binding_id,b.predecessor_id,b.reviewed_by,b.reviewed_at,
             b.reason,e.scope_id,e.scope_version,e.segment,s.label AS scope_label,n.name AS network_label
@@ -219,6 +215,32 @@ def retained_vyos_leases(db_path: Path, evidence_id: str) -> dict:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         return _detail(db, _load_source(db, db_path, evidence_id))
+
+
+def short_vyos_lease(db: sqlite3.Connection, db_path: Path, evidence_id: str, ordinal: int) -> dict:
+    source = _load_source(db, db_path, evidence_id)
+    original = next((row for row in json.loads(source["rows_json"]) if row["ordinal"] == ordinal), None)
+    if not original or not original["hostname"] or "." in original["hostname"]:
+        raise KeyError("The saved short-name lease is unavailable.")
+    binding = _current_groups(db, evidence_id, original["pool"]).fetchone()
+    lease = _row({
+        **original, "source": "dhcp", "authority": FORMAT, "segment": original["pool"],
+        "valid_from": original["valid_from"] or "", "valid_until": original["valid_until"] or "",
+    }, ordinal, require_full_hostname=False)
+    captured = datetime.fromisoformat(source["captured_at"])
+    issue = lease["issue"]
+    if not issue and (original["origin"].casefold() != "local" or not
+                      datetime.fromisoformat(lease["valid_from"]) < captured < datetime.fromisoformat(lease["valid_until"])):
+        issue = "A local active lease must cover the verified capture time."
+    if not issue and (not binding or not binding["current"] or
+                      ipaddress.IPv4Address(lease["ip"]) not in ipaddress.IPv4Network(binding["cidr"])):
+        issue = "Confirm a current Saved Network and scope for this pool and address."
+    return {
+        **lease, "issue": issue, "reported_expiry": lease["valid_until"], "valid_until": source["captured_at"],
+        "evidence_id": evidence_id, "pool": original["pool"], "binding": dict(binding) if binding else None,
+        "source_sha256": source["source_sha256"], "manifest_sha256": source["manifest_sha256"],
+        "source_line_url": f"/api/hostnames/vyos-leases/{evidence_id}/lines/{ordinal}",
+    }
 
 
 def retained_vyos_line(db_path: Path, evidence_id: str, ordinal: int) -> str:
@@ -263,9 +285,9 @@ def _plan_groups(db: sqlite3.Connection, evidence_id: str, rows: list[dict], gro
             raise ScopedHostnameConflict("The Saved Network or scope changed. Reload and review the pool again.")
         if any(ipaddress.IPv4Address(row["ip"]) not in ipaddress.IPv4Network(network["cidr"]) for row in pools[pool]):
             raise ValueError("Every address in a reviewed pool must be inside its selected Saved Network.")
-        previous = _existing_group(db, evidence_id, pool)
+        previous = _current_groups(db, evidence_id, pool).fetchone()
         identity = (saved_id, association["association_id"], scope[0], segment)
-        if previous and tuple(previous)[1:] == identity:
+        if previous and tuple(previous[key] for key in ("saved_network_id", "association_id", "scope_version", "segment")) == identity:
             continue
         if (previous and initial) or (previous["binding_id"] if previous else "") != group["expected_binding_id"]:
             raise ScopedHostnameConflict("The review for this pool changed. Reload its saved binding before correcting it.")

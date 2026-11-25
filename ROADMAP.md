@@ -14905,11 +14905,37 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   short names and remained in Needs review. Evidence Library reopened the
   saved import, its source line matched the preview, and the retained
   download matched the router's original checksum.
-- Short-hostname review design started on 2026-11-24. Reuse Scoped
-  Hostname Review to compare saved VyOS rows with retained DNS answers
-  and show both originals. Require independent scope evidence and
-  verified time coverage for a proposed full name. The design is open
-  for operator review before implementation.
+- Review DNS match in Scoped Hostname Review passed development and local
+  Proxmox validation on 2026-11-24.
+  The operator approved comparing a saved VyOS row and its scoped pool
+  with a retained Arkime DNS answer. Reuse scoped approvals and retain
+  links to both originals. The first implementation corroborates the
+  full name and address with a retained scoped Nmap observation that
+  covers the DNS observation window. Exercise overlapping scopes,
+  conflicts and retirement in isolated Linux before any VM 301 update.
+- The matching flow now indexes the saved DNS answers for a selected
+  address and lease window. It preserves the original lease line, DNS
+  answer, parent session and corroborating receipt. A later scoped DNS or
+  Nmap conflict suspends the approval until an analyst reviews it again.
+  Retiring the conflicting evidence leaves the previous decision suspended.
+  The Operator Guide explains the review, and history explains when a
+  required lease was retired.
+- Isolated Chromium passed in Sage at 900 pixels and Graphite at 1,024
+  pixels. The disposable local Proxmox run verified the data upgrade,
+  separate scoped approvals, original source links, sustained suspension
+  after conflict retirement, and restart. The live NCT instance kept its
+  existing image and start time. VM 301 uses the existing schema-14 Recovery
+  helper. The revised helper admits schema 15 in isolated preflight.
+- The isolated Linux regression suite passed 3,008 tests with 25 skipped.
+  The final browser check also verified that history retains the DNS links
+  and shows the lease retirement without a dead source link. Authenticated
+  Recovery in isolated Linux upgraded the exact prior image from schema 14
+  to the candidate's schema 15, then restored schema 14. Four original
+  DHCP and ARP downloads, both sample decisions and the original XML
+  survived. Later XML and indexed DNS evidence were verified in the
+  preserved post-update data. The isolated Recovery package used a
+  rehearsal build identity and the revised helper. The exact helper
+  transition and release package belong to the subsequent VM 301 deployment.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux

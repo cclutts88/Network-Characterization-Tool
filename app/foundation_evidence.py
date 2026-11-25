@@ -1710,6 +1710,7 @@ def _reported_macs(endpoint_facts: dict) -> list[dict]:
 
 def scoped_hostname_support(
     db: sqlite3.Connection, ip: str, observed_at: Decimal, *, scope_id: str | None = None,
+    observed_until: Decimal | None = None,
 ) -> list[dict]:
     """Read retained, current, time-compatible endpoint receipts for one address."""
     from app.evidence_retirement import retired_dependency
@@ -1726,6 +1727,7 @@ def scoped_hostname_support(
     ''', (ip, scope_id, scope_id)).fetchall()
     if len(endpoints) > 20:
         raise FoundationEvidenceConflict('This address belongs to too many scopes to review together')
+    through = observed_at if observed_until is None else observed_until
     support = []
     for endpoint in endpoints:
         rows = db.execute(_LATEST_OBSERVATION_CANDIDATES_SQL, (
@@ -1735,7 +1737,7 @@ def scoped_hostname_support(
             raise FoundationEvidenceConflict('Too many retained receipts for this scoped address')
         for row in rows:
             record, interval, _ = _supported_observation_candidate(row)
-            if (interval is None or not interval[0] <= observed_at <= interval[1]
+            if (interval is None or not interval[0] <= observed_at <= through <= interval[1]
                     or record['presence']['classification'] != 'confirmed'):
                 continue
             source = record['source']

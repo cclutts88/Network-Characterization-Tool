@@ -17,8 +17,10 @@ from app.artifacts import artifact_root_for, canonical_artifact_path, sha256_fil
 from app.auth import auth_enabled, session_identity
 from app.database import connect_database
 from app.evidence_maintenance import evidence_mutation
-from app.evidence_retirement import require_artifact_observation_authority, require_retirement_authority, retired_dependency
-from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
+from app.evidence_retirement import (
+    RetiredEvidenceDependency, require_artifact_observation_authority, require_retirement_authority, retired_dependency,
+)
+from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
 from app.foundation_evidence import scoped_hostname_support
 from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
 from app.hostname_network_evidence import network_hostname_support
@@ -243,6 +245,10 @@ def _decision_url(decision_id: str) -> str:
     return '/hostnames?' + urlencode({'decision': decision_id}) + '#scopedHostnameReview'
 
 
+def _short_review_url(lease: dict) -> str:
+    return '/hostnames?' + urlencode({'vyos': lease['evidence_id'], 'lease': lease['ordinal']}) + '#scopedHostnameReview'
+
+
 def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_index: int) -> dict:
     require_retirement_authority(db)
     answer = read_scoped_dns_answer(db, db_path.parent / 'hostname-evidence', evidence_id, answer_index)
@@ -294,14 +300,17 @@ def review_scoped_hostname(db_path: Path, evidence_id: str, answer_index: int) -
 def record_hostname_decision(
     db_path: Path, *, evidence_id: str, answer_index: int, review_token: str,
     action: str, actor: str, request_id: str, reason: str, replace: bool = False,
-    session_token: str | None = None,
+    session_token: str | None = None, vyos_lease: dict | None = None,
 ) -> dict:
     reason = reason.strip()
     if action not in {'approved', 'declined'} or not reason or len(reason) > 500:
         raise ValueError('Choose a decision and enter a reason of up to 500 characters')
     if not re.fullmatch(r'[a-f0-9]{32}', request_id):
         raise ValueError('A new decision request ID is required')
-    submission = _token([evidence_id, answer_index, review_token, action, reason, replace])
+    claims = [evidence_id, answer_index, review_token, action, reason, replace]
+    if vyos_lease is not None:
+        claims.append(vyos_lease)
+    submission = _token(claims)
     with evidence_mutation(db_path), connect_database(db_path) as db:
         db.row_factory = sqlite3.Row
         db.execute('BEGIN IMMEDIATE')
@@ -314,7 +323,18 @@ def record_hostname_decision(
             if prior['submission_digest'] != submission:
                 raise ScopedHostnameConflict('This request ID already recorded a different decision')
             return {'decision_id': prior['decision_id'], 'revision': prior['revision'], 'action': action}
-        review = _review(db, db_path, evidence_id, answer_index)
+        if vyos_lease is None:
+            review = _review(db, db_path, evidence_id, answer_index)
+        else:
+            from app.short_hostname_review import short_hostname_review
+
+            try:
+                review = short_hostname_review(db, db_path, vyos_lease["evidence_id"], vyos_lease["ordinal"])["review"]
+            except KeyError as exc:
+                raise ScopedHostnameConflict("The saved lease changed. Reopen the lease and check the sources.") from exc
+            if (not review or review["answer"]["evidence_id"] != evidence_id
+                    or review["answer"]["answer_index"] != answer_index):
+                raise ScopedHostnameConflict("The saved DNS match changed. Reopen the lease and check the sources.")
         if _token(review) != review_token or not review['rule']:
             raise ScopedHostnameConflict('The review changed. Reload and confirm the evidence again.')
         if action == 'approved' and not review['approve_ready']:
@@ -454,6 +474,18 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
         return False
     if not _verified_parent(db, db_path, answer.get('parent')):
         return False
+    short_lease = context.get("vyos_lease")
+    if short_lease:
+        from app.short_hostname_review import _answer_review
+        from app.vyos_lease_evidence import short_vyos_lease
+
+        try:
+            current_lease = short_vyos_lease(db, db_path, short_lease["evidence_id"], short_lease["ordinal"])
+        except KeyError:
+            return False
+        rules = _current_rules(db)
+        if current_lease != short_lease or match_scope_rule(answer["hostname"], rules) != context["rule"]:
+            return False
     for support in context['supporting']:
         assignment_id = support['assignment']['assignment_id']
         if db.execute('''SELECT 1 FROM artifact_scope_assignments a WHERE a.assignment_id=?
@@ -465,6 +497,8 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
         if (retired_dependency(db, artifact_observation_dependency(family, item['observation_id']))
                 or not _verified_canonical_artifact(db_path, item['sha256'])):
             return False
+    if short_lease:
+        return _answer_review(db, db_path, short_lease, answer, rules, include_context=False)["approve_ready"]
     network = network_hostname_support(db, db_path, answer, context['rule']['scope_id'], include_context=False)
     if network['overflow'] or network['conflicting']:
         return False
@@ -509,12 +543,27 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
 
 def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row | dict[str, str]) -> dict:
     context = json.loads(row["context_json"])
-    active = not _network_suspension(db, row["decision_id"]) and _active_decision(db, db_path, context)
+    active = not _decision_suspension(db, row["decision_id"], context) and _active_decision(db, db_path, context)
     return {
         "hostname": row["hostname"], "decision_id": row["decision_id"], "review_url": _decision_url(row["decision_id"]),
         "source": "manual" if context.get("kind") == _MANUAL_CONTEXT else "evidence",
         "status": "approved" if active else "suspended",
     }
+
+
+def _decision_suspension(db: sqlite3.Connection, decision_id: str, context: dict) -> dict | None:
+    if context.get("vyos_lease"):
+        from app.short_hostname_review import short_hostname_suspension
+
+        conflict = short_hostname_suspension(db, decision_id)
+        if conflict:
+            family, evidence_id, reason, url = conflict
+            if family == HOSTNAME_EVIDENCE_UPLOAD:
+                source_active = _active_hostname_upload(db, evidence_id)
+            else:
+                source_active = not retired_dependency(db, artifact_observation_dependency(family, evidence_id))
+            return {"reason": reason, "source_url": url if source_active else None}
+    return _network_suspension(db, decision_id)
 
 
 def scoped_hostname_history(
@@ -540,7 +589,7 @@ def scoped_hostname_history(
         for row in rows[:25]:
             context = json.loads(row['context_json'])
             status = row['action']
-            suspension = _network_suspension(db, row['decision_id']) if status == 'approved' else None
+            suspension = _decision_suspension(db, row['decision_id'], context) if status == 'approved' else None
             if status == 'approved':
                 if row['superseded']:
                     status = 'superseded'
@@ -554,10 +603,19 @@ def scoped_hostname_history(
                 "scope_version": context['rule']['scope_version'], "suffix": context['rule']['suffix'],
                 "rule_version": context['rule']['revision'], "answer": context['answer'],
                 "supporting": context['supporting'], "network_evidence": context.get('network_evidence'),
-                "review_url": _review_url(context['answer']),
+                "vyos_lease": context.get("vyos_lease"),
+                "review_url": (_short_review_url(context["vyos_lease"]) if context.get("vyos_lease")
+                               else _review_url(context['answer'])),
             } if "kind" not in context else {
                 "source": "unknown", "scope_label": row["scope_id"], "review_url": _decision_url(row["decision_id"]),
             }
+            if status == "suspended" and context.get("vyos_lease"):
+                lease = context["vyos_lease"]
+                if not _active_hostname_upload(db, lease["evidence_id"]):
+                    label_fields["suspension_detail"] = "The required original lease was retired."
+                    label_fields["vyos_lease"] = lease | {"source_line_url": None}
+                elif not suspension:
+                    label_fields["suspension_detail"] = "Required evidence or its reviewed scope changed. Reopen the review."
             items.append({
                 **{field: row[field] for field in (
                     'decision_id', 'scope_id', 'ip', 'hostname', 'revision', 'actor', 'reason', 'recorded_at',

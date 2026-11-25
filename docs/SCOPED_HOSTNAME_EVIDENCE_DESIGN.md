@@ -218,7 +218,9 @@ invalid clock or state remain review context even if the text matches.
 Require separately verified evidence that places the actual DNS answer
 address in the same scope for that observation window. The DNS capture
 scope, suffix rule, short name, and address match alone cannot supply
-that evidence. An existing suffix rule must agree with the reviewed scope
+that evidence. The initial implementation uses a retained and reviewed
+Nmap observation for the full name and address through the DNS window.
+An existing suffix rule must agree with the reviewed scope
 for the current approval flow. Show missing or conflicting rules in the
 existing Scope rules workflow. Another independently established scope
 has its own review for a reused address. Multiple distinct plausible full
@@ -228,18 +230,20 @@ name while retaining links to their originals.
 
 Use the existing DNS evidence reader, scoped hostname decision and history,
 and approved name lookup used by Host Inventory, Hunt and Map. Keep the
-short name in the immutable lease record. Find candidate locators for the
-selected address and time through a bounded local lookup. The existing
-Arkime listing walks stored manifests. During implementation, check whether
-an existing index can carry exact answer locators before adding a derived
-locator index. Verify original bytes only for the bounded candidates. An
-incomplete search, including a limit reached, stays in **Needs review**.
+short name in the immutable lease record. The local index uses the address,
+first DNS label and lease times to find saved Arkime answers tied to a
+retained parent session. Existing eligible sources are indexed during the
+upgrade. The index keeps the original file and manifest checksums and
+the answer number. A review checks up to 24 matching answers and verifies
+their originals. Unverified legacy DNS sources and incomplete searches
+stay in **Needs review**.
 
 On approval, recheck the DNS answer and parent session, original lease
 line, binding and association revisions, independent scope source, and
 current decision. Record their exact references with the decision. Retiring
 required evidence or changing the reviewed binding suspends the dependent
-approval. A credible conflict found later also requires renewed review.
+approval. A credible conflict found later leaves a suspension in decision
+history and requires renewed review even after that conflict is retired.
 Repeated confirmation of the same decision returns one decision.
 
 Accept with a retained short lease from before this addition, a supported
