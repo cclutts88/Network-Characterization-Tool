@@ -14936,6 +14936,28 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   preserved post-update data. The isolated Recovery package used a
   rehearsal build identity and the revised helper. The exact helper
   transition and release package belong to the subsequent VM 301 deployment.
+- Local VM 301 deployment completed on 2026-11-24. The exact `7be4f8d`
+  offline package passed an isolated Linux rehearsal using the helper
+  installed with `1628eb7`. Four injected failures, an explicit helper
+  rollback, repeated apply, and a signed-in application update and restore
+  passed. The original XML and parent-linked DNS downloads matched across
+  the schema 14 to 15 upgrade and restore to 14. The later XML remained in
+  the preserved post-update data.
+- On VM 301, the qualified helper upgrade preserved the running NCT
+  application and existing Recovery history. Update and Recovery verified
+  the cold backup, installed `7be4f8d`, accepted the existing account,
+  completed its final restart, and cleared the temporary collection pause.
+  All 48,053 pre-update files matched by checksum and all saved identities
+  matched across 23 record categories. This included 310 Arkime sessions
+  and the original VyOS import and reviewed Workstations pool binding.
+- The live VyOS original line and the saved Arkime DNS original opened.
+  The DNS download matched the indexed source checksum and its parent
+  session opened. The saved DNS example supplied four answers and none
+  matched the ten live VyOS leases. In a disposable copy using the same
+  installed image on VM 301, both original links and the parent session
+  opened from the match. The same IP and short label received different
+  approvals in two scopes. A conflict suspension survived retirement and
+  restart, and the disposable data was removed.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux
