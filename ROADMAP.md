@@ -14969,6 +14969,38 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the source. Losing optional agreeing ARP can leave a DHCP-supported name
   approved. A recorded conflict requires renewed analyst review.
 
+### Native VyOS ARP review design
+
+- Started 2026-11-25 for operator design review. The standalone interactive
+  preview uses sample rows shaped by the published VyOS `show ip neighbors`
+  command. It retains the table's address, interface, link-layer address
+  and state, and shows the separately reviewed snapshot time. Proxmox
+  confirmed VM 105 has no guest agent. Exact live export verification is
+  open and required before implementation acceptance.
+- Review the router and interface against an existing Saved Network and
+  segment before comparing a row. Same-address scopes keep their own MAC,
+  lease and DNS links. Keep an exact source-line link and the original file.
+  Reuse the Artifact Registry, the existing reviewed assignments, Scoped
+  Hostname Review, and Evidence Library lifecycle and decision history.
+- A neighbor snapshot supplies optional IP-to-MAC context at a point in
+  time. Keep existing DHCP, DNS and scoped Nmap approval requirements.
+  Credible contemporaneous local disagreement in the same segment needs
+  analyst review. Preserve verified conflict history after retirement.
+  Missing time, invalid MACs, unresolved, stale, permanent or proxy rows
+  and uncertain assignments stay in Needs Review. Retiring optional ARP
+  leaves decisions supported by other evidence in place. Review scope
+  corrections with their own revision and exact retained source links.
+- The sample preview cleared the isolated Linux browser checks in Graphite
+  and Sage at 900 and 1,024 pixels. It exercises both scopes with the same
+  IP, three original source links, wrong-scope selection, mismatched MACs,
+  missing time and MAC, stale and proxy entries, and source retirement.
+  Novice feedback led to clearer interface labels and immediate retirement
+  history. The final replay verified both changes. The preview made no
+  network requests or persistent writes. Operator design review comes
+  before building the importer.
+- Novice and backend review passed. Independent review cleared the
+  design preview with the documented live-export limitation.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP
