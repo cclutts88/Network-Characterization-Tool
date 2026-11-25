@@ -14880,7 +14880,16 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   source reviews cleared the corrected workflow.
   The final Linux source snapshot passed 3,000 tests with 25 skipped.
   A disposable Linux rehearsal against the VM 301 base image also passed.
-  Exact-candidate Proxmox acceptance still needs a usable host session.
+- Local Range acceptance passed on 2026-11-24 for `1628eb7` in a disposable
+  copy on Proxmox VM 301. The test verified the candidate files, upgraded its
+  sample data, kept the same IP separate across scopes, and matched each
+  original row and the full download. Correcting one pool suspended only
+  its approval, including after restart. The test removed its temporary
+  data and confirmed that live NCT kept the same image and start time.
+  Independent review cleared this test using sample leases in memory-backed
+  storage with sign-in disabled. Linux tested the sign-in and role rules
+  separately. A real operator export and live installation remain to be
+  verified during field use and release validation.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux
