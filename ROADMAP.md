@@ -14863,6 +14863,24 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   sufficiently timed lease rows as lease evidence. The redacted
   sample preserves observed headings and timestamps. The operator
   workflow remains open for review.
+- The operator reviewed the preview and authorized implementation.
+  Start with the saved VyOS IPv4 lease table, reusing Hostname Evidence,
+  scoped decisions, Evidence Library and the Artifact Registry.
+- The VyOS import now preserves one original per capture and records a
+  separate reviewed Saved Network and segment for each assigned pool.
+  Unassigned and incomplete rows stay in Needs review. Scope corrections
+  preserve the original, record who made the change and why, and suspend
+  approvals that require the changed assignment.
+- The Linux browser verified the upload, original download and row links,
+  separate names for the same IP, a one-pool correction, and restart with
+  retained evidence. The lease controls remained usable at 900 and 1,024
+  pixels in Graphite and Sage with the guide closed or docked at either edge.
+  A 5,000-row Windows-formatted table kept its original line numbers, and
+  an oversized row count was rejected. Novice, backend and independent
+  source reviews cleared the corrected workflow.
+  The final Linux source snapshot passed 3,000 tests with 25 skipped.
+  A disposable Linux rehearsal against the VM 301 base image also passed.
+  Exact-candidate Proxmox acceptance still needs a usable host session.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux

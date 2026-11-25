@@ -572,7 +572,7 @@ from typing import Annotated, Literal
 from defusedxml import ElementTree as ET
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -6212,6 +6212,111 @@ async def upload_hostname_network_evidence(
             session_token=request.cookies.get(SESSION_COOKIE),
         )
     except (EvidenceMaintenanceBlocked, EvidenceRetirementError, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+class VyosLeaseGroup(BaseModel):
+    pool: str = Field(min_length=1, max_length=200)
+    segment: str = Field(min_length=1, max_length=200)
+    saved_network_id: str = Field(min_length=1, max_length=200)
+    association_id: str = Field(min_length=1, max_length=200)
+    cidr: str = Field(min_length=1, max_length=32)
+    scope_version: int = Field(ge=1)
+    expected_binding_id: str = Field(default="", max_length=32)
+
+
+class VyosLeaseReview(BaseModel):
+    groups: list[VyosLeaseGroup] = Field(max_length=5000)
+    reviewed: bool
+    reason: str = Field(default="", max_length=500)
+
+    def confirmed_groups(self) -> list[dict]:
+        if not self.reviewed:
+            raise ValueError("Confirm the authority, segments, scope and source clock before saving.")
+        return [group.model_dump() for group in self.groups]
+
+
+@app.post('/api/hostnames/vyos-leases/preview')
+async def preview_vyos_lease_upload(
+    request: Request, file: Annotated[UploadFile, File()],
+    utc_offset: Annotated[str, Form(max_length=6)],
+    captured_at: Annotated[str, Form(max_length=40)],
+) -> dict:
+    from starlette.concurrency import run_in_threadpool
+    from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES
+    from app.vyos_lease_evidence import preview_vyos_leases
+
+    require_network_scope_admin(request)
+    try:
+        content = await file.read(MAX_HOSTNAME_NETWORK_EXPORT_BYTES + 1)
+        return await run_in_threadpool(preview_vyos_leases, content, utc_offset=utc_offset, captured_at=captured_at)
+    except ValueError as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.post('/api/hostnames/vyos-leases', status_code=201)
+async def upload_vyos_lease_table(
+    request: Request, file: Annotated[UploadFile, File()],
+    authority: Annotated[str, Form(max_length=200)],
+    utc_offset: Annotated[str, Form(max_length=6)],
+    captured_at: Annotated[str, Form(max_length=40)],
+    preview_sha256: Annotated[str, Form(pattern=r"[a-f0-9]{64}")],
+    review: Annotated[str, Form(max_length=2_000_000)],
+) -> dict:
+    from starlette.concurrency import run_in_threadpool
+    from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES
+    from app.vyos_lease_evidence import save_vyos_leases
+
+    actor = require_network_scope_admin(request)
+    try:
+        groups = VyosLeaseReview.model_validate_json(review).confirmed_groups()
+        content = await file.read(MAX_HOSTNAME_NETWORK_EXPORT_BYTES + 1)
+        return await run_in_threadpool(
+            save_vyos_leases, DB_PATH, content, filename=file.filename or "vyos-leases.txt",
+            authority=authority, utc_offset=utc_offset, captured_at=captured_at, preview_sha256=preview_sha256,
+            groups=groups, actor=actor, session_token=request.cookies.get(SESSION_COOKIE),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="The saved VyOS original is retired or unavailable.") from exc
+    except (EvidenceMaintenanceBlocked, EvidenceRetirementError, PermissionError, ValueError, OSError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get('/api/hostnames/vyos-leases/{evidence_id}')
+def get_vyos_leases(evidence_id: str) -> dict:
+    from app.vyos_lease_evidence import retained_vyos_leases
+
+    try:
+        return retained_vyos_leases(DB_PATH, evidence_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="The saved VyOS original is retired or unavailable.") from exc
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.put('/api/hostnames/vyos-leases/{evidence_id}')
+def put_vyos_lease_groups(request: Request, evidence_id: str, body: VyosLeaseReview) -> dict:
+    from app.vyos_lease_evidence import correct_vyos_groups
+
+    actor = require_network_scope_admin(request)
+    try:
+        return correct_vyos_groups(DB_PATH, evidence_id, body.confirmed_groups(), actor=actor, reason=body.reason,
+                                   session_token=request.cookies.get(SESSION_COOKIE))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="The saved VyOS original is retired or unavailable.") from exc
+    except (EvidenceMaintenanceBlocked, EvidenceRetirementError, PermissionError, ValueError, sqlite3.Error) as exc:
+        raise _scoped_hostname_error(exc) from exc
+
+
+@app.get('/api/hostnames/vyos-leases/{evidence_id}/lines/{ordinal}', response_class=PlainTextResponse)
+def get_vyos_lease_line(evidence_id: str, ordinal: int) -> str:
+    from app.vyos_lease_evidence import retained_vyos_line
+
+    try:
+        return retained_vyos_line(DB_PATH, evidence_id, ordinal)
+    except (KeyError, OSError) as exc:
+        raise HTTPException(status_code=404, detail="The saved VyOS line is retired or unavailable.") from exc
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
         raise _scoped_hostname_error(exc) from exc
 
 

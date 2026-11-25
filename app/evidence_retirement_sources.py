@@ -270,6 +270,17 @@ def hostname_evidence_upload_adapter(evidence_dir: Path) -> EvidenceRetirementAd
         if not stored_name or Path(stored_name).name != stored_name:
             raise EvidenceRetirementError("Hostname evidence source name is invalid")
         source_path = run_dir / stored_name
+        network = manifest.get("network_evidence")
+        if isinstance(network, dict) and network.get("contract") == "vyos-ipv4-leases-v1":
+            from app.vyos_lease_evidence import verified_vyos_source
+
+            database = Path(_db.execute("PRAGMA database_list").fetchone()[2])
+            original = _db.execute("""SELECT source_sha256,manifest_sha256 FROM hostname_vyos_sources
+                WHERE evidence_id=?""", (evidence_id,)).fetchone()
+            if not original or not (source_path := verified_vyos_source(
+                _db, database, evidence_id, *original, root=evidence_root,
+            )):
+                raise EvidenceRetirementError("Hostname evidence source could not be verified")
         try:
             source_status = source_path.lstat()
         except OSError as exc:

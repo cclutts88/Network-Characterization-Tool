@@ -426,6 +426,11 @@ def _network_suspension(db: sqlite3.Connection, decision_id: str) -> dict | None
     if recorded is None:
         return None
     evidence_id, ordinal, reason = recorded
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_vyos_bindings'").fetchone():
+        native = db.execute("SELECT evidence_id FROM hostname_vyos_bindings WHERE binding_id=?",
+                            (evidence_id,)).fetchone()
+        if native:
+            evidence_id = native[0]
     return {"ordinal": ordinal, "reason": reason, "source_url": (
         f"/api/hostnames/evidence/{evidence_id}/file" if _active_hostname_upload(db, evidence_id) else None
     )}

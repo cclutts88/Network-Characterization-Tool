@@ -254,6 +254,7 @@ def store_hostname_evidence(
     arkime_parent: dict | None = None,
     evidence_id: str | None = None,
     network_evidence: dict | None = None,
+    canonical_source: bool = False,
 ) -> dict:
     if network_evidence is not None:
         parsed = {"records": []}
@@ -295,7 +296,8 @@ def store_hostname_evidence(
     evidence_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".hostname-", dir=evidence_dir) as temporary:
         staged = Path(temporary)
-        (staged / stored_name).write_bytes(content)
+        if not canonical_source:
+            (staged / stored_name).write_bytes(content)
         if pcap_name is not None:
             (staged / "accountability.pcap").write_bytes(accountability_pcap)
         (staged / "manifest.json").write_text(
@@ -548,6 +550,16 @@ def hostname_evidence_file(
         with connect_database(db_path, read_only=True) as db:
             if not _active_hostname_upload(db, evidence_id):
                 return None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_vyos_sources'").fetchone():
+                native = db.execute("""SELECT stored_name,source_sha256,manifest_sha256
+                    FROM hostname_vyos_sources WHERE evidence_id=?""", (evidence_id,)).fetchone()
+                if native:
+                    from app.vyos_lease_evidence import verified_vyos_source
+
+                    original = verified_vyos_source(db, db_path, evidence_id, native[1], native[2], root=evidence_dir)
+                    if not original:
+                        return None
+                    return original, native[0].removeprefix("uploaded-")
             if db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_network_exports'").fetchone():
                 retained_network = db.execute(
                     "SELECT stored_name, source_sha256, manifest_sha256 FROM hostname_network_exports WHERE evidence_id=?",

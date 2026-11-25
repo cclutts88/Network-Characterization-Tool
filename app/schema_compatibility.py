@@ -15,9 +15,9 @@ from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.database import connect_database
 
 
-SCHEMA_CONTRACT_VERSION = 13
-WRITABLE_SCHEMA_VERSION = 13
-READABLE_SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+SCHEMA_CONTRACT_VERSION = 14
+WRITABLE_SCHEMA_VERSION = 14
+READABLE_SCHEMA_VERSIONS = tuple(range(1, WRITABLE_SCHEMA_VERSION + 1))
 DATA_LAYOUT_CONTRACT = "nct-data-layout-v1"
 LEGACY_MIGRATION_ID = "nct-foundation-data-contract-v1"
 WORK_COORDINATION_MIGRATION_ID = "nct-work-coordination-v2"
@@ -32,7 +32,8 @@ SCOPED_HOSTNAMES_MIGRATION_ID = "nct-scoped-hostname-decisions-v10"
 MAP_CAPTURE_MIGRATION_ID = "nct-map-capture-placement-v11"
 MANUAL_HOSTNAMES_MIGRATION_ID = "nct-scoped-manual-hostnames-v12"
 HOSTNAME_NETWORK_MIGRATION_ID = "nct-hostname-network-evidence-v13"
-MIGRATION_ID = HOSTNAME_NETWORK_MIGRATION_ID
+VYOS_LEASE_MIGRATION_ID = "nct-vyos-lease-import-v14"
+MIGRATION_ID = VYOS_LEASE_MIGRATION_ID
 MIGRATION_PLAN = (
     LEGACY_MIGRATION_ID,
     WORK_COORDINATION_MIGRATION_ID,
@@ -47,6 +48,7 @@ MIGRATION_PLAN = (
     MAP_CAPTURE_MIGRATION_ID,
     MANUAL_HOSTNAMES_MIGRATION_ID,
     HOSTNAME_NETWORK_MIGRATION_ID,
+    VYOS_LEASE_MIGRATION_ID,
 )
 
 # Exact version-4 Range images that may have created or subsequently opened the
@@ -1357,7 +1359,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                 raise SchemaCompatibilityError(
                     "Version 9 requires an exact version 8 source or fresh database."
                 )
-        elif attempt.target_schema_version in {10, 11, 12, 13}:
+        elif attempt.target_schema_version in {10, 11, 12, 13, 14}:
             if current_version == 0:
                 if not (
                     _matches_exact_v7_runtime_schema(connection, base_fingerprint=None)
@@ -1393,7 +1395,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                         (MAP_CAPTURE_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now,
                          base_fingerprint, after),
                     )
-            if attempt.target_schema_version == 13:
+            if current_version < 13 <= attempt.target_schema_version:
                 from app.hostname_network_evidence import create_hostname_network_schema
 
                 if current_version == 0:
@@ -1405,6 +1407,19 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                          after, after),
                     )
                 create_hostname_network_schema(connection)
+                after = schema_fingerprint(connection)
+                if attempt.target_schema_version > 13:
+                    connection.execute(
+                        """INSERT INTO nct_schema_migrations VALUES (
+                               ?,13,?,?,'completed',1,?,?,?,?,?,NULL
+                           )""",
+                        (HOSTNAME_NETWORK_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now,
+                         base_fingerprint, after),
+                    )
+            if attempt.target_schema_version == 14:
+                from app.vyos_lease_evidence import create_vyos_lease_schema
+
+                create_vyos_lease_schema(connection)
                 after = schema_fingerprint(connection)
         else:
             raise SchemaCompatibilityError("The active migration target is unsupported.")

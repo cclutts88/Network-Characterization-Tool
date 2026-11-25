@@ -241,6 +241,44 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
           <div id="hostnameNetworkStatus" class="status" role="status"></div>
         </div>
       </details>
+      <details id="hostnameVyosImport" class="collector" hidden>
+        <summary>Review a saved VyOS lease table</summary>
+        <div class="collector-body">
+          <p class="hint">Use a saved IPv4 lease table from VyOS. Verify when it was captured and what clock it used. A lease can support a hostname decision for its verified time window up to capture.</p>
+          <form id="hostnameVyosForm">
+            <fieldset id="hostnameVyosSource">
+              <legend>Original and source time</legend>
+              <label>Saved lease table <input type="file" name="file" accept=".txt,.log,text/plain" required></label>
+              <label>DHCP authority <input name="authority" maxlength="200" placeholder="Router or DHCP server" required></label>
+              <label>Source UTC offset <input name="utc_offset" maxlength="6" placeholder="+00:00 for UTC" required></label>
+              <label>Capture time with offset <input name="captured_at" maxlength="40" placeholder="2026-11-24T23:45:00+00:00" required></label>
+              <button type="submit">Preview lease table</button>
+            </fieldset>
+          </form>
+          <div id="hostnameVyosReview" hidden>
+            <p id="hostnameVyosSummary" class="hint"></p>
+            <p id="hostnameVyosMissing" class="hint" hidden>Add a <a href="/scans#savedNetworkPanel">Saved Network with a reviewed scope</a> to assign a pool. You can save the original with pools unassigned.</p>
+            <p><a id="hostnameVyosOriginal" hidden>Download the retained original</a></p>
+            <div id="hostnameVyosPools"></div>
+            <details class="collector">
+              <summary>Review lease rows and source lines</summary>
+              <div id="hostnameVyosRows" class="collector-body"></div>
+              <div class="actions">
+                <button id="hostnameVyosPrevious" type="button" class="secondary">Previous rows</button>
+                <button id="hostnameVyosNext" type="button" class="secondary">Next rows</button>
+              </div>
+            </details>
+            <details id="hostnameVyosHistory" class="collector" hidden>
+              <summary>Recent pool reviews</summary>
+              <ul id="hostnameVyosHistoryRows" class="collector-body"></ul>
+            </details>
+            <label id="hostnameVyosReasonLabel" hidden>Reason for the pool correction <input id="hostnameVyosReason" maxlength="500"></label>
+            <label id="hostnameVyosVerifyLabel"><input id="hostnameVyosVerified" type="checkbox"> I verified the authority, source time, and each selected scope and segment</label>
+            <div class="actions"><button id="hostnameVyosSave" type="button" disabled>Save reviewed lease table</button></div>
+          </div>
+          <div id="hostnameVyosStatus" class="status" role="status"></div>
+        </div>
+      </details>
       <div id="scopedHostnameContext"></div>
       <div id="scopedHostnameStatus" class="status" role="status"></div>
       <form id="scopedHostnameDecision" hidden>
@@ -413,6 +451,7 @@ async function loadHostnameNetworkOptions(){
     const option=new Option(`${item.name} · ${item.cidr} · ${association.scope.label}`,item.saved_network_id);
     option.dataset.association=association.association_id;
     option.dataset.cidr=item.cidr;
+    option.dataset.scopeVersion=association.scope.version;
     select.append(option);
   }
 }
@@ -421,6 +460,148 @@ $('hostnameNetworkImport').ontoggle=async()=>{
   if(!$('hostnameNetworkImport').open||hostnameNetworkOptionsLoaded)return;
   try{await loadHostnameNetworkOptions();hostnameNetworkOptionsLoaded=true;}
   catch(error){setStatus('hostnameNetworkStatus',error.message,'bad');}
+};
+let vyosReview=null,vyosPage=0,vyosCanWrite=false,vyosSaving=false,vyosRevision=0;
+const vyosPageSize=25;
+function clearVyosPreview(){
+  vyosRevision+=1;vyosReview=null;
+  $('hostnameVyosReview').hidden=true;$('hostnameVyosVerified').checked=false;
+  setStatus('hostnameVyosStatus','');
+}
+function renderVyosRows(){
+  const start=vyosPage*vyosPageSize;
+  const proposed=new Map(Array.from($('hostnameVyosPools').querySelectorAll('fieldset')).map(box=>[
+    box.dataset.pool,{option:box.querySelector('select').selectedOptions[0],segment:box.querySelector('input').value.trim().toLowerCase()},
+  ]));
+  const rows=vyosReview.rows.slice(start,start+vyosPageSize);
+  $('hostnameVyosRows').innerHTML=rows.map(row=>{
+    const line=row.reported_line!==undefined
+      ? '<details><summary>Original line '+esc(row.ordinal)+'</summary><pre style="overflow:auto">'+esc(row.reported_line)+'</pre></details>'
+      : '<a target="_blank" rel="noopener" href="/api/hostnames/vyos-leases/'+encodeURIComponent(vyosReview.evidence_id)+'/lines/'+row.ordinal+'">Original line '+esc(row.ordinal)+'</a>';
+    const binding=vyosReview.groups[row.pool],change=proposed.get(row.pool),option=change?.option;
+    const confirmed=binding?.current&&option?.value===binding.saved_network_id&&
+      option?.dataset.association===binding.association_id&&Number(option?.dataset.scopeVersion)===binding.scope_version&&
+      change.segment===binding.segment;
+    const issue=row.issue||(confirmed?'Eligible for scoped review within the verified time window.':
+      binding?.binding_id&&!binding.current?'The saved association changed. Review and confirm this pool again.':
+      option?.value?'Proposed scope. Confirm and save this pool before using its leases.':'No confirmed scope for this pool.');
+    return '<div class="callout"><strong>'+esc(row.ip||'Unknown address')+' · '+esc(row.reported_hostname||'Unnamed')+'</strong>'+
+      '<p>'+esc(row.pool||'Unassigned')+' · '+esc(row.state||'Unknown state')+'</p>'+
+      '<p>'+esc(row.reported_start||'Unknown start')+' to '+esc(row.reported_end||'Unknown expiry')+'</p>'+
+      '<p>'+esc(issue)+'</p>'+line+'</div>';
+  }).join('');
+  $('hostnameVyosPrevious').disabled=vyosPage===0;
+  $('hostnameVyosNext').disabled=start+vyosPageSize>=vyosReview.rows.length;
+}
+async function renderVyosReview(data,revision=vyosRevision){
+  if(!hostnameNetworkOptionsLoaded){
+    await loadHostnameNetworkOptions();hostnameNetworkOptionsLoaded=true;
+  }
+  if(revision!==vyosRevision)return;
+  vyosReview=data;vyosPage=0;
+  $('hostnameVyosReview').hidden=false;
+  const original=$('hostnameVyosOriginal');original.hidden=!data.evidence_url;
+  original.href=data.evidence_url||'#';
+  $('hostnameVyosSummary').textContent=data.rows.length+' source rows · captured '+data.captured_at+
+    ' · source offset '+data.utc_offset+(data.authority?' · '+data.authority:'')+'.';
+  const template=$('hostnameNetworkSaved');
+  $('hostnameVyosMissing').hidden=!vyosCanWrite||template.options.length>1;
+  $('hostnameVyosPools').replaceChildren(...Object.entries(data.groups).map(([pool,binding])=>{
+    const box=document.createElement('fieldset');box.dataset.pool=pool;
+    const legend=document.createElement('legend');legend.textContent=pool;box.append(legend);
+    const network=document.createElement('label');network.textContent='Reviewed Saved Network';
+    const select=template.cloneNode(true);select.removeAttribute('id');select.removeAttribute('name');
+    if(!select.options.length)select.append(new Option('Leave unassigned',''));
+    select.options[0].textContent='Leave unassigned';
+    if(binding?.saved_network_id)select.value=binding.saved_network_id;
+    if(binding?.saved_network_id)select.options[0].disabled=true;
+    select.disabled=!vyosCanWrite;network.append(select);
+    const segmentLabel=document.createElement('label');segmentLabel.textContent='Reviewed local segment';
+    const segment=document.createElement('input');segment.maxLength=200;segment.value=binding?.segment||'';
+    segment.placeholder='Network or VLAN served by this pool';
+    segment.disabled=!vyosCanWrite;segmentLabel.append(segment);
+    box.append(network,segmentLabel);
+    if(binding?.saved_network_id&&(!binding.current||!select.value)){
+      const hint=document.createElement('p');hint.className='hint';hint.textContent='The saved scope is unavailable. Select its corrected Saved Network to review it again.';box.append(hint);
+    }
+    select.onchange=()=>{$('hostnameVyosVerified').checked=false;$('hostnameVyosSave').disabled=true;renderVyosRows();};
+    segment.oninput=()=>{$('hostnameVyosVerified').checked=false;$('hostnameVyosSave').disabled=true;renderVyosRows();};
+    return box;
+  }));
+  $('hostnameVyosVerified').checked=false;$('hostnameVyosSave').disabled=true;
+  $('hostnameVyosReason').value='';
+  $('hostnameVyosReasonLabel').hidden=!data.evidence_id||!vyosCanWrite;
+  $('hostnameVyosHistory').hidden=!data.history?.length;
+  $('hostnameVyosHistoryRows').innerHTML=(data.history||[]).map(row=>
+    '<li><strong>'+esc(row.pool)+'</strong> · '+esc(row.scope_label)+' · '+esc(row.network_label)+' · '+esc(row.segment)+
+    '<p>'+esc(row.reviewed_by)+' · '+esc(row.reviewed_at)+' · '+esc(row.reason)+'</p></li>').join('');
+  $('hostnameVyosVerifyLabel').hidden=!vyosCanWrite;
+  $('hostnameVyosSave').hidden=!vyosCanWrite;
+  $('hostnameVyosSave').textContent=data.evidence_id?'Save reviewed pool corrections':'Save reviewed lease table';
+  $('hostnameVyosSource').hidden=Boolean(data.evidence_id);
+  renderVyosRows();
+}
+$('hostnameVyosPrevious').onclick=()=>{vyosPage-=1;renderVyosRows();};
+$('hostnameVyosNext').onclick=()=>{vyosPage+=1;renderVyosRows();};
+$('hostnameVyosVerified').onchange=()=>{$('hostnameVyosSave').disabled=!$('hostnameVyosVerified').checked||vyosSaving;};
+$('hostnameVyosForm').oninput=clearVyosPreview;
+$('hostnameVyosForm').onsubmit=async event=>{
+  event.preventDefault();
+  clearVyosPreview();const revision=vyosRevision;
+  const button=event.submitter;button.disabled=true;
+  setStatus('hostnameVyosStatus','Reading the lease table…');
+  try{
+    const data=await hostnameReviewRequest('/api/hostnames/vyos-leases/preview',{method:'POST',body:new FormData(event.currentTarget)});
+    if(revision!==vyosRevision)return;
+    await renderVyosReview(data,revision);
+    if(revision===vyosRevision)setStatus('hostnameVyosStatus','Choose a scope for each pool you can verify. Other rows stay in Needs review.','good');
+  }catch(error){if(revision===vyosRevision)setStatus('hostnameVyosStatus',error.message,'bad');}
+  finally{button.disabled=false;}
+};
+$('hostnameVyosSave').onclick=async ()=>{
+  if(!vyosReview||!$('hostnameVyosVerified').checked||vyosSaving)return;
+  const reason=$('hostnameVyosReason').value.trim();
+  if(vyosReview.evidence_id&&!reason){
+    setStatus('hostnameVyosStatus','Enter a reason for the pool correction.','bad');
+    $('hostnameVyosReason').focus();return;
+  }
+  const groups=[];
+  for(const box of $('hostnameVyosPools').querySelectorAll('fieldset')){
+    const option=box.querySelector('select').selectedOptions[0],segment=box.querySelector('input').value.trim();
+    if(!option?.value)continue;
+    if(!segment){setStatus('hostnameVyosStatus','Enter the reviewed segment for '+box.dataset.pool+'.','bad');return;}
+    groups.push({pool:box.dataset.pool,segment,saved_network_id:option.value,cidr:option.dataset.cidr,
+      association_id:option.dataset.association,scope_version:Number(option.dataset.scopeVersion),
+      expected_binding_id:vyosReview.groups[box.dataset.pool]?.binding_id||''});
+  }
+  const review={reviewed:true,groups,reason};
+  vyosSaving=true;$('hostnameVyosSave').disabled=true;
+  const disabled=Array.from($('hostnameVyosPools').querySelectorAll('fieldset'));
+  disabled.forEach(fieldset=>{fieldset.disabled=true;});
+  setStatus('hostnameVyosStatus','Saving the reviewed lease evidence…');
+  try{
+    const endpoint='/api/hostnames/vyos-leases';
+    let saved;
+    if(vyosReview.evidence_id){
+      saved=await hostnameReviewRequest(endpoint+'/'+encodeURIComponent(vyosReview.evidence_id),
+        {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(review)});
+    }else{
+      const body=new FormData($('hostnameVyosForm'));$('hostnameVyosSource').disabled=true;
+      body.set('preview_sha256',vyosReview.sha256);body.set('review',JSON.stringify(review));
+      saved=await hostnameReviewRequest(endpoint,{method:'POST',body});
+    }
+    await renderVyosReview(saved);
+    inventoryNeedsRefresh=true;
+    setStatus('hostnameVyosStatus','Original and reviewed pools saved. Review hostname decisions separately.','good');
+    await loadScopedHostnameReview();
+  }catch(error){
+    $('hostnameVyosVerified').checked=false;
+    setStatus('hostnameVyosStatus',error.message,'bad');
+  }finally{
+    vyosSaving=false;$('hostnameVyosSource').disabled=false;
+    disabled.forEach(fieldset=>{fieldset.disabled=false;});
+    $('hostnameVyosSave').disabled=!$('hostnameVyosVerified').checked;
+  }
 };
 $('hostnameNetworkTemplate').onclick=()=>{
   const link=document.createElement('a');
@@ -631,7 +812,8 @@ function renderNetworkHostnameEvidence(evidence){
     ['Conflicting DHCP or ARP',evidence.conflicting],['DHCP or ARP needing review',evidence.uncertain],
   ];
   const entries=groups.filter(([,rows])=>rows.length).map(([title,rows])=>`<h3>${esc(title)}</h3><ul>${rows.map(row=>`
-    <li><a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> · row ${esc(row.ordinal)}
+    <li><a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> ·
+    ${row.source_line_url?'<a target="_blank" rel="noopener" href="'+esc(row.source_line_url)+'">Original line '+esc(row.ordinal)+'</a>':'row '+esc(row.ordinal)}
     <div>${esc(row.scope_label)} · ${esc(row.network_label||'Saved Network')} · ${esc(row.authority)} · ${esc(row.segment)}</div>
     <div class="hint">${esc([row.hostname,row.mac,row.valid_from,row.valid_until,row.clock_basis].filter(Boolean).join(' · '))}</div>
     ${row.issue?`<div class="hint">${esc(row.issue)}</div>`:''}</li>`).join('')}</ul>`).join('');
@@ -687,11 +869,20 @@ async function initScopedHostnames(){
   scopedInitInProgress=true;
   try{
     const auth=await hostnameReviewRequest('/api/auth/me');scopedRole=auth.analyst?.role||'';
-    if(!auth.authentication_enabled||scopedRole==='admin'){
+    vyosCanWrite=!auth.authentication_enabled||scopedRole==='admin';
+    const vyosId=new URLSearchParams(location.search).get('vyos');
+    $('hostnameVyosImport').hidden=!vyosCanWrite&&!vyosId;
+    if(vyosCanWrite){
       const scopes=await hostnameReviewRequest('/api/network-scopes');
       $('hostnameRuleScope').replaceChildren(new Option('Remove suggestion',''),...scopes.map(scope=>new Option(scope.label,scope.scope_id)));
       await loadHostnameScopeRules();$('hostnameScopeRules').hidden=false;
       $('hostnameNetworkImport').hidden=false;
+    }
+    if(vyosId&&vyosReview?.evidence_id!==vyosId){
+      $('hostnameVyosImport').open=true;
+      $('hostnameVyosSource').hidden=true;
+      try{await renderVyosReview(await hostnameReviewRequest('/api/hostnames/vyos-leases/'+encodeURIComponent(vyosId)));}
+      catch(error){setStatus('hostnameVyosStatus',error.message,'bad');}
     }
     await loadScopedHostnameReview();
     if(scopedParams.has('decision')){

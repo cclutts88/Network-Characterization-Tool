@@ -181,6 +181,17 @@ def _tables(db):
     return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
+_CURRENT_VYOS_SCOPES = """SELECT DISTINCT e.scope_id FROM hostname_vyos_bindings b
+    JOIN hostname_network_exports e ON e.evidence_id=b.binding_id
+    JOIN saved_networks n ON n.saved_network_id=e.saved_network_id
+    JOIN network_scopes s ON s.scope_id=e.scope_id
+    WHERE b.evidence_id={encounter} AND n.active=1 AND n.cidr=e.cidr AND s.active=1
+      AND s.version=e.scope_version
+      AND NOT EXISTS(SELECT 1 FROM hostname_vyos_bindings later WHERE later.predecessor_id=b.binding_id)
+      AND NOT EXISTS(SELECT 1 FROM saved_network_scope_associations later WHERE later.predecessor_id=e.association_id)
+"""
+
+
 def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, str, str]]:
     """Read bounded display identity for retained hostname uploads."""
     if root is None:
@@ -190,7 +201,7 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
         return []
     if root.is_symlink() or not root.is_dir():
         raise OSError("Hostname evidence directory is unsafe")
-    has_network_exports = "hostname_network_exports" in _tables(db)
+    tables = _tables(db)
     items = []
     for child in root.iterdir():
         if not RUN.fullmatch(child.name) or child.is_symlink() or not child.is_dir():
@@ -198,12 +209,14 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
         registered = db.execute(
             "SELECT scope_id, source, manifest_sha256 FROM hostname_network_exports WHERE evidence_id=?",
             (child.name,),
-        ).fetchone() if has_network_exports else None
+        ).fetchone() if "hostname_network_exports" in tables else None
+        native = db.execute("SELECT manifest_sha256 FROM hostname_vyos_sources WHERE evidence_id=?",
+                            (child.name,)).fetchone() if "hostname_vyos_sources" in tables else None
         manifest_path = child / "manifest.json"
         try:
-            if registered:
+            if registered or native:
                 raw = read_manifest_bytes(manifest_path)
-                if hashlib.sha256(raw).hexdigest() != registered[2]:
+                if hashlib.sha256(raw).hexdigest() != (native[0] if native else registered[2]):
                     continue
                 value = json.loads(raw)
             else:
@@ -212,7 +225,11 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
             continue
         if not isinstance(value, dict) or value.get("evidence_id") != child.name:
             continue
-        if registered:
+        if native:
+            scopes = db.execute(_CURRENT_VYOS_SCOPES.format(encounter="?"), (child.name,)).fetchall()
+            scope_id = scopes[0][0] if len(scopes) == 1 else ""
+            status = "Reviewed VyOS IPv4 lease table"
+        elif registered:
             scope_id, source, _ = registered
             status = "Reviewed DHCP export" if source == "dhcp" else "Reviewed ARP export"
         elif "network_evidence" not in value:
@@ -316,7 +333,8 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         )
         parts.append(f"""SELECT 'hostname:'||h.evidence_id,'hostname',h.evidence_id,h.saved_at,
         h.title,h.actor,h.source_label,h.scope_id,
-        CASE WHEN h.scope_id='' THEN 'Retained hostname server evidence' ELSE 'Retained Arkime DNS answers' END,
+        CASE WHEN h.source_label='Reviewed VyOS IPv4 lease table' THEN 'Retained VyOS lease table'
+             WHEN h.scope_id='' THEN 'Retained hostname server evidence' ELSE 'Retained Arkime DNS answers' END,
         '' FROM hostname_catalog h
         WHERE {hostname_active}""")
         device_attached = False
@@ -350,10 +368,13 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         union = ' UNION ALL '.join(parts)
         assignment = "(SELECT s.scope_id FROM artifact_scope_assignments s WHERE e.kind='import' AND s.artifact_observation_id=e.observation_id ORDER BY s.revision DESC LIMIT 1)" if "artifact_scope_assignments" in tables else "NULL"
         clauses, args = [], []
-        if scope=='__unknown__':
-            clauses.append("scope_id=''")
-            scope=''
-        for clause, value in [("kind=?",kind),("scope_id=?",scope),("actor LIKE ? ESCAPE '\\'", '%'+analyst.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if analyst else ''),("substr(saved_at,1,10)>=?",start),("substr(saved_at,1,10)<=?",end)]:
+        native_scopes = _CURRENT_VYOS_SCOPES.format(encounter="catalog.source_id") if "hostname_vyos_bindings" in tables else ""
+        if scope == '__unknown__':
+            clauses.append("scope_id=''" + (f" AND (kind!='hostname' OR NOT EXISTS({native_scopes}))" if native_scopes else ""))
+        elif scope:
+            clauses.append(f"(scope_id=? OR (kind='hostname' AND ? IN ({native_scopes})))" if native_scopes else "scope_id=?")
+            args.extend([scope, scope] if native_scopes else [scope])
+        for clause, value in [("kind=?",kind),("actor LIKE ? ESCAPE '\\'", '%'+analyst.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%' if analyst else ''),("substr(saved_at,1,10)>=?",start),("substr(saved_at,1,10)<=?",end)]:
             if value:
                 clauses.append(clause); args.append(value)
         if q:
@@ -475,5 +496,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
                                    if row['scope_id'] else '/hostnames#serverEvidence')
             if row['status'] in {'Reviewed DHCP export', 'Reviewed ARP export'}:
                 row['analysis_url'] = '/hostnames#scopedHostnameReview'
+            elif row['status'] == 'Retained VyOS lease table':
+                row['analysis_url'] = f'/hostnames?vyos={sid}#scopedHostnameReview'
             row['download_url'] = f'/api/hostnames/evidence/{sid}/file'
     return {"items":rows,"total":total,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}

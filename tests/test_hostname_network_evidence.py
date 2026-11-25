@@ -304,12 +304,15 @@ def test_version_13_additive_migration_restarts_without_data_loss(tmp_path, monk
     retry = schema.begin_schema_migration(db)
     assert retry.attempt == 2
     schema.complete_schema_migration(db, retry)
+    successor = schema.begin_schema_migration(db)
+    assert successor.target_schema_version == 14
+    schema.complete_schema_migration(db, successor)
     assert schema.begin_schema_migration(db) is None
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT label FROM network_scopes").fetchone()[0] == "Pre-existing scope"
 
 
-@pytest.mark.parametrize("starting_version", [9, 11])
+@pytest.mark.parametrize("starting_version", [9, 11, 13])
 def test_real_startup_finishes_staged_schema_upgrades(tmp_path, starting_version):
     legacy = _source_v8(tmp_path)
     for version in range(9, starting_version + 1):

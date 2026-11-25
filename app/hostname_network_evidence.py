@@ -179,13 +179,18 @@ def retain_network_export(
             "scope_id": association["scope_id"], "scope_version": scope[0],
             "association_id": association["association_id"], "source_sha256": sha256(content).hexdigest(),
         }
-        related = db.execute("""SELECT exports.* FROM hostname_network_exports exports
+        native_filter = ""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_vyos_bindings'").fetchone():
+            native_filter = ("AND NOT EXISTS(SELECT 1 FROM hostname_vyos_bindings b "
+                             "WHERE b.binding_id=exports.evidence_id)")
+        related = db.execute(f"""SELECT exports.* FROM hostname_network_exports exports
             JOIN saved_networks network ON network.saved_network_id=exports.saved_network_id
             JOIN network_scopes scope ON scope.scope_id=exports.scope_id
             WHERE exports.source=? AND exports.authority=? AND exports.segment=?
               AND network.active=1 AND scope.active=1 AND network.cidr=exports.cidr
               AND NOT EXISTS(SELECT 1 FROM saved_network_scope_associations next
                              WHERE next.predecessor_id=exports.association_id)
+              {native_filter}
         """, (kind, authority, segment)).fetchall()
         for earlier in related:
             previous_id = earlier["evidence_id"]
@@ -269,18 +274,28 @@ def network_hostname_support(
         ).fetchone()
         end_text = end_row[0] if end_row else None
     observed_end = datetime.fromisoformat(end_text) if end_text else None
-    candidates = """WITH candidates AS (
+    native = db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_vyos_bindings'").fetchone()
+    encounter = "COALESCE(native.evidence_id,exports.evidence_id)" if native else "exports.evidence_id"
+    native_column = "native.evidence_id" if native else "NULL"
+    native_join = "LEFT JOIN hostname_vyos_bindings native ON native.binding_id=exports.evidence_id" if native else ""
+    native_current = """AND (native.binding_id IS NULL OR
+            (scope.version=exports.scope_version AND NOT EXISTS(
+                SELECT 1 FROM hostname_vyos_bindings successor WHERE successor.predecessor_id=native.binding_id
+            )))""" if native else ""
+    candidates = f"""WITH candidates AS (
         SELECT records.*, exports.source, exports.authority, exports.segment, exports.saved_network_id,
                exports.scope_id, exports.association_id, exports.source_sha256, exports.manifest_sha256,
                exports.stored_name, scope.label AS scope_label, network.name AS network_label,
+               {encounter} AS encounter_id, {native_column} AS native_evidence_id,
                network.active=1 AND scope.active=1 AND network.cidr=exports.cidr
                  AND NOT EXISTS(SELECT 1 FROM saved_network_scope_associations next
-                                WHERE next.predecessor_id=exports.association_id) AS current_binding,
+                                WHERE next.predecessor_id=exports.association_id) {native_current} AS current_binding,
                EXISTS(SELECT 1 FROM evidence_retirement_events event WHERE event.source_family=?
-                      AND event.encounter_id=exports.evidence_id AND event.sealed=1) AS retired
+                      AND event.encounter_id={encounter} AND event.sealed=1) AS retired
         FROM hostname_network_rows records JOIN hostname_network_exports exports USING(evidence_id)
         JOIN network_scopes scope ON scope.scope_id=exports.scope_id
         LEFT JOIN saved_networks network ON network.saved_network_id=exports.saved_network_id
+        {native_join}
         WHERE records.ip=? AND (exports.scope_id=? OR (exports.source='dhcp' AND records.hostname=?))
     ) SELECT * FROM candidates
     """
@@ -306,24 +321,33 @@ def network_hostname_support(
     arp = []
     for entry in rows:
         row = dict(entry)
-        evidence_id = row["evidence_id"]
-        if evidence_id not in verified:
-            folder = db_path.parent / "hostname-evidence" / evidence_id
-            verified[evidence_id] = (
-                not row["retired"]
-                and _matches_file(folder / "manifest.json", row["manifest_sha256"])
-                and _matches_file(folder / row["stored_name"], row["source_sha256"])
-            )
+        encounter_id = row["encounter_id"]
+        if encounter_id not in verified:
+            if row["native_evidence_id"]:
+                from app.vyos_lease_evidence import verified_vyos_source
+
+                verified[encounter_id] = not row["retired"] and bool(verified_vyos_source(
+                    db, db_path, encounter_id, row["source_sha256"], row["manifest_sha256"],
+                ))
+            else:
+                folder = db_path.parent / "hostname-evidence" / encounter_id
+                verified[encounter_id] = (
+                    not row["retired"]
+                    and _matches_file(folder / "manifest.json", row["manifest_sha256"])
+                    and _matches_file(folder / row["stored_name"], row["source_sha256"])
+                )
         receipt = {key: row[key] for key in (
             "evidence_id", "ordinal", "source", "authority", "segment", "saved_network_id", "scope_id",
             "scope_label", "network_label", "association_id", "source_sha256", "manifest_sha256",
             "hostname", "mac", "valid_from", "valid_until", "clock_basis",
         )}
-        receipt["source_url"] = f"/api/hostnames/evidence/{evidence_id}/file"
+        receipt["source_url"] = f"/api/hostnames/evidence/{encounter_id}/file"
+        if row["native_evidence_id"]:
+            receipt["source_line_url"] = f"/api/hostnames/vyos-leases/{encounter_id}/lines/{row['ordinal']}"
         issue = row["issue"]
         if not row["current_binding"]:
             issue = "The reviewed Saved Network association is no longer current."
-        elif not verified[evidence_id]:
+        elif not verified[encounter_id]:
             issue = "The retained source is retired or could not be verified."
         elif not issue:
             start, end = datetime.fromisoformat(row["valid_from"]), datetime.fromisoformat(row["valid_until"])
