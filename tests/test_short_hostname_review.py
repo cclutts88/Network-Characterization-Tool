@@ -77,7 +77,7 @@ def decision_form(review, lease_id, ordinal):
 def short_lease(review_fixture, monkeypatch):
     db, root, dns, capture_scope, (dev, users), time = review_fixture
     with connect_database(db) as conn:
-        create_vyos_lease_schema(conn)
+        create_vyos_lease_schema(conn, include_arp=True)
         create_short_hostname_review_schema(conn, db)
     monkeypatch.setattr(main, "DB_PATH", db)
     monkeypatch.setattr(main, "HOSTNAME_EVIDENCE_DIR", root)
@@ -108,6 +108,8 @@ def test_short_matches_use_distinct_scopes_and_keep_original_source_links(short_
         result = browser.get(url).json()
         review = result["review"]
         assert review, result
+        # Stored DHCP approvals compare the full binding with their pre-ARP snapshot.
+        assert "direct" not in result["lease"]["binding"]
         assert review["rule"]["scope_id"] == scope["scope_id"]
         answer = review["answer"]
         assert answer["capture_scope"]["scope_id"] == capture_scope["scope_id"]
@@ -122,6 +124,7 @@ def test_short_matches_use_distinct_scopes_and_keep_original_source_links(short_
         assert browser.post(destination, json=form).json() == saved.json()
         history = scoped_hostname_history(db, decision_id=saved.json()["decision_id"])["items"][0]
         assert history["vyos_lease"]["source_line_url"] == result["lease"]["source_line_url"]
+        assert history["vyos_lease"]["binding"] == result["lease"]["binding"]
         assert history["answer"]["evidence_url"] == answer["evidence_url"]
     assert {(value["hostname"], value["scope_id"]) for value in approved_scoped_names(db).values()} == {
         ("build.dev.test", dev["network_scope_association"]["scope"]["scope_id"]),

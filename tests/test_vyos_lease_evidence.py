@@ -55,7 +55,7 @@ def group(network, pool, segment, **extra):
 def candidate(review_fixture):
     db, _, _, _, _, time = review_fixture
     with connect_database(db) as conn:
-        create_vyos_lease_schema(conn)
+        create_vyos_lease_schema(conn, include_arp=True)
     content = lease_table(time, (
         ("Develop", "build.dev.test", "02:04:06:08:10:12", "active"),
         ("Users", "desktop.users.mil", "02:04:06:08:10:13", "active"),
@@ -233,6 +233,9 @@ def test_interrupted_v14_migration_preserves_v13_lease(tmp_path, monkeypatch):
     successor = schema.begin_schema_migration(db)
     assert successor.target_schema_version == 15
     schema.complete_schema_migration(db, successor)
+    snapshot_migration = schema.begin_schema_migration(db)
+    assert snapshot_migration.target_schema_version == 16
+    schema.complete_schema_migration(db, snapshot_migration)
     assert schema.begin_schema_migration(db) is None
     with connect_database(db, read_only=True) as conn:
         assert conn.execute("SELECT label FROM network_scopes WHERE scope_id=?", (preserved,)).fetchone() == ("Retained",)

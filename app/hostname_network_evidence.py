@@ -280,6 +280,7 @@ def network_hostname_support(
     encounter = "COALESCE(native.evidence_id,exports.evidence_id)" if native else "exports.evidence_id"
     native_column = "native.evidence_id" if native else "NULL"
     native_join = "LEFT JOIN hostname_vyos_bindings native ON native.binding_id=exports.evidence_id" if native else ""
+    native_interface = "CASE WHEN exports.source='arp' THEN native.pool END" if native else "NULL"
     native_current = """AND (native.binding_id IS NULL OR
             (scope.version=exports.scope_version AND NOT EXISTS(
                 SELECT 1 FROM hostname_vyos_bindings successor WHERE successor.predecessor_id=native.binding_id
@@ -289,6 +290,7 @@ def network_hostname_support(
                exports.scope_id, exports.association_id, exports.source_sha256, exports.manifest_sha256,
                exports.stored_name, scope.label AS scope_label, network.name AS network_label,
                {encounter} AS encounter_id, {native_column} AS native_evidence_id,
+               {native_interface} AS native_interface,
                network.active=1 AND scope.active=1 AND network.cidr=exports.cidr
                  AND NOT EXISTS(SELECT 1 FROM saved_network_scope_associations next
                                 WHERE next.predecessor_id=exports.association_id) {native_current} AS current_binding,
@@ -301,10 +303,13 @@ def network_hostname_support(
         WHERE records.ip=? AND (exports.scope_id=? OR (exports.source='dhcp' AND records.hostname=?))
     ) SELECT * FROM candidates
     """
-    comparable = "current_binding=1 AND retired=0 AND issue IS NULL AND valid_until>? AND valid_from<=?"
+    comparable = """current_binding=1 AND retired=0 AND issue IS NULL AND
+        ((native_interface IS NULL AND valid_until>? AND valid_from<=?) OR
+         (native_interface IS NOT NULL AND valid_from>=? AND valid_from<=?))"""
+    observed_text = observed.astimezone(timezone.utc).isoformat()
+    end = observed_end.astimezone(timezone.utc).isoformat() if observed_end and observed_end >= observed else ""
     parameters = (HOSTNAME_EVIDENCE_UPLOAD, answer["ip"], scope_id, answer["hostname"],
-                  observed.astimezone(timezone.utc).isoformat(),
-                  observed_end.astimezone(timezone.utc).isoformat() if observed_end and observed_end >= observed else "")
+                  observed_text, end, observed_text, end)
     rows = db.execute(
         candidates + f" WHERE {comparable} ORDER BY (evidence_id=?) DESC, source DESC, evidence_id, ordinal LIMIT ?",
         (*parameters, preferred_evidence_id, MAX_REVIEW_ROWS + 1),
@@ -346,11 +351,22 @@ def network_hostname_support(
         receipt["source_url"] = f"/api/hostnames/evidence/{encounter_id}/file"
         if row["native_evidence_id"]:
             receipt["source_line_url"] = f"/api/hostnames/vyos-leases/{encounter_id}/lines/{row['ordinal']}"
+        if row["native_interface"]:
+            receipt["interface"] = row["native_interface"]
+            receipt["captured_at"] = receipt["valid_from"]
+            receipt["valid_from"] = None
+            if not verified[encounter_id]:
+                receipt["source_url"] = None
+                receipt.pop("source_line_url", None)
         issue = row["issue"]
         if not row["current_binding"]:
             issue = "The reviewed Saved Network association is no longer current."
         elif not verified[encounter_id]:
             issue = "The retained source is retired or could not be verified."
+        elif not issue and row["native_interface"]:
+            snapshot = datetime.fromisoformat(row["valid_from"])
+            if observed_end is None or not observed <= snapshot <= observed_end:
+                issue = "This ARP snapshot is outside the verified DNS observation window."
         elif not issue:
             start, end = datetime.fromisoformat(row["valid_from"]), datetime.fromisoformat(row["valid_until"])
             if observed_end is None or observed_end < observed:
@@ -385,7 +401,7 @@ def network_hostname_support(
             result["uncertain"].append(observation | {"issue": "No eligible lease binds this ARP observation to the suggested name and segment."})
         elif any(lease["mac"] != observation["mac"] for lease in peers):
             result["conflicting"].append(observation | {"issue": "Local ARP disagrees with the DHCP lease MAC."})
-        elif observation["covers_answer"]:
+        elif observation.get("interface") or observation["covers_answer"]:
             result["corroborating"].append(observation)
         else:
             result["uncertain"].append(observation | {"issue": "ARP covers only part of the retained DNS observation."})

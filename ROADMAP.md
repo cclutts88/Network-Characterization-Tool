@@ -15001,6 +15001,46 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - Novice and backend review passed. Independent review cleared the
   design preview with the documented live-export limitation.
 
+### Optional VyOS ARP import
+
+- Started 2026-11-25 at 09:16 Central following operator design approval.
+  Verified the four-column format directly on VyOS-Core VM 105. The
+  retained reachable-only export contained ten rows and 704 bytes.
+  The full table also showed failed rows with blank MACs. Tests cover
+  their preservation and exclusion from hostname matches.
+- Reuses the existing VyOS review, Evidence Library, and hostname approval.
+  ARP stays behind the closed source-review panel, and analysts can continue
+  DHCP and DNS review without opening it. Choose which interfaces to
+  assign. Untimed or unverified local rows stay available for review.
+  A timed, verified disagreement can suspend an approval only in the
+  matching scope and segment. History records the reason after retirement.
+- Schema 16 preserves historical DHCP approval snapshots and source links.
+  Review caught a change in the saved comparison fields and the fix
+  restores their original shape. Linux rehearsed populated schema 15
+  through upgrade, restart, schema incompatibility refusal and cold restore.
+  The browser run checked the actual export, exact source downloads and
+  links, optional time, and both themes at 900 and 1,024 pixels.
+- The disposable local Proxmox rehearsal on VM 301 passed using the same
+  145 application files as the Linux run. It verified both earlier short
+  hostname approvals, original ARP downloads and source rows, duplicate
+  addresses across scopes, conflict, retirement, restart and cold restore.
+  The test runner now waits for container removal before reusing its name.
+  The running installation kept its original container, image and start
+  time. Recovery helper qualification for schema 16 precedes deployment.
+- The existing upload route and source registry retain each verified table
+  once on retry. Scoped review and the Evidence Library read that record.
+  The new source format and reviewed locality field distinguish a point
+  observation from a lease interval. Processing uses the existing save
+  and review paths without a scheduled job.
+- Development and local Range acceptance completed 2026-11-25. The full
+  Linux run passed 3,013 tests with 25 skips. All 25 interface runtime
+  checks and 12 focused tests with the final DHCP regression assertions
+  passed. Novice, backend, and independent review cleared the candidate
+  for this stage.
+- Analyst testing will inform where to hide or simplify advanced controls.
+  A broader choice of which capabilities to show is a separate design
+  discussion. Retain accessible original evidence for deeper review.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP

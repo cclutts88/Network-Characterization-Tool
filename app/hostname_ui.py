@@ -27,6 +27,7 @@ def hostname_page() -> HTMLResponse:
     #hostnameInventoryTable .hostname-ipv4{white-space:nowrap}
     #hostnameInventoryTable td{overflow-wrap:anywhere}
     #hostnameInventoryLegacy{margin-top:18px}
+    #hostnameVyosImport [hidden]{display:none!important}
   </style>
   <script src="/assets/nct-session.js"></script>
 </head>
@@ -242,40 +243,42 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
         </div>
       </details>
       <details id="hostnameVyosImport" class="collector" hidden>
-        <summary>Review a saved VyOS lease table</summary>
+        <summary>Review a saved VyOS table</summary>
         <div class="collector-body">
-          <p class="hint">Use a saved IPv4 lease table from VyOS. Verify when it was captured and what clock it used. A lease can support a hostname decision for its verified time window up to capture.</p>
+          <p class="hint" id="hostnameVyosGuide">Retain an IPv4 lease table or add an optional ARP snapshot for MAC comparisons.</p>
           <form id="hostnameVyosForm">
             <fieldset id="hostnameVyosSource">
               <legend>Original and source time</legend>
-              <label>Saved lease table <input type="file" name="file" accept=".txt,.log,text/plain" required></label>
-              <label>DHCP authority <input name="authority" maxlength="200" placeholder="Router or DHCP server" required></label>
-              <label>Source UTC offset <input name="utc_offset" maxlength="6" placeholder="+00:00 for UTC" required></label>
-              <label>Capture time with offset <input name="captured_at" maxlength="40" placeholder="2026-11-24T23:45:00+00:00" required></label>
-              <button type="submit">Preview lease table</button>
+              <label>Table type <select name="source_format" id="hostnameVyosFormat"><option value="vyos-ipv4-leases-v1">IPv4 leases</option><option value="vyos-ipv4-arp-v1">IPv4 neighbors (ARP)</option></select></label>
+              <label>Saved table <input type="file" name="file" accept=".txt,.log,text/plain" required></label>
+              <label>Source router or DHCP server <input name="authority" maxlength="200" required></label>
+              <label id="hostnameVyosOffset">Source UTC offset <input name="utc_offset" maxlength="6" placeholder="+00:00 for UTC" required></label>
+              <label><span id="hostnameVyosCaptureLabel">Capture time with offset</span> <input name="captured_at" maxlength="40" placeholder="2026-11-24T23:45:00+00:00" required></label>
+              <button type="submit" id="hostnameVyosPreview">Preview lease table</button>
             </fieldset>
           </form>
           <div id="hostnameVyosReview" hidden>
             <p id="hostnameVyosSummary" class="hint"></p>
-            <p id="hostnameVyosMissing" class="hint" hidden>Add a <a href="/scans#savedNetworkPanel">Saved Network with a reviewed scope</a> to assign a pool. You can save the original with pools unassigned.</p>
+            <p id="hostnameVyosMissing" class="hint" hidden>Add a <a href="/scans#savedNetworkPanel">Saved Network with a reviewed scope</a> when you are ready to assign rows. You can retain the original now.</p>
             <p><a id="hostnameVyosOriginal" hidden>Download the retained original</a></p>
             <div id="hostnameVyosPools"></div>
             <details class="collector">
-              <summary>Review lease rows and source lines</summary>
+              <summary>Review rows and source lines</summary>
               <div id="hostnameVyosRows" class="collector-body"></div>
-              <p class="hint">For a saved short name, use Review DNS match to compare the lease with a saved Arkime DNS answer and verify its scope.</p>
+              <p class="hint" id="hostnameVyosDnsHint">For a saved short name, use Review DNS match to compare the lease with a saved Arkime DNS answer and verify its scope.</p>
               <div class="actions">
                 <button id="hostnameVyosPrevious" type="button" class="secondary">Previous rows</button>
                 <button id="hostnameVyosNext" type="button" class="secondary">Next rows</button>
               </div>
             </details>
             <details id="hostnameVyosHistory" class="collector" hidden>
-              <summary>Recent pool reviews</summary>
+              <summary>Recent scope reviews</summary>
               <ul id="hostnameVyosHistoryRows" class="collector-body"></ul>
             </details>
-            <label id="hostnameVyosReasonLabel" hidden>Reason for the pool correction <input id="hostnameVyosReason" maxlength="500"></label>
+            <label id="hostnameVyosReasonLabel" hidden>Reason for the scope correction <input id="hostnameVyosReason" maxlength="500"></label>
             <label id="hostnameVyosVerifyLabel"><input id="hostnameVyosVerified" type="checkbox"> I verified the authority, source time, and each selected scope and segment</label>
-            <div class="actions"><button id="hostnameVyosSave" type="button" disabled>Save reviewed lease table</button></div>
+            <div class="actions"><button id="hostnameVyosSave" type="button" disabled>Save reviewed lease table</button>
+              <button id="hostnameVyosAnother" type="button" class="secondary" hidden>Review another table</button></div>
           </div>
           <div id="hostnameVyosStatus" class="status" role="status"></div>
         </div>
@@ -465,6 +468,16 @@ $('hostnameNetworkImport').ontoggle=async()=>{
 };
 let vyosReview=null,vyosPage=0,vyosCanWrite=false,vyosSaving=false,vyosRevision=0;
 const vyosPageSize=25;
+const vyosArpFormat='vyos-ipv4-arp-v1';
+function configureVyosSource(){
+  const arp=$('hostnameVyosFormat').value===vyosArpFormat;
+  const offset=$('hostnameVyosOffset').querySelector('input');
+  $('hostnameVyosOffset').hidden=arp;offset.disabled=arp;offset.required=!arp;
+  $('hostnameVyosForm').elements.captured_at.required=!arp;
+  $('hostnameVyosCaptureLabel').textContent=arp?'Snapshot time with offset (optional)':'Capture time with offset';
+  $('hostnameVyosPreview').textContent=arp?'Preview ARP table':'Preview lease table';
+  $('hostnameVyosGuide').textContent=arp?'Use saved show ip neighbors output. A verified snapshot time and direct local interface support MAC comparison.':'Use a saved IPv4 lease table and verify its capture time and clock.';
+}
 function clearVyosPreview(){
   vyosRevision+=1;vyosReview=null;
   $('hostnameVyosReview').hidden=true;$('hostnameVyosVerified').checked=false;
@@ -472,8 +485,11 @@ function clearVyosPreview(){
 }
 function renderVyosRows(){
   const start=vyosPage*vyosPageSize;
+  const arp=vyosReview.format===vyosArpFormat;
+  const group=arp?'interface':'pool';
   const proposed=new Map(Array.from($('hostnameVyosPools').querySelectorAll('fieldset')).map(box=>[
-    box.dataset.pool,{option:box.querySelector('select').selectedOptions[0],segment:box.querySelector('input').value.trim().toLowerCase()},
+    box.dataset.pool,{option:box.querySelector('select').selectedOptions[0],
+      segment:box.querySelector('input').value.trim().toLowerCase(),direct:Boolean(box.querySelector('input[type=checkbox]')?.checked)},
   ]));
   const rows=vyosReview.rows.slice(start,start+vyosPageSize);
   $('hostnameVyosRows').innerHTML=rows.map(row=>{
@@ -483,14 +499,16 @@ function renderVyosRows(){
     const binding=vyosReview.groups[row.pool],change=proposed.get(row.pool),option=change?.option;
     const confirmed=binding?.current&&option?.value===binding.saved_network_id&&
       option?.dataset.association===binding.association_id&&Number(option?.dataset.scopeVersion)===binding.scope_version&&
-      change.segment===binding.segment;
+      change.segment===binding.segment&&(!arp||change.direct===Boolean(binding.direct));
     const shortName=vyosReview.evidence_id&&row.hostname&&!row.hostname.includes('.');
-    const issue=(shortName?'Needs review · short hostname':row.issue)||(confirmed?'Eligible for scoped review within the verified time window.':
-      binding?.binding_id&&!binding.current?'The saved association changed. Review and confirm this pool again.':
-      option?.value?'Proposed scope. Confirm and save this pool before using its leases.':'No confirmed scope for this pool.');
-    return '<div class="callout"><strong>'+esc(row.ip||'Unknown address')+' · '+esc(row.reported_hostname||'Unnamed')+'</strong>'+
+    const issue=(shortName?'Needs review · short hostname':row.issue)||(confirmed?(arp?
+      (binding.direct?'Available for MAC comparison at the snapshot time.':'Needs review · Direct local visibility is unverified.'):
+      'Eligible for scoped review within the verified time window.'):
+      binding?.binding_id&&!binding.current?'The saved association changed. Review and confirm this '+group+' again.':
+      option?.value?'Proposed scope. Confirm the '+group+' assignment to use these rows.':'No confirmed scope for this '+group+'.');
+    return '<div class="callout"><strong>'+esc(row.ip||'Unknown address')+' · '+esc(arp?(row.mac||'MAC unavailable'):(row.reported_hostname||'Unnamed'))+'</strong>'+
       '<p>'+esc(row.pool||'Unassigned')+' · '+esc(row.state||'Unknown state')+'</p>'+
-      '<p>'+esc(row.reported_start||'Unknown start')+' to '+esc(row.reported_end||'Unknown expiry')+'</p>'+
+      (arp?'':'<p>'+esc(row.reported_start||'Unknown start')+' to '+esc(row.reported_end||'Unknown expiry')+'</p>')+
       '<p>'+esc(issue)+'</p>'+line+(shortName?
         ' <button type="button" class="secondary" data-dns-lease-line="'+esc(row.ordinal)+'">Review DNS match</button>':'')+'</div>';
   }).join('');
@@ -503,11 +521,13 @@ async function renderVyosReview(data,revision=vyosRevision){
   }
   if(revision!==vyosRevision)return;
   vyosReview=data;vyosPage=0;
+  const arp=data.format===vyosArpFormat;
   $('hostnameVyosReview').hidden=false;
   const original=$('hostnameVyosOriginal');original.hidden=!data.evidence_url;
   original.href=data.evidence_url||'#';
-  $('hostnameVyosSummary').textContent=data.rows.length+' source rows · captured '+data.captured_at+
-    ' · source offset '+data.utc_offset+(data.authority?' · '+data.authority:'')+'.';
+  $('hostnameVyosSummary').textContent=data.rows.length+' source rows · '+(data.captured_at?'captured '+data.captured_at:'snapshot time unknown')+
+    (data.utc_offset?' · source offset '+data.utc_offset:'')+(data.authority?' · '+data.authority:'')+'.';
+  $('hostnameVyosDnsHint').hidden=arp;
   const template=$('hostnameNetworkSaved');
   $('hostnameVyosMissing').hidden=!vyosCanWrite||template.options.length>1;
   $('hostnameVyosPools').replaceChildren(...Object.entries(data.groups).map(([pool,binding])=>{
@@ -522,9 +542,16 @@ async function renderVyosReview(data,revision=vyosRevision){
     select.disabled=!vyosCanWrite;network.append(select);
     const segmentLabel=document.createElement('label');segmentLabel.textContent='Reviewed local segment';
     const segment=document.createElement('input');segment.maxLength=200;segment.value=binding?.segment||'';
-    segment.placeholder='Network or VLAN served by this pool';
+    segment.placeholder='Network or VLAN served by this '+(arp?'interface':'pool');
     segment.disabled=!vyosCanWrite;segmentLabel.append(segment);
     box.append(network,segmentLabel);
+    if(arp){
+      const local=document.createElement('label');
+      const checkbox=document.createElement('input');checkbox.type='checkbox';
+      checkbox.checked=Boolean(binding?.direct);checkbox.disabled=!vyosCanWrite;
+      checkbox.onchange=()=>{$('hostnameVyosVerified').checked=false;$('hostnameVyosSave').disabled=true;renderVyosRows();};
+      local.append(checkbox,' Direct local visibility confirmed (optional)');box.append(local);
+    }
     if(binding?.saved_network_id&&(!binding.current||!select.value)){
       const hint=document.createElement('p');hint.className='hint';hint.textContent='The saved scope is unavailable. Select its corrected Saved Network to review it again.';box.append(hint);
     }
@@ -541,7 +568,8 @@ async function renderVyosReview(data,revision=vyosRevision){
     '<p>'+esc(row.reviewed_by)+' · '+esc(row.reviewed_at)+' · '+esc(row.reason)+'</p></li>').join('');
   $('hostnameVyosVerifyLabel').hidden=!vyosCanWrite;
   $('hostnameVyosSave').hidden=!vyosCanWrite;
-  $('hostnameVyosSave').textContent=data.evidence_id?'Save reviewed pool corrections':'Save reviewed lease table';
+  $('hostnameVyosSave').textContent=data.evidence_id?'Save reviewed scope assignments':arp?'Save ARP table':'Save reviewed lease table';
+  $('hostnameVyosAnother').hidden=!data.evidence_id||!vyosCanWrite;
   $('hostnameVyosSource').hidden=Boolean(data.evidence_id);
   renderVyosRows();
 }
@@ -555,16 +583,21 @@ $('hostnameVyosRows').onclick=event=>{
 };
 $('hostnameVyosVerified').onchange=()=>{$('hostnameVyosSave').disabled=!$('hostnameVyosVerified').checked||vyosSaving;};
 $('hostnameVyosForm').oninput=clearVyosPreview;
+$('hostnameVyosFormat').onchange=configureVyosSource;
+$('hostnameVyosAnother').onclick=()=>{
+  $('hostnameVyosForm').reset();configureVyosSource();clearVyosPreview();
+  $('hostnameVyosSource').hidden=false;$('hostnameVyosFormat').focus();
+};
 $('hostnameVyosForm').onsubmit=async event=>{
   event.preventDefault();
   clearVyosPreview();const revision=vyosRevision;
   const button=event.submitter;button.disabled=true;
-  setStatus('hostnameVyosStatus','Reading the lease table…');
+  setStatus('hostnameVyosStatus','Reading the saved table…');
   try{
     const data=await hostnameReviewRequest('/api/hostnames/vyos-leases/preview',{method:'POST',body:new FormData(event.currentTarget)});
     if(revision!==vyosRevision)return;
     await renderVyosReview(data,revision);
-    if(revision===vyosRevision)setStatus('hostnameVyosStatus','Choose a scope for each pool you can verify. Other rows stay in Needs review.','good');
+    if(revision===vyosRevision)setStatus('hostnameVyosStatus','Choose a Saved Network for each '+(data.format===vyosArpFormat?'interface':'pool')+' you can verify.','good');
   }catch(error){if(revision===vyosRevision)setStatus('hostnameVyosStatus',error.message,'bad');}
   finally{button.disabled=false;}
 };
@@ -572,7 +605,7 @@ $('hostnameVyosSave').onclick=async ()=>{
   if(!vyosReview||!$('hostnameVyosVerified').checked||vyosSaving)return;
   const reason=$('hostnameVyosReason').value.trim();
   if(vyosReview.evidence_id&&!reason){
-    setStatus('hostnameVyosStatus','Enter a reason for the pool correction.','bad');
+    setStatus('hostnameVyosStatus','Enter a reason for the scope correction.','bad');
     $('hostnameVyosReason').focus();return;
   }
   const groups=[];
@@ -582,13 +615,14 @@ $('hostnameVyosSave').onclick=async ()=>{
     if(!segment){setStatus('hostnameVyosStatus','Enter the reviewed segment for '+box.dataset.pool+'.','bad');return;}
     groups.push({pool:box.dataset.pool,segment,saved_network_id:option.value,cidr:option.dataset.cidr,
       association_id:option.dataset.association,scope_version:Number(option.dataset.scopeVersion),
-      expected_binding_id:vyosReview.groups[box.dataset.pool]?.binding_id||''});
+      expected_binding_id:vyosReview.groups[box.dataset.pool]?.binding_id||'',
+      direct:Boolean(box.querySelector('input[type=checkbox]')?.checked)});
   }
   const review={reviewed:true,groups,reason};
   vyosSaving=true;$('hostnameVyosSave').disabled=true;
   const disabled=Array.from($('hostnameVyosPools').querySelectorAll('fieldset'));
   disabled.forEach(fieldset=>{fieldset.disabled=true;});
-  setStatus('hostnameVyosStatus','Saving the reviewed lease evidence…');
+  setStatus('hostnameVyosStatus','Saving the reviewed evidence…');
   try{
     const endpoint='/api/hostnames/vyos-leases';
     let saved;
@@ -602,7 +636,7 @@ $('hostnameVyosSave').onclick=async ()=>{
     }
     await renderVyosReview(saved);
     inventoryNeedsRefresh=true;
-    setStatus('hostnameVyosStatus','Original and reviewed pools saved. Review hostname decisions separately.','good');
+    setStatus('hostnameVyosStatus','Original and scope assignments saved.','good');
     await loadScopedHostnameReview();
   }catch(error){
     $('hostnameVyosVerified').checked=false;
@@ -833,18 +867,21 @@ function renderShortHostnameMatch(match){
 }
 function renderNetworkHostnameEvidence(evidence,unavailableSource=''){
   if(!evidence)return '';
+  const snapshots=[...evidence.corroborating,...evidence.uncertain].filter(row=>row.interface);
   const groups=[
-    ['Supporting DHCP leases',evidence.supporting],['Corroborating local ARP',evidence.corroborating],
-    ['Conflicting DHCP or ARP',evidence.conflicting],['DHCP or ARP needing review',evidence.uncertain],
+    ['Supporting DHCP leases',evidence.supporting],['Corroborating local ARP',evidence.corroborating.filter(row=>!row.interface)],
+    ['Conflicting DHCP or ARP',evidence.conflicting],['DHCP or ARP needing review',evidence.uncertain.filter(row=>!row.interface)],
   ];
-  const entries=groups.filter(([,rows])=>rows.length).map(([title,rows])=>`<h3>${esc(title)}</h3><ul>${rows.map(row=>`
-    <li>${row.source_url===unavailableSource?`Original ${esc(row.source.toUpperCase())} export unavailable · row ${esc(row.ordinal)}`:
+  const renderRows=rows=>`<ul>${rows.map(row=>`
+    <li>${!row.source_url||row.source_url===unavailableSource?`Original ${esc(row.source.toUpperCase())} export unavailable · row ${esc(row.ordinal)}`:
       `<a href="${esc(row.source_url)}">Original ${esc(row.source.toUpperCase())} export</a> ·
       ${row.source_line_url?'<a target="_blank" rel="noopener" href="'+esc(row.source_line_url)+'">Original line '+esc(row.ordinal)+'</a>':'row '+esc(row.ordinal)}`}
     <div>${esc(row.scope_label)} · ${esc(row.network_label||'Saved Network')} · ${esc(row.authority)} · ${esc(row.segment)}</div>
-    <div class="hint">${esc([row.hostname,row.mac,row.valid_from,row.valid_until,row.clock_basis].filter(Boolean).join(' · '))}</div>
-    ${row.issue?`<div class="hint">${esc(row.issue)}</div>`:''}</li>`).join('')}</ul>`).join('');
-  return entries+(evidence.context_more?'<p class="hint">Additional historical rows remain in the original exports.</p>':'')
+    <div class="hint">${esc([row.hostname,row.mac,row.interface,row.captured_at,row.valid_from,row.valid_until,row.clock_basis].filter(Boolean).join(' · '))}</div>
+    ${row.issue?`<div class="hint">${esc(row.issue)}</div>`:row.interface?'<div class="hint">MAC agrees in the saved snapshot.</div>':''}</li>`).join('')}</ul>`;
+  const entries=groups.filter(([,rows])=>rows.length).map(([title,rows])=>`<h3>${esc(title)}</h3>${renderRows(rows)}`).join('');
+  const optional=snapshots.length?'<details class="collector"><summary>ARP snapshots</summary><div class="collector-body">'+renderRows(snapshots)+'</div></details>':'';
+  return entries+optional+(evidence.context_more?'<p class="hint">Additional historical rows remain in the original exports.</p>':'')
     +(evidence.overflow?'<p class="hint">Needs review · this address has more overlapping source records than can be verified together.</p>':'');
 }
 async function loadScopedHistory(offset=0,decision=''){

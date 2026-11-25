@@ -226,9 +226,12 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
         if not isinstance(value, dict) or value.get("evidence_id") != child.name:
             continue
         if native:
+            from app.vyos_lease_evidence import ARP_FORMAT
+
             scopes = db.execute(_CURRENT_VYOS_SCOPES.format(encounter="?"), (child.name,)).fetchall()
             scope_id = scopes[0][0] if len(scopes) == 1 else ""
-            status = "Reviewed VyOS IPv4 lease table"
+            status = ("Reviewed VyOS IPv4 neighbor table" if value.get("network_evidence", {}).get("contract") == ARP_FORMAT
+                      else "Reviewed VyOS IPv4 lease table")
         elif registered:
             scope_id, source, _ = registered
             status = "Reviewed DHCP export" if source == "dhcp" else "Reviewed ARP export"
@@ -334,6 +337,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         parts.append(f"""SELECT 'hostname:'||h.evidence_id,'hostname',h.evidence_id,h.saved_at,
         h.title,h.actor,h.source_label,h.scope_id,
         CASE WHEN h.source_label='Reviewed VyOS IPv4 lease table' THEN 'Retained VyOS lease table'
+             WHEN h.source_label='Reviewed VyOS IPv4 neighbor table' THEN 'Retained VyOS neighbor table'
              WHEN h.scope_id='' THEN 'Retained hostname server evidence' ELSE 'Retained Arkime DNS answers' END,
         '' FROM hostname_catalog h
         WHERE {hostname_active}""")
@@ -496,7 +500,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
                                    if row['scope_id'] else '/hostnames#serverEvidence')
             if row['status'] in {'Reviewed DHCP export', 'Reviewed ARP export'}:
                 row['analysis_url'] = '/hostnames#scopedHostnameReview'
-            elif row['status'] == 'Retained VyOS lease table':
+            elif row['status'] in {'Retained VyOS lease table', 'Retained VyOS neighbor table'}:
                 row['analysis_url'] = f'/hostnames?vyos={sid}#scopedHostnameReview'
             row['download_url'] = f'/api/hostnames/evidence/{sid}/file'
     return {"items":rows,"total":total,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}

@@ -6230,6 +6230,7 @@ class VyosLeaseGroup(BaseModel):
     cidr: str = Field(min_length=1, max_length=32)
     scope_version: int = Field(ge=1)
     expected_binding_id: str = Field(default="", max_length=32)
+    direct: bool = False
 
 
 class VyosLeaseReview(BaseModel):
@@ -6246,17 +6247,19 @@ class VyosLeaseReview(BaseModel):
 @app.post('/api/hostnames/vyos-leases/preview')
 async def preview_vyos_lease_upload(
     request: Request, file: Annotated[UploadFile, File()],
-    utc_offset: Annotated[str, Form(max_length=6)],
-    captured_at: Annotated[str, Form(max_length=40)],
+    utc_offset: Annotated[str, Form(max_length=6)] = "",
+    captured_at: Annotated[str, Form(max_length=40)] = "",
+    source_format: Annotated[Literal["vyos-ipv4-leases-v1", "vyos-ipv4-arp-v1"], Form()] = "vyos-ipv4-leases-v1",
 ) -> dict:
     from starlette.concurrency import run_in_threadpool
     from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES
-    from app.vyos_lease_evidence import preview_vyos_leases
+    from app.vyos_lease_evidence import preview_vyos_table
 
     require_network_scope_admin(request)
     try:
         content = await file.read(MAX_HOSTNAME_NETWORK_EXPORT_BYTES + 1)
-        return await run_in_threadpool(preview_vyos_leases, content, utc_offset=utc_offset, captured_at=captured_at)
+        return await run_in_threadpool(preview_vyos_table, content, source_format=source_format,
+                                       utc_offset=utc_offset, captured_at=captured_at)
     except ValueError as exc:
         raise _scoped_hostname_error(exc) from exc
 
@@ -6265,10 +6268,11 @@ async def preview_vyos_lease_upload(
 async def upload_vyos_lease_table(
     request: Request, file: Annotated[UploadFile, File()],
     authority: Annotated[str, Form(max_length=200)],
-    utc_offset: Annotated[str, Form(max_length=6)],
-    captured_at: Annotated[str, Form(max_length=40)],
     preview_sha256: Annotated[str, Form(pattern=r"[a-f0-9]{64}")],
     review: Annotated[str, Form(max_length=2_000_000)],
+    utc_offset: Annotated[str, Form(max_length=6)] = "",
+    captured_at: Annotated[str, Form(max_length=40)] = "",
+    source_format: Annotated[Literal["vyos-ipv4-leases-v1", "vyos-ipv4-arp-v1"], Form()] = "vyos-ipv4-leases-v1",
 ) -> dict:
     from starlette.concurrency import run_in_threadpool
     from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES
@@ -6281,7 +6285,7 @@ async def upload_vyos_lease_table(
         return await run_in_threadpool(
             save_vyos_leases, DB_PATH, content, filename=file.filename or "vyos-leases.txt",
             authority=authority, utc_offset=utc_offset, captured_at=captured_at, preview_sha256=preview_sha256,
-            groups=groups, actor=actor, session_token=request.cookies.get(SESSION_COOKIE),
+            groups=groups, actor=actor, session_token=request.cookies.get(SESSION_COOKIE), source_format=source_format,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="The saved VyOS original is retired or unavailable.") from exc
