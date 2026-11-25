@@ -15234,6 +15234,17 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   source port or a historical placement to the aggregate feed.
 - Independent review cleared this read-only follow-up with those limits.
 
+- At 17:35 Central, VM 301 build `262619b` showed 310 saved Arkime
+  sessions from one capture node and zero reviewed placements. A recent
+  30-minute query through the existing reader found no second node. Both
+  Proxmox mirror destinations still shared the same 22 inputs. In Chrome,
+  both originals opened for a same-session pair marked **Needs Review**.
+  The retained pfSense file yielded **Configured translation**. As a
+  runtime source it remained **Needs Review**, and NCT resolved the original
+  223,073-byte file. Six isolated Linux Map tests passed. Field acceptance
+  remains open for two separately attributable Arkime captures and a
+  matching original runtime event in a verified firewall collection.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
