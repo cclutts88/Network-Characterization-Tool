@@ -15069,6 +15069,20 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   event. Current VM 118 attachment could not be confirmed from the
   available Proxmox sign-in. No live placement or scope was changed.
 - Independent review cleared the checks with these field evidence limits.
+- At 08:38 Central, the restored Proxmox session confirmed the current
+  attachment. Arkime VM 118 was running one capture service on `enp6s19`
+  (`tap118i1` on `vmbr3`). The host mirrored the same 22 ingress sources
+  to that port and to `tap217i1` on the Range Security Onion sensor. No
+  active mirror targeting either receiver was exclusive to that receiver.
+  The VyOS mirror packet counters advanced equally for both destinations.
+  This confirms shared delivery by Proxmox. The Security Onion guest
+  agent was unavailable, so verification stopped at its host-side port.
+- Separate, attributable Arkime evidence from two reviewed attachments
+  is still required for the live Map comparison. For observed NAT, the
+  Range owner also needs to supply a matching firewall runtime record
+  covering the inside and translated sessions. Do not assign a single
+  source port or a historical placement to the aggregate feed.
+- Independent review cleared this read-only follow-up with those limits.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
