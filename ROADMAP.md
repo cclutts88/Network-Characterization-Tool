@@ -15081,6 +15081,15 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   interface runtime checks passed. Independent review cleared the
   disposable qualification with these deployment limitations recorded.
 
+### Recovery sign-in readiness and disk-backed restart
+
+- Started 2026-11-25 at 15:16 Central. Show sign-in when the saved step
+  and maintenance locks agree. Keep the operator informed while Recovery
+  finishes, and preserve the entry on an explicit temporary-busy response.
+  Verify update and restore on disposable Proxmox with normal disk storage.
+  Apply through Update and Recovery on VM 301 after those checks pass and
+  compare existing saved evidence before and after.
+
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
 - Started 2026-11-22 at 10:08 Central as a follow-up to the DHCP and ARP

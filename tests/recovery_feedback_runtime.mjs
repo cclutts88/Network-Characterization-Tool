@@ -198,10 +198,56 @@ assert.equal(element('access').hidden, true);
 assert.equal(element('retryStatus').hidden, false);
 poll(); await new Promise(resolve=>setImmediate(resolve));
 assert.equal(handoffCalls.filter(([url])=>url==='/api/exchange').length,1, 'status retry must not replay a one-use handoff');
-// A delayed account check must explain the cleared field and reject duplicates.
-state.operation={phase:'awaiting_sign_in'};
+// A saved sign-in step can become visible before the worker releases its lock.
+for(const phase of ['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repair_sign_in']){
+  state.operation={id:'reviewed-operation',phase};
+  state.sign_in_ready=false;
+  const calls=[];
+  context.fetch=async(url)=>{calls.push(url);return {ok:true,json:async()=>state};};
+  await vm.runInContext('refresh()',context);
+  element('password').value='synthetic-only';
+  assert.equal(element('verifySection').hidden,true);
+  assert.match(element('nextAction').textContent,/Sign-in will appear when it’s ready/);
+  await element('verifyForm').onsubmit({preventDefault(){}});
+  assert.deepEqual(calls,['/api/status']);
+  assert.equal(element('password').value,'synthetic-only');
+  state.sign_in_ready=true;
+  await vm.runInContext('refresh()',context);
+  assert.equal(element('verifySection').hidden,false);
+  assert.equal(element('verifyButton').disabled,false);
+}
+
+// Older helpers retain their phase-based form with an explicit status notice.
+state.operation={id:'reviewed-operation',phase:'awaiting_restore_sign_in'};
+delete state.sign_in_ready;
 context.fetch=async()=>({ok:true,json:async()=>state});
 await vm.runInContext('refresh()',context);
+assert.equal(element('verifySection').hidden,false);
+assert.match(element('nextAction').textContent,/reports the saved step only/);
+
+// A request-time lock refusal retains the entry and never sends it automatically.
+state.sign_in_ready=true;
+await vm.runInContext('refresh()',context);
+const busyCalls=[];
+context.fetch=async(url,options)=>{
+  busyCalls.push(url);
+  if(url==='/api/status')return {ok:true,json:async()=>({...state,sign_in_ready:false})};
+  assert.equal(JSON.parse(options.body).operation_id,'reviewed-operation');
+  assert.equal(JSON.parse(options.body).phase,'awaiting_restore_sign_in');
+  return {ok:false,status:409,json:async()=>({detail:'Another recovery operation is already running'})};
+};
+element('password').value='synthetic-only';
+await element('verifyForm').onsubmit({preventDefault(){}});
+assert.deepEqual(busyCalls,['/api/verify-sign-in','/api/status']);
+assert.equal(element('password').value,'synthetic-only');
+assert.equal(element('verifyButton').disabled,true);
+assert.match(element('verifyFeedback').textContent,/still finishing/);
+state.operation={id:'different-operation',phase:'awaiting_sign_in'};
+context.fetch=async()=>({ok:true,json:async()=>state});
+await vm.runInContext('refresh()',context);
+assert.equal(element('password').value,'');
+
+// A delayed account check must explain the cleared field and reject duplicates.
 let finishVerification;
 const verifyCalls=[];
 let destination;
@@ -243,6 +289,8 @@ for(const problem of ['refused','connection','close']){
     if(url==='/api/verify-sign-in') return {ok:true,json:async()=>({url:'/nct',operation:{phase:'complete',controller_sign_in_verified:true}})};
     throw Error('Close failed');
   };
+  await vm.runInContext('refresh()',context);
+  calls.length=0;
   element('password').value='synthetic-only';
   await element('verifyForm').onsubmit({preventDefault(){}});
   assert.equal(destination,undefined);

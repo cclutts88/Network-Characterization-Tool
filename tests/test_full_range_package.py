@@ -112,6 +112,7 @@ def test_local_r9_helper_source_rejects_incompatible_package_modes(tmp_path, opt
 @pytest.mark.parametrize(("source", "option"), [
     (package.LOCAL_R9_CLEANUP_SOURCE, "local_r9_cleanup_source"),
     (package.LOCAL_R9_DNS_SOURCE, "local_r9_dns_source"),
+    (package.LOCAL_R9_ARP_SOURCE, "local_r9_arp_source"),
 ])
 def test_post_upgrade_local_source_is_explicit_and_exclusive(tmp_path, source, option):
     assert package.gui_update_sources([], **{option: True}) == [

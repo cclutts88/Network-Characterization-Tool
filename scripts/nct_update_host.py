@@ -46,6 +46,8 @@ STAGING_FULL = "Update staging is full. No older completed uploads can free enou
 MAX_IMAGE = 30 * 1024**3
 TERMINAL = {"complete", "restored", "failed", "interrupted"}
 VERIFICATION_COPIES = frozenset({"verification", "backup-verification", "work-verification"})
+SIGN_IN_PHASES = frozenset({"awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in"})
+RECOVERY_BUSY = "Another recovery operation is already running"
 COMPATIBLE_RECOVERY_PHASES = {
     "awaiting_compatible_recovery",
     "compatible_recovery_create_intent",
@@ -910,6 +912,23 @@ class Host:
         value["installed_build_id"] = state.get("original_build", {}).get("build_id")
         return value
 
+    def sign_in_ready(self, operation):
+        """Observe sign-in readiness without changing the operation or waiting on a writer."""
+        if operation["phase"] not in SIGN_IN_PHASES or self.worker_guard.locked() or self.mutex.locked():
+            return False
+        try:
+            descriptor = os.open(self.config["maintenance_lock"], os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                current = self.read()
+                return (current.get("id"), current["phase"]) == (operation.get("id"), operation["phase"]) and not (
+                    self.worker_guard.locked() or self.mutex.locked()
+                )
+            finally:
+                os.close(descriptor)
+        except OSError:
+            return False
+
     def runtime_status(self):
         observed = time.time()
         try:
@@ -956,15 +975,20 @@ class Host:
     @contextlib.contextmanager
     def exclusive(self):
         if not self.mutex.acquire(blocking=False):
-            raise ValueError("Another recovery operation is already running")
-        lock_path = Path(self.config["maintenance_lock"])
-        lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            raise ValueError(RECOVERY_BUSY)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            yield
+            lock_path = Path(self.config["maintenance_lock"])
+            lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ValueError(RECOVERY_BUSY) from None
+                yield
+            finally:
+                os.close(descriptor)
         finally:
-            os.close(descriptor)
             self.mutex.release()
 
     def staged_uploads(self, state):
@@ -1968,12 +1992,23 @@ class Host:
                 self.phase(state, "interrupted", detail="Restore halted: " + str(exc)[:350])
                 raise
 
-    def confirm(self, username, password, actor):
-        with self.exclusive(), self.activity_scope():
+    @contextlib.contextmanager
+    def sign_in_worker(self):
+        if not self.worker_guard.acquire(blocking=False):
+            raise ValueError(RECOVERY_BUSY)
+        try:
+            yield
+        finally:
+            self.worker_guard.release()
+
+    def confirm(self, username, password, actor, *, expected=None):
+        with self.sign_in_worker(), self.exclusive(), self.activity_scope():
             state = self.read()
             phase = state["phase"]
-            if phase not in {"awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in"}:
+            if phase not in SIGN_IN_PHASES:
                 raise ValueError("This update is not awaiting sign-in verification")
+            if expected is not None and expected != (state["id"], phase):
+                raise ValueError("The sign-in step changed. Check Recovery status before entering your account again.")
             compatible_recovery = bool(
                 phase == "awaiting_restore_sign_in"
                 and state.get("compatible_runtime_recovery") is True
@@ -2345,7 +2380,9 @@ class Handler(BaseHTTPRequestHandler):
         actor = host.identity(self.headers.get("Authorization", "").removeprefix("Bearer "))
         host.last_access = time.monotonic()
         if self.command == "GET" and self.path == "/status":
-            return {"operation": host.public(), "application_url": host.config["application_url"], "actor": actor,
+            operation = host.public()
+            return {"operation": operation, "sign_in_ready": host.sign_in_ready(operation),
+                "application_url": host.config["application_url"], "actor": actor,
                 "runtime": host.runtime_status(), "observed_at": time.time(),
                 "staging": host.staging_status(),
                 "upload_available_bytes": max(0, min(MAX_UPLOAD, shutil.disk_usage(host.root).free - 2 * 1024**3))}
@@ -2418,7 +2455,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"accepted": True, **({"attempt": attempt} if attempt else {})}
         if self.command == "POST" and self.path == "/verify-sign-in":
             body = self.json_body()
-            return host.confirm(body.get("username", ""), body.get("password", ""), actor)
+            expected = (body.get("operation_id"), body.get("phase")) if "operation_id" in body or "phase" in body else None
+            return host.confirm(body.get("username", ""), body.get("password", ""), actor, expected=expected)
         if self.command == "POST" and self.path == "/verify-backup":
             return host.verify_backup()
         if self.command == "POST" and self.path in {"/start", "/stop", "/restart"}:

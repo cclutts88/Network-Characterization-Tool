@@ -52,7 +52,16 @@ LOCAL_R9_DNS_SOURCE = {
     "console_image": "nct-recovery-console:0.16.0-local-r9-recovery-cleanup-cb8c24f",
     "console_image_id": "sha256:6972a45710de880c8d2a0e7614c768ddb4049668206dd676f16ea046af350085",
 }
-LOCAL_R9_PRIOR_UPGRADE_SOURCES = (LOCAL_R9_CLEANUP_SOURCE, LOCAL_R9_DNS_SOURCE)
+LOCAL_R9_ARP_SOURCE = {
+    "build_id": "0.16.0-local-r9-vyos-dns-7be4f8d",
+    "build_commit": "7be4f8dc23c95b98ed2ffc3c5504a0d7f947695b",
+    "schema_version": 15,
+    "host_sha256": "eabe73fa4f1b88cfac7d525dad6803e1e74183c4afdf698af4afb97327ae365c",
+    "app_image_id": "sha256:736f063e0e7e59310d3ebd13ad3a18092e514b2ea1bc048a233a210125ab15fc",
+    "console_image": "nct-recovery-console:0.16.0-local-r9-recovery-apply-2ad710e",
+    "console_image_id": "sha256:f38550a88345128aed97efe5bd4f79496e6f1b2ab2f3f0be84e4fbbf906bc3ff",
+}
+LOCAL_R9_PRIOR_UPGRADE_SOURCES = (LOCAL_R9_CLEANUP_SOURCE, LOCAL_R9_DNS_SOURCE, LOCAL_R9_ARP_SOURCE)
 LOCAL_R9_SOURCES = (LOCAL_R9_HELPER_SOURCE, *LOCAL_R9_PRIOR_UPGRADE_SOURCES)
 KNOWN_DEFERRED_WORK = []
 
@@ -65,21 +74,21 @@ def digest(path):
     return value.hexdigest()
 
 
-def local_r9_upgrade_source(helper, cleanup, dns):
-    selected = [source for active, source in zip((helper, cleanup, dns), LOCAL_R9_SOURCES) if active]
+def local_r9_upgrade_source(helper, cleanup, dns, arp=False):
+    selected = [source for active, source in zip((helper, cleanup, dns, arp), LOCAL_R9_SOURCES) if active]
     if len(selected) > 1:
         raise ValueError("Choose one exact local R9 helper source")
     return selected[0] if selected else None
 
 
 def gui_update_sources(supported_sources, *, local_r9_helper_source=False, local_r9_cleanup_source=False,
-                       local_r9_dns_source=False):
+                       local_r9_dns_source=False, local_r9_arp_source=False):
     """Bind the GUI update to every source the full package supports."""
     sources = [
         {"build_id": source["build_id"], "build_commit": source["commit"]}
         for source in supported_sources
     ]
-    source = local_r9_upgrade_source(local_r9_helper_source, local_r9_cleanup_source, local_r9_dns_source)
+    source = local_r9_upgrade_source(local_r9_helper_source, local_r9_cleanup_source, local_r9_dns_source, local_r9_arp_source)
     if source is not None:
         local_r9 = {key: source[key] for key in ("build_id", "build_commit")}
         if local_r9 not in sources:
@@ -165,12 +174,12 @@ def normalize_export(raw, output):
 
 def stage(source, output, image, console, commit, build_id, existing_r4=False,
           fresh_install=False, fresh_only=False, *, local_r9_helper_source=False, local_r9_cleanup_source=False,
-          local_r9_dns_source=False):
+          local_r9_dns_source=False, local_r9_arp_source=False):
     if fresh_only and not fresh_install:
         raise ValueError("Fresh-only packaging requires --fresh-install")
     if fresh_only and existing_r4:
         raise ValueError("Fresh-only packaging cannot advertise an existing-install upgrade")
-    local_source = local_r9_upgrade_source(local_r9_helper_source, local_r9_cleanup_source, local_r9_dns_source)
+    local_source = local_r9_upgrade_source(local_r9_helper_source, local_r9_cleanup_source, local_r9_dns_source, local_r9_arp_source)
     if local_source is not None and (existing_r4 or fresh_only):
         raise ValueError("The local R9 helper source requires an existing-install update package")
     if image != "network-characterization-tool:" + build_id or console != "nct-recovery-console:" + build_id:
@@ -266,7 +275,8 @@ def stage(source, output, image, console, commit, build_id, existing_r4=False,
         # narrower update contract would make one advertised upgrade path fail.
         sources = [R4_SOURCE] if existing_r4 else gui_update_sources(
             release["supported_sources"], local_r9_helper_source=local_r9_helper_source,
-            local_r9_cleanup_source=local_r9_cleanup_source, local_r9_dns_source=local_r9_dns_source)
+            local_r9_cleanup_source=local_r9_cleanup_source, local_r9_dns_source=local_r9_dns_source,
+            local_r9_arp_source=local_r9_arp_source)
         helper_source = local_source or MIXED_FRESH_R2_R3_SOURCE
         update = build(image, sources, output / ("nct-update-" + build_id + ".tar.gz"))
         release["gui_update"] = {"file":Path(update["path"]).name,"sha256":update["sha256"]}
@@ -412,6 +422,7 @@ if __name__ == "__main__":
     local.add_argument("--local-r9-helper-source", action="store_true")
     local.add_argument("--local-r9-cleanup-source", action="store_true")
     local.add_argument("--local-r9-dns-source", action="store_true")
+    local.add_argument("--local-r9-arp-source", action="store_true")
     sealing = sub.add_parser("seal")
     for name in ("root", "acceptance", "output"):
         sealing.add_argument("--" + name, type=Path, required=True)
@@ -421,7 +432,8 @@ if __name__ == "__main__":
                       args.existing_r4, args.fresh_install, args.fresh_only,
                       local_r9_helper_source=args.local_r9_helper_source,
                       local_r9_cleanup_source=args.local_r9_cleanup_source,
-                      local_r9_dns_source=args.local_r9_dns_source)
+                      local_r9_dns_source=args.local_r9_dns_source,
+                      local_r9_arp_source=args.local_r9_arp_source)
     else:
         value = seal(args.root, args.acceptance, args.output)
     print(json.dumps(value, indent=2))

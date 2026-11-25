@@ -1741,6 +1741,37 @@ def test_terminal_and_gui_maintenance_share_the_same_lock(tmp_path):
     assert "another NCT update or recovery operation" in result.stderr
 
 
+@pytest.mark.parametrize("phase", sorted(host_module.SIGN_IN_PHASES))
+def test_sign_in_readiness_tracks_saved_step_and_maintenance_ownership(tmp_path, phase):
+    host, _ = planned_host(tmp_path)
+    operation = {"id": "reviewed-operation", "phase": phase}
+    host_module.save(host.current, operation)
+    with host.exclusive():
+        assert not host.sign_in_ready(operation)
+    with host.worker_guard:
+        assert not host.sign_in_ready(operation)
+        with pytest.raises(ValueError, match=host_module.RECOVERY_BUSY):
+            host.confirm("operator", "fixture-password", "operator")
+
+    descriptor = os.open(host.config["maintenance_lock"], os.O_RDWR)
+    try:
+        host_module.fcntl.flock(descriptor, host_module.fcntl.LOCK_EX | host_module.fcntl.LOCK_NB)
+        assert not host.sign_in_ready(operation)
+        with pytest.raises(ValueError, match=host_module.RECOVERY_BUSY):
+            host.confirm("operator", "fixture-password", "operator")
+    finally:
+        os.close(descriptor)
+    assert host.sign_in_ready(operation)
+
+    host_module.save(host.current, {**operation, "id": "new-operation"})
+    assert not host.sign_in_ready(operation)
+    with pytest.raises(ValueError, match="sign-in step changed"):
+        host.confirm("operator", "fixture-password", "operator", expected=(operation["id"], phase))
+
+    Path(host.config["maintenance_lock"]).unlink()
+    assert not host.sign_in_ready(host.public())
+
+
 class RepairHost(StorageHost):
     def work_tool(self, state, mode, *arguments):
         if mode == "preview":
