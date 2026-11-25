@@ -15051,6 +15051,25 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   are no reviewed sensor placements. No new capture or scope was recorded.
   Independent review cleared local VM 301 acceptance with those limits.
 
+- Live evidence check on 2026-11-25, 08:04–08:08 Central, on VM 301
+  running `7be4f8d`. NCT showed 310 Arkime session receipts across three
+  imports, all in Range and from the VM 118 viewer, and zero reviewed
+  capture placements. Two overlapping imports contained the same DNS
+  session from `arkimemanagement`. Map returned **Needs Review** and
+  retained both original links. Both links opened their own saved receipt.
+- The retained pfSense configuration produced **Configured Translation**
+  with links to the exact firewall file and both Arkime receipts. The
+  comparison disclosed that a runtime match had not been established.
+  Six focused Linux checks passed with the `7be4f8d` application source,
+  including separate same-address scopes and the simulated two-feed cases.
+- Live duplicate and observed NAT acceptance remains open. The Range
+  owner needs to identify two distinct capture points and supply their
+  overlapping retained sessions. The NAT case also needs correctly scoped
+  inside and translated sessions and a matching retained firewall runtime
+  event. Current VM 118 attachment could not be confirmed from the
+  available Proxmox sign-in. No live placement or scope was changed.
+- Independent review cleared the checks with these field evidence limits.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
