@@ -14888,8 +14888,23 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   data and confirmed that live NCT kept the same image and start time.
   Independent review cleared this test using sample leases in memory-backed
   storage with sign-in disabled. Linux tested the sign-in and role rules
-  separately. A real operator export and live installation remain to be
-  verified during field use and release validation.
+  separately. This rehearsal qualified the disposable sample workflow.
+- Live VM 301 update started on 2026-11-24 at the operator's request. Use
+  Recovery to install `1628eb7` from `e7ea960`, compare the original evidence
+  and record identities, and exercise the import with a real VM 105 export.
+- The exact update and rollback passed in isolated Linux through Recovery.
+  The schema 14 helper recovered from four simulated failures before live
+  replacement. Update and Recovery installed `1628eb7` on VM 301, verified
+  a separately restored backup and the existing administrator account,
+  finished the restart, and released the temporary collection pause. All
+  288 baseline evidence files matched by checksum, and all saved record
+  identities across 21 categories matched, including 310 Arkime sessions.
+- The live UI imported all 10 leases from the original VyOS-Core VM 105
+  export. The router clock was UTC. The exact pool was assigned to the
+  reviewed Range Workstations Saved Network. All ten source names were
+  short names and remained in Needs review. Evidence Library reopened the
+  saved import, its source line matched the preview, and the retained
+  download matched the router's original checksum.
 - The storage handoff traces proposed native records through the existing
   Artifact Registry, Hostname Evidence, Device Collections, Evidence
   Library retirement, and approved scoped-name lookup. The existing Linux
