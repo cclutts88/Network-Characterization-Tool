@@ -15089,6 +15089,35 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Verify update and restore on disposable Proxmox with normal disk storage.
   Apply through Update and Recovery on VM 301 after those checks pass and
   compare existing saved evidence before and after.
+- The sign-in fix is in `262619b`. Linux passed 3,020 tests with 25 skips.
+  The independent Chromium walkthrough checked the wait message and manual
+  retry. The Proxmox rehearsal checked exact helper and console replacement,
+  protected update and restore, and early sign-in rejection under an active
+  lock. Both existing-account checks completed without a transport timeout.
+- The disconnected full VM copy stalled before Linux started. Qualification
+  used a separate NCT installation on Proxmox VM 301 with dedicated disk-backed
+  data and Recovery storage. Collection was disabled and the test ports were
+  restricted to loopback. The old empty fixture took 160.07 seconds to start.
+  The candidate restarted in 8.48 seconds with its saved data and normal
+  product time limits. Restore preserved the original XML and DNS sources and
+  both prior hostname approvals, and saved the later ARP and XML separately.
+  Guest receipt `/var/tmp/nct-disk-recovery-proof-k3b_9oyg.log` records cleanup
+  and the unchanged live process during rehearsal. This qualifies an NCT
+  application restart. A full guest reboot was outside the successful pass.
+- Independent review cleared the local installation after those checks. The
+  pre-update check found idle collection, 48,056 saved files, 115 registered
+  artifacts and a healthy database across 131 tables.
+- Completed 2026-11-25 at 16:28 Central on local Proxmox VM 301. The paired
+  Recovery helper and console upgrade kept the live NCT process running. Chrome
+  then installed the validated `262619b` package through Update and Recovery.
+  One existing-account submission showed progress and returned to signed-in
+  NCT after the final restart. The build is healthy and the collection pause
+  cleared. All 48,056 pre-update file hashes and 115 registered artifact
+  identities matched after restart. The database passed integrity checks and
+  saved Scan History loaded in Chrome. Recovery verified its backup and moved
+  one older completed upload to the archive. The unused full VM copy was
+  removed. Independent review cleared local acceptance with the rehearsal
+  limits above.
 
 ### Overlapping scopes, NAT, and sensor coverage Map design
 
