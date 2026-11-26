@@ -15396,7 +15396,29 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the later topology supplied both networks. The visible walkthrough ran
   in the separate Chromium environment because the Proxmox guest has no
   browser. Independent review cleared the combined checks with that
-  limitation. Live VM 301 continues to run `ce24fe2`.
+  limitation. Live VM 301 was still on `ce24fe2` at this checkpoint.
+
+- Started the authorized VM 301 deployment on 2026-11-25 at 23:33 Central.
+  The exact `c08472a` archive passed an isolated HTTPS update and explicit
+  restore with the installed Recovery release. Both retained test downloads
+  matched after update and restore. Recorded the live `ce24fe2` baseline
+  before applying the package.
+- Completed live VM 301 acceptance on 2026-11-25 at 23:49 Central.
+  The first connection to Recovery was refused. Reopening it from NCT
+  brought the workspace up without a configuration change. Recovery applied
+  `c08472a` in operation `3cac2d65f5213f8ccc15eb30675c9c9a` and verified
+  the restored backup, retained evidence, and existing account. The normal
+  restart completed and cleared the update pause. Recovery covered 48,063
+  files and 131 database tables. The independent comparison matched all 297
+  saved evidence file checksums and retained all 120 registered artifact
+  hashes, seven Arkime imports, 314 receipts, and four placement revisions.
+  Database integrity and relationship checks passed.
+- Opened the original saved Blue-side Arkime NAT receipt in Chrome and
+  followed **Use saved session on Map**. All six scoped Saved Network
+  options appeared without **Refresh map**, with the original receipt still
+  filled in. The check saved no placement changes. Independent review cleared
+  local acceptance. The isolated rehearsal covered update and explicit
+  restore. A forced update failure was outside this rehearsal.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
