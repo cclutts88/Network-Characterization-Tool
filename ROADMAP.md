@@ -15420,6 +15420,33 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   local acceptance. The isolated rehearsal covered update and explicit
   restore. A forced update failure was outside this rehearsal.
 
+### Place sensor markers on their devices
+
+- Started 2026-11-26 at 12:03 Central. In the Sensor coverage overlay,
+  group reviewed feeds under their verified capture device. Keep each
+  interface and original Arkime link available. Leave feeds with unclear
+  device placement in the coverage panel. An Arkime receipt can open the
+  placement form while the regular Map stays free of sensor graphics.
+- Completed local acceptance 2026-11-26 at 12:29 Central. A unique saved
+  device collection anchors one marker per device. Each feed keeps its
+  interface, scope and original Arkime link. Missing or ambiguous device
+  references stay in the coverage list. Changing scope refreshes the list,
+  and opening an Arkime receipt keeps the form and Saved Network choices
+  available with the overlay off. The operator guide explains both paths.
+- Review found that a failed refresh could leave old markers and attachment
+  lines visible. Refresh now clears those graphics immediately and restores
+  them only after a successful read. The primary and novice browser passes
+  verified a delayed failure and successful retry. The novice passed
+  Graphite at 1280 pixels and Sage at 1024 pixels. Backend review confirmed
+  one topology read and one current placement read per explicit refresh.
+- Final clean Debian regression passed 3,033 tests with 25 skips and one
+  existing dependency warning. All 24 Linux Node interface runtime scripts
+  passed. Disposable local Proxmox confirmed the exact Map and Guide files,
+  two scoped interfaces on the same device, an unbound feed, and all three
+  original receipt links. The browser walkthrough used separate isolated
+  Linux data. Independent review cleared local acceptance with that limit.
+  The live VM 301 application is still on `c08472a`.
+
 ### Observed traffic for a selected Map connection
 
 - Design recorded 2026-11-26. Keep the Map connection summary compact.

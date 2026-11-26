@@ -458,4 +458,123 @@ await eval(`(async () => {
   assert.equal(mapActivationTask,'');
 })()`);
 
+await eval(`(async () => {
+  const run='a'.repeat(32),ambiguousRun='b'.repeat(32);
+  const source=run_id=>({url:'/api/device-configs/'+run_id+'/files/manifest.json'});
+  const blue='subnet:blue:192.0.2.0/24',wan='subnet:wan:198.51.100.0/24';
+  const device={id:'fw',label:'Firewall',kind:'gateway',scope_id:'blue',sources:[source(run),source(run)]};
+  const ambiguous={id:'duplicate-source-a',kind:'device',sources:[source(ambiguousRun)]};
+  const base={nodes:[{id:blue,kind:'subnet'},{id:wan,kind:'subnet'},device,ambiguous,
+    {...ambiguous,id:'duplicate-source-b'}],edges:[]};
+  const feed=(feed_id,scope_id,network,device_run_id,device_interface)=>({
+    feed_id,session:{scope_id},network,device_run_id,device_interface,status:'Reviewed placement',
+  });
+  const originalFeeds=[
+    feed('blue','blue','192.0.2.0/24',run,'eth0'),
+    feed('wan','wan','198.51.100.0/24',run,'eth1'),
+    feed('unplaced','blue','192.0.2.0/24',null,null),
+    feed('ambiguous','blue','192.0.2.0/24',ambiguousRun,'eth2'),
+    {...feed('retired','blue','192.0.2.0/24',run,'eth3'),status:'Needs review'},
+  ];
+  let overlayMode='none';
+  const mapCaptureLayer={open:true,handoff:true,placements:originalFeeds,
+    comparison:{status:'Observed translation',before:{scope_id:'blue',network:'192.0.2.0/24'},
+      after:{scope_id:'wan',network:'198.51.100.0/24'}}};
+  const svgEl=(tag,attributes={})=>({tag,attributes,children:[],append(...children){this.children.push(...children)}});
+  const currentNodeElements=new Map(base.nodes.map(node=>[node.id,svgEl('g')]));
+  const positions=new Map(base.nodes.map(node=>[node.id,{w:250}]));
+  const opened=[];
+  const showMapCaptureDevice=(node,feeds)=>opened.push([node.id,feeds.map(item=>item.device_interface)]);
+  const controls={mapScopeFilter:{value:''},mapCaptureStatus:{textContent:''},
+    mapCaptureFeeds:{replaceChildren(){}},mapCaptureDetail:{replaceChildren(){}}};
+  const $=id=>controls[id];
+  const clearMapCaptureComparison=()=>{mapCaptureLayer.comparison=null};
+  const mapCaptureApi=async()=>{throw new Error('Could not reload capture sources')};
+  let redrawn;
+  const renderMap=()=>{
+    for(const element of currentNodeElements.values())element.children.length=0;
+    redrawn=mapCaptureTopology(base);
+    applyCaptureMarkers(redrawn.nodes,positions);
+  };
+  ${handler("mapCaptureDeviceIndex", false, true)}
+  ${handler("mapCaptureDeviceSource", false, true)}
+  ${handler("mapCaptureTopology", false, true)}
+  ${handler("applyCaptureMarkers", false, true)}
+  ${handler("refreshMapCaptureLayer", true, true)}
+
+  assert.strictEqual(mapCaptureTopology(base),base,'receipt handoff alone leaves topology unchanged');
+  applyCaptureMarkers([{...device,capture_placements:originalFeeds}],positions);
+  assert.equal(currentNodeElements.get(device.id).children.length,0);
+  overlayMode='capture';
+  const plotted=mapCaptureTopology(base),plottedDevice=plotted.nodes.find(node=>node.id===device.id);
+  assert.deepEqual(plottedDevice.capture_placements.map(item=>item.feed_id),['blue','wan']);
+  assert.deepEqual(plottedDevice.capture_scope_ids,['blue','wan']);
+  assert.equal(plotted.edges.filter(edge=>edge.relation==='reviewed_scope_attachment').length,2);
+  assert.equal(plotted.edges.filter(edge=>edge.relation==='observed_translation').length,1);
+  assert.ok(!device.capture_placements,'overlay leaves the retained topology objects untouched');
+  assert.ok(plotted.nodes.filter(node=>node.id!==device.id).every(node=>!node.capture_placements));
+  applyCaptureMarkers(plotted.nodes,positions);
+  const badges=currentNodeElements.get(device.id).children;
+  assert.equal(badges.length,1,'one device marker represents both confirmed interfaces');
+  assert.match(badges[0].attributes['aria-label'],/Firewall.*2 reviewed capture feeds/);
+  assert.equal(currentNodeElements.get(blue).children.length,0,'a subnet never gets a sensor badge');
+  badges[0].onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
+  assert.deepEqual(opened,[['fw',['eth0','eth1']]]);
+  mapCaptureLayer.request=0;
+  const refresh=refreshMapCaptureLayer({redraw:true});
+  assert.equal(badges.length,0,'refresh clears the visible marker before the request settles');
+  assert.equal(redrawn.edges.length,0,'refresh removes capture-only connections immediately');
+  await refresh;
+  assert.equal(badges.length,0,'a failed request cannot restore stale markers');
+  assert.match(controls.mapCaptureStatus.textContent,/Could not reload capture sources/);
+})()`);
+
+await eval(`(async () => {
+  let overlayMode='none',scope='',rendered=0;
+  const root={hidden:true};
+  const mapCaptureLayer={open:false,handoff:false,scope:null,request:0,placements:[],root};
+  const controls={mapScopeFilter:{get value(){return scope}},mapCaptureStatus:{textContent:''},
+    mapCaptureFeeds:{replaceChildren(){}},mapCaptureDetail:{replaceChildren(){}}};
+  const $=id=>controls[id],clearMapCaptureComparison=()=>{},renderMap=()=>{rendered++};
+  const mapCaptureFeedButton=()=>({});
+  const pending=[];
+  const mapCaptureApi=url=>new Promise(resolve=>pending.push({url,resolve}));
+  ${handler("refreshMapCaptureLayer", true, true)}
+  ${handler("syncMapCaptureLayer", false, true)}
+
+  syncMapCaptureLayer();
+  assert.equal(pending.length,0,'ordinary Map does not load placements');
+  mapCaptureLayer.handoff=true;
+  syncMapCaptureLayer();
+  assert.equal(root.hidden,false,'handoff opens the form independently');
+  assert.equal(overlayMode,'none','handoff does not select a graphical overlay');
+  overlayMode='capture';
+  syncMapCaptureLayer();
+  assert.equal(pending.length,1,'enabling the overlay on a handoff reuses the placements read');
+  scope='wan';
+  syncMapCaptureLayer();
+  syncMapCaptureLayer();
+  assert.deepEqual(pending.map(request=>request.url),['/api/network-map/capture-placements',
+    '/api/network-map/capture-placements?scope_id=wan']);
+  pending[1].resolve({placements:[{feed_id:'wan'}]});
+  await Promise.resolve();
+  pending[0].resolve({placements:[{feed_id:'blue'}]});
+  await Promise.resolve();
+  assert.deepEqual(mapCaptureLayer.placements,[{feed_id:'wan'}],'late results cannot replace the current scope');
+  assert.equal(rendered,1);
+  overlayMode='none';
+  syncMapCaptureLayer();
+  assert.equal(root.hidden,false,'hiding the overlay preserves the receipt editor');
+  mapCaptureLayer.handoff=false;
+  syncMapCaptureLayer();
+  assert.equal(root.hidden,true,'ordinary Map closes the coverage panel');
+  overlayMode='capture';
+  syncMapCaptureLayer();
+  syncMapCaptureLayer();
+  assert.equal(pending.length,3,'reopening coverage revalidates once in case evidence changed');
+  pending[2].resolve({placements:[]});
+  await Promise.resolve();
+  assert.deepEqual(mapCaptureLayer.placements,[],'a removed placement stays off the reopened overlay');
+})()`);
+
 console.log("Network Map expanded spacing runtime regression passed");

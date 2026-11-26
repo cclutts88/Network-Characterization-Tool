@@ -113,8 +113,8 @@ def network_map_page() -> HTMLResponse:
             <label>Effective time with timezone <input name="effective_from" required placeholder="2026-11-22T14:00:00Z"></label>
             <label>Previous revision <input name="expected_revision" type="number" value="0" min="0" required></label>
             <label class="capture-wide">Filters and visibility limits <input name="limits" maxlength="500"></label>
-            <label class="capture-wide">Firewall configuration link for NAT review <input name="device_link" placeholder="Optional saved device configuration link"></label>
-            <label>Firewall interface <input name="device_interface" maxlength="120"></label>
+            <label class="capture-wide">Saved device configuration link (optional) <input name="device_link" placeholder="Copy a link from Device Collection History"></label>
+            <label>Capture device interface <input name="device_interface" maxlength="120"></label>
             <button type="submit">Save reviewed placement</button>
           </form>
         </details>
@@ -333,7 +333,7 @@ function appendDeviceSymbol(group,node) { const type=networkDeviceType(node),sym
 function overlayOsFamily(node) { const hosts=groupHosts.get(node.id)||node.grouped_hosts||[];if(hosts.length){const families=new Set(hosts.map(endpointOsFamily));return families.size>1?'mixed':[...families][0];}return endpointOsFamily(node); }
 function overlayServiceCount(node) { const hosts=groupHosts.get(node.id)||node.grouped_hosts||[];return (node.services||[]).length+hosts.reduce((total,host)=>total+(host.services||[]).length,0); }
 function overlayClass(node) { if(overlayMode==='os')return` overlay-os-${overlayOsFamily(node)}`;if(overlayMode==='exposure'){const count=overlayServiceCount(node);return` overlay-exposure-${count>=6?'dense':count>=2?'moderate':'limited'}`;}if(overlayMode==='gaps'){const hosts=groupHosts.get(node.id)||[],conflict=Boolean(node.mac_conflict)||hosts.some(host=>host.mac_conflict),unknown=node.kind==='host'?(!node.os||!node.mac):hosts.length?hosts.some(host=>!host.os||!host.mac):!(node.sources||[]).length;return` overlay-gap-${conflict?'conflict':unknown?'unknown':'complete'}`;}return''; }
-function updateOverlayLegend() { const labels={none:'No analytical overlay',os:'OS: blue Windows · green Linux · purple macOS · orange network · white mixed',exposure:'Services: green 0–1 · amber 2–5 · red 6+',gaps:'Identity: green complete · amber missing OS/MAC/evidence · red conflict',speed:'Port speeds shown at the reporting end of each connection'};$('overlayLegend').textContent=labels[overlayMode]||labels.none; }
+function updateOverlayLegend() { const labels={none:'No analytical overlay',os:'OS: blue Windows · green Linux · purple macOS · orange network · white mixed',exposure:'Services: green 0–1 · amber 2–5 · red 6+',gaps:'Identity: green complete · amber missing OS/MAC/evidence · red conflict',speed:'Port speeds shown at the reporting end of each connection',capture:'S marks a device with reviewed capture feeds'};$('overlayLegend').textContent=labels[overlayMode]||labels.none; }
 function groupedEndpointSections(node) { const sort=node.endpoint_sort||'ip',hosts=[...(node.grouped_hosts||[])],compareIp=(a,b)=>ipSortKey(a)-ipSortKey(b)||hostIp(a).localeCompare(hostIp(b),undefined,{numeric:true,sensitivity:'base'});hosts.sort((a,b)=>sort==='ip'?compareIp(a,b):sort==='hostname'?String(a.hostname||'').localeCompare(String(b.hostname||''))||compareIp(a,b):String(a.os||'Unknown OS').localeCompare(String(b.os||'Unknown OS'))||compareIp(a,b));const grouped=new Map();for(const host of hosts){const key=endpointSectionKey(host,sort);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(host);}const showHeadings=sort!=='ip'&&grouped.size>1;return [...grouped].map(([label,items])=>({label,total:items.length,hosts:items,showHeading:showHeadings})); }
 function groupedNodeDimensions(node) { const sections=groupedEndpointSections(node),totalHosts=sections.reduce((total,section)=>total+section.hosts.length,0),saved=groupedSizes.get(node.id)||{},defaultColumns=totalHosts>8||sections.length>2?2:1,w=Math.max(304,Math.min(1162,Number(saved.w)||18+defaultColumns*286)),columns=Math.max(1,Math.min(4,Math.round((w-18)/286))),columnWidth=(w-18)/columns,placements=[];let rowsUsed=0;for(const section of sections){const rows=Math.ceil(section.hosts.length/columns),y=92+rowsUsed*22;placements.push({...section,columns,rows,x:14,y});rowsUsed+=(section.showHeading?1:0)+rows;}const contentHeight=Math.max(118,104+rowsUsed*22),h=Math.max(contentHeight,Math.min(1200,Number(saved.h)||contentHeight));return{w,h,addressLines:[],groupedLayout:{columns,columnWidth,contentHeight,placements}}; }
 function nodeDimensions(node) { const isEndpointGroup=(node.kind==='subnet'||node.kind==='subnet_group')&&Number(node.host_count||0)>0;if(isEndpointGroup&&node.endpoint_mode==='grouped')return groupedNodeDimensions(node);if(isEndpointGroup)return{w:304,h:86,addressLines:[]};if(node.id===externalWanGatewayId&&wanGatewayPresentation==='portal')return{w:238,h:238,addressLines:deviceAddressLines(node),circular:true};if(node.kind!=='device'&&node.kind!=='gateway'&&!externalWanGatewayIds.has(node.id))return{w:node.kind==='host'?190:210,h:56,addressLines:[]};return{w:250,h:68,addressLines:deviceAddressLines(node)}; }
@@ -797,7 +797,7 @@ function renderMap() {
     if(isNetworkDevice&&!isPortalWan){const interfaceCount=(node.interfaces||[]).length,addressCount=(pos.addressLines||[]).length,line=svgEl('text',{x:48,y:60,class:'node-address'});line.textContent=addressCount?`${interfaceCount} interface${interfaceCount===1?'':'s'} · ${addressCount} address${addressCount===1?'':'es'}`:'No interface IPs parsed';group.append(line);}currentNodeElements.set(node.id,group);if(isGrouped)enableGroupedResize(group,node,pos,positions,edgeVisuals,svg,rect);enableNodeDrag(group,node,pos,positions,edgeVisuals,svg,width,height);group.onclick=event=>{event.stopPropagation();if(group.dataset.dragged==='true'){group.dataset.dragged='false';return;}selectMapNode(node.id,event.shiftKey,true);};group.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();showContextMenu(node.id,event.clientX,event.clientY);};group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectMapNode(node.id,event.shiftKey,true)}};svg.append(group);
   }
     for(const item of edgeVisuals)for(const endpointLabel of [item.sourceEndpointLabel,item.targetEndpointLabel])if(endpointLabel)svg.append(endpointLabel);
-    if(typeof applyCaptureMarkers==='function')applyCaptureMarkers(svg,positions);
+    if(typeof applyCaptureMarkers==='function')applyCaptureMarkers(view.nodes,positions);
     if(editMode)for(const [id,box] of currentPositions)if(!manualPositions.has(id))manualPositions.set(id,{x:box.x,y:box.y});
     applyFilter();applyReachFocus();updateSelectionVisuals();updateEdgeTools();updateConnectionHighlights();updateWanUplinkGeometry();renderMinimap();
     if(focusedEdge)visibleConnections.get(focusedEdge)?.hit.focus({preventScroll:true});
@@ -959,34 +959,51 @@ new ResizeObserver(()=>{
 </style>
 <script>
 const mapCaptureLayer={
-  placements:[], open:false, request:0, active:null, comparison:null,
+  placements:[], open:false, handoff:false, scope:null, request:0, active:null, comparison:null,
   comparisonRequest:0,
   root:document.getElementById('mapCaptureTemplate')?.content.firstElementChild,
 };
 
-function mapCaptureTopology(base) {
-  if(!base||!mapCaptureLayer.open)return base;
-  const nodes=new Map(base.nodes.map(node=>[node.id,node])),edges=base.edges.slice();
-  for(const placement of mapCaptureLayer.placements){
-    const {session,local_endpoint,network}=placement;
-    if(!session||!network)continue;
-    const subnet='subnet:'+session.scope_id+':'+network;
-    if(!nodes.has(subnet))continue;
-    if(placement.device_run_id){
-      const prefix='/api/device-configs/'+placement.device_run_id+'/files/';
-      const devices=[...nodes.values()].filter(node=>['device','gateway'].includes(node.kind)&&
-        node.sources?.some(source=>source.url?.startsWith(prefix)));
-      if(devices.length===1){
-        const device=devices[0],capture_scope_ids=[...new Set([...(device.capture_scope_ids||[]),session.scope_id])];
-        nodes.set(device.id,{...device,capture_scope_ids,role_label:capture_scope_ids.length>1?'Multi-scope device':device.role_label});
-        edges.push({id:'capture-attachment:'+placement.feed_id,source:device.id,target:subnet,
-          relation:'reviewed_scope_attachment',label:'Reviewed interface attachment',confidence:'reviewed',
-          interface_label:placement.device_interface,source_interface:placement.device_interface,
-          connection_observations:[{source_interface:placement.device_interface,
-            source:{label:'Saved device configuration',url:prefix+'manifest.json'}}]});
-      }
+function mapCaptureDeviceIndex(nodes,placements) {
+  const runs=new Set(placements.filter(item=>item.device_interface).map(item=>item.device_run_id).filter(Boolean));
+  const devices=new Map();
+  if(!runs.size)return devices;
+  for(const node of nodes){
+    if(!['device','gateway'].includes(node.kind))continue;
+    for(const source of node.sources||[]){
+      const run=/^\/api\/device-configs\/([0-9a-f]{32})\/files\//.exec(source.url)?.[1];
+      if(!runs.has(run))continue;
+      if(!devices.has(run))devices.set(run,node.id);
+      else if(devices.get(run)!==node.id)devices.set(run,null);
     }
-    if(!local_endpoint)continue;
+  }
+  return devices;
+}
+function mapCaptureTopology(base) {
+  if(!base||overlayMode!=='capture')return base;
+  const placements=mapCaptureLayer.placements.filter(item=>item.status==='Reviewed placement'&&item.session);
+  const comparison=mapCaptureLayer.comparison;
+  if(!placements.length&&!comparison)return base;
+  const nodes=new Map(base.nodes.map(node=>[node.id,node])),edges=base.edges.slice();
+  const devices=mapCaptureDeviceIndex(base.nodes,placements);
+  for(const placement of placements){
+    const {session,local_endpoint,network}=placement;
+    const subnet='subnet:'+session.scope_id+':'+network,hasSubnet=nodes.has(subnet);
+    const device=placement.device_interface&&nodes.get(devices.get(placement.device_run_id));
+    if(device){
+      const capture_placements=[...(device.capture_placements||[]),placement];
+      const scopes=new Set(device.capture_scope_ids||[]);
+      if(hasSubnet)scopes.add(session.scope_id);
+      const capture_scope_ids=[...scopes];
+      nodes.set(device.id,{...device,capture_placements,capture_scope_ids,
+        role_label:capture_scope_ids.length>1?'Multi-scope device':device.role_label});
+      if(hasSubnet)edges.push({id:'capture-attachment:'+placement.feed_id,source:device.id,target:subnet,
+        relation:'reviewed_scope_attachment',label:'Reviewed interface attachment',confidence:'reviewed',
+        interface_label:placement.device_interface,source_interface:placement.device_interface,
+        connection_observations:[{source_interface:placement.device_interface,
+          source:{label:'Saved device configuration',url:mapCaptureDeviceSource(placement)}}]});
+    }
+    if(!hasSubnet||!local_endpoint)continue;
     const id='ip:'+session.scope_id+':'+local_endpoint;
     if(nodes.has(id))continue;
     nodes.set(id,{
@@ -996,7 +1013,6 @@ function mapCaptureTopology(base) {
     });
     edges.push({id:'capture-membership:'+id,source:id,target:subnet,relation:'subnet_membership',label:'Reviewed capture placement'});
   }
-  const comparison=mapCaptureLayer.comparison;
   if(comparison?.status==='Observed translation'&&comparison.before.network&&comparison.after.network){
     const source='subnet:'+comparison.before.scope_id+':'+comparison.before.network;
     const target='subnet:'+comparison.after.scope_id+':'+comparison.after.network;
@@ -1008,23 +1024,25 @@ function mapCaptureTopology(base) {
   }
   return {nodes:[...nodes.values()],edges};
 }
-function applyCaptureMarkers(svg,positions) {
-  if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.open)return;
-  const counts=new Map();
-  for(const placement of mapCaptureLayer.placements){
-    if(placement.status!=='Reviewed placement'||!placement.network)continue;
-    const id='subnet:'+placement.scope_id+':'+placement.network,pos=positions.get(id);
-    if(!pos)continue;
-    const nth=counts.get(id)||0;
-    counts.set(id,nth+1);
-    const group=svgEl('g',{class:'capture-marker',transform:'translate('+(pos.x+14+nth*24)+' '+(pos.y+14)+')',
-      role:'button',tabindex:0,'aria-label':'Sensor: '+placement.sensor+' · '+placement.session.scope_label});
+function applyCaptureMarkers(nodes,positions) {
+  if(overlayMode!=='capture')return;
+  for(const device of nodes){
+    const feeds=device.capture_placements,owner=currentNodeElements.get(device.id),pos=positions.get(device.id);
+    if(!feeds?.length||!owner||!pos)continue;
+    const description=device.label+' · '+feeds.length+' reviewed capture feed'+(feeds.length===1?'':'s');
+    const group=svgEl('g',{class:'capture-marker',transform:'translate('+(pos.w+10)+' 14)',
+      role:'button',tabindex:0,'aria-label':'Sensor coverage: '+description});
     const label=svgEl('text',{'text-anchor':'middle',y:4});label.textContent='S';
-    group.append(svgEl('circle',{r:10}),label);
-    function open(){showMapCaptureDetail(placement)}
-    group.onclick=open;
-    group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open()}};
-    svg.append(group);
+    const title=svgEl('title');title.textContent=description;
+    group.append(title,svgEl('circle',{r:10}),label);
+    group.onpointerdown=event=>event.stopPropagation();
+    group.onclick=event=>{event.stopPropagation();showMapCaptureDevice(device,feeds);};
+    group.onkeydown=event=>{
+      if(event.key==='Enter'||event.key===' '){
+        event.preventDefault();event.stopPropagation();showMapCaptureDevice(device,feeds);
+      }
+    };
+    owner.append(group);
   }
 }
 
@@ -1035,6 +1053,29 @@ function mapCaptureText(value) {
 function mapCaptureLink(label,path) {
   return path?'<a href="'+esc(path)+'" target="_blank" rel="noopener">'+esc(label)+'</a>':'';
 }
+function mapCaptureDeviceSource(item) {
+  return item.status==='Reviewed placement'&&item.device_run_id?
+    '/api/device-configs/'+item.device_run_id+'/files/manifest.json':'';
+}
+function showMapCaptureDevice(device,feeds) {
+  if(feeds.length===1)showMapCaptureDetail(feeds[0]);
+  else{
+    const heading=document.createElement('h3');
+    heading.textContent=device.label+' capture feeds';
+    $('mapCaptureDetail').replaceChildren(heading,...feeds.map(item=>mapCaptureFeedButton(item)));
+  }
+  const detail=$('mapCaptureDetail');
+  detail.scrollIntoView({block:'nearest'});
+  detail.querySelector('button, a')?.focus({preventScroll:true});
+}
+function mapCaptureFeedButton(item) {
+  const button=document.createElement('button');button.type='button';button.className='secondary';
+  button.dataset.feed=item.feed_id;button.setAttribute('aria-pressed','false');
+  button.textContent=[item.sensor||item.capture_point,item.device_interface,item.session?.scope_label||item.status]
+    .filter(Boolean).join(' · ');
+  button.onclick=()=>showMapCaptureDetail(item);
+  return button;
+}
 function showMapCaptureDetail(item) {
   if(!mapCaptureLayer.open)return;
   mapCaptureLayer.active=item.feed_id;
@@ -1042,12 +1083,14 @@ function showMapCaptureDetail(item) {
   $('mapCaptureDetail').innerHTML='<h3>'+esc(item.sensor||item.capture_point)+'</h3><p>'+esc(item.status)
     +' · Revision '+item.revision+'</p><dl class="detail-grid">'+[
       ['Sensor location',item.location],['Capture point',item.capture_point],['Attachment',item.attachment],
+      ['Capture device interface',item.device_interface||'No reviewed device interface'],
       ['Scope',item.session?.scope_label],['Capture method',item.method==='span'?'SPAN / mirror port':item.method],
       ['Configured visibility',item.visibility],['Direction',item.direction],['NAT side',item.nat_side],
       ['Filters and limits',item.limits],['Effective from',item.effective_from],
       ['Example observed at',item.session?.first_packet],
     ].map(([name,value])=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(mapCaptureText(value))+'</dd></div>').join('')
-    +'</dl><p>'+esc(item.reason||'')+' '+mapCaptureLink('Open original Arkime session',item.session?.source_url)+'</p>';
+    +'</dl><p>'+esc(item.reason||'')+' '+mapCaptureLink('Open original Arkime session',item.session?.source_url)
+    +' '+mapCaptureLink('Open device collection record',mapCaptureDeviceSource(item))+'</p>';
 }
 async function mapCaptureApi(url,body) {
   const options=body instanceof FormData?{method:'POST',body}:body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
@@ -1064,7 +1107,7 @@ function mapCaptureValueLink(text) {
 }
 function mapCaptureDeviceLink(text) {
   const url=new URL(text,location.origin),match=url.pathname.match(/^\/api\/device-configs\/([0-9a-f]{32})\/files\/([^/]+)$/);
-  if(url.origin!==location.origin||!match)throw new Error('Paste the retained firewall file link from Device Collection History.');
+  if(url.origin!==location.origin||!match)throw new Error('Paste a retained file link from Device Collection History.');
   return {run_id:match[1],filename:decodeURIComponent(match[2])};
 }
 function mapCaptureSessionDescription(session) {
@@ -1094,18 +1137,21 @@ function refreshMapCaptureNetworkChoices() {
     node=>new Option(node.scope_label+' · '+node.label,node.saved_network_id)));
   if(networks.some(node=>node.saved_network_id===previous))networkControl.value=previous;
 }
-async function refreshMapCaptureLayer() {
+async function refreshMapCaptureLayer({redraw=false}={}) {
   const sequence=++mapCaptureLayer.request;
+  const scope=$('mapScopeFilter').value;
+  mapCaptureLayer.scope=scope;
   const status=$('mapCaptureStatus');status.textContent='Reading saved capture placements…';
+  const clearGraphics=redraw&&overlayMode==='capture'&&(mapCaptureLayer.placements.length>0||mapCaptureLayer.comparison);
   mapCaptureLayer.placements=[];
   clearMapCaptureComparison();
   $('mapCaptureFeeds').replaceChildren();
   $('mapCaptureDetail').replaceChildren();
+  if(clearGraphics)renderMap();
   try{
-    const scope=$('mapScopeFilter').value;
     const url='/api/network-map/capture-placements'+(scope?'?'+new URLSearchParams({scope_id:scope}):'');
     const data=await mapCaptureApi(url);
-    if(sequence!==mapCaptureLayer.request||!mapCaptureLayer.open)return;
+    if(sequence!==mapCaptureLayer.request||!mapCaptureLayer.open||scope!==$('mapScopeFilter').value)return;
     mapCaptureLayer.placements=data.placements;
     const overlap=mapCaptureLayer.placements.some((a,i)=>a.status==='Reviewed placement'&&a.network&&
       mapCaptureLayer.placements.slice(i+1).some(b=>b.status==='Reviewed placement'&&a.scope_id===b.scope_id&&
@@ -1113,13 +1159,9 @@ async function refreshMapCaptureLayer() {
     status.textContent=overlap?'Possible coverage overlap. Compare the original sessions before combining counts.':
       data.placements.length?'Select a feed to see its placement, visibility and saved example.':
       'No reviewed capture placements. Open a saved Arkime session to record a SPAN, tap or other feed.';
-    if(data.has_more)status.textContent+=' Showing 100 placements. Select a scope and refresh to narrow results.';
-    $('mapCaptureFeeds').replaceChildren(...data.placements.map(item=>{
-      const button=document.createElement('button');button.type='button';button.className='secondary';
-      button.dataset.feed=item.feed_id;button.setAttribute('aria-pressed','false');
-      button.textContent=(item.sensor||item.capture_point)+' · '+(item.session?.scope_label||item.status);
-      button.onclick=()=>showMapCaptureDetail(item);return button;
-    }));
+    if(data.placements.length)status.textContent+=' Map markers require a verified device reference.';
+    if(data.has_more)status.textContent+=' Showing 100 placements. Select a scope to narrow results.';
+    $('mapCaptureFeeds').replaceChildren(...data.placements.map(mapCaptureFeedButton));
     const active=data.placements.find(item=>item.feed_id===mapCaptureLayer.active);
     if(active)showMapCaptureDetail(active);
     else $('mapCaptureDetail').replaceChildren();
@@ -1128,8 +1170,11 @@ async function refreshMapCaptureLayer() {
 }
 function syncMapCaptureLayer(){
   if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;
-  const open=overlayMode==='capture';
-  if(open===mapCaptureLayer.open)return;
+  const open=overlayMode==='capture'||mapCaptureLayer.handoff;
+  if(open===mapCaptureLayer.open){
+    if(open&&mapCaptureLayer.scope!==$('mapScopeFilter').value)refreshMapCaptureLayer();
+    return;
+  }
   mapCaptureLayer.open=open;
   mapCaptureLayer.root.hidden=!open;
   if(open)refreshMapCaptureLayer();
@@ -1141,12 +1186,8 @@ if(mapCaptureLayer.root){
   refreshMapCaptureNetworkChoices();
   const overlay=$('overlayMode');
   overlay.add(new Option('Overlay: Sensor coverage','capture'));
-  $('refresh').addEventListener('click',async()=>{
-    if(!mapCaptureLayer.open)return;
-    clearMapCaptureComparison();
-    renderMap();
-    await loadMap();
-    if(mapCaptureLayer.open)await refreshMapCaptureLayer();
+  $('refresh').addEventListener('click',()=>{
+    if(mapCaptureLayer.open)refreshMapCaptureLayer({redraw:true});
   });
   $('mapCapturePlacement').onsubmit=async event=>{
     event.preventDefault();
@@ -1160,7 +1201,7 @@ if(mapCaptureLayer.root){
       data.device_interface=data.device_interface||null;
       delete data.device_link;
       await mapCaptureApi('/api/network-map/capture-placements',{...data,...reference});
-      await refreshMapCaptureLayer();
+      await refreshMapCaptureLayer({redraw:true});
     }catch(error){$('mapCaptureStatus').textContent=error.message}
     finally{button.disabled=false}
   };
@@ -1237,7 +1278,8 @@ if(mapCaptureLayer.root){
   if(parameter){
     $('mapCapturePlacement').elements.session.value=parameter;
     $('mapCaptureCompare').elements.before.value=parameter;
-    overlay.value='capture';overlay.dispatchEvent(new Event('change'));
+    mapCaptureLayer.handoff=true;
+    syncMapCaptureLayer();
   }
 }
 </script>
