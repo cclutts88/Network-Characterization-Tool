@@ -15297,6 +15297,12 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Proxmox run remains pending Proxmox administrator sign-in and WAN placement
   review. The running VM 301 build has not been updated.
 
+- Development candidate `75d22da` passed 53 focused Linux checks after the
+  final Saved Network check, all 17 Linux interface test scripts, and the
+  final browser replay. The full Linux suite ran before the final network
+  check and passed 3,032 tests with 25 skips. The original state also passed
+  the parser in the release's Alpine base. Proxmox reached its sign-in page.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
