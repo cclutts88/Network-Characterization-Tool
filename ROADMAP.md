@@ -15420,6 +15420,27 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   local acceptance. The isolated rehearsal covered update and explicit
   restore. A forced update failure was outside this rehearsal.
 
+### Observed traffic for a selected Map connection
+
+- Design recorded 2026-11-26. Keep the Map connection summary compact.
+  An explicit **Open traffic details** link opens a dedicated browser tab
+  and preserves the Map selection, layout, and filters. Inspecting the
+  connection alone does not load traffic details.
+- Open the exact selected connection in its recorded scope and evidence
+  revision. Reuse reviewed capture placements, retained Arkime receipts,
+  and verified firewall evidence. Show observation windows, counters, and
+  original source links. Keep the Blue and WAN sides of a NAT match
+  separate. Surface uncertain placement and possible duplicates outside
+  definitive totals. Stale, missing, or retired evidence gets an explicit
+  unavailable state with a return path to the current Map selection.
+- Keep the drill-down read-only and bounded. Qualify the same workflow for a
+  verified connection, overlapping scopes, ambiguous or duplicate coverage,
+  and changed evidence. Implementation follows operator review of the design.
+- The standalone Chrome preview opened a second tab and left the original
+  Map view available. The sample demonstrated separate Blue and WAN counters,
+  the supporting firewall record, and uncertainty and unavailable states.
+  Independent review cleared the design for operator review.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

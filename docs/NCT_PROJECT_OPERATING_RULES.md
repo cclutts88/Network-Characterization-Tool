@@ -184,6 +184,11 @@ above.
 
 # Whole-tool presentation contract
 
+Keep overview workspaces focused on orientation and everyday actions. Open
+substantial evidence drill-downs through an explicit link to a dedicated
+view. Preserve the operator's original selection and layout and load the
+detailed evidence only when requested.
+
 Theme compatibility is part of the completion criteria for every user-visible NCT
 change. The primary agent must keep shared theme-token aliases and the central
 theme-surface registry current instead of solving palette differences independently on
