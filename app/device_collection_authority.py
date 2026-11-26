@@ -20,6 +20,7 @@ from app.device_command_receipt_contract import command_receipt_is_valid
 AUTHORITY_MARKER = "summary_authority"
 AUTHORITY_SCHEMA_VERSION = 1
 MANUAL_UPLOAD_SELECTION_CONTRACT = "manual-upload-single-file:1"
+PFSENSE_STATE_UPLOAD = "pfsense_state_upload"
 COLLECTED_DEVICE_SELECTION_CONTRACT = "collected-device-multi-file:1"
 
 
@@ -51,7 +52,7 @@ def manual_upload_manifest_semantics(manifest: dict, *, history_exists: bool) ->
     commands = manifest.get("commands") or []
     if not isinstance(commands, list):
         raise DeviceCollectionIntegrityError("Device upload commands must be a list")
-    return {
+    semantics = {
         "vendor": str(manifest.get("vendor") or "").lower(),
         "commands": [str(value) for value in commands],
         "history_command": str(manifest.get("history_command") or "show history"),
@@ -62,6 +63,15 @@ def manual_upload_manifest_semantics(manifest: dict, *, history_exists: bool) ->
         ),
         "output_complete_is_false": manifest.get("output_complete") is False,
     }
+    if manifest.get("operation") == PFSENSE_STATE_UPLOAD:
+        semantics.update(operation=PFSENSE_STATE_UPLOAD, device_address=str(manifest.get("device_address") or ""))
+    return semantics
+
+
+def is_finalized_manual_evidence(manifest: dict) -> bool:
+    return (manifest.get("operation"), manifest.get("status")) in (
+        ("manual_upload", "uploaded"), (PFSENSE_STATE_UPLOAD, "retained"),
+    )
 
 
 def authority_manifest_marker(
@@ -440,7 +450,7 @@ def activate_manual_upload_authority(
         raise DeviceCollectionIntegrityError("Device upload authority marker is invalid")
     if manifest.get("run_id") != run_id:
         raise DeviceCollectionIntegrityError("Device upload manifest does not match its collection")
-    if manifest.get("operation") != "manual_upload" or manifest.get("status") != "uploaded":
+    if not is_finalized_manual_evidence(manifest):
         raise DeviceCollectionIntegrityError("Only finalized manual uploads can be activated")
     if manifest.get("artifact_observation_id") != observation_id:
         raise DeviceCollectionIntegrityError("Device upload observation changed before activation")
@@ -493,9 +503,8 @@ def activate_manual_upload_authority(
             raise DeviceCollectionIntegrityError("Device upload activation lost its authority")
         from app.pipeline_intake import MANUAL_DEVICE_INTENT, record_device_summary_intent
 
-        record_device_summary_intent(
-            db, run_id, intent_kind=MANUAL_DEVICE_INTENT,
-        )
+        if manifest["operation"] == "manual_upload":
+            record_device_summary_intent(db, run_id, intent_kind=MANUAL_DEVICE_INTENT)
         from app.device_evidence_catalog import record_device_evidence_activation
 
         current = _authority_record(_authority_row(db, run_id))

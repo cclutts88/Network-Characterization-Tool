@@ -15278,6 +15278,25 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   original file and captures. A native pfSense state reader needs design review
   before implementation, with explicit placement review and source links.
 
+- Native pfSense state comparison started (2026-11-25). Reuse the existing
+  retained device-file upload, Map comparison, and placement review. Limit
+  the first reader to the observed outbound IPv4 TCP state format. Match
+  exact endpoints and overlapping timestamps, tie both reviewed sides to
+  the same verified firewall, and preserve the original file and both
+  Arkime links. Keep ambiguous or unsupported comparisons in Needs review.
+
+- The development candidate now saves the original pfSense file from Map
+  and fills in its retained evidence link. State evidence uses the existing
+  artifact authority without taking the place of a firewall configuration
+  or adding a configuration processing job. The browser test used the exact
+  Range state file with disposable copies of both session records and reviewed
+  placements. Map displayed **Observed translation**, opened both session
+  links, and returned the original state bytes. Reversed inputs, wrong scope
+  networks on either side, unsafe sources, and conflicting states are rejected.
+  Novice, backend, and independent development checks passed. The final live
+  Proxmox run remains pending Proxmox administrator sign-in and WAN placement
+  review. The running VM 301 build has not been updated.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

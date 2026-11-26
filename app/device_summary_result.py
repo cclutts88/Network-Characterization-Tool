@@ -38,7 +38,9 @@ from app.device_collection_authority import (
     DeviceCollectionIncomplete,
     DeviceCollectionIntegrityError,
     MANUAL_UPLOAD_SELECTION_CONTRACT,
+    PFSENSE_STATE_UPLOAD,
     collected_device_manifest_semantics,
+    is_finalized_manual_evidence,
     manual_upload_manifest_semantics,
     require_active_snapshot,
     require_available_collection,
@@ -104,7 +106,7 @@ def capture_manual_upload_snapshot(db_path: Path, run_id: str, run_dir: Path) ->
         raise ValueError("Device upload manifest is unreadable") from exc
     if manifest.get("run_id") != run_id:
         raise ValueError("Device upload manifest does not match its collection")
-    if manifest.get("operation") != "manual_upload" or manifest.get("status") != "uploaded":
+    if not is_finalized_manual_evidence(manifest):
         raise ValueError("Only finalized manual device uploads use this adapter")
     retained_filename = manifest.get("retained_filename")
     observation_id = manifest.get("artifact_observation_id")
@@ -321,6 +323,8 @@ def analyze_manual_upload_summary(
     if initialize_storage:
         init_derived_result_storage(db_path)
     snapshot = capture_manual_upload_snapshot(db_path, run_id, run_dir)
+    if snapshot["manifest_presentation"]["operation"] == PFSENSE_STATE_UPLOAD:
+        raise DeviceCollectionIncomplete("Use the retained pfSense state file in Map NAT comparison")
     authority = require_available_collection(
         db_path, run_id, manifest=snapshot["authority_manifest"]
     )

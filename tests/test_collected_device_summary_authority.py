@@ -47,7 +47,7 @@ ip route 0.0.0.0 0.0.0.0 192.0.2.1
 
 
 def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True,
-                         config=CONFIG, raw_output="bounded response preview\n"):
+                         config=CONFIG, raw_output="bounded response preview\n", vendor="cisco", device_type="router"):
     db_path = tmp_path / "analyzer.db"
     config_dir = tmp_path / "device-configs"
     run_dir = config_dir / run_id
@@ -68,8 +68,8 @@ def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True
         "completed_at": "2026-10-03T20:01:00+00:00",
         "operator": "analyst",
         "originating_host": "nct-test",
-        "vendor": "cisco",
-        "device_type": "router",
+        "vendor": vendor,
+        "device_type": device_type,
         "device_address": "10.88.0.1",
         "device_name": "Verified Router",
         "operation": "configuration_pull",

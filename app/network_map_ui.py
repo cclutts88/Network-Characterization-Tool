@@ -121,12 +121,23 @@ def network_map_page() -> HTMLResponse:
         <details>
           <summary>Compare retained sessions or inspect NAT</summary>
           <form id="mapCaptureCompare" class="capture-form">
-            <label class="capture-wide">First saved session link <input name="before" required></label>
-            <label class="capture-wide">Second saved session link <input name="after" required></label>
-            <label class="capture-wide">Optional retained firewall file link <input name="translation"></label>
-            <label>Event number <input type="number" min="1" max="10000" value="1" name="event"></label>
-            <label>Firewall evidence type <select name="kind"><option value="event">Runtime event</option><option value="config">Saved configuration</option></select></label>
-            <button type="submit">Compare evidence</button>
+            <label class="capture-wide"><span id="mapCaptureBeforeLabel">First saved session link</span> <input name="before" required></label>
+            <label class="capture-wide"><span id="mapCaptureAfterLabel">Second saved session link</span> <input name="after" required></label>
+            <label class="capture-wide"><span id="mapFirewallLinkLabel">Optional retained firewall file link</span> <input name="translation"></label>
+            <label>Firewall evidence type <select name="kind"><option value="event">Runtime event</option><option value="pfsense_state">pfSense state file</option><option value="config">Saved configuration</option></select></label>
+            <label id="mapFirewallEventNumber">Event number <input type="number" min="1" max="10000" value="1" name="event"></label>
+            <div class="capture-wide" id="mapPfSenseStateHelp" hidden>
+              <p class="meta">Review both placements on separate interfaces and in separate Network Scopes on the same saved firewall.</p>
+              <details>
+                <summary>Save a pfSense state file</summary>
+                <p class="meta">Choose the original timestamped text export for outbound IPv4 TCP, up to 2 MB. Saving it fills in the file link above.</p>
+                <label>Device address from the verified firewall collection <input id="mapPfSenseAddress" maxlength="255"></label>
+                <label>Original pfSense state file <input type="file" accept=".txt,text/plain" id="mapPfSenseFile"></label>
+                <button type="button" class="secondary" id="mapSavePfSenseState">Save original state file</button>
+                <p class="meta" id="mapPfSenseUploadStatus" role="status"></p>
+              </details>
+            </div>
+            <button id="mapCompareCaptures" type="submit">Compare evidence</button>
           </form>
           <div id="mapCaptureComparison" aria-live="polite"></div>
         </details>
@@ -931,6 +942,7 @@ new ResizeObserver(()=>{
   .capture-coverage summary { cursor:pointer; }
   .capture-coverage .capture-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr)); gap:8px; margin:8px 0; }
   .capture-form label { display:grid; gap:3px; min-width:0; }
+  .capture-form label[hidden] { display:none; }
   .capture-form :is(input,select) { width:100%; min-width:0; }
   .capture-form .capture-wide { grid-column:1/-1; }
   #mapCaptureFeeds { display:flex; gap:5px; flex-wrap:wrap; }
@@ -1034,7 +1046,7 @@ function showMapCaptureDetail(item) {
     +'</dl><p>'+esc(item.reason||'')+' '+mapCaptureLink('Open original Arkime session',item.session?.source_url)+'</p>';
 }
 async function mapCaptureApi(url,body) {
-  const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+  const options=body instanceof FormData?{method:'POST',body}:body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
   const response=await fetch(url,options),data=await response.json();
   if(!response.ok)throw new Error(Array.isArray(data.detail)?data.detail[0]?.msg||'Check the evidence fields.':data.detail||'Evidence could not be loaded.');
   return data;
@@ -1056,10 +1068,11 @@ function mapCaptureSessionDescription(session) {
   return endpoint(session.source_ip,session.source_port)+' → '+endpoint(session.destination_ip,session.destination_port);
 }
 function mapCaptureComparisonDetails(result) {
+  const firewallLabel=result.translation_format==='pfsense_state'?'Open original pfSense state file':'Open saved firewall evidence';
   return '<h3>'+esc(result.status)+'</h3><p>'+esc(result.reason)+'</p><ul>'+[result.before,result.after].map(
     item=>'<li><strong>'+esc(item.scope_label)+'</strong> · '+esc(mapCaptureSessionDescription(item))+
       ' · '+esc(item.first_packet)+' · '+mapCaptureLink('Open original Arkime session',item.source_url)+'</li>').join('')+
-    '</ul>'+mapCaptureLink('Open saved firewall evidence',result.translation_url);
+    '</ul>'+mapCaptureLink(firewallLabel,result.translation_url);
 }
 function clearMapCaptureComparison() {
   if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;
@@ -1142,7 +1155,38 @@ if(mapCaptureLayer.root){
     finally{button.disabled=false}
   };
   const compareForm=$('mapCaptureCompare');
+  $('mapSavePfSenseState').onclick=async event=>{
+    const button=event.currentTarget,status=$('mapPfSenseUploadStatus');
+    const fileInput=$('mapPfSenseFile'),file=fileInput.files[0],address=$('mapPfSenseAddress').value.trim();
+    if(!address||!file){status.textContent='Enter the firewall device address and choose the original state file.';return;}
+    const fileLink=compareForm.elements.translation,previousLink=fileLink.value;
+    const body=new FormData();
+    for(const [key,value] of Object.entries({operator:'local-analyst',originating_host:location.hostname,
+      vendor:'pfsense',device_type:'firewall',device_address:address,evidence_type:'pfsense_state'}))body.append(key,value);
+    body.append('result_file',file,file.name);
+    button.disabled=true;status.textContent='Saving original state evidence…';
+    try{
+      const saved=await mapCaptureApi('/api/device-configs/upload',body);
+      const link=saved.artifacts.find(artifact=>artifact.name===saved.retained_filename)?.url;
+      if(!link)throw new Error('The file was saved. Open it in Device Collection History to copy its link.');
+      if(compareForm.elements.kind.value==='pfsense_state'&&fileLink.value===previousLink){
+        fileLink.value=link;
+        fileLink.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      if(fileInput.files[0]===file)fileInput.value='';
+      status.textContent='Original state file saved. Compare evidence when both session links and placements are ready.';
+    }catch(error){status.textContent=error.message}
+    finally{button.disabled=false}
+  };
   compareForm.addEventListener('input',()=>{
+    const kind=compareForm.elements.kind.value,native=kind==='pfsense_state';
+    $('mapFirewallEventNumber').hidden=kind!=='event';
+    $('mapPfSenseStateHelp').hidden=!native;
+    $('mapCaptureBeforeLabel').textContent=native?'Inside saved session link':'First saved session link';
+    $('mapCaptureAfterLabel').textContent=native?'Translated saved session link':'Second saved session link';
+    $('mapFirewallLinkLabel').textContent=native?'Retained pfSense state file link':'Optional retained firewall file link';
+    compareForm.elements.translation.required=native;
+    compareForm.elements.event.disabled=kind!=='event';
     const hadPath=Boolean(mapCaptureLayer.comparison);
     clearMapCaptureComparison();
     if(hadPath)renderMap();
@@ -1159,7 +1203,9 @@ if(mapCaptureLayer.root){
       const data=Object.fromEntries(new FormData(form));
       const payload={before:mapCaptureValueLink(data.before),after:mapCaptureValueLink(data.after)};
       if(data.translation){
-        payload.translation={...mapCaptureDeviceLink(data.translation),ordinal:Number(data.event)-1};
+        payload.translation=mapCaptureDeviceLink(data.translation);
+        if(data.kind==='event')payload.translation.ordinal=Number(data.event)-1;
+        if(data.kind==='pfsense_state')payload.translation.format='pfsense_state';
         payload.configured_only=data.kind==='config';
       }
       const result=await mapCaptureApi('/api/network-map/compare-captures',payload);

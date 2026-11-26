@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import map_capture_evidence as capture
 from app import schema_compatibility as schema
@@ -18,6 +19,17 @@ from app.saved_networks import SavedNetworkCreate, create_saved_network, init_sa
 from test_arkime_evidence import export_bytes, ingest, scope, session_row
 from test_collected_device_summary_authority import CONFIG, finalized_collection
 from test_evidence_retirement import _source_v8
+
+
+PFSENSE_CONFIG = """<pfsense><system><hostname>range-fw</hostname><domain>example.test</domain></system>
+<interfaces><wan><if>vtnet0</if></wan><lan><if>vtnet3</if></lan></interfaces></pfsense>
+"""
+PFSENSE_ROW = "all tcp 198.51.100.2:50001 (192.0.2.10:51000) -> 203.0.113.10:443 ESTABLISHED:ESTABLISHED"
+PFSENSE_STATE = (
+    "range-fw.example.test\n2030-01-01T00:00:05+0000\n"
+    "all tcp 203.0.113.10:443 <- 192.0.2.10:51000 ESTABLISHED:ESTABLISHED\n"
+    f"{PFSENSE_ROW}\n   age 00:00:04, expires in 23:59:56, 7:6 pkts, 1985:2660 bytes\n"
+)
 
 
 def retained_session(db, network_scope, *, sensor, row):
@@ -217,6 +229,127 @@ def test_translation_requires_verified_firewall_and_full_tuples(tmp_path, monkey
     assert any(item["status"] == "Needs review" for item in capture.capture_placements(db)[0])
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT count(*) FROM map_capture_placements").fetchone()[0] == 2
+
+
+def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_path, monkeypatch):
+    from app import derived_jobs, main
+    from app.network_evidence_cache import select_map_configuration_records
+    from app.pipeline_intake import MANUAL_DEVICE_INTENT, get_admission_intent
+
+    db, config_dir, _, manifest = finalized_collection(
+        tmp_path, monkeypatch, config=PFSENSE_CONFIG, vendor="pfsense", device_type="firewall",
+    )
+    monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(derived_jobs, "start_derived_job_worker", lambda *_: None)
+    prepare_capture_database(db)
+    inside, wan = scope(db, "Inside"), scope(db, "WAN")
+    before = retained_session(db, inside, sensor="Blue interface", row=session_row(destination="203.0.113.10"))
+    translated = session_row(source="198.51.100.2", destination="203.0.113.10")
+    translated["source.port"] = 50001
+    after = retained_session(db, wan, sensor="WAN interface", row=translated)
+    def save_side(destination, session, cidr, side, interface, name):
+        network = save_saved_network_with_context(
+            SavedNetworkContextSave(name=name, cidr=cidr, scope_id=destination["scope_id"]),
+            actor="admin", db_path=db,
+        )
+        capture.save_capture_placement(db, capture.Placement(
+            **session.model_dump(), method="other", visibility="unknown", direction="both",
+            nat_side=side, location="Test rack", capture_point=interface, attachment=f"firewall/{interface}",
+            device_run_id=manifest["run_id"], device_interface=interface, saved_network_id=network["saved_network_id"],
+            effective_from=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        ), "admin")
+
+    save_side(inside, before, "192.0.2.0/24", "inside", "vtnet3", "Inside")
+    save_side(wan, after, "198.51.100.0/24", "translated", "vtnet0", "WAN")
+    wrong_inside = retained_session(db, inside, sensor="Wrong Blue network", row=session_row(destination="203.0.113.10"))
+    wrong_translated = retained_session(db, wan, sensor="Wrong WAN network", row=translated)
+    save_side(inside, wrong_inside, "10.123.1.0/24", "inside", "vtnet3", "Wrong Inside")
+    save_side(wan, wrong_translated, "10.123.2.0/24", "translated", "vtnet0", "Wrong WAN")
+
+    with TestClient(main.app) as client:
+        def upload(content, address="10.88.0.1", evidence_type="pfsense_state"):
+            response = client.post("/api/device-configs/upload", data={
+                "operator": "analyst", "originating_host": "test", "vendor": "pfsense",
+                "device_type": "firewall", "device_address": address, "evidence_type": evidence_type,
+            }, files={"result_file": ("state.txt", content, "text/plain")})
+            assert response.status_code == 200, response.text
+            record = response.json()
+            return {"run_id": record["run_id"], "filename": record["retained_filename"], "format": "pfsense_state"}
+
+        with connect_database(db, read_only=True) as connection:
+            previous_catalog = connection.execute("SELECT run_id FROM device_evidence_catalog").fetchall()
+        reference = upload(PFSENSE_STATE)
+        with connect_database(db, read_only=True) as connection:
+            assert connection.execute("SELECT run_id FROM device_evidence_catalog").fetchall() == previous_catalog
+        candidates, warning = select_map_configuration_records(config_dir)
+        assert warning is None and [item[1]["run_id"] for item in candidates] == [manifest["run_id"]]
+        assert get_admission_intent(db, intent_kind=MANUAL_DEVICE_INTENT, source_id=reference["run_id"]) is None
+        payload = {"before": before.model_dump(), "after": after.model_dump(), "translation": reference}
+        response = client.post("/api/network-map/compare-captures", json=payload)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["status"] == "Observed translation"
+        assert result["translation_format"] == "pfsense_state"
+        assert "operator-uploaded" in result["reason"]
+        assert before.receipt_id in result["before"]["source_url"]
+        assert after.receipt_id in result["after"]["source_url"]
+        assert result["before"]["scope_label"] == "Inside" and result["after"]["scope_label"] == "WAN"
+        assert client.get(result["translation_url"]).content == PFSENSE_STATE.encode()
+        for key, wrong, side in (("before", wrong_inside, "Inside"), ("after", wrong_translated, "Translated")):
+            mistaken = client.post("/api/network-map/compare-captures", json={**payload, key: wrong.model_dump()}).json()
+            assert mistaken["status"] == "Needs review"
+            assert f"The {side} source address is outside" in mistaken["reason"]
+        swapped = client.post("/api/network-map/compare-captures", json={**payload, "before": payload["after"], "after": payload["before"]})
+        assert swapped.json()["status"] == "Needs review"
+        other_device = client.post("/api/network-map/compare-captures", json={**payload, "translation": upload(PFSENSE_STATE, "192.0.2.50")})
+        assert other_device.json()["status"] == "Needs review"
+        generic = client.post("/api/network-map/compare-captures", json={
+            **payload, "translation": upload(PFSENSE_STATE, evidence_type="configuration"),
+        })
+        assert generic.status_code == 409
+        structured = client.post("/api/network-map/compare-captures", json={
+            **payload, "translation": {**reference, "format": "structured"},
+        })
+        assert structured.status_code == 409 and "original verified device collection" in structured.json()["detail"]
+
+        raw_file = config_dir / reference["run_id"] / reference["filename"]
+        raw_file.write_bytes(PFSENSE_STATE.encode() + b" ")
+        assert client.post("/api/network-map/compare-captures", json=payload).status_code == 409
+        raw_file.write_bytes(PFSENSE_STATE.encode())
+        native_review = capture._pfsense_state_review
+
+        def retire_between_reads(*args):
+            output = native_review(*args)
+            retire_evidence(db, source_family="device_collection", encounter_id=reference["run_id"],
+                            actor="analyst", reason="Wrong state file", adapter=adapter_for_source("device_collection"))
+            return output
+
+        monkeypatch.setattr(capture, "_pfsense_state_review", retire_between_reads)
+        retired = client.post("/api/network-map/compare-captures", json=payload)
+        assert retired.status_code == 409 and "changed during comparison" in retired.json()["detail"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda state: state + PFSENSE_ROW + "\n",
+    lambda state: state + PFSENSE_ROW.replace(":50001", ":50002") + "\n",
+    lambda state: state + PFSENSE_ROW.replace(":51000", ":51002") + "\n",
+    lambda state: state.replace("00:00:05+0000", "00:05:00+0000"),
+    lambda state: state.replace("+0000", ""),
+    lambda state: state.replace("range-fw.example.test", "other-firewall.example.test"),
+    lambda state: state.replace("->", "<-"),
+    lambda state: state + PFSENSE_ROW.replace("->", "<-") + "\n",
+    lambda state: state.replace("all tcp 198", "vtnet3 tcp 198"),
+    lambda state: state.replace("192.0.2.10:51000)", "192.0.2.10:51001)"),
+    lambda state: state.replace("203.0.113.10:443 ESTABLISHED", "203.0.113.11:443 ESTABLISHED"),
+])
+def test_native_pfsense_rejects_unsupported_or_ambiguous_states(change):
+    before = {"source_ip": "192.0.2.10", "source_port": 51000, "destination_ip": "203.0.113.10",
+              "destination_port": 443, "transport": "tcp", "first_packet": "2030-01-01T00:00:00Z",
+              "last_packet": "2030-01-01T00:00:10Z"}
+    after = {**before, "source_ip": "198.51.100.2", "source_port": 50001}
+    assert not capture._pfsense_state_matches(change(PFSENSE_STATE), before, after,
+                                            hostname="range-fw.example.test", interface="vtnet0")
 
 
 def test_version_10_upgrade_rolls_back_and_resumes(tmp_path, monkeypatch):

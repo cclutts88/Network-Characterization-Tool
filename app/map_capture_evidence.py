@@ -3,12 +3,16 @@ from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
-from ipaddress import ip_address, ip_network
+from ipaddress import IPv4Address, ip_address, ip_network
 import json
 from pathlib import Path
+import re
 import sqlite3
+from typing import Literal
 from urllib.parse import quote
 
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.arkime_evidence import read_verified_arkime_source
@@ -16,8 +20,14 @@ from app.auth import auth_enabled, session_identity
 from app.database import connect_database
 from app.device_analysis import analyze_device_collection
 from app.device_configs import CONFIG_DIR, _labeled_command_sections, download_artifact
-from app.device_collection_authority import get_device_collection_authority, COLLECTED_DEVICE_SELECTION_CONTRACT
-from app.device_summary_result import _collected_authority_guard, capture_collected_device_snapshot
+from app.device_collection_authority import (
+    COLLECTED_DEVICE_SELECTION_CONTRACT, MANUAL_UPLOAD_SELECTION_CONTRACT, PFSENSE_STATE_UPLOAD,
+    get_device_collection_authority,
+)
+from app.device_limits import MAX_PFSENSE_STATE_BYTES
+from app.device_summary_result import (
+    _authority_guard, _collected_authority_guard, capture_collected_device_snapshot, capture_manual_upload_snapshot,
+)
 from app.evidence_maintenance import evidence_mutation
 from app.evidence_retirement import require_active_encounter
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT, DEVICE_COLLECTION
@@ -53,6 +63,7 @@ class TranslationReference(BaseModel):
     run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     filename: str = Field(min_length=1, max_length=120)
     ordinal: int = Field(default=0, ge=0, lt=10_000)
+    format: Literal["structured", "pfsense_state"] = "structured"
 
 
 class SessionComparison(BaseModel):
@@ -175,6 +186,18 @@ def _verified_device_snapshot(db_path: Path, run_id: str, connection: sqlite3.Co
     return snapshot
 
 
+def _pfsense_configuration(snapshot: dict):
+    if snapshot["manifest_presentation"].get("vendor") != "pfsense" or snapshot["configuration_truncated"]:
+        return None
+    xml = re.search(r"<pfsense(?:\s[^>]*)?>.*?</pfsense>", snapshot["configuration_text"], re.DOTALL)
+    if xml:
+        try:
+            return ElementTree.fromstring(xml.group())
+        except (ElementTree.ParseError, DefusedXmlException):
+            return None
+    return None
+
+
 def save_capture_placement(db_path: Path, data: Placement, actor: str, *, session_token: str | None = None) -> dict:
     if data.effective_from.utcoffset() is None:
         raise ValueError("Effective time must include a timezone")
@@ -194,7 +217,12 @@ def save_capture_placement(db_path: Path, data: Placement, actor: str, *, sessio
 
                 snapshot = _verified_device_snapshot(db_path, data.device_run_id, db)
                 interfaces, _ = parse_config_text(snapshot["configuration_text"])
-                if not any(item.get("name") == data.device_interface for item in interfaces):
+                names = {item.get("name") for item in interfaces}
+                if data.device_interface not in names:
+                    config = _pfsense_configuration(snapshot)
+                    if config is not None:
+                        names.update(item.text for item in config.findall("./interfaces/*/if"))
+                if data.device_interface not in names:
                     raise ValueError("That interface is not in the retained firewall collection")
             session = _session(db, data)
             if not session["scope_active"] or not session["source_node"]:
@@ -309,6 +337,115 @@ def _tuple(session: dict) -> tuple:
     return tuple(session[key] for key in ("source_ip", "source_port", "destination_ip", "destination_port"))
 
 
+_PFSENSE_STATE = re.compile(
+    r"(?P<interface>[a-zA-Z0-9_.:-]+)[ \t]+tcp[ \t]+"
+    r"(?P<translated>\S+)[ \t]+\((?P<original>[^()\s]+)\)[ \t]+(?P<direction>->|<-)[ \t]+"
+    r"(?P<destination>\S+)[ \t]+(?P<state>[A-Z_]+:[A-Z_]+)[ \t]*"
+)
+_PFSENSE_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
+
+
+def _pfsense_endpoint(value: str) -> tuple[str, int]:
+    address, port = value.rsplit(":", 1)
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) <= 65535:
+        raise ValueError("Invalid TCP port in pfSense state")
+    return str(IPv4Address(address)), int(port)
+
+
+def _pfsense_state_matches(content: str, before: dict, after: dict, *, interface: str, hostname: str) -> bool:
+    lines = content.splitlines()
+    if len(lines) < 3 or "\ufffd" in content or "\0" in content or lines[0].strip().rstrip(".").casefold() != hostname:
+        return False
+    try:
+        observed_at = _time(lines[1].strip())
+        if "T" not in lines[1] or not all(
+            _time(session["first_packet"]) <= observed_at <= _time(session["last_packet"])
+            for session in (before, after)
+        ):
+            return False
+    except ValueError:
+        return False
+    before_tuple, after_tuple = _tuple(before), _tuple(after)
+    matched = False
+    for line in lines[2:]:
+        match = _PFSENSE_STATE.fullmatch(line.lstrip())
+        if not match:
+            continue
+        try:
+            destination = _pfsense_endpoint(match["destination"])
+            original = _pfsense_endpoint(match["original"]) + destination
+            translated = _pfsense_endpoint(match["translated"]) + destination
+        except ValueError:
+            continue
+        if original == before_tuple or translated == after_tuple:
+            if (
+                matched or original != before_tuple or translated != after_tuple
+                or match["direction"] != "->" or match["interface"] not in {"all", interface}
+                or match["state"] != "ESTABLISHED:ESTABLISHED"
+            ):
+                return False
+            matched = True
+    return matched and before["transport"] == after["transport"] == "tcp" and before_tuple != after_tuple
+
+
+def _pfsense_state_source(db_path: Path, db: sqlite3.Connection, reference: TranslationReference) -> tuple[dict, str]:
+    artifact = download_artifact(reference.run_id, reference.filename)
+    path = Path(artifact.path)
+    folder = CONFIG_DIR / reference.run_id
+    if folder.is_symlink() or path.is_symlink() or path.stat().st_size > MAX_PFSENSE_STATE_BYTES:
+        raise ValueError("Choose an original retained pfSense state file under 2 MB")
+    authority = get_device_collection_authority(db_path, reference.run_id)
+    if not authority or authority["selection_contract"] != MANUAL_UPLOAD_SELECTION_CONTRACT:
+        raise ValueError("Choose the original pfSense state file from a retained device upload")
+    snapshot = capture_manual_upload_snapshot(db_path, reference.run_id, folder)
+    _authority_guard(reference.run_id, snapshot, authority)(db)
+    if (
+        snapshot["source_filename"] != reference.filename or snapshot["raw_truncated"]
+        or snapshot["manifest_presentation"].get("vendor") != "pfsense"
+        or snapshot["manifest_presentation"].get("operation") != PFSENSE_STATE_UPLOAD
+    ):
+        raise ValueError("Choose the complete original file from a pfSense device upload")
+    return snapshot, f"/api/device-configs/{reference.run_id}/files/{quote(reference.filename, safe='')}"
+
+
+def _pfsense_state_review(db_path: Path, db: sqlite3.Connection, source: dict, before: dict, after: dict, details: list[dict]) -> tuple[str, str]:
+    inside, translated = details
+    run_id = inside.get("device_run_id")
+    if (
+        not run_id or run_id != translated.get("device_run_id")
+        or not inside.get("device_interface") or not translated.get("device_interface")
+        or inside["device_interface"] == translated["device_interface"]
+        or inside["nat_side"] != "inside" or translated["nat_side"] != "translated"
+        or before["scope_id"] == after["scope_id"]
+        or not inside.get("saved_network_id") or not translated.get("saved_network_id")
+    ):
+        return "Needs review", "Review the Inside and Translated placements in separate Network Scopes on two interfaces of the same verified firewall."
+    snapshot = _verified_device_snapshot(db_path, run_id, db)
+    config = _pfsense_configuration(snapshot)
+    if config is None:
+        return "Needs review", "Choose a verified pfSense collection with the original firewall configuration."
+    names = {item.text for item in config.findall("./interfaces/*/if")}
+    if not {inside["device_interface"], translated["device_interface"]} <= names:
+        return "Needs review", "The reviewed firewall interfaces are missing from the saved pfSense configuration."
+    name = config.findtext("./system/hostname", "").strip().rstrip(".")
+    domain = config.findtext("./system/domain", "").strip().strip(".")
+    hostname = f"{name}.{domain}" if name and domain else name
+    normalize = lambda value: str(value or "").strip().rstrip(".").casefold()
+    if not _PFSENSE_HOST.fullmatch(hostname) or normalize(
+        source["manifest_presentation"]["device_address"]
+    ) != normalize(snapshot["manifest_presentation"]["device_address"]):
+        return "Needs review", "The retained state file and original configuration must identify the same pfSense firewall."
+    if not _pfsense_state_matches(source["raw_output"], before, after, interface=translated["device_interface"], hostname=normalize(hostname)):
+        return "Needs review", "The original pfSense state does not identify one supported translation matching both sessions and capture times."
+    for session, placement, side in ((before, inside, "Inside"), (after, translated, "Translated")):
+        if ip_address(session["source_ip"]) not in ip_network(placement["network"]):
+            return "Needs review", f"The {side} source address is outside the Saved Network reviewed for that placement."
+    return "Observed translation", (
+        "The operator-uploaded pfSense state matches both scoped sessions and their reviewed firewall interfaces. "
+        "Open the original state file to review this evidence."
+    )
+
+
 def _translation_evidence(db_path: Path, reference: TranslationReference) -> tuple[dict | None, str]:
     artifact = download_artifact(reference.run_id, reference.filename)
     path = Path(artifact.path)
@@ -368,6 +505,7 @@ def _comparison_context(db: sqlite3.Connection, comparison: SessionComparison) -
     after = _session(db, comparison.after)
     placements = [_placement_for(db, session) for session in (before, after)]
     dependencies = []
+    device_runs = set()
     for placement in placements:
         if not placement:
             continue
@@ -377,16 +515,17 @@ def _comparison_context(db: sqlite3.Connection, comparison: SessionComparison) -
             dependencies.append(get_saved_network_on_connection(db, network_id))
             dependencies.append(current_scope_association_in_transaction(db, network_id))
         if run_id := details.get("device_run_id"):
-            require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=run_id)
+            device_runs.add(run_id)
     if comparison.translation:
-        run_id = comparison.translation.run_id
+        device_runs.add(comparison.translation.run_id)
+    for run_id in sorted(device_runs):
         require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=run_id)
         authority = db.execute(
             """SELECT state, revision, artifact_sha256, semantic_manifest_sha256
                FROM device_collection_authority WHERE run_id = ?""",
             (run_id,),
         ).fetchone()
-        dependencies.append(tuple(authority) if authority else None)
+        dependencies.append((run_id, tuple(authority) if authority else None))
     return before, after, placements, dependencies
 
 
@@ -406,6 +545,8 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
                 placement_problem = str(exc)
     result = {"before": _source_link(before), "after": _source_link(after), "status": "Needs review",
               "reason": "Both sessions need applicable reviewed capture placements.", "translation_url": None}
+    event = None
+    pfsense_source = None
     if comparison.translation is not None:
         if comparison.configured_only:
             reference = comparison.translation
@@ -418,12 +559,14 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
                 return {**result, "status": "Configured translation", "translation_url": url,
                         "reason": "The retained configuration contains NAT rules. A runtime match has not been established."}
             return {**result, "reason": "Choose the retained configuration file with parsed NAT statements."}
-        event, url = _translation_evidence(db_path, comparison.translation)
-        if event is None:
-            result["reason"] = "This file does not contain a supported runtime translation record."
+        if comparison.translation.format == "pfsense_state":
+            pfsense_source, url = _pfsense_state_source(db_path, db, comparison.translation)
+            result["translation_format"] = "pfsense_state"
+        else:
+            event, url = _translation_evidence(db_path, comparison.translation)
+            if event is None:
+                result["reason"] = "This file does not contain a supported runtime translation record."
         result["translation_url"] = url
-    else:
-        event = None
     if placement_problem:
         return {**result, "reason": placement_problem}
     if len(details) != 2:
@@ -433,6 +576,9 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
     result["after"].update(network=details[1].get("network"), attachment=after_attachment)
     if before["feed_id"] == after["feed_id"] or before_attachment == after_attachment:
         return {**result, "reason": "Choose sessions from two distinct reviewed capture points."}
+    if pfsense_source is not None:
+        status, reason = _pfsense_state_review(db_path, db, pfsense_source, before, after, details)
+        return {**result, "status": status, "reason": reason}
     if event is not None:
         if (
             before["scope_id"] != after["scope_id"]

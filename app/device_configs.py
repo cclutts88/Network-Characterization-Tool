@@ -49,6 +49,7 @@ from app.device_collection_authority import (
     AUTHORITY_MARKER,
     COLLECTED_DEVICE_SELECTION_CONTRACT,
     MANUAL_UPLOAD_SELECTION_CONTRACT,
+    PFSENSE_STATE_UPLOAD,
     DeviceCollectionDeleted,
     DeviceCollectionIncomplete,
     DeviceCollectionIntegrityError,
@@ -65,6 +66,7 @@ from app.device_collection_authority import (
     tombstone_device_collection,
 )
 from app.device_limits import (
+    MAX_PFSENSE_STATE_BYTES,
     MAX_RESPONSE_OUTPUT_CHARS,
     MAX_RETAINED_COLLECTION_BYTES,
     MAX_SUMMARY_ITEMS,
@@ -4718,6 +4720,7 @@ async def upload_result(
     device_name: str = Form(""),
     preferred_scope_id: str = Form(""),
     result_file: UploadFile = File(...),
+    evidence_type: Literal["configuration", "pfsense_state"] = Form("configuration"),
 ) -> dict:
     """Import an existing router, firewall, or switch result without contacting a device."""
     values = {
@@ -4761,6 +4764,10 @@ async def upload_result(
         raise HTTPException(status_code=422, detail="Choose a supported vendor and device type")
     if not HOST_RE.fullmatch(values["device_address"]):
         raise HTTPException(status_code=422, detail="Use a hostname or IP address without shell characters")
+    state_upload = evidence_type == "pfsense_state"
+    if state_upload and (vendor, device_type) != ("pfsense", "firewall"):
+        raise HTTPException(status_code=422, detail="Choose pfSense firewall for a state file")
+    upload_limit = MAX_PFSENSE_STATE_BYTES if state_upload else MAX_UPLOAD_BYTES
 
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     run_id = uuid.uuid4().hex
@@ -4774,10 +4781,10 @@ async def upload_result(
         with stored_path.open("wb") as retained:
             while chunk := await result_file.read(COLLECTION_COPY_CHUNK_BYTES):
                 uploaded_size += len(chunk)
-                if uploaded_size > MAX_UPLOAD_BYTES:
+                if uploaded_size > upload_limit:
                     raise HTTPException(
                         status_code=413,
-                        detail="Result files are limited to 100 MB",
+                        detail="pfSense state files are limited to 2 MB" if state_upload else "Result files are limited to 100 MB",
                     )
                 retained.write(chunk)
     except Exception:
@@ -4830,8 +4837,8 @@ async def upload_result(
             "preferred_scope_id": clean_preferred_scope_id or None,
             "preferred_scope_label": preferred_scope_label,
             "preferred_scope_available": bool(clean_preferred_scope_id),
-            "operation": "manual_upload",
-            "status": "uploaded",
+            "operation": PFSENSE_STATE_UPLOAD if state_upload else "manual_upload",
+            "status": "retained" if state_upload else "uploaded",
             "capture_required": False,
             "network_contacted": False,
             "source_filename": original_name[:255],
@@ -4844,7 +4851,7 @@ async def upload_result(
             "artifact_storage_mode": artifact_storage_mode,
             "output_complete": True,
             "retained_output_bytes": uploaded_size,
-            "output_limit_bytes": MAX_RETAINED_COLLECTION_BYTES,
+            "output_limit_bytes": upload_limit,
             "commands": [],
             AUTHORITY_MARKER: authority_manifest_marker(),
         }
@@ -4859,12 +4866,13 @@ async def upload_result(
         )
         from app.derived_jobs import start_derived_job_worker
 
-        try:
-            start_derived_job_worker(DB_PATH, DB_PATH.parent)
-        except Exception:
-            # Activation and the admission intent already committed atomically.
-            # Keep the upload and let normal worker recovery resume the intent.
-            pass
+        if not state_upload:
+            try:
+                start_derived_job_worker(DB_PATH, DB_PATH.parent)
+            except Exception:
+                # Activation and the admission intent already committed atomically.
+                # Keep the upload and let normal worker recovery resume the intent.
+                pass
         return {**manifest, "artifacts": artifact_records(run_id, run_dir)}
     except DeviceCollectionIntegrityError as exc:
         _abandon_manual_upload(DB_PATH, run_id, run_dir)
@@ -4941,6 +4949,12 @@ def history(limit: int = Query(default=25, ge=1, le=100), offset: int = 0) -> li
                     "previous_runtime_status",
                 )
             }
+            if record["operation"] == PFSENSE_STATE_UPLOAD and record["status"] == "retained":
+                record["summary_processing_detail"] = "Original pfSense state file retained for Map comparison."
+                records.append(record)
+                if len(records) >= limit:
+                    break
+                continue
             contact_work = (
                 get_device_contact_run(DB_PATH, record["run_id"])
                 if value.get("operation") in {
