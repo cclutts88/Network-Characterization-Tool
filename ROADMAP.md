@@ -15245,6 +15245,27 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   remains open for two separately attributable Arkime captures and a
   matching original runtime event in a verified firewall collection.
 
+- At 17:56 Central the Range manager's four capture files were present on
+  VM 118, and the existing Arkime reader on VM 301 confirmed the exact
+  duplicate and translated flows across four distinct node names. The
+  translated node also contained an unrelated session; the reported NAT
+  tuple selects the intended record. None of the four proof sessions had
+  been retained in NCT. The duplicate pair can proceed through the existing
+  Range-scope import and placement review. The NAT case still needs a
+  reviewed WAN scope and attachment, the original state file from the
+  handoff, and its supported event in a verified firewall collection.
+
+- At 18:37 Central, VM 301 passed the live duplicate-traffic check. Both
+  exact Arkime responses were retained under Range with distinct reviewed Blue
+  placements (VM 124 Blue NIC and pfSense Blue `vtnet3`). Map displayed
+  **Possible duplicate traffic**. Each link opened its own original session
+  with the matching TCP flow, 10 packets, and 901 bytes. Reloading Map showed
+  both saved placements and the comparison passed again. The capture method
+  was recorded as a virtual-port observation and broader visibility remains
+  unknown. Independent review cleared the duplicate check with this limit.
+  Observed NAT remains open for the reviewed WAN attachment and the original
+  runtime event in a verified firewall collection.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
