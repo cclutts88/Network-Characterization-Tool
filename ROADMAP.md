@@ -15266,6 +15266,18 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Observed NAT remains open for the reviewed WAN attachment and the original
   runtime event in a verified firewall collection.
 
+- At 19:47 Central, the Range manager's original pfSense state file was
+  located and read alongside both NAT captures. Isolated Linux verified 19
+  matching TCP packets in each capture, both directions, and the 23:48:23 UTC
+  firewall state inside both capture windows. In a disposable verified device
+  collection, the exact raw file yielded no supported runtime event. The six
+  existing Map tests passed, including the supported structured-event case.
+  Independent review halted Observed NAT acceptance for the missing supported
+  event and independently reviewed WAN scope and attachment. The local browser
+  did not reverify the WAN placement on VM 301 during this attempt. Keep the
+  original file and captures. A native pfSense state reader needs design review
+  before implementation, with explicit placement review and source links.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
