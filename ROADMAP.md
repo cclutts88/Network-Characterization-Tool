@@ -15320,6 +15320,23 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   passed. Proxmox validation and deployment remain pending administrator
   sign-in.
 
+- At 21:25 Central, commit `ce24fe2` passed disposable local Proxmox
+  acceptance on VM 301. The rehearsal verified all 146 application files
+  against the commit and used the installed release's Linux runtime.
+  Native pfSense text produced Observed translation, and the verified
+  common export selected event 2. For each format, authenticated requests
+  followed both exact Arkime receipt links and matched their saved contents,
+  and the original firewall download matched byte for byte. Separate
+  cleanup checks found no disposable container or transfer files and
+  confirmed live NCT was still running with its original container, image,
+  and start time.
+- Independent review returned CLEAR — DOCUMENTED DEVIATION. The native
+  check used the actual Range state file with representative saved receipt
+  and collection fixtures. The common export used synthetic runtime events.
+  The guest checks followed links through authenticated HTTP. The separate
+  Chromium qualification above covered the operator workflow. Live WAN/NAT
+  field acceptance and deployment remain open.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
