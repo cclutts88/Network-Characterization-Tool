@@ -15337,6 +15337,41 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Chromium qualification above covered the operator workflow. Live WAN/NAT
   field acceptance and deployment remain open.
 
+- At 21:33 Central, began the user-authorized VM 301 update and live Arkime
+  NAT acceptance. Recovery validated the exact `262619b` to `ce24fe2`
+  transition. The independent pre-update inventory recorded 292 saved
+  evidence files and 117 registered artifacts. The live Arkime reader
+  returned one original session on each side. The retained pfSense
+  configuration and Proxmox attachment agreed on both interfaces.
+
+- Completed 2026-11-25 at 22:05 Central on local Proxmox VM 301.
+  Qualified the exact update package with an isolated HTTPS update and
+  explicit restore using the existing Recovery helper and console.
+  Chrome applied `ce24fe2` through Update and Recovery. Recovery
+  operation `b1a2d21c6a3e7857dd18a1b9b5f7fb18` verified the cold
+  backup, the retained evidence and the existing account. Its protected
+  baseline covered 48,058 files and 131 database tables. After the final
+  restart and again after the NAT review, all 292 saved evidence files
+  matched independently and all 117 prior artifact identities were present.
+  The database passed integrity and relationship checks. The collection
+  pause cleared and Range remained the active collection scope.
+- VM 301 retained the two exact live Arkime responses for the
+  23:48:19.060–23:48:30.065 UTC session, with 19 packets on each side.
+  The original Range handoff tied the captures to `tap254i3` on Blue
+  and `tap254i0` on WAN at that time. The retained pfSense configuration
+  and Proxmox topology confirmed `vtnet3` and `vtnet0`. The operator
+  approved a separate WAN Transit evidence scope and Saved Network
+  association for `192.168.50.0/24`. Review assigned both capture points
+  to the same verified firewall. Coverage outside the capture window
+  remains unknown.
+- Map showed **Observed Translation** for the two original sessions.
+  Both links opened the correct single Arkime receipt, and the downloaded
+  540-byte firewall state matched the original file. Independent review
+  returned CLEAR — DOCUMENTED DEVIATION. The live test covered one native
+  pfSense flow. The common format remains qualified by the disposable
+  check above. Follow-up: opening Map directly from an Arkime receipt can
+  leave the Saved Network choices empty until **Refresh map** is clicked.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
