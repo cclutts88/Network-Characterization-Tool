@@ -38,6 +38,7 @@ from app.evidence_retirement import (
     retired_encounter_ids,
 )
 from app.evidence_retirement_sources import DEVICE_COLLECTION
+from app.firewall_runtime_evidence import STRUCTURED_TRANSLATION_CONTRACT, detect_native_firewall_vendor
 from app.artifacts import (
     init_artifact_storage,
     link_artifact,
@@ -4714,13 +4715,13 @@ async def upload_result(
     operator: str = Form(...),
     reason: str = Form(""),
     originating_host: str = Form(...),
-    vendor: str = Form(...),
+    vendor: str = Form(""),
     device_type: str = Form(...),
     device_address: str = Form(...),
     device_name: str = Form(""),
     preferred_scope_id: str = Form(""),
     result_file: UploadFile = File(...),
-    evidence_type: Literal["configuration", "pfsense_state"] = Form("configuration"),
+    evidence_type: Literal["configuration", "pfsense_state", "firewall_runtime"] = Form("configuration"),
 ) -> dict:
     """Import an existing router, firewall, or switch result without contacting a device."""
     values = {
@@ -4756,6 +4757,20 @@ async def upload_result(
                 detail="The suggested Network Scope does not exist or is archived",
             )
         preferred_scope_label = scope["label"]
+    if evidence_type == "firewall_runtime":
+        prefix = await result_file.read(MAX_PFSENSE_STATE_BYTES + 1)
+        if len(prefix) > MAX_PFSENSE_STATE_BYTES:
+            await result_file.close()
+            raise HTTPException(status_code=413, detail="Firewall runtime files are limited to 2 MB")
+        content = prefix.decode("utf-8", errors="replace")
+        detected = detect_native_firewall_vendor(content)
+        if detected is None:
+            await result_file.close()
+            if STRUCTURED_TRANSLATION_CONTRACT in content:
+                raise HTTPException(status_code=422, detail="Needs review. Paste the common runtime export link from an original verified firewall collection.")
+            raise HTTPException(status_code=422, detail="Needs review. This file does not match a supported native firewall runtime format.")
+        vendor = detected
+        await result_file.seek(0)
     if (
         vendor not in VENDORS
         or device_type not in DEVICE_TYPES
@@ -4764,7 +4779,7 @@ async def upload_result(
         raise HTTPException(status_code=422, detail="Choose a supported vendor and device type")
     if not HOST_RE.fullmatch(values["device_address"]):
         raise HTTPException(status_code=422, detail="Use a hostname or IP address without shell characters")
-    state_upload = evidence_type == "pfsense_state"
+    state_upload = evidence_type in {"pfsense_state", "firewall_runtime"}
     if state_upload and (vendor, device_type) != ("pfsense", "firewall"):
         raise HTTPException(status_code=422, detail="Choose pfSense firewall for a state file")
     upload_limit = MAX_PFSENSE_STATE_BYTES if state_upload else MAX_UPLOAD_BYTES

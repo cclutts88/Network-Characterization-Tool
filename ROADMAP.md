@@ -15303,6 +15303,23 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   check and passed 3,032 tests with 25 skips. The original state also passed
   the parser in the release's Alpine base. Proxmox reached its sign-in page.
 
+- Vendor-neutral NAT comparison started 2026-11-25 at 20:20 Central. Use
+  one Runtime evidence form for native files and verified collections. Detect
+  supported sources, select one exact structured event, and keep mixed and
+  competing evidence in Needs review. Preserve explicit event references,
+  configured translation, and duplicate comparison without a firewall file.
+
+- At 20:34 Central, the unified form passed isolated Linux and browser
+  qualification. The actual pfSense handoff uploaded without a vendor
+  selection. The verified common fixture selected event 2 after ruling out
+  a stale event. Both comparisons displayed all three evidence links and
+  the firewall files downloaded byte for byte. Runtime and configuration
+  drafts stayed separate. Independent review found and helped clear an
+  asymmetric capture-window conflict. Final Linux checks passed (97 focused
+  tests and all 17 interface test scripts). The novice and backend checks
+  passed. Proxmox validation and deployment remain pending administrator
+  sign-in.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

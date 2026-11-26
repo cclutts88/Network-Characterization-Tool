@@ -186,7 +186,7 @@ def test_translation_requires_verified_firewall_and_full_tuples(tmp_path, monkey
                   "destination_port": 443, "scope_id": users["scope_id"], "attachment": "fw/port2.42/user",
                   "interface": "GigabitEthernet0/2"},
     }
-    events = [event, {**event, "observed_at": "2030-01-01T00:05:00Z"}]
+    events = [{**event, "observed_at": "2030-01-01T00:05:00Z"}, event]
     collection_db, config_dir, folder, manifest = finalized_collection(
         tmp_path, monkeypatch, config=CONFIG+"\ninterface GigabitEthernet0/2\n ip address 10.89.0.1 255.255.255.0\n",
         raw_output=json.dumps({"contract": "nct-firewall-translation-v1", "device_address": "10.88.0.1", "events": events}),
@@ -200,30 +200,50 @@ def test_translation_requires_verified_firewall_and_full_tuples(tmp_path, monkey
     comparison = capture.SessionComparison(
         before=before, after=after, translation=capture.TranslationReference(run_id=run_id, filename="stdout.txt"),
     )
-    for ordinal, expected in [(0, "Observed translation"), (1, "Needs review")]:
+    for ordinal, expected in [(0, "Needs review"), (1, "Observed translation")]:
         request = comparison.model_copy(update={"translation": comparison.translation.model_copy(update={"ordinal": ordinal})})
         result = capture.compare_capture_sessions(db, request)
         assert result["status"] == expected
         assert result["translation_url"].endswith("/stdout.txt")
         assert result["before"]["source_ip"] == result["after"]["destination_ip"] == "10.0.0.25"
         assert result["before"]["scope_id"] != result["after"]["scope_id"]
+    automatic = comparison.model_copy(update={"translation": comparison.translation.model_copy(update={"format": "auto"})})
+    auto_result = capture.compare_capture_sessions(db, automatic)
+    assert auto_result["status"] == "Observed translation"
+    assert auto_result["translation_event_number"] == 2
+    assert auto_result["translation_url"].endswith("/stdout.txt")
+    with connect_database(db, read_only=True) as connection:
+        connection.row_factory = sqlite3.Row
+        contexts = [capture._session(connection, session) for session in (before, after)]
+        details = [json.loads(capture._placement_for(connection, session)["details"]) for session in contexts]
+    competing = {**event, "after": {**event["after"], "source_port": 62002}}
+    for rows in ([event, event], [competing, event], [event, {**event, "before": {}}]):
+        number, reason = capture._automatic_translation_event(rows, *contexts, details, run_id)
+        assert number is None and "More than one" in reason
+    for shorter, changed_side in ((0, "before"), (1, "after")):
+        windows = [dict(session) for session in contexts]
+        windows[shorter]["last_packet"] = "2030-01-01T00:00:06Z"
+        conflict = {**event, "observed_at": "2030-01-01T00:00:08Z",
+                    changed_side: {**event[changed_side], "source_port": 12345}}
+        number, reason = capture._automatic_translation_event([event, conflict], *windows, details, run_id)
+        assert number is None and "More than one" in reason
     raw = (folder / "stdout.txt").read_bytes()
     (folder / "stdout.txt").write_bytes(raw + b" ")
     with pytest.raises(ValueError, match="exact-content"):
         capture.compare_capture_sessions(db, comparison)
     (folder / "stdout.txt").write_bytes(raw)
-    translate = capture._translation_evidence
+    translate = capture._structured_translation_events
 
-    def retire_between_reads(*args):
-        result = translate(*args)
+    def retire_between_reads(*args, **kwargs):
+        result = translate(*args, **kwargs)
         retire_evidence(db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=after.import_id,
                         actor="analyst", reason="Outdated capture", adapter=adapter_for_source(ARKIME_SESSIONS_IMPORT))
         return result
 
     with monkeypatch.context() as patch:
-        patch.setattr(capture, "_translation_evidence", retire_between_reads)
+        patch.setattr(capture, "_structured_translation_events", retire_between_reads)
         with pytest.raises(ValueError, match="changed during comparison"):
-            capture.compare_capture_sessions(db, comparison)
+            capture.compare_capture_sessions(db, automatic)
     with pytest.raises(ValueError, match="retired"):
         capture.compare_capture_sessions(db, comparison)
     assert any(item["status"] == "Needs review" for item in capture.capture_placements(db)[0])
@@ -268,18 +288,28 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
     save_side(wan, wrong_translated, "10.123.2.0/24", "translated", "vtnet0", "Wrong WAN")
 
     with TestClient(main.app) as client:
-        def upload(content, address="10.88.0.1", evidence_type="pfsense_state"):
-            response = client.post("/api/device-configs/upload", data={
-                "operator": "analyst", "originating_host": "test", "vendor": "pfsense",
-                "device_type": "firewall", "device_address": address, "evidence_type": evidence_type,
-            }, files={"result_file": ("state.txt", content, "text/plain")})
+        def post_upload(content, address="10.88.0.1", evidence_type="firewall_runtime"):
+            fields = {"operator": "analyst", "originating_host": "test", "device_type": "firewall",
+                      "device_address": address, "evidence_type": evidence_type}
+            if evidence_type == "configuration":
+                fields["vendor"] = "pfsense"
+            return client.post("/api/device-configs/upload", data=fields, files={"result_file": ("state.txt", content, "text/plain")})
+
+        def upload(content, address="10.88.0.1", evidence_type="firewall_runtime"):
+            response = post_upload(content, address, evidence_type)
             assert response.status_code == 200, response.text
             record = response.json()
-            return {"run_id": record["run_id"], "filename": record["retained_filename"], "format": "pfsense_state"}
+            assert record["vendor"] == "pfsense"
+            return {"run_id": record["run_id"], "filename": record["retained_filename"], "format": "auto"}
 
         with connect_database(db, read_only=True) as connection:
             previous_catalog = connection.execute("SELECT run_id FROM device_evidence_catalog").fetchall()
         reference = upload(PFSENSE_STATE)
+        structured_text = '{"contract":"nct-firewall-translation-v1","events":[]}'
+        assert "verified firewall collection" in post_upload(structured_text).json()["detail"]
+        for unsupported in (PFSENSE_STATE + structured_text, "unrecognized firewall log"):
+            rejected = post_upload(unsupported)
+            assert rejected.status_code == 422 and rejected.json()["detail"].startswith("Needs review.")
         with connect_database(db, read_only=True) as connection:
             assert connection.execute("SELECT run_id FROM device_evidence_catalog").fetchall() == previous_catalog
         candidates, warning = select_map_configuration_records(config_dir)
@@ -307,7 +337,7 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
         generic = client.post("/api/network-map/compare-captures", json={
             **payload, "translation": upload(PFSENSE_STATE, evidence_type="configuration"),
         })
-        assert generic.status_code == 409
+        assert generic.status_code == 200 and generic.json()["status"] == "Needs review"
         structured = client.post("/api/network-map/compare-captures", json={
             **payload, "translation": {**reference, "format": "structured"},
         })
@@ -350,6 +380,16 @@ def test_native_pfsense_rejects_unsupported_or_ambiguous_states(change):
     after = {**before, "source_ip": "198.51.100.2", "source_port": 50001}
     assert not capture._pfsense_state_matches(change(PFSENSE_STATE), before, after,
                                             hostname="range-fw.example.test", interface="vtnet0")
+
+
+def test_auto_runtime_refuses_mixed_verified_export(tmp_path, monkeypatch):
+    common = json.dumps({"contract": "nct-firewall-translation-v1", "device_address": "10.88.0.1", "events": []})
+    raw = f"{PFSENSE_STATE}\n===== show NAT events =====\n{common}\n"
+    db, config_dir, _, manifest = finalized_collection(tmp_path, monkeypatch, raw_output=raw)
+    monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
+    reference = capture.TranslationReference(run_id=manifest["run_id"], filename="stdout.txt", format="auto")
+    assert capture._structured_translation_events(db, reference)[0] == []
+    assert capture._structured_translation_events(db, reference, single_format=True)[0] is None
 
 
 def test_version_10_upgrade_rolls_back_and_resumes(tmp_path, monkeypatch):
