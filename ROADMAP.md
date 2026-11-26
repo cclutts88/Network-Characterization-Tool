@@ -15372,6 +15372,32 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   check above. Follow-up: opening Map directly from an Arkime receipt can
   leave the Saved Network choices empty until **Refresh map** is clicked.
 
+- Started 2026-11-25 at 22:26 Central. Populate the capture-placement Saved
+  Network choices when Map finishes loading its topology. Recheck direct
+  Arkime receipt handoff with capture placements loaded first, and preserve
+  an existing choice across ordinary refreshes.
+
+- Completed 2026-11-25 at 22:43 Central. Map fills the Saved Network list
+  when its existing topology request succeeds. The list keeps a still-valid
+  selection by network ID and falls back to Unplaced on graph if that
+  network disappears. A failed reload keeps the existing choices.
+- A real Chromium walkthrough clicked **Use saved session on Map** and
+  opened the placement form while the topology response was held for
+  three seconds. The previous build showed only Unplaced on graph after
+  both requests finished. The fixed build showed both scoped networks on
+  the first visit and kept the Arkime receipt link. A separate manual
+  refresh kept the selected network. Novice checks passed in Graphite at
+  1280 pixels and Sage at 1024 pixels. Backend observation confirmed one
+  request each for topology and placements and no evidence writes.
+- Passed 130 focused Linux tests, 24 interface runtime scripts and the
+  guide runtime suite. The exact changed source passed the service check
+  on disposable local Proxmox with memory-backed test evidence. Arkime
+  returned the exact retained receipt, placements responded first, and
+  the later topology supplied both networks. The visible walkthrough ran
+  in the separate Chromium environment because the Proxmox guest has no
+  browser. Independent review cleared the combined checks with that
+  limitation. Live VM 301 continues to run `ce24fe2`.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

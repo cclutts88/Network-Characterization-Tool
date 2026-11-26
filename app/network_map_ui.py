@@ -869,7 +869,16 @@ const renderMapScanPreparationBase=showDetails;showDetails=function(node){render
 function applyFilter() { const query=$('search').value.trim().toLowerCase(),previous=searchMatches[searchIndex];searchMatches=[];document.querySelectorAll('[data-node]').forEach(group=>{const node=viewNodes.get(group.dataset.node),match=Boolean(query&&node&&nodeSearch(node).includes(query));if(match)searchMatches.push(group.dataset.node);group.classList.toggle('search-match',match);group.classList.toggle('filtered',Boolean(query&&!match&&!isolateMatches));group.classList.toggle('isolated-out',Boolean(query&&!match&&isolateMatches));});const matches=new Set(searchMatches);document.querySelectorAll('[data-edge-source]').forEach(item=>{const related=matches.has(item.dataset.edgeSource)||matches.has(item.dataset.edgeTarget);item.classList.toggle('isolated-out',Boolean(query&&isolateMatches&&!related));});searchIndex=previous?searchMatches.indexOf(previous):-1;$('searchResultCount').textContent=query?`${searchMatches.length} result${searchMatches.length===1?'':'s'}`:'0 results';$('searchPrevious').disabled=!searchMatches.length;$('searchNext').disabled=!searchMatches.length;$('toggleIsolate').disabled=!query;$('toggleIsolate').setAttribute('aria-pressed',String(isolateMatches));$('toggleIsolate').textContent=isolateMatches?'Show all':'Isolate';$('toggleIsolate').title=isolateMatches?'Restore all devices, hosts, and connections':'Hide devices, hosts, and connections that do not match the current search'; }
 function navigateSearch(direction) { if(!searchMatches.length)return;searchIndex=(searchIndex+direction+searchMatches.length)%searchMatches.length;focusMapNode(searchMatches[searchIndex]);$('searchResultCount').textContent=`${searchIndex+1} of ${searchMatches.length}`; }
 async function performMapLoad() { $('refresh').disabled=true;$('retryMapLoad').hidden=true;setMapExportReady(mapSnapshotReady,mapSnapshotReady?'Refreshing current map data…':'Loading current map data for export…','warn');$('notice').hidden=false;$('notice').textContent='Reading saved Nmap, ARP, LLDP/CDP, and device-configuration evidence…';$('notice').className='';try { const [mapResponse,semanticResponse]=await Promise.all([fetch('/api/network-map'),fetch('/api/network-semantics/external-wan-gateway')]),data=await mapResponse.json(),semantic=await semanticResponse.json();if(!mapResponse.ok)throw new Error(data.detail||'Network map could not be loaded');if(!semanticResponse.ok)throw new Error(semantic.detail||'Shared network roles could not be loaded');if(!data||!Array.isArray(data.nodes)||!Array.isArray(data.edges)||!data.summary)throw new Error('Network map returned incomplete topology data');const hadConnection=Boolean(inspectedEdgeId);clearEdgeSelection(false);if(hadConnection)emptyDetails();topology=data;refreshMapScopes();applyExternalGatewaySemantics(semantic);const newlyParked=protectLockedLayoutFromNewObjects(),s=data.summary,deviceTotal=(s.devices||0)+(s.gateways||0),subnetTotal=s.subnets||0,hostTotal=s.hosts||0;$('deviceCount').textContent=deviceTotal;$('interfaceCount').textContent=s.interfaces||0;$('subnetCount').textContent=subnetTotal;$('hostCount').textContent=hostTotal;$('macObservationCount').textContent=s.mac_observations||0;$('arpNeighborCount').textContent=s.arp_neighbors||0;$('topologyNeighborCount').textContent=s.topology_neighbors||0;$('summaryCompact').textContent=`${deviceTotal} device${deviceTotal===1?'':'s'} · ${subnetTotal} subnet${subnetTotal===1?'':'s'} · ${hostTotal} host${hostTotal===1?'':'s'}`;$('notice').textContent=newlyParked?`${newlyParked} newly discovered map object${newlyParked===1?' was':'s were'} moved to the parking lot to protect the locked layout.`:'';$('notice').hidden=!newlyParked;$('notice').className='good';$('warnings').innerHTML=(data.warnings||[]).map(w=>`<div class="warning">${esc(w)}</div>`).join('');renderMap();for(const id of [...selectedNodeIds])if(!viewNodes.has(id))selectedNodeIds.delete(id);if(selectedId&&viewNodes.has(selectedId))showDetails(viewNodes.get(selectedId));else if(selectedId){selectedId=null;emptyDetails();}updateSelectionVisuals();establishLayoutBaseline();syncLayoutDirtyState();lastSuccessfulMapSnapshot={topology:data,semantic};mapSnapshotReady=true;setMapExportReady(true,'Current map data is ready to export.','good');return true } catch(error){let restored=false;if(lastSuccessfulMapSnapshot){try{topology=lastSuccessfulMapSnapshot.topology;applyExternalGatewaySemantics(lastSuccessfulMapSnapshot.semantic);renderMap();restored=true}catch(_){topology=null;}}else topology=null;mapSnapshotReady=restored;$('notice').hidden=false;$('notice').textContent=error.message;$('notice').className='bad';$('retryMapLoad').hidden=false;setMapExportReady(restored,restored?`${error.message} Exports still use the last successfully rendered map. Retry when ready.`:`${error.message} Choose Retry map data.`,restored?'warn':'bad');return false} finally{$('refresh').disabled=false;} }
-async function loadMap() { if(mapLoadPromise)return mapLoadPromise;const pending=performMapLoad();mapLoadPromise=pending;try{return await pending}finally{if(mapLoadPromise===pending)mapLoadPromise=null;} }
+async function loadMap() {
+  if(mapLoadPromise)return mapLoadPromise;
+  const pending=performMapLoad().then(loaded=>{
+    if(loaded&&typeof refreshMapCaptureNetworkChoices==='function')refreshMapCaptureNetworkChoices();
+    return loaded;
+  });
+  mapLoadPromise=pending;
+  try{return await pending}
+  finally{if(mapLoadPromise===pending)mapLoadPromise=null;}
+}
 function setAllEndpointVisibility(expanded) { const before=capturePresentation();buildGroups();endpointModes.clear();if(expanded)for(const [id,hosts] of groupHosts)if(hosts.length)endpointModes.set(id,endpointStyle(id));renderMap();commitHistorySnapshot(before,expanded?'expand all endpoints':'collapse all endpoints'); }
 function syncExpandedDetailsBounds() { const shell=document.querySelector('.map-shell'),canvas=$('mapCanvas');if(shell&&canvas)shell.style.setProperty('--canvas-top',`${canvas.offsetTop}px`); }
 function syncDetailsVisibility(reflow=false) { const workspace=document.querySelector('.workspace'),node=viewNodes.get(selectedId),connection=visibleConnections.get(inspectedEdgeId),hasSelection=Boolean(connection||node),wasHidden=workspace.classList.contains('details-empty')||workspace.classList.contains('details-collapsed'),hidden=detailsSuppressed||!hasSelection,button=$('toggleDetails');workspace.classList.toggle('details-empty',!hasSelection);workspace.classList.toggle('details-collapsed',detailsSuppressed);button.textContent=detailsSuppressed?'Show details':hasSelection?'Hide details':'Details: Auto';button.setAttribute('aria-pressed',String(detailsSuppressed));button.title=detailsSuppressed?'Allow details to open when an object is selected':'Keep details hidden, including for selected objects';renderSelectedObjectSummary(node,connection);if(reflow&&hidden!==wasHidden)requestAnimationFrame(()=>{syncExpandedDetailsBounds();renderMap();setZoom(zoomLevel);});else requestAnimationFrame(syncExpandedDetailsBounds); }
@@ -1077,6 +1086,14 @@ function clearMapCaptureComparison() {
   $('mapCaptureComparison').replaceChildren();
   $('mapCaptureCompare').querySelector('[type=submit]').disabled=false;
 }
+function refreshMapCaptureNetworkChoices() {
+  const networkControl=$('mapCapturePlacement').elements.saved_network_id;
+  const previous=networkControl.value;
+  const networks=(topology?.nodes||[]).filter(node=>node.saved_network_id&&node.scope_id);
+  networkControl.replaceChildren(new Option('Unplaced on graph',''),...networks.map(
+    node=>new Option(node.scope_label+' · '+node.label,node.saved_network_id)));
+  if(networks.some(node=>node.saved_network_id===previous))networkControl.value=previous;
+}
 async function refreshMapCaptureLayer() {
   const sequence=++mapCaptureLayer.request;
   const status=$('mapCaptureStatus');status.textContent='Reading saved capture placements…';
@@ -1106,10 +1123,6 @@ async function refreshMapCaptureLayer() {
     const active=data.placements.find(item=>item.feed_id===mapCaptureLayer.active);
     if(active)showMapCaptureDetail(active);
     else $('mapCaptureDetail').replaceChildren();
-    const networkControl=$('mapCapturePlacement').elements.saved_network_id,previous=networkControl.value;
-    networkControl.replaceChildren(new Option('Unplaced on graph',''),...((topology?.nodes||[]).filter(node=>node.saved_network_id&&node.scope_id).map(
-      node=>new Option(node.scope_label+' · '+node.label,node.saved_network_id))));
-    networkControl.value=[...networkControl.options].some(option=>option.value===previous)?previous:'';
     renderMap();
   }catch(error){if(sequence===mapCaptureLayer.request)status.textContent=error.message}
 }
@@ -1125,6 +1138,7 @@ function syncMapCaptureLayer(){
 if(mapCaptureLayer.root){
   const anchor=document.querySelector('.map-toolbar');
   anchor?.after(mapCaptureLayer.root);
+  refreshMapCaptureNetworkChoices();
   const overlay=$('overlayMode');
   overlay.add(new Option('Overlay: Sensor coverage','capture'));
   $('refresh').addEventListener('click',async()=>{

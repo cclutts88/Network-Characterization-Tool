@@ -385,6 +385,45 @@ await eval(`(async () => {
 })()`);
 
 await eval(`(async () => {
+  let topology=null,mapLoadPromise=null,finishLoad;
+  const networkControl={value:'',options:[],replaceChildren(...options){this.options=options;this.value=options[0].value;}};
+  const $=()=>({elements:{saved_network_id:networkControl}});
+  function Option(label,value){this.label=label;this.value=value;}
+  const performMapLoad=()=>new Promise(resolve=>{finishLoad=resolve;});
+  ${handler("loadMap", true, true)}
+  ${handler("refreshMapCaptureNetworkChoices", false, true)}
+
+  refreshMapCaptureNetworkChoices();
+  const loading=loadMap();
+  assert.deepEqual(networkControl.options.map(option=>option.value),['']);
+  const blue={saved_network_id:'blue',scope_id:'range',scope_label:'Range',label:'Blue'};
+  const transit={saved_network_id:'wan',scope_id:'transit',scope_label:'WAN',label:'Transit'};
+  const unscoped={saved_network_id:'unscoped',label:'Unknown'};
+  topology={nodes:[blue,transit,unscoped]};
+  finishLoad(true);
+  assert.equal(await loading,true);
+  assert.deepEqual(networkControl.options.map(option=>option.label),['Unplaced on graph','Range · Blue','WAN · Transit'],
+    'topology arriving after the receipt handoff supplies the scoped Saved Networks without another load');
+
+  networkControl.value='wan';
+  const failed=loadMap();
+  finishLoad(false);
+  assert.equal(await failed,false);
+  assert.equal(networkControl.value,'wan','a failed reload keeps the existing attachment choice');
+  const refreshed=loadMap();
+  topology={nodes:[blue,{...transit,label:'Transit renamed'}]};
+  finishLoad(true);
+  await refreshed;
+  assert.equal(networkControl.value,'wan','a successful reload keeps the same Saved Network ID');
+  assert.equal(networkControl.options[2].label,'WAN · Transit renamed');
+  const removed=loadMap();
+  topology={nodes:[blue]};
+  finishLoad(true);
+  await removed;
+  assert.equal(networkControl.value,'','a removed network returns to the unplaced option');
+})()`);
+
+await eval(`(async () => {
   let topology=null,mapSnapshotReady=false,lastSuccessfulMapSnapshot=null;
   const controls={refresh:{disabled:false},notice:{hidden:true,textContent:'',className:''}};
   const $=id=>controls[id]||{};
