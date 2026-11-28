@@ -15480,6 +15480,17 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   backend review confirmed repeated opens left saved records and files intact.
   Final Debian regression passed 3,034 tests with 25 skips. Local Range and
   exact update/restore qualification are tracked separately.
+- Feature acceptance passed on 2026-11-28 for `c80244f`. All 24 Linux
+  interface runtime checks passed. A disposable local Proxmox copy using the
+  VM 301 runtime verified the five candidate application files, scoped Blue
+  and WAN observations, possible duplicate counts, original sources, and
+  rejection across scopes. Browser interaction ran in isolated Linux.
+  Independent review cleared the feature with that documented distinction.
+- Prepared the combined `c80244f` Update and Recovery package with the
+  `95a7bfc` sensor overlay. A disposable Linux rehearsal verified the exact
+  package over trusted HTTPS from `c08472a`, then restored the previous build.
+  Both paths preserved the sample evidence and existing account. The package
+  remains local. Live VM 301 is on `c08472a`.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
