@@ -950,6 +950,7 @@ new ResizeObserver(()=>{
 <style>
   .capture-coverage { margin:8px 0; padding:12px; max-height:40vh; overflow:auto; }
   .capture-coverage[hidden] { display:none; }
+  .map-control-sidebar .capture-coverage { max-height:none; overflow:visible; }
   .capture-coverage h2 { margin:0; }
   .capture-coverage details { margin-top:8px; }
   .capture-coverage summary { cursor:pointer; }
@@ -1043,7 +1044,9 @@ function applyCaptureMarkers(nodes,positions) {
     const feeds=device.capture_placements,owner=currentNodeElements.get(device.id),pos=positions.get(device.id);
     if(!feeds?.length||!owner||!pos)continue;
     const description=device.label+' · '+feeds.length+' reviewed capture feed'+(feeds.length===1?'':'s');
-    const group=svgEl('g',{class:'capture-marker',transform:'translate('+(pos.w+10)+' 14)',
+    // Keep the badge under the device icon or above the WAN Portal title.
+    const [x,y]=pos.circular?[pos.w/2,69]:[23,52];
+    const group=svgEl('g',{class:'capture-marker',transform:'translate('+x+' '+y+')',
       role:'button',tabindex:0,'aria-label':'Sensor coverage: '+description});
     const label=svgEl('text',{'text-anchor':'middle',y:4});label.textContent='S';
     const title=svgEl('title');title.textContent=description;
@@ -1071,6 +1074,7 @@ function mapCaptureDeviceSource(item) {
     '/api/device-configs/'+item.device_run_id+'/files/manifest.json':'';
 }
 function showMapCaptureDevice(device,feeds) {
+  if(document.body.classList.contains('map-expanded'))setMapControlsVisibility(true);
   if(feeds.length===1)showMapCaptureDetail(feeds[0]);
   else{
     const heading=document.createElement('h3');
@@ -1183,6 +1187,9 @@ async function refreshMapCaptureLayer({redraw=false}={}) {
 }
 function syncMapCaptureLayer(){
   if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;
+  const anchor=document.body.classList.contains('map-expanded')?
+    $('mapControlSidebar').querySelector('.map-control-group'):document.querySelector('.map-toolbar');
+  if(anchor&&anchor.nextElementSibling!==mapCaptureLayer.root)anchor.after(mapCaptureLayer.root);
   const open=overlayMode==='capture'||mapCaptureLayer.handoff;
   if(open===mapCaptureLayer.open){
     if(open&&mapCaptureLayer.scope!==$('mapScopeFilter').value)refreshMapCaptureLayer();
@@ -1194,8 +1201,7 @@ function syncMapCaptureLayer(){
   else {mapCaptureLayer.request++;clearMapCaptureComparison();}
 }
 if(mapCaptureLayer.root){
-  const anchor=document.querySelector('.map-toolbar');
-  anchor?.after(mapCaptureLayer.root);
+  syncMapCaptureLayer();
   refreshMapCaptureNetworkChoices();
   const overlay=$('overlayMode');
   overlay.add(new Option('Overlay: Sensor coverage','capture'));

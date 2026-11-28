@@ -491,7 +491,7 @@ await eval(`(async () => {
       after:{scope_id:'wan',network:'198.51.100.0/24'},traffic_url:'/network-map/traffic?selection=exact'}};
   const svgEl=(tag,attributes={})=>({tag,attributes,children:[],append(...children){this.children.push(...children)}});
   const currentNodeElements=new Map(base.nodes.map(node=>[node.id,svgEl('g')]));
-  const positions=new Map(base.nodes.map(node=>[node.id,{w:250}]));
+  const positions=new Map(base.nodes.map(node=>[node.id,{w:250,h:68}]));
   const opened=[];
   const showMapCaptureDevice=(node,feeds)=>opened.push([node.id,feeds.map(item=>item.device_interface)]);
   const controls={mapScopeFilter:{value:''},mapCaptureStatus:{textContent:''},
@@ -536,9 +536,13 @@ await eval(`(async () => {
   const badges=currentNodeElements.get(device.id).children;
   assert.equal(badges.length,1,'one device marker represents both confirmed interfaces');
   assert.match(badges[0].attributes['aria-label'],/Firewall.*2 reviewed capture feeds/);
+  assert.equal(badges[0].attributes.transform,'translate(23 52)','the badge stays in the unused device icon column');
   assert.equal(currentNodeElements.get(blue).children.length,0,'a subnet never gets a sensor badge');
   badges[0].onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
   assert.deepEqual(opened,[['fw',['eth0','eth1']]]);
+  positions.set(device.id,{w:238,h:238,circular:true});
+  renderMap();
+  assert.equal(badges[0].attributes.transform,'translate(119 69)','the badge sits above the WAN Portal title');
   mapCaptureLayer.request=0;
   const refresh=refreshMapCaptureLayer({redraw:true});
   assert.equal(badges.length,0,'refresh clears the visible marker before the request settles');
@@ -549,11 +553,15 @@ await eval(`(async () => {
 })()`);
 
 await eval(`(async () => {
-  let overlayMode='none',scope='',rendered=0;
+  let overlayMode='none',scope='',rendered=0,expanded=false,anchor=null;
   const root={hidden:true};
+  const compactAnchor={get nextElementSibling(){return anchor===this?root:null},after(){anchor=this}};
+  const expandedAnchor={get nextElementSibling(){return anchor===this?root:null},after(){anchor=this}};
+  const document={body:{classList:{contains:()=>expanded}},querySelector:()=>compactAnchor};
   const mapCaptureLayer={open:false,handoff:false,scope:null,request:0,placements:[],root};
   const controls={mapScopeFilter:{get value(){return scope}},mapCaptureStatus:{textContent:''},
-    mapCaptureFeeds:{replaceChildren(){}},mapCaptureDetail:{replaceChildren(){}}};
+    mapCaptureFeeds:{replaceChildren(){}},mapCaptureDetail:{replaceChildren(){}},
+    mapControlSidebar:{querySelector:()=>expandedAnchor}};
   const $=id=>controls[id],clearMapCaptureComparison=()=>{},renderMap=()=>{rendered++};
   const mapCaptureFeedButton=()=>({});
   const pending=[];
@@ -570,6 +578,14 @@ await eval(`(async () => {
   overlayMode='capture';
   syncMapCaptureLayer();
   assert.equal(pending.length,1,'enabling the overlay on a handoff reuses the placements read');
+  assert.equal(anchor,compactAnchor);
+  expanded=true;
+  syncMapCaptureLayer();
+  assert.equal(anchor,expandedAnchor,'expanded Map moves the existing panel into its visible controls');
+  expanded=false;
+  syncMapCaptureLayer();
+  assert.equal(anchor,compactAnchor,'compact Map restores the same panel to its original place');
+  assert.equal(pending.length,1,'moving the panel does not reload capture evidence');
   scope='wan';
   syncMapCaptureLayer();
   syncMapCaptureLayer();

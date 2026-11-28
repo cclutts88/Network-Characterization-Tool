@@ -15516,6 +15516,21 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Independent review cleared the archive for deployment. Live acceptance
   on VM 301 is pending because Chrome could not open the Recovery workspace
   from this session. The live install did not start.
+- The 2026-11-28 badge clearance check reproduced a collision in an edited
+  layout where the firewall and subnet cards were about 3 px apart. The
+  badge now sits inside the firewall card's free icon space or above the
+  WAN Portal title. Opening it in expanded Map opens the same Sensor
+  coverage panel inside Map Controls. Moving that panel preserves the
+  form and does not fetch the evidence again.
+- An isolated browser checked compact and expanded Map at 1,024 and 1,440
+  pixels in Graphite and Sage. The badge and keyboard focus outline
+  cleared the device symbol, addresses, neighboring labels, and controls.
+  Both feeds opened their original saved Arkime records. The overlay hid
+  the badge when turned off, and the reviewed attachment kept its Traffic
+  link. All 24 interface checks passed. Debian regression passed 3,034
+  tests with 25 skips. Independent source review and backend review cleared these changes.
+  The separate novice browser was unavailable. The revised package and
+  live Proxmox acceptance are tracked separately.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
