@@ -388,7 +388,7 @@ def read_placement_traffic(
         devices = [
             node for node in nodes
             if node["kind"] in {"device", "gateway"}
-            and any((source.get("url") or "").startswith(prefix) for source in node.get("sources", []))
+            and run_id in node.get("device_configuration_run_ids", [])
         ]
         networks = [
             node for node in nodes

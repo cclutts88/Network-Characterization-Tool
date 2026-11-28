@@ -277,8 +277,12 @@ def test_map_services_preserve_observed_address_and_source_when_aliases_merge():
         edges,
     )
     firewall = ensure_ip_node(nodes, "10.0.0.1", role="firewall")
+    firewall["device_configuration_run_ids"] = ["a" * 32]
+    nodes["ip:198.51.100.1"]["device_configuration_run_ids"] = ["b" * 32, "a" * 32]
     merge_device_alias(nodes, edges, firewall, "198.51.100.1", {})
 
+    assert firewall["device_configuration_run_ids"] == ["a" * 32, "b" * 32]
+    assert "ip:198.51.100.1" not in nodes
     services = sorted(firewall["services"], key=lambda item: item["address"])
     assert [(item["address"], item["port"], item["product"]) for item in services] == [
         ("10.0.0.1", 443, "admin portal"),
@@ -1041,6 +1045,11 @@ COMMIT
     assert gateway["role"] == "firewall"
     assert gateway["roles"] == ["router", "firewall"]
     assert gateway["role_label"] == "Router + Firewall"
+    next_hop = nodes["ip:192.0.2.1"]
+    assert next_hop["kind"] == "gateway"
+    assert next_hop["sources"][0]["url"] == f"/api/device-configs/{run_id}/files/manifest.json"
+    assert gateway["device_configuration_run_ids"] == [run_id]
+    assert "device_configuration_run_ids" not in next_hop
 
 
 def test_switch_mac_table_correlates_known_nmap_mac_to_physical_port(tmp_path, monkeypatch):

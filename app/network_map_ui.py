@@ -978,8 +978,7 @@ function mapCaptureDeviceIndex(nodes,placements) {
   if(!runs.size)return devices;
   for(const node of nodes){
     if(!['device','gateway'].includes(node.kind))continue;
-    for(const source of node.sources||[]){
-      const run=/^\/api\/device-configs\/([0-9a-f]{32})\/files\//.exec(source.url)?.[1];
+    for(const run of node.device_configuration_run_ids||[]){
       if(!runs.has(run))continue;
       if(!devices.has(run))devices.set(run,node.id);
       else if(devices.get(run)!==node.id)devices.set(run,null);

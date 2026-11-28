@@ -15489,8 +15489,28 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - Prepared the combined `c80244f` Update and Recovery package with the
   `95a7bfc` sensor overlay. A disposable Linux rehearsal verified the exact
   package over trusted HTTPS from `c08472a`, then restored the previous build.
-  Both paths preserved the sample evidence and existing account. The package
-  remains local. Live VM 301 is on `c08472a`.
+  Both paths preserved the sample evidence and existing account.
+- Deployed `c80244f` to VM 301 through Update and Recovery on 2026-11-28.
+  Recovery verified the backup and existing account, then completed the
+  restart and released the temporary collection pause. All 297 retained
+  evidence files matched before and after the update. Live Connection Traffic
+  opened the saved Blue-to-WAN translation separately from Map and linked
+  both original Arkime records and the saved firewall file.
+- Live sensor acceptance found that reviewed feeds appeared in the coverage
+  list while Map omitted the firewall badge and its attachment link. Map
+  counted routing next hops that cited the same saved configuration as
+  possible owners. The correction uses the verified configuration owner
+  for both the badge and the attachment link, preserves ownership when
+  aliases merge, and still withholds the link when ownership is ambiguous.
+- The correction passed 3,034 Debian regression tests with 25 skips,
+  30 focused checks including the alias regression, and 24 Map runtime checks.
+  An isolated Chrome walkthrough showed one firewall badge for two feeds,
+  hid it when the overlay was switched off, and opened the saved attachment
+  in a second tab while preserving the Map selection. A disposable local
+  Proxmox run verified the attachment, scoped NAT and duplicate observations,
+  original links, and wrong-scope rejection. It removed its test container
+  and files and verified that live NCT did not restart. The correction still
+  needs a separate update package and live acceptance on VM 301.
 
 ### Bring previously scanned IPs into Hostname Evidence
 

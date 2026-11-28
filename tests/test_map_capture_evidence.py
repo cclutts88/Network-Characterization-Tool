@@ -189,10 +189,12 @@ def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_p
                          network=network["saved_network_id"], device_run_id=manifest["run_id"],
                          device_interface="GigabitEthernet0/1")
     placement(db, other_receipt, attachment="Unplaced feed", network=networks[unrelated["scope_id"]]["saved_network_id"])
-    device = {"id": "verified-router", "kind": "device", "label": "Router", "sources": [
+    device = {"id": "verified-router", "kind": "device", "label": "Router",
+              "device_configuration_run_ids": [manifest["run_id"]], "sources": [
         {"url": f"/api/device-configs/{manifest['run_id']}/files/manifest.json"},
     ]}
-    nodes = [device, *[
+    observed_gateway = {"id": "next-hop", "kind": "gateway", "sources": device["sources"]}
+    nodes = [device, observed_gateway, *[
         {"kind": "subnet", "id": f"subnet:{context['scope_id']}:{cidr}", "label": context["label"],
          "scope_id": context["scope_id"], "network": cidr,
          "saved_network_id": networks[context["scope_id"]]["saved_network_id"]}
@@ -226,6 +228,7 @@ def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_p
             assert local_receipt.receipt_id not in held.text
         assert get(selected.model_copy(update={"scope_id": unrelated["scope_id"]})).status_code == 409
         assert get(selected.model_copy(update={"device_id": "other"})).status_code == 409
+        assert get(selected.model_copy(update={"device_id": "next-hop"})).status_code == 409
         nodes.append({**device, "id": "ambiguous-second-device"})
         assert "Connection evidence unavailable" in get().text
         nodes.pop()

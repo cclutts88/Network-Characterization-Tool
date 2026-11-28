@@ -469,9 +469,10 @@ await eval(`(async () => {
   const run='a'.repeat(32),ambiguousRun='b'.repeat(32);
   const source=run_id=>({url:'/api/device-configs/'+run_id+'/files/manifest.json'});
   const blue='subnet:blue:192.0.2.0/24',wan='subnet:wan:198.51.100.0/24';
-  const device={id:'fw',label:'Firewall',kind:'gateway',scope_id:'blue',sources:[source(run),source(run)]};
-  const ambiguous={id:'duplicate-source-a',kind:'device',sources:[source(ambiguousRun)]};
-  const base={nodes:[{id:blue,kind:'subnet'},{id:wan,kind:'subnet'},device,ambiguous,
+  const device={id:'fw',label:'Firewall',kind:'gateway',scope_id:'blue',sources:[source(run),source(run)],device_configuration_run_ids:[run]};
+  const nextHop={id:'next-hop',kind:'gateway',sources:[source(run)]};
+  const ambiguous={id:'duplicate-source-a',kind:'device',sources:[source(ambiguousRun)],device_configuration_run_ids:[ambiguousRun]};
+  const base={nodes:[{id:blue,kind:'subnet'},{id:wan,kind:'subnet'},device,nextHop,ambiguous,
     {...ambiguous,id:'duplicate-source-b'}],edges:[]};
   const feed=(feed_id,scope_id,network,device_run_id,device_interface)=>({
     feed_id,session:{scope_id},network,device_run_id,device_interface,status:'Reviewed placement',
@@ -518,6 +519,7 @@ await eval(`(async () => {
   overlayMode='capture';
   const plotted=mapCaptureTopology(base),plottedDevice=plotted.nodes.find(node=>node.id===device.id);
   assert.deepEqual(plottedDevice.capture_placements.map(item=>item.feed_id),['blue','wan']);
+  assert.equal(plotted.nodes.find(node=>node.id===nextHop.id).capture_placements,undefined);
   assert.deepEqual(plottedDevice.capture_scope_ids,['blue','wan']);
   assert.equal(plotted.edges.filter(edge=>edge.relation==='reviewed_scope_attachment').length,2);
   assert.equal(plotted.edges.filter(edge=>edge.relation==='observed_translation').length,1);

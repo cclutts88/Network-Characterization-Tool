@@ -1561,6 +1561,10 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
         return
     for source in alias.get("sources") or []:
         add_source(device, source)
+    if owned_runs := alias.get("device_configuration_run_ids"):
+        device["device_configuration_run_ids"] = list(dict.fromkeys(
+            [*device.get("device_configuration_run_ids", []), *owned_runs]
+        ))
     for service in alias.get("services") or []:
         merge_service_observation(
             device.setdefault("services", []),
@@ -1779,6 +1783,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         if manifest.get("device_name") and not node.get("hostname"):
             node["hostname"] = manifest["device_name"]
             node["label"] = manifest["device_name"]
+        # Configuration sources also appear on next hops. Record their owner separately.
+        node.setdefault("device_configuration_run_ids", []).append(run_id)
         count += 1
         if node["id"] in parsed_devices:
             continue
