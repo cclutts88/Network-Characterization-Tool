@@ -15528,9 +15528,13 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Both feeds opened their original saved Arkime records. The overlay hid
   the badge when turned off, and the reviewed attachment kept its Traffic
   link. All 24 interface checks passed. Debian regression passed 3,034
-  tests with 25 skips. Independent source review and backend review cleared these changes.
-  The separate novice browser was unavailable. The revised package and
-  live Proxmox acceptance are tracked separately.
+  tests with 25 skips. Independent source review and backend review cleared
+  these changes. The separate novice browser was unavailable.
+- The exact `80fa0ac` package passed an isolated, authenticated HTTPS update
+  from `c80244f` and explicit restore with the installed Recovery generation.
+  The retained sample and original account passed both checks. Chrome's
+  connection timed out before applying the package to VM 301. The corrected
+  build's Proxmox acceptance and live badge verification remain open.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
