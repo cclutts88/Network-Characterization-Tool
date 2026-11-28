@@ -15509,8 +15509,13 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   in a second tab while preserving the Map selection. A disposable local
   Proxmox run verified the attachment, scoped NAT and duplicate observations,
   original links, and wrong-scope rejection. It removed its test container
-  and files and verified that live NCT did not restart. The correction still
-  needs a separate update package and live acceptance on VM 301.
+  and files and verified that live NCT did not restart.
+- The `8f919f8` update archive passed a trusted HTTPS rehearsal from
+  `c80244f` with the installed Recovery helper and console. Update and
+  explicit rollback preserved the existing account and retained evidence.
+  Independent review cleared the archive for deployment. Live acceptance
+  on VM 301 is pending because Chrome could not open the Recovery workspace
+  from this session. The live install did not start.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
