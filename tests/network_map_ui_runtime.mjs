@@ -224,15 +224,17 @@ await eval(`(() => {
   let focused=false,focusOptions=null;
   const missionRole={focus(options){focused=true;focusOptions=options}};
   const details={querySelector:selector=>selector==='.mission-role-details'?missionRole:null,focus(){throw new Error('role details should receive focus')}};
-  let expanded=false;
+  let expanded=false,controlsBoundsUpdates=0;
   const open={},summary={hidden:true,_html:'',set innerHTML(value){this._html=value},get innerHTML(){return this._html}},workspace={classList:{contains:name=>name==='map-expanded'&&expanded}};
   const $=id=>id==='selectedObjectSummary'?summary:id==='mapWorkspace'?workspace:id==='openSelectedDetails'?open:id==='details'?details:null;
   const esc=value=>String(value),compactServicePorts=()=> '53/tcp, 53/udp',osInferenceTitle=()=> 'Declared role',displayOs=()=> 'Unclassified';
   const toggleWorkspace=force=>{toggleForce=force},syncDetailsVisibility=force=>{syncForce=force};
   const requestAnimationFrame=callback=>callback();
+  const updateMapControlsCanvasBounds=()=>{controlsBoundsUpdates++};
   ${handler("openSelectedObjectDetails")}
   ${handler("reportedConnectionInterface")}
   ${handler("connectionSpeed")}
+  ${handler("mapTrafficLink")}
   ${handler("renderSelectedObjectSummary")}
 
   renderSelectedObjectSummary({label:'Mission DNS',address:'10.77.0.10'});
@@ -260,6 +262,10 @@ await eval(`(() => {
   assert.match(summary.innerHTML,/End B interface<span title="Unknown">Unknown/);
   assert.ok(summary.innerHTML.includes('End A speed<span title="1000 Mb/s">1000 Mb/s'));
   assert.match(summary.innerHTML,/End B speed<span title="Unknown">Unknown/);
+  assert.doesNotMatch(summary.innerHTML,/Open traffic details/);
+  connection.edge.traffic_url='/network-map/traffic?selection=verified';
+  renderSelectedObjectSummary(null,connection);
+  assert.ok(summary.innerHTML.includes('Open traffic details (new tab)'));
   assert.equal(open.onclick,openSelectedObjectDetails);
   expanded=true;
   renderSelectedObjectSummary(null,connection);
@@ -270,6 +276,7 @@ await eval(`(() => {
   renderSelectedObjectSummary(null);
   assert.equal(summary.hidden,true,'clearing selection hides the shared summary');
   assert.equal(summary.innerHTML,'');
+  assert.equal(controlsBoundsUpdates,6,'moving or clearing the compact summary repositions floating controls');
 })()`);
 
 await eval(`(() => {
@@ -468,6 +475,7 @@ await eval(`(async () => {
     {...ambiguous,id:'duplicate-source-b'}],edges:[]};
   const feed=(feed_id,scope_id,network,device_run_id,device_interface)=>({
     feed_id,session:{scope_id},network,device_run_id,device_interface,status:'Reviewed placement',
+    revision:1,saved_network_id:'saved-'+scope_id,
   });
   const originalFeeds=[
     feed('blue','blue','192.0.2.0/24',run,'eth0'),
@@ -479,7 +487,7 @@ await eval(`(async () => {
   let overlayMode='none';
   const mapCaptureLayer={open:true,handoff:true,placements:originalFeeds,
     comparison:{status:'Observed translation',before:{scope_id:'blue',network:'192.0.2.0/24'},
-      after:{scope_id:'wan',network:'198.51.100.0/24'}}};
+      after:{scope_id:'wan',network:'198.51.100.0/24'},traffic_url:'/network-map/traffic?selection=exact'}};
   const svgEl=(tag,attributes={})=>({tag,attributes,children:[],append(...children){this.children.push(...children)}});
   const currentNodeElements=new Map(base.nodes.map(node=>[node.id,svgEl('g')]));
   const positions=new Map(base.nodes.map(node=>[node.id,{w:250}]));
@@ -488,6 +496,7 @@ await eval(`(async () => {
   const controls={mapScopeFilter:{value:''},mapCaptureStatus:{textContent:''},
     mapCaptureFeeds:{replaceChildren(){}},mapCaptureDetail:{replaceChildren(){}}};
   const $=id=>controls[id];
+  const esc=value=>String(value);
   const clearMapCaptureComparison=()=>{mapCaptureLayer.comparison=null};
   const mapCaptureApi=async()=>{throw new Error('Could not reload capture sources')};
   let redrawn;
@@ -499,6 +508,7 @@ await eval(`(async () => {
   ${handler("mapCaptureDeviceIndex", false, true)}
   ${handler("mapCaptureDeviceSource", false, true)}
   ${handler("mapCaptureTopology", false, true)}
+  ${handler("mapTrafficLink", false, true)}
   ${handler("applyCaptureMarkers", false, true)}
   ${handler("refreshMapCaptureLayer", true, true)}
 
@@ -511,6 +521,13 @@ await eval(`(async () => {
   assert.deepEqual(plottedDevice.capture_scope_ids,['blue','wan']);
   assert.equal(plotted.edges.filter(edge=>edge.relation==='reviewed_scope_attachment').length,2);
   assert.equal(plotted.edges.filter(edge=>edge.relation==='observed_translation').length,1);
+  const attachment=plotted.edges.find(edge=>edge.id==='capture-attachment:blue');
+  assert.deepEqual(JSON.parse(new URL(attachment.traffic_url,'https://nct.example').searchParams.get('selection')),
+    {kind:'placement',feed_id:'blue',scope_id:'blue',revision:1,saved_network_id:'saved-blue',device_id:'fw'});
+  assert.match(mapTrafficLink(attachment.traffic_url),/target="_blank" rel="noopener".*Open traffic details/);
+  assert.equal(mapTrafficLink('https://example.test/'),'', 'traffic control accepts only its own workspace');
+  assert.equal(plotted.edges.find(edge=>edge.relation==='observed_translation').traffic_url,
+    '/network-map/traffic?selection=exact');
   assert.ok(!device.capture_placements,'overlay leaves the retained topology objects untouched');
   assert.ok(plotted.nodes.filter(node=>node.id!==device.id).every(node=>!node.capture_placements));
   applyCaptureMarkers(plotted.nodes,positions);

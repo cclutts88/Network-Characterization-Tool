@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
-from typing import Literal
-from urllib.parse import quote
+from typing import Callable, Literal
+from urllib.parse import quote, urlencode
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
@@ -77,6 +77,26 @@ class SessionComparison(BaseModel):
     configured_only: bool = False
 
 
+class TrafficPlacement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["placement"]
+    feed_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scope_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=1, le=2**53 - 1)
+    saved_network_id: str = Field(min_length=1, max_length=100)
+    device_id: str = Field(min_length=1, max_length=256)
+
+
+class TrafficComparison(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["comparison"]
+    comparison: SessionComparison
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+TRAFFIC_COMPARISON_STATUSES = frozenset({"Observed translation", "Possible duplicate traffic"})
+
+
 def create_map_capture_schema(db: sqlite3.Connection) -> None:
     db.execute("""
             CREATE TABLE IF NOT EXISTS map_capture_placements (
@@ -117,7 +137,8 @@ def _session(db: sqlite3.Connection, reference: Reference) -> dict:
     require_active_encounter(db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=reference.import_id)
     row = db.execute(
         """SELECT s.*, i.scope_id, i.scope_label, i.scope_version, i.operator_sensor,
-                  n.active AS scope_active, o.metadata_json
+                  n.active AS scope_active, n.version AS current_scope_version,
+                  o.sha256 AS artifact_sha256, o.metadata_json
            FROM arkime_session_receipts s JOIN arkime_imports i USING(import_id)
            JOIN network_scopes n ON n.scope_id = i.scope_id
            JOIN artifact_observations o ON o.observation_id = i.observation_id
@@ -334,6 +355,69 @@ def capture_placements(db_path: Path, scope_id: str | None = None) -> tuple[list
                             local_endpoint=_local_endpoint(session, details))
             result.append(item)
     return result, len(rows) > 100
+
+
+def read_placement_traffic(
+    db_path: Path, selected: TrafficPlacement, *, topology: Callable[[], dict],
+) -> dict:
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        version = db.execute("PRAGMA data_version").fetchone()[0]
+        db.execute("BEGIN")
+        row = db.execute(
+            """SELECT * FROM map_capture_placements WHERE feed_id = ?
+               ORDER BY revision DESC LIMIT 1""",
+            (selected.feed_id,),
+        ).fetchone()
+        if row is None or (row["scope_id"], row["revision"]) != (selected.scope_id, selected.revision):
+            raise ValueError("The reviewed capture placement changed.")
+        session = _session(db, Reference(import_id=row["import_id"], receipt_id=row["receipt_id"]))
+        if (
+            not session["scope_active"] or session["feed_id"] != row["feed_id"]
+            or session["scope_id"] != row["scope_id"]
+            or _time(row["effective_from"]) > _time(session["first_packet"])
+        ):
+            raise ValueError("The saved session no longer matches this placement.")
+        details = _verify_placement(db_path, db, dict(row), {})
+        run_id, interface = details.get("device_run_id"), details.get("device_interface")
+        if not run_id or not interface or details.get("saved_network_id") != selected.saved_network_id:
+            raise ValueError("The device or Saved Network could not be verified.")
+        _verified_device_snapshot(db_path, run_id, db)
+        nodes = topology()["nodes"]
+        prefix = f"/api/device-configs/{run_id}/files/"
+        devices = [
+            node for node in nodes
+            if node["kind"] in {"device", "gateway"}
+            and any((source.get("url") or "").startswith(prefix) for source in node.get("sources", []))
+        ]
+        networks = [
+            node for node in nodes
+            if node["kind"] == "subnet" and node.get("scope_id") == selected.scope_id
+            and node.get("saved_network_id") == selected.saved_network_id
+            and node.get("network") == details["network"]
+            and node["id"] == f"subnet:{selected.scope_id}:{details['network']}"
+        ]
+        if len(devices) != 1 or devices[0]["id"] != selected.device_id or len(networks) != 1:
+            raise ValueError("The selected Map connection no longer resolves to one device and network.")
+        db.commit()
+        if db.execute("PRAGMA data_version").fetchone()[0] != version:
+            raise ValueError("Saved evidence changed while opening this connection.")
+        return {
+            "status": "Reviewed capture placement",
+            "connection": f"{devices[0]['label']} ↔ {networks[0]['label']}",
+            "reason": "This saved example shows what the feed saw at the reviewed capture point during its observation window.",
+            "observations": [_capture_observation(session, details)],
+            "device_url": f"{prefix}manifest.json",
+        }
+
+
+def _capture_observation(session: dict, placement: dict) -> dict:
+    return {
+        **_source_link(session),
+        "capture_point": placement["capture_point"],
+        "device_interface": placement.get("device_interface"),
+        "method": placement["method"],
+    }
 
 
 def _tuple(session: dict) -> tuple:
@@ -566,6 +650,8 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
     for import_id in {before["import_id"], after["import_id"]}:
         source, _ = read_verified_arkime_source(db_path, import_id)
         digests[import_id] = source["sha256"]
+    if any(digests[item["import_id"]] != item["artifact_sha256"] for item in (before, after)):
+        raise ValueError("The selected Arkime evidence changed while it was being read.")
     details = []
     placement_problem = None
     for placement in placements:
@@ -622,8 +708,12 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
     if len(details) != 2:
         return result
     before_attachment, after_attachment = (item["attachment"] for item in details)
-    result["before"].update(network=details[0].get("network"), attachment=before_attachment)
-    result["after"].update(network=details[1].get("network"), attachment=after_attachment)
+    for name, session, placement in zip(("before", "after"), (before, after), details):
+        result[name] = {
+            **_capture_observation(session, placement),
+            "network": placement.get("network"),
+            "attachment": placement["attachment"],
+        }
     if before["feed_id"] == after["feed_id"] or before_attachment == after_attachment:
         return {**result, "reason": "Choose sessions from two distinct reviewed capture points."}
     if pfsense_source is not None:
@@ -658,12 +748,20 @@ def _compare_in_snapshot(db_path: Path, db: sqlite3.Connection, comparison: Sess
     return result
 
 
-def compare_capture_sessions(db_path: Path, comparison: SessionComparison) -> dict:
+def compare_capture_sessions(
+    db_path: Path, comparison: SessionComparison, *, expected_revision: str | None = None,
+) -> dict:
     with connect_database(db_path, read_only=True) as db:
         db.row_factory = sqlite3.Row
         revision = db.execute("PRAGMA data_version").fetchone()[0]
         db.execute("BEGIN")
         context = _comparison_context(db, comparison)
+        selection = comparison.model_dump(mode="json")
+        capture_revision = sha256(json.dumps(
+            [selection, context], sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest()
+        if expected_revision is not None and capture_revision != expected_revision:
+            raise ValueError("Saved evidence changed since this comparison was opened.")
         result = _compare_in_snapshot(db_path, db, comparison, context)
         db.commit()
         if db.execute("PRAGMA data_version").fetchone()[0] != revision:
@@ -674,4 +772,20 @@ def compare_capture_sessions(db_path: Path, comparison: SessionComparison) -> di
                 raise ValueError("Saved evidence changed during comparison. Reload and review it again.") from exc
             if not unchanged:
                 raise ValueError("Saved evidence changed during comparison. Reload and review it again.")
+        if result["status"] in TRAFFIC_COMPARISON_STATUSES and expected_revision is None:
+            # Reopening the view verifies these exact sources again. The URL carries
+            # references and a revision, never source contents or counters.
+            handoff = {"kind": "comparison", "comparison": selection, "revision": capture_revision}
+            result["traffic_url"] = "/network-map/traffic?" + urlencode({
+                "selection": json.dumps(handoff, separators=(",", ":")),
+            })
         return result
+
+
+def read_comparison_traffic(db_path: Path, selected: TrafficComparison) -> dict:
+    result = compare_capture_sessions(
+        db_path, selected.comparison, expected_revision=selected.revision,
+    )
+    if result["status"] not in TRAFFIC_COMPARISON_STATUSES:
+        raise ValueError("The saved captures no longer support this traffic comparison.")
+    return {**result, "observations": [result["before"], result["after"]]}

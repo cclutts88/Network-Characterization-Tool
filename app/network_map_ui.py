@@ -619,6 +619,11 @@ function connectionEvidenceLink(source, label='Saved evidence') {
   return ` <a href="${esc(source.url)}" target="_blank" rel="noopener">${esc(label)}</a>`;
 }
 
+function mapTrafficLink(url) {
+  if(!url?.startsWith('/network-map/traffic?selection='))return '';
+  return `<a class="button-link secondary" href="${esc(url)}" target="_blank" rel="noopener">Open traffic details (new tab)</a>`;
+}
+
 function connectionValue(label, value, source) {
   const values=Array.isArray(value)?value:[value].filter(Boolean);
   return `<dt>${esc(label)}</dt><dd>${values.length?esc(values.join(' / ')):'Unknown'}${values.length?connectionEvidenceLink(source):''}</dd>`;
@@ -711,8 +716,8 @@ function showConnectionDetails(connection) {
   $('details').innerHTML=`<h2>Connection details</h2>
     <p><strong>${esc(source?.label||'Unknown device')} ↔ ${esc(target?.label||'Unknown device')}</strong></p>
     <p class="meta">${esc(relation)}</p>
+    ${mapTrafficLink(edge.traffic_url)}
     <div class="connection-ends">${end('End A',source,left,'source')}${end('End B',target,right,'target')}</div>
-    ${edge.capture_comparison?mapCaptureComparisonDetails(edge.capture_comparison):''}
     <details class="connection-path"><summary>End-to-end path</summary>
       ${paths.length?paths.map(tracePath).join(''):'<p>Only this connection is shown. The path beyond it is unknown.</p>'}
       ${edge.relation==='trace_destination'?'<p>The trace did not record a hop to this destination.</p>':''}
@@ -827,6 +832,8 @@ function compactServicePorts(node){const ports=[...new Set((node?.services||[]).
 function openSelectedObjectDetails(){detailsSuppressed=false;toggleWorkspace(true);syncDetailsVisibility(true);requestAnimationFrame(()=>requestAnimationFrame(()=>{const pane=$('details'),target=pane.querySelector('.mission-role-details')||pane;target.focus({preventScroll:true});}));}
 function renderSelectedObjectSummary(node,connection=null) {
   const summary=$('selectedObjectSummary');
+  // The compact summary moves the canvas and the controls anchored to its corners.
+  requestAnimationFrame(updateMapControlsCanvasBounds);
   const fullDetailsVisible=$('mapWorkspace').classList.contains('map-expanded')&&!detailsSuppressed;
   if((!node&&!connection)||fullDetailsVisible){summary.hidden=true;summary.innerHTML='';return;}
   let title,fields;
@@ -853,6 +860,7 @@ function renderSelectedObjectSummary(node,connection=null) {
   summary.hidden=false;
   summary.innerHTML=`<strong title="${esc(title)}">${esc(title)}</strong>
     ${fields.map(([label,value,hint=value])=>`<span class="compact-field">${label}<span title="${esc(hint)}">${esc(value)}</span></span>`).join('')}
+    ${mapTrafficLink(connection?.edge.traffic_url)}
     <button id="openSelectedDetails" class="secondary" type="button">Open full details</button>`;
   const open=$('openSelectedDetails');
   open.onclick=openSelectedObjectDetails;
@@ -997,11 +1005,17 @@ function mapCaptureTopology(base) {
       const capture_scope_ids=[...scopes];
       nodes.set(device.id,{...device,capture_placements,capture_scope_ids,
         role_label:capture_scope_ids.length>1?'Multi-scope device':device.role_label});
-      if(hasSubnet)edges.push({id:'capture-attachment:'+placement.feed_id,source:device.id,target:subnet,
-        relation:'reviewed_scope_attachment',label:'Reviewed interface attachment',confidence:'reviewed',
-        interface_label:placement.device_interface,source_interface:placement.device_interface,
-        connection_observations:[{source_interface:placement.device_interface,
-          source:{label:'Saved device configuration',url:mapCaptureDeviceSource(placement)}}]});
+      if(hasSubnet){
+        const selection=JSON.stringify({kind:'placement',feed_id:placement.feed_id,
+          scope_id:session.scope_id,revision:placement.revision,
+          saved_network_id:placement.saved_network_id,device_id:device.id});
+        edges.push({id:'capture-attachment:'+placement.feed_id,source:device.id,target:subnet,
+          relation:'reviewed_scope_attachment',label:'Reviewed interface attachment',confidence:'reviewed',
+          interface_label:placement.device_interface,source_interface:placement.device_interface,
+          traffic_url:'/network-map/traffic?'+new URLSearchParams({selection}),
+          connection_observations:[{source_interface:placement.device_interface,
+            source:{label:'Saved device configuration',url:mapCaptureDeviceSource(placement)}}]});
+      }
     }
     if(!hasSubnet||!local_endpoint)continue;
     const id='ip:'+session.scope_id+':'+local_endpoint;
@@ -1019,7 +1033,7 @@ function mapCaptureTopology(base) {
     if(nodes.has(source)&&nodes.has(target)){
       edges.push({id:'translation:'+comparison.before.receipt_id+':'+comparison.after.receipt_id,
         source,target,relation:'observed_translation',label:'Observed NAT path',confidence:'observed',
-        interface_label:'Observed NAT path',capture_comparison:comparison});
+        interface_label:'Observed NAT path',traffic_url:comparison.traffic_url});
     }
   }
   return {nodes:[...nodes.values()],edges};
@@ -1120,7 +1134,7 @@ function mapCaptureComparisonDetails(result) {
   return '<h3>'+esc(result.status)+'</h3><p>'+esc(result.reason)+'</p><ul>'+[result.before,result.after].map(
     item=>'<li><strong>'+esc(item.scope_label)+'</strong> · '+esc(mapCaptureSessionDescription(item))+
       ' · '+esc(item.first_packet)+' · '+mapCaptureLink('Open original Arkime session',item.source_url)+'</li>').join('')+
-    '</ul>'+mapCaptureLink(firewallLabel,result.translation_url);
+    '</ul>'+mapCaptureLink(firewallLabel,result.translation_url)+' '+mapTrafficLink(result.traffic_url);
 }
 function clearMapCaptureComparison() {
   if(typeof mapCaptureLayer==='undefined'||!mapCaptureLayer.root)return;

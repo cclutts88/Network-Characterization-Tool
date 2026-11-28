@@ -15468,6 +15468,19 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the supporting firewall record, and uncertainty and unavailable states.
   Independent review cleared the design for operator review.
 
+- Started implementation on 2026-11-28 at 11:22 Central after operator
+  approval. First support reviewed device attachments and exact saved
+  capture comparisons. Keep every observation separate and verify the
+  selected saved evidence again when opening its dedicated tab.
+- Implemented the dedicated tab and Guide entry. A reviewed attachment opens
+  one saved example. An observed translation or possible duplicate opens the
+  two saved observations, with the original records and separate counters.
+- Browser checks passed in Graphite and Sage after re-anchoring the floating
+  controls when the compact selection summary moves the canvas. Independent
+  backend review confirmed repeated opens left saved records and files intact.
+  Final Debian regression passed 3,034 tests with 25 skips. Local Range and
+  exact update/restore qualification are tracked separately.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

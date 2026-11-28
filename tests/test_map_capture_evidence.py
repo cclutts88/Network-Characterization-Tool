@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,7 @@ from app import map_capture_evidence as capture
 from app import schema_compatibility as schema
 from app.arkime_evidence import get_arkime_import
 from app.database import connect_database
-from app.evidence_retirement import retire_evidence
+from app.evidence_retirement import RetiredEvidenceDependency, retire_evidence
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT, adapter_for_source
 from app.network_map import add_membership_edges, ensure_ip_node, ensure_subnet_node
 from app.poc import SavedNetworkContextSave, save_saved_network_with_context
@@ -145,11 +147,112 @@ def test_possible_duplicate_preserves_each_source(sample):
     assert result["before"]["byte_count"] == result["after"]["byte_count"] == 4096
     assert before.receipt_id in result["before"]["source_url"]
     assert mirror.receipt_id in result["after"]["source_url"]
+    handoff = parse_qs(urlsplit(result["traffic_url"]).query)["selection"][0]
+    selected = capture.TrafficComparison.model_validate_json(handoff)
+    opened = capture.read_comparison_traffic(db, selected)
+    assert [row["byte_count"] for row in opened["observations"]] == [4096, 4096]
+    assert [row["capture_point"] for row in opened["observations"]] == ["fw/port1.17/dev", "switch/mirror2/dev"]
+    assert "traffic_url" not in capture.compare_capture_sessions(
+        db, capture.SessionComparison(before=before, after=after),
+    )
     assert capture.compare_capture_sessions(db, capture.SessionComparison(before=before, after=after))["status"] == "Needs review"
     assert capture.compare_capture_sessions(db, capture.SessionComparison(before=before, after=before))["status"] == "Needs review"
     assert {row["method"] for row in capture.capture_placements(db)[0]} == {"span", "tap"}
     with pytest.raises(ValueError, match="reload|Reload"):
         placement(db, before, attachment="Changed")
+    retire_evidence(db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=mirror.import_id,
+                    actor="analyst", reason="Remove incorrect capture", adapter=adapter_for_source(ARKIME_SESSIONS_IMPORT))
+    with pytest.raises(RetiredEvidenceDependency):
+        capture.read_comparison_traffic(db, selected)
+
+
+def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_path, monkeypatch):
+    from app import main
+
+    db, config_dir, config_run, manifest = finalized_collection(tmp_path, monkeypatch)
+    monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
+    monkeypatch.setattr(main, "DB_PATH", db)
+    prepare_capture_database(db)
+    local, unrelated = scope(db, "Blue"), scope(db, "Overlapping scope")
+    cidr = "10.88.0.0/24"
+    networks = {
+        context["scope_id"]: save_saved_network_with_context(
+            SavedNetworkContextSave(name=context["label"], cidr=cidr, scope_id=context["scope_id"]),
+            actor="admin", db_path=db,
+        )
+        for context in (local, unrelated)
+    }
+    network = networks[local["scope_id"]]
+    local_receipt = retained_session(db, local, sensor="Verified mirror", row=session_row(source="10.88.0.4"))
+    other_receipt = retained_session(db, unrelated, sensor="Different scope", row=session_row(source="10.88.0.4"))
+    reviewed = placement(db, local_receipt, attachment="router/GigabitEthernet0/1",
+                         network=network["saved_network_id"], device_run_id=manifest["run_id"],
+                         device_interface="GigabitEthernet0/1")
+    placement(db, other_receipt, attachment="Unplaced feed", network=networks[unrelated["scope_id"]]["saved_network_id"])
+    device = {"id": "verified-router", "kind": "device", "label": "Router", "sources": [
+        {"url": f"/api/device-configs/{manifest['run_id']}/files/manifest.json"},
+    ]}
+    nodes = [device, *[
+        {"kind": "subnet", "id": f"subnet:{context['scope_id']}:{cidr}", "label": context["label"],
+         "scope_id": context["scope_id"], "network": cidr,
+         "saved_network_id": networks[context["scope_id"]]["saved_network_id"]}
+        for context in (local, unrelated)
+    ]]
+    monkeypatch.setattr(main, "build_map_topology", lambda: {"nodes": nodes})
+    selected = capture.TrafficPlacement(
+        kind="placement", feed_id=reviewed["feed_id"], revision=1, scope_id=local["scope_id"],
+        saved_network_id=network["saved_network_id"], device_id=device["id"],
+    )
+    with TestClient(main.app) as client:
+        def get(selection=selected):
+            return client.get("/network-map/traffic", params={"selection": selection.model_dump_json()})
+
+        opened = get()
+        assert opened.status_code == 200
+        assert opened.headers["cache-control"] == "no-store"
+        assert "Saved example" in opened.text and "4,096" in opened.text
+        assert "GigabitEthernet0/1" in opened.text and local_receipt.receipt_id in opened.text
+        assert other_receipt.receipt_id not in opened.text and "Overlapping scope" not in opened.text
+        with monkeypatch.context() as policy:
+            policy.setattr(main, "auth_enabled", lambda: True)
+            policy.setattr(main, "session_identity", lambda *_: None)
+            assert client.get(opened.url, follow_redirects=False).status_code == 303
+        with monkeypatch.context() as policy:
+            policy.setattr(main, "retirement_runtime_config", lambda: SimpleNamespace(mode="required"))
+            policy.setattr(main, "validate_retirement_projection_runtime",
+                           lambda *_: SimpleNamespace(ready=False, reason="Protected state unavailable"))
+            held = get()
+            assert held.status_code == 503 and "Connection evidence unavailable" in held.text
+            assert local_receipt.receipt_id not in held.text
+        assert get(selected.model_copy(update={"scope_id": unrelated["scope_id"]})).status_code == 409
+        assert get(selected.model_copy(update={"device_id": "other"})).status_code == 409
+        nodes.append({**device, "id": "ambiguous-second-device"})
+        assert "Connection evidence unavailable" in get().text
+        nodes.pop()
+        assert client.get("/network-map/traffic", params={"selection": "{}"}).status_code == 400
+        capture.save_capture_placement(db, capture.Placement(
+            **local_receipt.model_dump(), method="span", direction="both", nat_side="inside",
+            visibility="local_and_gateway", location="Sample lab rack", capture_point="router/GigabitEthernet0/1",
+            attachment="router/GigabitEthernet0/1", saved_network_id=network["saved_network_id"],
+            device_run_id=manifest["run_id"], device_interface="GigabitEthernet0/1",
+            effective_from=datetime(2029, 12, 31, 23, 30, tzinfo=timezone.utc), expected_revision=1,
+        ), "analyst")
+        assert get().status_code == 409
+        selected = selected.model_copy(update={"revision": 2})
+        assert get(selected).status_code == 200
+        raw = config_run / "router-config.txt"
+        original = raw.read_bytes()
+        raw.write_bytes(original + b"\n")
+        assert get(selected).status_code == 409
+        raw.write_bytes(original)
+        current = network["network_scope_association"]
+        moved = scope(db, "New scope")
+        change_saved_network_scope_association(
+            db, network["saved_network_id"], scope_id=moved["scope_id"],
+            expected_association_id=current["association_id"], expected_revision=current["revision"],
+            actor="analyst", reason="Move scope linkage",
+        )
+        assert get(selected).status_code == 409
 
 
 def test_revoked_administrator_cannot_save_placement(sample, monkeypatch):
@@ -326,6 +429,11 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
         assert after.receipt_id in result["after"]["source_url"]
         assert result["before"]["scope_label"] == "Inside" and result["after"]["scope_label"] == "WAN"
         assert client.get(result["translation_url"]).content == PFSENSE_STATE.encode()
+        traffic = client.get(result["traffic_url"])
+        assert traffic.status_code == 200 and "Inside capture" in traffic.text and "Translated capture" in traffic.text
+        assert before.receipt_id in traffic.text and after.receipt_id in traffic.text
+        assert "vtnet3" in traffic.text and "vtnet0" in traffic.text
+        assert result["translation_url"] in traffic.text and "combined total is unavailable" in traffic.text
         for key, wrong, side in (("before", wrong_inside, "Inside"), ("after", wrong_translated, "Translated")):
             mistaken = client.post("/api/network-map/compare-captures", json={**payload, key: wrong.model_dump()}).json()
             assert mistaken["status"] == "Needs review"
@@ -346,6 +454,7 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
         raw_file = config_dir / reference["run_id"] / reference["filename"]
         raw_file.write_bytes(PFSENSE_STATE.encode() + b" ")
         assert client.post("/api/network-map/compare-captures", json=payload).status_code == 409
+        assert client.get(result["traffic_url"]).status_code == 409
         raw_file.write_bytes(PFSENSE_STATE.encode())
         native_review = capture._pfsense_state_review
 
@@ -358,6 +467,7 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
         monkeypatch.setattr(capture, "_pfsense_state_review", retire_between_reads)
         retired = client.post("/api/network-map/compare-captures", json=payload)
         assert retired.status_code == 409 and "changed during comparison" in retired.json()["detail"]
+        assert client.get(result["traffic_url"]).status_code == 409
 
 
 @pytest.mark.parametrize("change", [

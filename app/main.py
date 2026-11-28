@@ -222,6 +222,7 @@ from app.derived_dependencies import (
     list_result_inputs,
 )
 from app.how_nct_works_ui import how_nct_works_page
+from app.map_connection_traffic_ui import connection_traffic_page
 from app.mission_environment_ui import mission_environment_page
 from app.mission_environment import (
     MissionEnvironmentConflict,
@@ -573,7 +574,7 @@ from defusedxml import ElementTree as ET
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
 
 DATA_DIR = Path(os.environ.get("ANALYZER_DATA_DIR", "/data"))
@@ -2013,9 +2014,10 @@ async def evidence_maintenance_response(request: Request, exc: EvidenceMaintenan
     return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
-def _retirement_projection_hold(request: Request) -> JSONResponse | None:
-    """Keep required-mode evidence APIs closed after protected-state failure."""
+def _retirement_projection_hold(request: Request) -> JSONResponse | HTMLResponse | None:
+    """Keep required-mode evidence reads closed after protected-state failure."""
     path = request.url.path
+    traffic_page = path == "/network-map/traffic"
     recovery_paths = {
         "/api/auth/login",
         "/api/auth/logout",
@@ -2023,7 +2025,7 @@ def _retirement_projection_hold(request: Request) -> JSONResponse | None:
         "/api/updates/launch",
         "/api/system/runtime-health",
     }
-    if not path.startswith("/api/") or path in recovery_paths:
+    if (not path.startswith("/api/") and not traffic_page) or path in recovery_paths:
         return None
     try:
         config = retirement_runtime_config()
@@ -2049,6 +2051,8 @@ def _retirement_projection_hold(request: Request) -> JSONResponse | None:
             reason = status.reason
             if status.ready:
                 return None
+    if traffic_page:
+        return connection_traffic_page(None, status_code=503)
     return JSONResponse(
         {
             "detail": (
@@ -8056,10 +8060,11 @@ def hunting():
 def reachability():
     return reachability_page()
 
-from app.network_map import router as network_map_router
+from app.network_map import build_topology as build_map_topology, router as network_map_router
 from app.network_map_ui import network_map_page
 from app.map_capture_evidence import (
     Placement, SessionComparison, capture_placements, compare_capture_sessions, save_capture_placement,
+    TrafficComparison, TrafficPlacement, read_comparison_traffic, read_placement_traffic,
 )
 app.include_router(network_map_router)
 
@@ -8095,3 +8100,25 @@ def map_compare_captures(payload: SessionComparison) -> dict:
 @app.get("/network-map")
 def network_map():
     return network_map_page()
+
+
+_map_traffic_selection = TypeAdapter(Annotated[
+    TrafficPlacement | TrafficComparison, Field(discriminator="kind"),
+])
+
+
+@app.get("/network-map/traffic", response_class=HTMLResponse)
+def map_connection_traffic(selection: str = Query(default="", max_length=4096)) -> HTMLResponse:
+    try:
+        selected = _map_traffic_selection.validate_json(selection)
+    except ValidationError:
+        return connection_traffic_page(None, status_code=400)
+    try:
+        if isinstance(selected, TrafficPlacement):
+            traffic = read_placement_traffic(DB_PATH, selected, topology=build_map_topology)
+        else:
+            traffic = read_comparison_traffic(DB_PATH, selected)
+    except (ValueError, LookupError, OSError, sqlite3.Error,
+            NetworkEvidenceSourceChanged, NetworkEvidenceCacheLimitExceeded):
+        return connection_traffic_page(None, status_code=409)
+    return connection_traffic_page(traffic)
