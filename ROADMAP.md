@@ -15533,8 +15533,18 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
 - The exact `80fa0ac` package passed an isolated, authenticated HTTPS update
   from `c80244f` and explicit restore with the installed Recovery generation.
   The retained sample and original account passed both checks. Chrome's
-  connection timed out before applying the package to VM 301. The corrected
-  build's Proxmox acceptance and live badge verification remain open.
+  connection timed out before the original attempt could apply the package to
+  VM 301.
+- On 2026-12-09, deployed the exact `80fa0ac` package to Proxmox VM 301 through
+  Updates and Recovery. Recovery validated the installed `c80244f` source build,
+  independently restored and verified the cold backup, and verified retained
+  evidence and existing-account sign-in. After the final restart, the live NCT
+  health endpoint reported `ok` and build `0.16.0-local-r9-map-badge-80fa0ac`
+  at commit `80fa0aceb94628888de75748acaa42b2b1651096`.
+- In live Chrome, expanded Network Map with the Sensor coverage overlay showed
+  the pfSense badge inside the firewall card and clear of nearby labels.
+  Clicking it with Map Controls closed opened Sensor coverage inside Map
+  Controls, showed both reviewed capture feeds, and kept the workspace expanded.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
