@@ -1061,6 +1061,20 @@ visible at 900 and 1,024 pixels in Graphite and Sage.
 Independent review cleared this bounded manual import and tutorial batch with
 the documented limits on automatic intake and application deployment.
 
+Local application update started (2026-11-20). Package the exact reviewed
+`9f6c453` DNS and tutorial commit for the installed `9ed4a84` application.
+Use the existing `cb8c24f` recovery helper and console. Before local Apply,
+rehearse update and restore with the same images and package. Check the
+existing account, retained source downloads, offline indexes, Arkime setup,
+and preservation of later evidence on restore. Scheduled-scan guidance and
+direct saved Arkime DNS intake follow this application update.
+The exact application archive passed the isolated authenticated update and
+restore with the installed recovery generation. The fixture verified both
+offline index files, the read-only Arkime files and configuration, the
+retained XML download and later DNS evidence preserved separately. At a full
+staging area, it moved only the oldest eligible upload into archival storage.
+Independent review cleared deployment after live package validation.
+
 Current Network false verification block correction completed (2026-11-06): Range
 Host Inventory reported that retained evidence could not be verified even though the
 saved Nmap evidence was intact. Read-only inspection identified one cancelled
