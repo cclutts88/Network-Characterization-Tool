@@ -585,6 +585,15 @@ def test_expanded_map_reserves_space_for_the_narrow_operator_guide():
     assert "}).observe($('mapCanvas'));" in html
 
 
+def test_expanded_map_reserves_the_measured_side_guide_width():
+    html = network_map_page().body.decode()
+    rule = html.split("body.nct-guide-open.map-expanded #mapWorkspace{", 1)[1].split("}", 1)[0]
+    assert "right:calc(var(--nct-guide-reserve,350px) + 28px)" in rule
+    observer = html.rsplit("new ResizeObserver(()=>{", 1)[1].split("}).observe($('mapCanvas'));", 1)[0]
+    assert "if(!document.body.classList.contains('map-expanded'))return;" in observer
+    assert "updateMapControlsCanvasBounds();" in observer
+
+
 def test_operator_guide_typography_stays_subordinate_and_readable():
     html = operator_page().body.decode()
 

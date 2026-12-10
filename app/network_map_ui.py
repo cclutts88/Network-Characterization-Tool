@@ -70,6 +70,10 @@ def network_map_page() -> HTMLResponse:
     .map-scan-preparation h3{margin:0 0 5px;color:#ffe4a3}.map-scan-preparation p{margin:5px 0}.map-scan-preparation label{display:block;margin:9px 0 4px;color:#d7e6ec;font-size:11px;font-weight:800}.map-scan-preparation select{width:100%}
     aside#details .map-scan-preparation a.map-scan-action{display:inline-flex;align-items:center;justify-content:center;margin-top:9px;border:1px solid var(--accent)!important;border-radius:7px;background:var(--accent)!important;color:#07171b!important;padding:9px 12px;font-weight:850;text-decoration:none}
     .map-scan-preparation .map-scan-action[aria-disabled="true"]{opacity:.5;pointer-events:none}.map-scan-preparation code{overflow-wrap:anywhere}
+    /* The expanded workspace is fixed and therefore ignores the main element's Guide margin. */
+    body.nct-guide-open.map-expanded #mapWorkspace{
+      right:calc(var(--nct-guide-reserve,350px) + 28px);
+    }
     body.nct-guide-stacked.map-expanded{
       --nct-expanded-guide-height:min(var(--nct-guide-preferred-height,34dvh),40dvh);
     }
@@ -942,7 +946,7 @@ async function activateMapTask(revision=mapActivationRevision){if(!mapWorkspaceR
 async function requestMapTaskActivation(){const task=currentMapTask();if(mapActivationPromise&&mapActivationTask===task)return mapActivationPromise;const revision=++mapActivationRevision,pending=(async()=>{try{await activateMapTask(revision)}catch(error){if(task!==currentMapTask())return;$('notice').hidden=false;$('notice').textContent=error.message;$('notice').className='bad'}})();mapActivationTask=task;mapActivationPromise=pending;try{return await pending}finally{if(mapActivationPromise===pending){mapActivationPromise=null;mapActivationTask=''}}}
 window.addEventListener('nct:taskchange',requestMapTaskActivation);requestMapTaskActivation();
 new ResizeObserver(()=>{
-    if(!document.body.matches('.map-expanded.nct-guide-stacked'))return;
+    if(!document.body.classList.contains('map-expanded'))return;
     syncExpandedDetailsBounds();
     updateMapControlsCanvasBounds();
 }).observe($('mapCanvas'));
