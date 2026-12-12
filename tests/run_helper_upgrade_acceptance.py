@@ -235,13 +235,27 @@ def main():
         with package.open('rb') as stream:
             with browser.open(urllib.request.Request(config['console_url']+'/api/upload',data=stream,headers={'Content-Type':'application/octet-stream','Content-Length':str(package.stat().st_size),'X-NCT-Recovery':'1'}),timeout=180) as response:
                 plan=json.load(response)
+        def verify_account(phase):
+            # The saved phase can change while the worker still holds the lock.
+            # Follow the same readiness signal and operation binding as the GUI.
+            expected = host.read()['id']
+            for _ in range(60):
+                status=request('/api/status',console=True)
+                saved=status['operation']
+                assert (saved['id'], saved['phase']) == (expected, phase)
+                if status['sign_in_ready'] is True:
+                    request('/api/verify-sign-in',{'username':'fixture-operator','password':password,
+                        'operation_id':expected,'phase':phase},console=True)
+                    return
+                time.sleep(1)
+            raise AssertionError(f'Account verification never became ready for {phase}')
         request('/api/apply',{'plan_digest':plan['plan_digest']},console=True)
         for _ in range(180):
             if host.read()['phase']=='awaiting_sign_in':break
             if host.read()['phase'] in {'interrupted','failed','awaiting_restore_sign_in'}:raise AssertionError(host.public())
             time.sleep(1)
         else:raise AssertionError(host.public())
-        request('/api/verify-sign-in',{'username':'fixture-operator','password':password},console=True)
+        verify_account('awaiting_sign_in')
         assert request('/health')['build_commit']==release['commit']
         verify_xml()
         assert all(host_module.digest_file(data/p)==v for p,v in canonical_before.items())
@@ -255,7 +269,7 @@ def main():
             elif phase in {'interrupted','failed'}:raise AssertionError(host.public())
             time.sleep(1)
         else:raise AssertionError(host.public())
-        request('/api/verify-sign-in',{'username':'fixture-operator','password':password},console=True)
+        verify_account('awaiting_restore_sign_in')
         restored_commit = source['build_commit'] if local_r9_source else release['commit']
         assert request('/health')['build_commit']==restored_commit
         verify_xml()

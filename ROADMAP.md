@@ -16038,11 +16038,54 @@ record of the installed build. This work does not change Range acceptance.
   backup, unmeasured verification, stale work, unavailable status, sign-in
   focus without submission, completed steps and intake and job refresh.
   Independent review cleared this development pass.
-- **Still open.** Package and rehearse the distinct Recovery image and
-  application through the supported upgrade and recovery paths before
-  Range acceptance. VM 301 remains on `5200e16`, which predates this panel.
-  Extend the cues to other long workflows as their real status data permits.
-  Keep Map last.
+
+#### VM 301 development deployment · 2026-12-13
+
+- **Installed and verified** `0.16.0-local-r9-progress-08f5840` on VM 301.
+  The application and independent Recovery console both run
+  `08f5840779643c3bfcdce59d0eee199cb04bbbcf`. The standard release stager
+  did not cover the installed schema 16 and `5200e16` baseline. The local
+  kit pinned that source and its installed binaries for this VM. The
+  installer and preflight checks stayed intact. This is development
+  verification only. General release and Range acceptance remain open.
+- **Rehearsal.** The isolated upgrade preserved the previous receipt,
+  journal, account, XML and Arkime configuration. Interruption recovery,
+  application update and backup restore to `5200e16` passed with later
+  evidence preserved separately. The first restore sign-in returned
+  HTTP 409. The rehearsal now waits for Recovery's sign-in readiness and
+  binds one submission to the operation and phase. The same kit passed
+  on fresh disposable volumes. The 127 focused checks passed across two
+  environments, including a rerun of the packaging suite with OpenSSL.
+- **Live update.** The Recovery upgrade preserved the previous application
+  start time and receipt. Applied the rehearsed application through
+  Recovery. Operation `e25ec695fbd79d565653fe9a0bcf90b7` completed with
+  cold backup, retained evidence and existing-account sign-in verified.
+  Guest checks confirmed CA-verified HTTPS health and readiness and the
+  installed archive SHA-256
+  `832413f6bfab84dca062cd86c65a3ad76229673a00f656874d0523e62214e648`.
+  Unmounted the ISO and restored the empty virtual drive. No guest reboot
+  or live rollback. VM 111 was untouched.
+- **Full-screen Chrome, 1920 × 1024.** The side checklist followed upload,
+  validation, review and installation. Backup advanced through 13% and
+  42%. The percentage disappeared during unmeasured comparison. The
+  activity indicator paused while waiting for a checkpoint and resumed
+  when work advanced. **Your turn** focused Apply, then at sign-in tracked
+  username, password and Verify without submitting. One verification
+  completed the restart and returned to NCT. Reopening showed all ten
+  steps complete with no active spinner or percentage.
+- **After restart.** Five groups, one named scope, 23 devices, 89 capability
+  findings and two configuration records matched the baseline. Queues
+  were idle. System Health showed 12 intake rows and 25 saved analysis
+  rows on the visible pages with aligned columns and no horizontal overflow.
+  The Evidence Library listed 22 encounters and exposed the original XML
+  link. Chrome automation disconnected during download attempts, so the
+  live download remains unconfirmed. Independent review cleared recording
+  this scoped deployment.
+- **Follow-up.** During validation the review table still showed the prior
+  release's “Update complete” while the checklist identified the new upload.
+  Label that receipt as previous or hide it until validation finishes.
+  Confirm a live retained-file download. Extend progress cues to other
+  long workflows as their status data permits. Keep Map last.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
