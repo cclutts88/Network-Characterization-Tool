@@ -6,7 +6,7 @@ const nodes=new Map();
 const el=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'stale source data',title:'old source',textContent:'',hidden:true,classList:{remove(){el(id).hidden=false;},add(){el(id).hidden=true;}},insertAdjacentHTML(_,html){this.innerHTML+=html;},scrollIntoView(){}});return nodes.get(id);};
 let resolve;
 const calls=[];
-const context={$:el,esc:x=>x,encodeURIComponent,currentAnalysis:{old:true},currentContext:{old:true},currentLabel:'old',
+const context={sourceRevision:0,$:el,esc:x=>x,encodeURIComponent,currentAnalysis:{old:true},currentContext:{old:true},currentLabel:'old',
   setStatus(id,text){el(id).textContent=text;},responseError:x=>x.detail.message,
   fetch(url,options){calls.push({url,options});return new Promise(r=>resolve=r);},
   scanRef:x=>({primary:x.display_name,secondary:'saved source',detail:'exact source'}),
@@ -36,4 +36,34 @@ assert.match(el('analysisStatus').textContent,/unsuccessful source/);
 assert.match(el('analysisTitle').innerHTML,/Source scan outcome: failed/);
 assert.match(el('analysisTitle').innerHTML,/not proof the network was empty/);
 assert.doesNotMatch(el('analysisTitle').innerHTML,/Hunt this scan/);
+for(const ok of [true,false]){
+  const late=context.openRun('late');
+  const oldResolve=resolve;
+  const selected=context.openRun('selected');
+  resolve({ok:true,json:async()=>({metadata:{status:'completed'},analysis:{hosts:[]}})});
+  await selected;
+  oldResolve({ok,json:async()=>({metadata:{status:'completed'},analysis:{hosts:[]},detail:{message:'Old error'}})});
+  await late;
+  assert.equal(el('results').innerHTML,'selected');
+  assert.doesNotMatch(el('analysisStatus').textContent,/Old error/);
+}
+const uploadSource=fs.readFileSync('app/analysis_ui.py','utf8').split('\n').find(line=>line.includes("$('xmlForm').onsubmit="));
+context.uploadRevision=0;
+context.FormData=class { append(){} };
+el('xmlFile').files=[{name:'example.xml'}];
+vm.runInContext(uploadSource,context);
+const submit=()=>el('xmlForm').onsubmit({preventDefault(){}});
+const upload=submit();
+context.sourceRevision++;
+resolve({ok:true,json:async()=>({analysis:{hosts:[]}})});
+await upload;
+assert.match(el('xmlStatus').textContent,/Import complete for example.xml/);
+assert.equal(el('results').innerHTML,'selected');
+const staleUpload=submit(),oldUpload=resolve;
+const newestUpload=submit();
+resolve({ok:false,json:async()=>({detail:'Current upload error'})});
+await newestUpload;
+oldUpload({ok:false,json:async()=>({detail:'Stale upload error'})});
+await staleUpload;
+assert.equal(el('xmlStatus').textContent,'Current upload error');
 console.log('Retained scan loading, unavailable source and prepared result checks passed');

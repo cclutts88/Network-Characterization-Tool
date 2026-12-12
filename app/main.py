@@ -5548,7 +5548,7 @@ def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
         source={
             "display_name": "Latest network-wide evidence",
             "comparison_name": (
-                f"Newest completed evidence from {len(groups)} network scope"
+                f"Newest completed evidence from {len(groups)} scan group"
                 f"{'s' if len(groups) != 1 else ''}"
             ),
             "scan_count": len(groups),
@@ -7692,6 +7692,9 @@ def comparison_candidates(
 ) -> dict:
     page = list_prepared_scan_groups(DB_PATH, DATA_DIR, limit=limit, offset=offset)
     candidates = []
+    scopes = retained_nmap_run_scopes(DB_PATH, [
+        manifest["run_id"] for item in page["items"] for manifest in item["manifests"]
+    ])
     for retained in page["items"]:
         group = retained["manifests"]
         description = retained["group"]
@@ -7699,6 +7702,7 @@ def comparison_candidates(
         candidates.append({
             **description,
             "selection_run_id": description["run_ids"][-1],
+            "network_scope": _shared_run_scope(group, scopes),
             "comparison_name": _comparison_name(group, description),
             "scheduled": bool(first.get("scheduled") or first.get("schedule_id")),
             "profile": first.get("profile") or first.get("profile_name"),

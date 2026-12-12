@@ -107,13 +107,19 @@ def _filtered_hosts(
         raise ValueError(f"Unsupported network inventory sort: {sort}")
     term = search.strip().casefold()
     selected_subnet = subnet.strip()
+
+    def matches_search(host: dict) -> bool:
+        if term.startswith("="):
+            return len(term) > 1 and term[1:] == str(host.get("ip") or "").casefold()
+        return not term or term in network_inventory_search_text(host)
+
     hosts = [
         host for host in (model.get("hosts") or [])
         if (
             not selected_subnet
             or str(host.get("subnet") or "Unmapped") == selected_subnet
         ) and (not scope or str(host.get("scope_id") or "unresolved") == scope)
-        and (not term or term in network_inventory_search_text(host))
+        and matches_search(host)
     ]
     if sort == "last":
         hosts.sort(key=lambda host: (

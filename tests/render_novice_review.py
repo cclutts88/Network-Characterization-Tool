@@ -1,0 +1,36 @@
+"""Render current templates for the offline browser check.
+
+From the repository root, use a new empty directory and a local Playwright install.
+    python tests/render_novice_review.py <output-dir>
+    node tests/novice_review_browser.cjs <output-dir>
+"""
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.analysis_ui import analysis_page
+from app.arkime_ui import arkime_page
+from app.device_analysis_ui import device_analysis_page
+from app.mission_environment_ui import mission_environment_page
+from app.scan_references_ui import scan_references_script
+from app.session_ui import session_script
+from app.ui import operator_page
+
+
+def render(root: Path) -> None:
+    root.mkdir(exist_ok=True)
+    for name, view in {
+        "analysis": analysis_page,
+        "scans": operator_page,
+        "session": session_script,
+        "references": scan_references_script,
+        "arkime": arkime_page,
+        "mission": mission_environment_page,
+        "device": device_analysis_page,
+    }.items():
+        (root / name).write_bytes(view().body)
+
+
+if __name__ == "__main__":
+    render(Path(sys.argv[1]))

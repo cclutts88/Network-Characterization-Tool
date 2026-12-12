@@ -303,7 +303,7 @@ def test_system_health_explains_bounded_calculation_status():
     assert "Process and container measurements stay separate" in html
     assert 'aria-label="CPU use"' in html
     assert 'aria-label="Memory use"' in html
-    assert html.count("<th>Current</th><th>Average</th><th>Maximum</th><th>Time near max</th>") == 2
+    assert html.count("<th>Current</th><th>Average</th><th>Maximum</th><th>Longest stretch near observed peak</th>") == 2
     assert "/api/system/runtime-health" in html
     assert "document.visibilityState==='visible'&&runtimePanelVisible" in html
     assert "if(!runtimeCanPoll()||runtimeInFlight)return" in html
@@ -632,7 +632,7 @@ def test_nmap_analysis_distinguishes_confirmed_hosts_from_pn_assumptions():
     assert "Import and investigate Nmap evidence" in analyze
     assert "Import and open this result" in analyze
     assert "opens this exact result for review below" in analyze
-    assert "await loadNmapAssignments(data.artifact_observation_id);$('analysisPanel').scrollIntoView" in analyze
+    assert "await loadNmapAssignments(data.artifact_observation_id);if(request===sourceRevision)$('analysisPanel').scrollIntoView" in analyze
     assert "No target returned direct response evidence in this scan." in analyze
     assert "confirmed responsive hosts" in scans
     assert "run.nmap_assumed_host_count" in scans
@@ -1748,7 +1748,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert 'colspan="2"' not in html
     assert ">◆ nonstandard port</span>" not in html
     assert ">◆ ${transport}</code>" not in html
-    assert "Loading the newest completed scan for each network scope" in html
+    assert "Loading the newest completed scan for each scan group" in html
     assert "Loading retained network evidence" in html
     assert html.index('id="networkFiltersPanel"') < html.index('id="systemsPanel"') < html.index('id="search"')
     assert "search:['Quick filter hosts and services'" in SHELL_SCRIPT
@@ -1898,8 +1898,8 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert "syncDatasetFilterButtons" in html
     assert "Select the active Dataset badge again to clear it" in SHELL_SCRIPT
     assert ".finding-match-slot,.finding-host-match-slot,.host-cve-slot{min-width:0;max-width:100%}" in html
-    assert "#capabilityView table{min-width:1440px;table-layout:fixed}" in html
-    assert "#capabilityView th:nth-child(7),#capabilityView td:nth-child(7){width:360px}" in html
+    assert "#capabilityView table{min-width:1080px;table-layout:fixed}" in html
+    assert "#capabilityView th:nth-child(7),#capabilityView td:nth-child(7){width:clamp(250px,25%,360px)}" in html
     assert "function findingRowMarkup(item,groupIndex=0,groupSize=1,groupOrdinal=0)" in html
     assert "function findingGroupKey(item,index)" in html
     assert "configureCveFilters" in html
@@ -3070,7 +3070,7 @@ def test_automated_and_imported_results_share_the_same_renderer():
     assert "Analysis cautions" in html
     assert "prepareRunComparison" in html
     assert "Comparison opened with the selected scan as the later scan" in html
-    assert "$('networkChangesPanel').scrollIntoView({behavior:'smooth',block:'start'})" in html
+    assert "const heading=$('specificComparison')" in html
     assert "Export host summary CSV" in html
     assert "Export port-level CSV" in html
     assert "compactExportLabel" in html
@@ -3211,8 +3211,9 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
     assert "html[data-nct-density=spacious] body.nct-shell.nct-guide-open>main" in SHELL_SCRIPT
     assert "--nct-guide-reserve" in SHELL_SCRIPT
     assert "Build network change view" in SHELL_SCRIPT
-    assert "Loads the first five Network Scopes" in SHELL_SCRIPT
-    assert "loaded counts cover only the scopes shown so far" in SHELL_SCRIPT
+    assert SHELL_SCRIPT.index("selector:'#comparisonCurrent'") < SHELL_SCRIPT.index("selector:'#comparisonBaseline'")
+    assert "Loads the first five scan groups" in SHELL_SCRIPT
+    assert "loaded counts cover only the scan groups shown so far" in SHELL_SCRIPT
     assert "Compare the selected saved analyses" in SHELL_SCRIPT
     assert "Review affected hosts" in SHELL_SCRIPT
     assert "Last confirmed observation" in html
@@ -3510,7 +3511,7 @@ def test_shared_shell_loads_only_the_selected_task_and_stops_hidden_polling():
     assert "function stopHiddenAnalysisWork" in analysis
     assert "if(currentAnalysisTask()!=='xmlImport')return false;const request=++nmapAssignmentRequest" in analysis
     assert "request!==nmapAssignmentRequest||currentAnalysisTask()!=='xmlImport'" in analysis
-    assert "if(currentAnalysisTask()!=='xmlImport'){nmapAssignmentRequest++;clearTimeout(nmapAssignmentPoll)" in analysis
+    assert "if(currentAnalysisTask()!=='xmlImport'){sourceRevision++;nmapAssignmentRequest++;clearTimeout(nmapAssignmentPoll)" in analysis
     assert "window.addEventListener('nct:taskchange',requestAnalysisTaskActivation)" in analysis
     assert "function activateDeviceTask" in devices
     assert "function stopHiddenDeviceWork" in devices

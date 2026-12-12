@@ -78,7 +78,7 @@ await eval(`(async () => {
   assert.equal(byId('runtimeProcessMemoryMaximum').textContent,'100 B');
   assert.equal(byId('runtimeProcessMemoryNearMax').textContent,'10 sec');
   assert.equal(byId('runtimeContainerCpuBasis').textContent,'Basis: 2-CPU container allowance');
-  assert.equal(byId('runtimeTrendStatus').textContent,'Window: 3 of 720 samples · 5 seconds apart · Near max: at least 95% · Resets on restart');
+  assert.equal(byId('runtimeTrendStatus').textContent,'Window: 3 of 720 samples · 5 seconds apart · Near peak means at least 95% of the observed maximum, independent of capacity · Resets on restart');
   assert.match(byId('kubernetesStatus').textContent,/Not configured/);
   assert.equal(byId('kubernetesExpected').textContent,'—');
   assert.equal(byId('kubernetesMetricsUnavailable').hidden,false);

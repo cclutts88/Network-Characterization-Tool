@@ -15920,6 +15920,58 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   Independent documentation review passed. No finding is closed and the
   prior deployment and qualification results remain separate.
 
+### Non-Map usability corrections · foundation only · 2026-12-12
+
+The operator requested Map last. Leave A1, A2, A6, B12 and all Map-specific
+guidance, layout and export work open. Keep the original walkthrough as a
+record of the installed build. This work does not change Range acceptance.
+
+- **Comparisons and counts (A3–A5).** Use the existing prepared scan groups,
+  effective address fingerprints and corrected scope assignments. Resolve
+  scope once per candidate page. Choose an earlier match only when scope,
+  addresses and chronology support it. Show coverage differences before
+  comparison. Never silently substitute the first loaded scan for a requested
+  historical source. Distinguish scan groups from Network Scopes and explain
+  overlapping inventory counts. The server still checks scope independently.
+- **Review path (B1–B8).** Added entry links, exact-group inventory navigation,
+  local return to a filtered row, exact address search and export guidance.
+  Kept the existing inventory and export filter implementation shared.
+  Grouped name receipts without dropping the individual links. Added a route
+  from the empty traffic view to its saved windows. The existing responsive
+  history layout now shows labeled fields and actions together at desktop widths.
+- **Device and table work (B9–B11, B13).** Put the collection picker ahead of
+  the VLAN summary, explained the subset, excluded later dates from earlier
+  choices and reduced table width requirements. Device address matches still
+  require manual identity and scope review. Retained policy sections and
+  secondary address details start collapsed. The first changed address remains
+  open. LFA now links to its inventory filters.
+- **Guide and support (C1–C8, partial).** Tutorials start at the title and
+  recommend evidence review. Saved results, comparison guidance and the help
+  introduction follow the review path. Separated retirement visually. Health
+  labels distinguish observed peaks, job counts and scope decisions. Exposure
+  Reports explains its saved status. No new worker, refresh loop, store,
+  evidence rewrite or live collection path was added.
+- **Offline browser verification.** `tests/render_novice_review.py` and
+  `tests/novice_review_browser.cjs` exercise rendered pages with synthetic
+  responses. Chromium passed at 1920 × 1024 with Graphite SOC and Guide open,
+  and Amber CRT and Guide closed. Secondary checks passed at 1024 × 900
+  with Amber CRT and Guide open and 1440 × 900 with Graphite SOC and Guide
+  closed. History measured 1160 / 1160 and 1506 / 1506 visible / content
+  pixels at full screen. Checks included tutorial focus, scoped links, source
+  return, late-page scan selection, mismatch prevention and device dates.
+- **Foundation verification.** Independent review cleared the development
+  subset. The final isolated Linux run passed 405 selected tests with one
+  warning. All 24 non-Map JavaScript runtime scripts passed separately.
+  These include stale saved-result and upload responses, exact IP exports
+  and coverage warnings. The earlier test copy omitted two documentation
+  files required by assertions. The passing run included the repository
+  documents. No pass is claimed for the full project suite.
+- **Remaining verification.** Check populated long tables and header alignment,
+  assistive-technology navigation, grouped receipt links, saved time zones,
+  device comparison identity and exported files with a disposable retained
+  dataset. Complete the full project regression and Range gates before release.
+  No VM update, package, push or stable-build designation was part of this pass.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

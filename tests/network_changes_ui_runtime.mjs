@@ -19,6 +19,29 @@ const renderNetworkChangeScope = Function(
 )(esc, networkChangeScopeLabel, scanRef, evidenceLinks,
   renderHostSnapshot, renderChangedHost, comparisonHostName);
 
+{
+  const pairing=source.slice(source.indexOf("function comparisonTime("),source.indexOf("function syncComparisonButton("));
+  const example=(id,day,scope='alpha',target='one')=>({
+    selection_run_id:id,completed_at:'2026-10-0'+day+'T12:00:00Z',
+    network_scope:{scope_id:scope,scope_label:'Lab'},scope:{fingerprint:target,targets:[target]}
+  });
+  const current=example('latest',6), older=example('older',2), matching=example('match',3);
+  const items=[current,example('newer',7),example('other-scope',5,'beta'),example('other-target',4,'alpha','two'),older,matching];
+  const controls={comparisonBaseline:{value:'other-target'},comparisonCurrent:{value:'latest'}};
+  let message;
+  const {pick,preview}=Function('automatedItems','$','setStatus',pairing+';return {pick:comparisonBaselineFor,preview:updateComparisonPreview}')(items,id=>controls[id],(_,text)=>message=text);
+  assert.equal(pick(current),'match');
+  assert.equal(pick(older),'');
+  assert.equal(pick({...current,network_scope:null}),'');
+  assert.equal(pick({...current,scope:{fingerprint:'one',targets:[]}}),'');
+  preview();assert.match(message,/Different addresses/);
+  controls.comparisonBaseline.value='other-scope';preview();assert.match(message,/same Network Scope/);
+  controls.comparisonBaseline.value='newer';preview();assert.match(message,/baseline should be earlier/);
+  controls.comparisonBaseline.value='match';matching.coverage={protocols:['TCP']};preview();assert.match(message,/settings differ/);
+  matching.network_scope=null;preview();assert.match(message,/same Network Scope/);
+  current.network_scope=null;preview();assert.match(message,/unconfirmed/);
+}
+
 function sourceFunction(name, asynchronous = false) {
   const match = source.match(new RegExp(`^\\s*${asynchronous ? "async " : ""}function ${name}\\(.*$`, "m"));
   assert.ok(match, `Could not find ${name} in app/analysis_ui.py`);
@@ -61,11 +84,12 @@ await eval([
   "const focusRequestedEvidence=()=>{},stopHiddenAnalysisWork=()=>{},syncComparisonButton=()=>{},setStatus=()=>{statusCalls+=1};",
   "const requestAnimationFrame=callback=>callback(),NCTOpenTask=()=>{openTaskCalls+=1};",
   sourceFunction("currentAnalysisTask"),
+  source.slice(source.indexOf("function comparisonForRun("),source.indexOf("function updateComparisonPreview(")),
   sourceFunction("prepareRunComparison"),
   sourceFunction("activateAnalysisTask", true),
   sourceFunction("requestAnalysisTaskActivation", true),
   "await requestAnalysisTaskActivation();",
-  "assert.equal(nodes.comparisonCurrent.value,'run-b');assert.equal(nodes.comparisonBaseline.value,'run-a');",
+  "assert.equal(nodes.comparisonCurrent.value,'run-b');assert.equal(nodes.comparisonBaseline.value,'','unknown scope must not get an arbitrary baseline');",
   "assert.equal(candidateLoads,1);assert.equal(processedLoads,1);assert.equal(openTaskCalls,0,'the comparison deep link must not reopen its own task');",
   "nodes.comparisonBaseline.value='operator-choice';await requestAnalysisTaskActivation();",
   "assert.equal(nodes.comparisonBaseline.value,'operator-choice','repeat task activation must preserve the analyst baseline');",
@@ -142,7 +166,7 @@ await eval([
 
 await eval([
   "(async () => {",
-  "let location={hash:'#xmlImport'},nmapAssignmentRequest=0,nmapAssignmentPoll=null,activeAssignmentScopes=[],rendered=0,cleared=0;",
+  "let sourceRevision=0,location={hash:'#xmlImport'},nmapAssignmentRequest=0,nmapAssignmentPoll=null,activeAssignmentScopes=[],rendered=0,cleared=0;",
   "const nodes={nmapAssignmentList:{innerHTML:''}},$=id=>nodes[id],setStatus=()=>{},clearTimeout=()=>{cleared+=1};",
   "let pending=[];let fetch=url=>new Promise(resolve=>pending.push(()=>resolve({ok:true,json:async()=>url.includes('assignment-scopes')?[]:[]})));",
   "const renderNmapAssignments=()=>{rendered+=1;return true};",

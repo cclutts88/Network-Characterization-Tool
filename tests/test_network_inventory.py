@@ -11,6 +11,7 @@ from app.network_inventory import (
     NetworkEvidenceUnavailableError,
     StaleNetworkEvidenceError,
     filtered_network_inventory_ips,
+    filtered_network_inventory_endpoints,
     network_inventory_outliers,
     page_network_inventory,
 )
@@ -47,6 +48,27 @@ def _host(index: int, *, subnet: str | None = None) -> dict:
         "evidence_origin": "nmap",
         "finding_count": 1,
     }
+
+
+def test_exact_address_filter_matches_both_exports_and_keeps_scope():
+    model = _model(12)
+    model["hosts"][0]["scope_id"] = "lab"
+    assert page_network_inventory(model, limit=25, search="10.0.0.1")["pagination"]["total"] == 4
+    filters = {"scope": "lab", "search": "=10.0.0.1"}
+    page = page_network_inventory(model, limit=25, **filters)
+    assert [host["ip"] for host in page["hosts"]] == ["10.0.0.1"]
+    assert filtered_network_inventory_ips(model, **filters)["ips"] == ["10.0.0.1"]
+    assert [row["ip"] for row in filtered_network_inventory_endpoints(model, **filters)] == ["10.0.0.1"]
+    assert not page_network_inventory(model, limit=25, search="=10.0.0.1", scope="other")["hosts"]
+    assert not page_network_inventory(model, limit=25, search="=")["hosts"]
+
+
+def test_scoped_export_preserves_repeated_address_but_ip_list_is_unique():
+    model = _model(2)
+    for i, row in enumerate(model["hosts"]):
+        row.update(ip="192.0.2.1", scope_id=f"scope-{i}")
+    assert len(filtered_network_inventory_endpoints(model, search="=192.0.2.1")) == 2
+    assert filtered_network_inventory_ips(model, search="=192.0.2.1")["ips"] == ["192.0.2.1"]
 
 
 def _model(count: int = 2500) -> dict:

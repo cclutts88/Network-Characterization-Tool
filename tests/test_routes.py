@@ -609,6 +609,8 @@ def test_automatic_run_comparison_uses_latest_completed_same_scope(monkeypatch):
         item for item in candidates.json()["items"]
         if item["selection_run_id"] == current_id
     )
+    assert "network_scope" in candidate
+    assert candidate["scope"]["fingerprint"]
     assert "Standard v1" in candidate["comparison_name"]
     assert "198.51.100.0/24" in candidate["comparison_name"]
     assert selected.status_code == 200
