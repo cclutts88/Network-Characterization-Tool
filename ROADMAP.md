@@ -15972,6 +15972,40 @@ record of the installed build. This work does not change Range acceptance.
   dataset. Complete the full project regression and Range gates before release.
   No VM update, package, push or stable-build designation was part of this pass.
 
+### VM 301 retained-data update and full-screen review · 2026-12-12
+
+- Recovery accepted the exact `bad31dc` to `5200e16` upgrade. Package
+  SHA-256 was `34a63fff56753c92dedde971b8c73695d3a5b3528eaceabe251cab5206dfed76`.
+  Recovery archived one completed upload automatically. Operation
+  `668b0b21ec24a205c2560920d5ac3af9` independently restored and matched
+  the cold backup. After the final restart the reopened console showed
+  Update complete, retained evidence and existing-account sign-in verified,
+  and running commit `5200e16cc33c9297afb3a196d66b04f09dda7efc`.
+- Preflight showed no active or queued scans. All five processing counters
+  were zero before and after. The 23 hosts/devices, 23 Nmap hosts, one
+  configuration device, 89 capability findings and two device records matched.
+- Chrome at 1920 × 1024 opened tutorials at the heading with evidence review
+  first. Coverage opened the matching eight rows. Partial and exact address
+  search returned two and one. Browser Back and Return to Host Inventory
+  restored the exact filter and open evidence. Six inventory headers aligned
+  with the Guide open. Both history rows fit with seven labels each at
+  1127 / 1127 pixels with Guide and 1491 / 1491 without it.
+- Compare chose the earlier matching blue net run. The saved comparison
+  completed and a different subnet selection showed a coverage warning.
+  Traffic Patterns linked to Coverage Windows. A grouped timestamp expanded
+  to nine distinct source links. The device picker preceded VLAN context,
+  excluded the later record as a baseline and prompted manual identity
+  review. Help opened with existing network review. Restored Guide off.
+- **Open findings.** The wrapped coverage link has a dead gap between lines.
+  Coverage Windows needed 1120 px in a 1103 px container with Guide open.
+  Comparison showed raw UTC timestamps alongside local selectors and asked
+  for a baseline despite preselection. Recovery kept obsolete upload and
+  phase text visible while the current step advanced. Separate progress
+  work follows. No new collection, VM 111 changes or Map checks.
+- Independent review cleared the package and this bounded deployment.
+  Full regression, fresh install, actual rollback, assistive technology,
+  exported contents and exhaustive workflow acceptance remain separate.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
