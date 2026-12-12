@@ -16081,9 +16081,9 @@ record of the installed build. This work does not change Range acceptance.
   link. Chrome automation disconnected during download attempts, so the
   live download remains unconfirmed. Independent review cleared recording
   this scoped deployment.
-- **Follow-up.** During validation the review table still showed the prior
+- **Observed on `08f5840`.** During validation the review table still showed the prior
   release's “Update complete” while the checklist identified the new upload.
-  Label that receipt as previous or hide it until validation finishes.
+  The following pass resolves that conflict and verifies the XML download.
   Extend progress cues to other long workflows as their status data permits.
   Keep Map last.
 
@@ -16102,9 +16102,40 @@ record of the installed build. This work does not change Range acceptance.
   download path. It checks for nonempty XML responses, ignores duplicate
   clicks while preparing the file and reports failures next to the link.
   Source checks, filenames and retention rules remain in place.
-- Independent development review and four Node runtime checks passed,
-  including delayed status, connection loss, failed validation, duplicate
-  clicks and incorrect file responses. Exact-build Range checks pending.
+- **Tests.** The combined Linux suite passed 262 tests with two Node skips
+  and one dependency deprecation warning. Both skipped paths passed under
+  Node, as did the Scan History and scan artifact runtime checks. Cases
+  included delayed status, connection loss, failed validation, duplicate
+  clicks and incorrect file responses.
+- **Package and rehearsal.** Built the independent Recovery console and
+  application at `b1db34637024205fde8d77b00ac9a74cee0fcc32` for the exact
+  VM 301 `08f5840` baseline using the same local schema 16 packaging path.
+  Application archive SHA-256
+  `13e9f8182501607aa4d30a62502347f1d6fcfaf3d78a5de0cc6be933d43a0daa`.
+  The isolated Docker/TLS rehearsal used a controlled helper process in
+  place of systemd. It passed interruption recovery, protected upgrade,
+  restore to `08f5840`, and preservation of the prior journal, account,
+  evidence, later work and Arkime configuration. Independent review checked
+  the source, images, media and rehearsal receipt.
+- **VM 301 local Range.** The console upgrade preserved application uptime
+  and the previous receipt. In 1920 × 903 Chrome the old completion result
+  disappeared at upload start and stayed hidden through validation. The
+  checklist and review section named the same file. Apply stayed disabled
+  until the fresh `08f5840` to `b1db346` review. Recovery automatically
+  archived one older completed upload. One install and one account check
+  returned to NCT. Reopening operation `4a4f155b57297239053bbf8df44685f0`
+  showed all ten steps complete, verified backup, evidence and sign-in,
+  and matching running and proposed commits. Guest checks confirmed HTTPS
+  health and readiness, both build identities and the installed archive hash.
+- **XML verification.** In Chrome, Evidence Library → Files and context →
+  Save original analysis-ready XML showed progress and stayed in the library.
+  That file and a second download from Scan History matched the pre-update
+  file byte for byte, with the same SHA-256 and successful eight-host parse.
+  Processing queues were clear. Five groups, one named scope, 23 devices
+  and 89 capability findings matched the baseline. The guest media was
+  unmounted and the optical drive restored to empty. VM 111 was untouched.
+  Independent review confirmed all three file sizes and hashes and cleared
+  both fixes on VM 301. Broader release qualification remains open.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
