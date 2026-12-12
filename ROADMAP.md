@@ -15905,6 +15905,21 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   stayed visible. The original Guide-off setting persisted after reload.
   Independent review cleared the VM 301 deployment and Map checks.
 
+### Full-screen novice operator review · 2026-12-12
+
+- [Walkthrough and 27 open findings](docs/NOVICE_OPERATOR_REVIEW_2026-12-12.md)
+  cover all 43 sidebar destinations and supporting screens on VM 301
+  running `bad31dc`. Chrome used the full 1920 × 1024 display. The local
+  illustrated appendix stays outside Git because it contains range data.
+- Prioritize the scope missing from Map controls, the unsupported device
+  source claim, comparison defaults, count definitions and overlapping
+  Map labels. History actions and tutorial entry also need attention.
+- This was an advisory walkthrough of existing evidence. Some pages
+  received an entry and guidance check only. No new collection or
+  deployment ran. The original Guide and theme preferences were restored.
+  Independent documentation review passed. No finding is closed and the
+  prior deployment and qualification results remain separate.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
