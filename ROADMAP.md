@@ -15559,6 +15559,215 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   the pfSense badge inside the firewall card and clear of nearby labels.
   Clicking it with Map Controls closed opened Sensor coverage inside Map
   Controls, showed both reviewed capture feeds, and kept the workspace expanded.
+- Stable demo qualification started on 2026-12-09 in laptop Docker Desktop.
+  The recovered application image config and update archive matched the
+  `80fa0ac` receipt. With networking disabled and the retirement guard in
+  its test-preview mode, the exact image started on empty data, passed readiness
+  and bootstrap sign-in, imported fixture XML, and returned authenticated pages
+  for Mission Environment, Device Collections, Scan History, Analyze, Hunt,
+  Reach, and Map. Six focused UI runtime checks passed. The default guard
+  rejected a bare startup without its required authority configuration.
+- Full fresh-install and end-to-end browser qualification remain open. The
+  differential archive does not include a fresh-install kit, and the internal
+  network browser preview could not be reached from the laptop. The new
+  retained-data rehearsal also remains open because local approval review
+  rejected mounting the host Docker socket for the test runner. The earlier
+  isolated HTTPS update and restore evidence still applies to the exact package.
+  This qualification run did not change VM 301.
+- Staged the exact `80fa0ac` fresh-only offline kit from a clean detached
+  checkout after Docker Desktop restarted. The kit contains the recovered
+  application image, Recovery console rebuilt from the exact source, and
+  Caddy. All 54 manifest entries verified. Fresh installation with real
+  systemd, a new guarded retained-data upgrade and rollback rehearsal, and
+  the browser operator walkthrough await a disposable Linux guest. The
+  Proxmox sign-in page is behind a certificate warning. VM 301 was untouched.
+- Proxmox access was restored. Created disposable VM 111
+  (`nct-demo-80fa0ac-disposable`) with a new 32 GiB disk and no network
+  adapter. Ubuntu 24.04.3 booted from the installer ISO and reached guest
+  profile setup using only the new disk. Uploaded a separate offline ISO
+  containing the verified fresh kit, guarded retained-data rehearsal inputs,
+  the exact update archive, synthetic evidence, and Ubuntu Docker packages.
+  Guest setup and all three full acceptance checks remain open. VM 301 was
+  untouched.
+- Continued Ubuntu setup on VM 111 after the guest account was entered.
+  The installer proceeded without a network or SSH server, partitioned
+  only the new disk, and began installing the bootloader and kernel from
+  the Ubuntu ISO. Attached the qualification ISO and a separate offline
+  Chromium test image to VM 111. Browser execution and NCT qualification
+  await the installed guest's first boot.
+- Ubuntu completed installation on the new disk. The installer ISO was
+  ejected and Proxmox started VM 111 from that disk with both qualification
+  ISOs attached. The installed system reached systemd, then remained at
+  `systemd-networkd-wait-online.service` on the disconnected guest during
+  the observed first-boot window. No guest login prompt or new NCT test
+  result was available. VM 301 was untouched.
+- On 2026-12-10, VM 111 reached the Ubuntu 24.04.3 login prompt. Cloud-init
+  reported completion 357 seconds after boot. No boot or network change was
+  needed to get past the earlier wait. Signed in to the installed guest and
+  confirmed that only the loopback interface was present. Both offline ISOs
+  mounted read-only. The payload SHA-256 matched before extraction, all 54
+  fresh-kit manifest entries verified in the guest, and the differential
+  archive matched the staged SHA-256. An offline APT dry run resolved
+  Docker, containerd and runc with zero upgrades or removals.
+- Installed the three offline Ubuntu packages on VM 111 using their absolute
+  paths with dpkg after APT rejected a relative package pathname. Docker
+  started under systemd. The exact kit passed `check-fresh` with real
+  systemd. Both the application and Recovery console passed runtime
+  admission with the installer's normal container security settings. The
+  fresh install generated TLS material for 127.0.0.1 and started NCT setup.
+  The first HTTPS readiness check timed out after 120 seconds. The exact
+  candidate container was still running. Its application process was waiting
+  for an ext4 journal commit, with 23 GiB free on the guest disk. The
+  installer preserved the partially initialized data for `resume-fresh`.
+  CA-verified HTTPS subsequently responded. The supported resume command
+  verified the exact empty installation and reached the new Administrator
+  password prompt for `admin`. Final Recovery setup, the retained-data
+  rehearsal and the browser walkthrough remain open.
+- The resumed installer accepted the Administrator password and completed
+  step 6 of 6 on VM 111. The independent Recovery host service was active.
+  Docker published NCT and Recovery on loopback ports 8445 and 8446.
+  CA-verified HTTPS returned `status=ok` and the full candidate commit
+  `80fa0aceb94628888de75748acaa42b2b1651096` from the installed app.
+  Chromium signed in over trusted HTTPS. Recovery wrote
+  `fresh-handoff-complete.json` and cleared its maintenance marker. During
+  the final restart one browser navigation reset. A second signed-in
+  walkthrough loaded Mission Environment, Build Scan, Device Collections,
+  Scan History, Analyze, Hunt, Reach and Map. In expanded Map the top-docked
+  Operator Guide intercepted a pointer click on the Map Controls Close
+  button. Both synthetic reviewed feed placements were saved through the
+  authenticated admin API.
+- The expanded Map badge layout and activation checks passed in Chromium
+  at 1,440 and 1,024 pixels. The single
+  Range Firewall badge stayed inside the card at `translate(23 52)` with
+  no overlap with its text labels. Pointer activation at 1,440 pixels and
+  Enter at 1,024 pixels kept Map expanded and opened both reviewed feeds
+  inside Map Controls. Keyboard selection displayed the Blue and WAN feed
+  details, and turning the overlay off removed the badge. Docking the
+  Operator Guide at the bottom exposed the Close button, but the guide
+  intercepted a pointer click on a feed there. At both widths the two feed
+  links opened the original saved Arkime session URLs for the synthetic
+  feeds in separate Chromium tabs. The guest retained screenshots for
+  both widths under `/opt/nct-qualification/results/`.
+- In the signed-in browser, Analyze opened the recorded XML sample,
+  recognized the repeated upload by checksum and displayed its two hosts.
+  Filtering for OpenSSH left one host. Device Collection History opened the
+  retained firewall configuration and listed its original file. The Hunt
+  filter returned to the network-wide host group when cleared. Reach
+  assessed TCP 443 from 192.0.2.10 to 203.0.113.10 using retained evidence
+  and returned Unknown with an explanation.
+  From the Blue-interface coverage window, Analyze traffic opened the
+  matching saved import in Hunt. Removing passive context returned to
+  the network-wide view.
+- The first retained-data fixture exceeded the baseline startup wait before
+  any update. A second fixture reached the authenticated `c80244f` baseline,
+  retained the synthetic evidence and verified the cold backup by restoring
+  it independently. Its 180-second test-driver deadline expired during
+  candidate startup. That run produced no completed upgrade or rollback
+  receipt. A separate run uses a longer observer deadline with the same
+  package, baseline helper, evidence and product timeouts.
+- The independent run installed the exact candidate. Its first sign-in
+  verification request returned HTTP 409. The unchanged helper reopened
+  the same operation journal and accepted the existing account on retry.
+  The completed upgrade receipt passed the original baseline checks for
+  evidence hashes, row identities and counts, helper and console identity,
+  runtime settings, and release of the maintenance pause. The running
+  commit matched `80fa0ac` and the authenticated original XML download
+  matched its baseline checksum.
+- Explicit rollback restored the original image at
+  `c80244f1204292655f72a6e57a67119b2dffe048`. Recovery reported that a
+  prior operation was still running on the first restore sign-in request;
+  retry succeeded on the same journal. Both the complete and restored
+  receipts passed, with one account, one synthetic scan, two registered
+  artifacts and two observations in each. The authenticated XML download
+  matched its original SHA-256 after each transition. The file created
+  after the backup was absent from active data and its checksum matched
+  in quarantine. The HTTPS receipt is bound to the exact archive SHA-256
+  `ace5077b1b2ceb5aea948e9d6065944711ddb5992e8277a443ca37ced6f8bcc5`.
+  The run covered explicit rollback; injected failure was outside this run.
+  Receipts and browser evidence were saved under
+  `/opt/nct-qualification/results/` on VM 111.
+- Rebooted VM 111 from its installed disk and confirmed a new kernel boot
+  ID. Docker and the independent Recovery service started automatically.
+  The initial TLS connection reset while NCT was starting. The application
+  then passed CA-verified HTTPS readiness and returned the exact `80fa0ac`
+  commit. The fresh-install handoff receipt persisted. Chromium signed in
+  with the existing Administrator account and opened the original retained
+  Blue-interface import in Hunt after reboot.
+- Independent review cleared the tested assisted-demo workflow on
+  disconnected VM 111. Stable-demo approval remains on hold. The Operator
+  Guide interferes with pointer access in expanded Map, and cold startup
+  and Recovery sign-in required retries in this rehearsal. The stabilization
+  freeze remains in effect. VM 301 was untouched throughout qualification.
+- Expanded Map follow-up on 2026-12-10. The fixed-position Map now uses
+  the shell's measured side Guide width. Map Controls recalculate their
+  bounds when the expanded canvas changes size, including opening, closing
+  or resizing the wide Guide. The narrow top and bottom Guide keep their
+  existing space above or below the Map.
+- On the laptop, Chrome exercised the rendered Map and shell with synthetic
+  feed responses at 1,024 × 900 and 1,440 × 900. At each width with the
+  Guide docked top and bottom, ordinary mouse clicks closed Map Controls
+  and opened the separate Blue and WAN fixture session links. All 103 UI
+  contract tests passed in isolation on Windows. The normal pytest fixtures
+  import the Linux-only `fcntl` module. Verification against the original
+  retained sessions on VM 111 is pending. Stable-demo approval remains open.
+- VM 111 verification checkpoint. Proxmox showed the disposable guest
+  running on Rachael. The offline mouse-test ISO uploaded successfully
+  and was attached to VM 111's ide2 CD/DVD drive. The guest reached the
+  Ubuntu login prompt. Applying the Map change and running the mouse
+  checks against the retained Blue and WAN sessions await guest sign-in.
+- VM 111 passed all 12 expanded Map mouse checks on 2026-12-10. Chromium
+  ran inside the disposable guest over CA-verified HTTPS using its retained
+  data. At 1,024 × 900 and 1,440 × 900, with the Operator Guide docked
+  first at the top and then at the bottom, mouse clicks opened the Range
+  Firewall badge and selected both Firewall Blue ingress and Firewall WAN
+  egress. Each original Arkime session link opened its own matching saved
+  record in a new tab. Close dismissed Map Controls in all four cases,
+  with Map still expanded and the Guide visible.
+- This was a source patch in VM 111's running container on the verified
+  `80fa0ac` base image. After restart the installed Map module matched
+  Git blob `6c756aa72606697dfcbf890815665bb3123db049`. The verifier
+  exited 0 and saved its 12 results in
+  `/opt/nct-qualification/results/map-pointer.log`. The original operator
+  test disc was reattached. The pointer checks passed on this patched
+  guest. Packaged-build verification and stable-demo approval remain open.
+  VM 301 was untouched.
+- Packaged the Operator Guide fix from commit `bad31dc4d407c420a98064bdf7240a071dbba934`
+  as `0.16.0-local-r9-map-guide-bad31dc` for Recovery. The update accepts
+  the exact `80fa0ac` badge build as its source. The release builder checked
+  the tagless image and its layers. The archive SHA-256 is
+  `b177f83928982f5041364f4954346e3d8c030a434473ee83091d3e4594314f80`.
+  All 103 UI contract tests passed with the Linux fixtures. The transfer
+  ISO is ready on the laptop. Proxmox requested a fresh host sign-in before
+  transfer. VM 111 Recovery installation and the packaged-build mouse checks
+  at both widths and dock positions are pending.
+- On 2026-12-12, VM 111 Recovery validated the `bad31dc` archive and its
+  recorded SHA-256 against the installed `80fa0ac` build. Apply stopped
+  before the cold backup. The unfinished-work checker exited 42 and found
+  one pipeline job attempt and one work lease. Recovery restarted the
+  original installation without a data swap. The existing administrator
+  account passed verification, Recovery reached `restored`, and HTTPS
+  health reported `80fa0aceb94628888de75748acaa42b2b1651096`.
+- Recovery's verified-backup preview identified one interrupted local
+  `device_summary` attempt from December 10. The reviewed repair retained
+  the old attempt and queued a replacement. Retained evidence and the
+  existing administrator sign-in passed. Resuming local processing cleared
+  the active-work check. Scan contact, device contact, passive pulls, and
+  storage maintenance stayed paused on the disposable guest.
+- VM 111 then installed `0.16.0-local-r9-map-guide-bad31dc` through
+  Recovery. The operation reached `complete` after independently restoring
+  and matching the cold backup, checking retained evidence, and verifying
+  the existing administrator account. CA-verified HTTPS health returned
+  commit `bad31dc4d407c420a98064bdf7240a071dbba934` and readiness passed.
+- Chromium passed all 12 mouse checks on that packaged build at 1,024 × 900
+  and 1,440 × 900, with the Operator Guide docked top and bottom at each
+  width. In every configuration the Range Firewall badge opened Map Controls.
+  Firewall Blue ingress (`vtnet3`) and Firewall WAN egress (`vtnet0`) each
+  opened its own matching saved Arkime session in a new tab. Close dismissed
+  Map Controls while the Map stayed expanded and the Guide remained visible.
+  The runner exited 0. VM 111 saved `map-guide-bad31dc-recovery.json` and
+  `map-guide-bad31dc-mouse.log` under `/opt/nct-qualification/results/`.
+  The original operator-checks disc was reattached. Stable-demo approval
+  remains open. VM 301 was untouched.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
