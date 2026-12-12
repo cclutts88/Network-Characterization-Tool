@@ -1,5 +1,7 @@
 from fastapi.responses import HTMLResponse
 
+from .workflow_progress import PROGRESS_CSS
+
 
 def updates_page():
     return HTMLResponse(r'''<!doctype html><html lang="en" class="nct-shell-loading"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NCT · Updates and Recovery</title><style id="nct-shell-bootstrap">html.nct-shell-loading body{visibility:hidden}</style>
@@ -12,9 +14,49 @@ document.getElementById('openRecovery').onclick=async()=>{const button=document.
 
 def console_page():
     return HTMLResponse(r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NCT Recovery Console</title><style>
-:root{color-scheme:dark;--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--blue:#74c7ff}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui}header{border-bottom:1px solid var(--line);padding:20px max(24px,5vw)}main{max-width:1120px;margin:auto;padding:24px}h1{font-size:26px}h2{font-size:19px}p,small{color:var(--muted)}section,details{background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:10px;margin:18px 0}summary{cursor:pointer}fieldset{border:0;padding:0;margin:0;min-width:0}button,input{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button.primary{border-color:var(--blue)}label{display:block;margin:12px 0}input{max-width:100%;display:block}progress{width:100%;accent-color:var(--blue)}.journey{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.journey h2{font-size:15px;margin:0}.journey p{margin:8px 0 0}.step-activity{border-left:3px solid var(--blue);padding:0 14px;margin-bottom:20px}.step-activity p{margin:8px 0}@media(max-width:800px){.journey{grid-template-columns:1fr;gap:12px}main{padding:18px}section,details{padding:16px}}.actions{display:flex;gap:10px;flex-wrap:wrap}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{width:30%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 system-ui}.warning{border-left:4px solid #d7ab47}a{color:var(--blue)}dialog{width:min(32rem,calc(100% - 32px));color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:rgba(0,0,0,.65)}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}</style></head><body><header><strong>NCT</strong> · Independent Recovery Console</header><main><h1>Updates and Recovery</h1><p>This workspace remains available while NCT stops or restarts. All actions are recorded with the operator. Closing the browser does not cancel an update.</p><p id="status" role="status" aria-live="polite">Connecting to recovery helper…</p><p id="actionError" role="alert" hidden></p><p id="connectionStatus" role="status" hidden></p><button id="retryStatus" type="button" hidden>Retry connection</button><progress id="busy" hidden aria-label="Recovery operation running"></progress>
+:root{color-scheme:dark;--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--blue:#74c7ff}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui}header{border-bottom:1px solid var(--line);padding:20px max(24px,5vw)}main{max-width:1120px;margin:auto;padding:24px}h1{font-size:26px}h2{font-size:19px}p,small{color:var(--muted)}section,details{background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:10px;margin:18px 0}summary{cursor:pointer}fieldset{border:0;padding:0;margin:0;min-width:0}button,input{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button.primary{border-color:var(--blue)}label{display:block;margin:12px 0}input{max-width:100%;display:block}progress{width:100%;accent-color:var(--blue)}.journey{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.journey h2{font-size:15px;margin:0}.journey p{margin:8px 0 0}.step-activity{border-left:3px solid var(--blue);padding:0 14px;margin-bottom:20px}.step-activity p{margin:8px 0}@media(max-width:800px){.journey{grid-template-columns:1fr;gap:12px}main{padding:18px}section,details{padding:16px}}.actions{display:flex;gap:10px;flex-wrap:wrap}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{width:30%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 system-ui}.warning{border-left:4px solid #d7ab47}a{color:var(--blue)}dialog{width:min(32rem,calc(100% - 32px));color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:rgba(0,0,0,.65)}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+''' + PROGRESS_CSS + r'''
+main{max-width:1440px}
+#workspace{display:grid;grid-template-columns:minmax(0,1fr) 21rem;gap:26px;align-items:start}
+.recovery-body{grid-area:1/1;min-width:0}
+#workspaceControls{width:100%;margin:0}
+#tracker{grid-area:1/2;position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto;
+  padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+#tracker h2{margin:0 0 .55rem}
+#tracker p{margin:.35em 0}
+#trackList{list-style:none;padding:0;margin:1em 0}
+#trackList li{display:flex;padding:.35em .55em;border-inline-start:3px solid transparent;font-weight:450;color:var(--muted)}
+#trackList li[aria-current]{font-weight:700;color:var(--text);border-color:var(--blue);background:var(--bg)}
+#trackMeter label{display:flex;justify-content:space-between;gap:8px;margin:10px 0 0}
+#trackMeter progress{display:block}
+#checkpoint{display:block;margin-top:.5rem;font-variant-numeric:tabular-nums}
+.flow-next{border-top:1px solid var(--line);padding-top:.7rem}
+#goToStep{width:100%;border-color:var(--blue);margin-top:.4rem;color:var(--blue)}
+.journey{display:block;margin-top:0}
+#tracker button:focus-visible{outline-offset:2px}
+@media(max-width:980px),(max-height:540px){
+ #workspace{display:flex;flex-direction:column;gap:16px}
+ #tracker,.recovery-body{position:static;max-height:none;width:100%}
+ #trackList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+}
+</style></head><body><header><strong>NCT</strong> · Independent Recovery Console</header><main><h1>Updates and Recovery</h1><p>This workspace remains available while NCT stops or restarts. All actions are recorded with the operator. Closing the browser does not cancel an update.</p><p id="status" role="status" aria-live="polite">Connecting to recovery helper…</p><p id="actionError" tabindex="-1" role="alert" hidden></p><p id="connectionStatus" role="status" hidden></p><button id="retryStatus" type="button" hidden>Retry connection</button><progress id="busy" hidden aria-label="Recovery operation running"></progress>
 <section id="access" hidden><h2>Host recovery access</h2><p>This emergency code is needed when opening recovery without a current NCT handoff. Normally, sign in to NCT and open Updates & Recovery to enter automatically. If NCT cannot start, ask the NCT host administrator for the one-use code from the recovery launcher; it expires after two minutes. This is separate from your NCT account password.</p><form id="accessForm"><label>Recovery access code<input id="code" type="password" autocomplete="off" required></label><button>Open recovery workspace</button></form></section>
-<div id="workspace" hidden><section class="journey" aria-label="Update progress"><div><h2>Operation status</h2><p id="currentStep" role="status"></p></div><div><h2>NCT observation</h2><p id="nctObservation"></p></div><div><h2>What to do next</h2><p id="nextAction"></p></div></section><fieldset id="workspaceControls"><section><h2>1. Upload and validate</h2><p>Choose a trusted NCT update <code>.tar.gz</code> package. Its image checksum is included. Validation checks the exact installed build, image identity, saved data compatibility and space. It loads the release image locally but does not replace or stop NCT. Original terminal deployment ZIP packages use the terminal installer.</p><form id="uploadForm"><label>Offline update package<input id="package" type="file" accept=".gz,.tgz" required></label><button id="upload" class="primary">Upload and validate package</button></form><p id="uploadStatus" role="status"></p>
+<div id="workspace" hidden>
+<aside id="tracker" aria-labelledby="trackTitle">
+  <h2 id="trackTitle">Update checklist</h2>
+  <div role="status" aria-atomic="true"><strong id="phaseBadge"></strong>
+    <p id="currentStep"></p></div>
+  <div id="trackMeter" hidden>
+    <label for="stepPercent"><span id="measureName"></span> <strong id="percentLabel"></strong></label>
+    <progress id="stepPercent" max="100"></progress>
+  </div>
+  <small id="checkpoint"></small>
+  <ol id="trackList" aria-label="Steps"></ol>
+  <div class="flow-next"><strong>What to do next</strong><p id="nextAction"></p>
+    <button type="button" id="goToStep" hidden></button></div>
+</aside>
+<div class="recovery-body">
+<section class="journey" aria-label="Update progress"><h2>NCT observation</h2><p id="nctObservation"></p></section><fieldset id="workspaceControls"><section><h2>1. Upload and validate</h2><p>Choose a trusted NCT update <code>.tar.gz</code> package. Its image checksum is included. Validation checks the exact installed build, image identity, saved data compatibility and space. It loads the release image locally but does not replace or stop NCT. Original terminal deployment ZIP packages use the terminal installer.</p><form id="uploadForm"><label>Offline update package<input id="package" type="file" accept=".gz,.tgz" required></label><button id="upload" class="primary">Upload and validate package</button></form><p id="uploadStatus" role="status"></p>
 <div id="stagingControls" hidden>
   <p id="stagingStatus"></p>
   <div class="actions">
@@ -25,17 +67,17 @@ def console_page():
   <p id="archiveStatus" role="status"></p>
   <p id="deleteStatus" role="status"></p>
 </div></section>
-<section><h2>2. Review and apply</h2><div class="step-activity"><p id="reviewActivity" role="status"></p><progress id="activityProgress" hidden aria-label="Measured work in the current step"></progress><p id="activityMeasurement"></p><p id="activityAge"></p><p id="connectionAge"></p></div><div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table></div><p id="detail"></p><button id="apply" class="primary" aria-describedby="applyFeedback" disabled>Apply validated update</button><p id="applyFeedback" role="status"></p><p>Apply stops NCT, checks unfinished work, verifies schema compatibility again, makes and independently restores a cold backup, then replaces NCT. Unresolved work blocks the update.</p></section>
+<section><h2>2. Review and apply</h2><div class="step-activity"><p id="reviewActivity" role="status"></p><progress id="activityProgress" hidden aria-label="Measured work in the current step"></progress><p id="activityMeasurement"></p><p id="activityAge"></p><p id="connectionAge"></p></div><div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table></div><p id="detail"></p><button id="apply" class="primary" aria-describedby="applyFeedback" disabled>Apply validated update</button><p id="applyFeedback" tabindex="-1" role="status"></p><p>Apply stops NCT, checks unfinished work, verifies schema compatibility again, makes and independently restores a cold backup, then replaces NCT. Unresolved work blocks the update.</p></section>
 <section id="verifySection" hidden><h2 id="verifyHeading">3. Verify sign-in and finish</h2><p>Use an existing NCT account. The password is sent only to your local NCT instance for this check and is never saved by the recovery helper. Collection and processing remain paused until verification succeeds. NCT then performs its final restart and resumes only the services paused for this update. This check confirms the running NCT version accepts your existing account; it does not sign your browser into NCT. Normal NCT sign-in may be needed after returning.</p><form id="verifyForm"><label>NCT username<input id="username" autocomplete="username" required></label><label>NCT password<input id="password" type="password" autocomplete="current-password" required></label><button id="verifyButton">Verify sign-in</button></form><p id="verifyFeedback" role="status" aria-live="polite">The password field clears when submitted. Wait here for the sign-in and final restart result.</p><progress id="verifyProgress" hidden aria-label="Checking sign-in and final restart"></progress></section>
-<section id="repairSection" hidden><h2>Review unfinished-work repair</h2><p>NCT is stopped for this review. The check preserves completed evidence and valid waiting scans. Apply only after reviewing the affected work and blockers. Restored collection remains paused for review in NCT.</p><pre id="repairSummary"></pre><div class="actions"><button id="applyRepair" disabled>Apply reviewed work repair</button><button id="cancelRepair">Resume NCT without repair</button></div></section>
+<section id="repairSection" hidden><h2>Review unfinished-work repair</h2><p>NCT is stopped for this review. The check preserves completed evidence and valid waiting scans. Apply only after reviewing the affected work and blockers. Restored collection remains paused for review in NCT.</p><pre id="repairSummary" tabindex="-1"></pre><div class="actions"><button id="applyRepair" disabled>Apply reviewed work repair</button><button id="cancelRepair">Resume NCT without repair</button></div></section>
 <section id="compatibleRecoverySection" class="warning" hidden><h2>Start the checked recovery version</h2><p>The saved backup and protected retirement history were restored, but the older NCT version cannot safely read them. It remains stopped. The helper has already checked one exact recovery version without using your saved data. Choose this action to start only that checked version, verify readiness and retained evidence, and then continue to normal sign-in verification.</p><button id="resumeCompatible" class="primary">Start checked recovery version</button></section>
-<details><summary>Recovery controls and diagnostics</summary><p>Start, stop and restart affect only the configured NCT container. Review diagnostics before recovery. The host distinguishes an actual backup restore from resuming the original installation without a backup swap. Older records may require administrator review.</p><div class="actions"><button data-action="diagnose">Investigate NCT</button><button data-action="verify-backup">Verify saved backup</button><button id="prepareRepair">Check unfinished work for repair</button><button data-action="start">Start NCT</button><button data-action="stop">Stop NCT</button><button data-action="restart">Restart NCT</button><button id="rollback">Restore saved backup</button><button id="export">Export diagnostic summary</button></div><pre id="diagnostic" role="status"></pre></details>
+<details><summary id="diagnosticHeading">Recovery controls and diagnostics</summary><p>Start, stop and restart affect only the configured NCT container. Review diagnostics before recovery. The host distinguishes an actual backup restore from resuming the original installation without a backup swap. Older records may require administrator review.</p><div class="actions"><button data-action="diagnose">Investigate NCT</button><button data-action="verify-backup">Verify saved backup</button><button id="prepareRepair">Check unfinished work for repair</button><button data-action="start">Start NCT</button><button data-action="stop">Stop NCT</button><button data-action="restart">Restart NCT</button><button id="rollback">Restore saved backup</button><button id="export">Export diagnostic summary</button></div><pre id="diagnostic" role="status"></pre></details>
 <details id="operatorGuide"><summary>Operator Guide</summary><ol><li>Transfer the single NCT update .tar.gz file to the computer running this browser, then choose it here. The full deployment ZIP is for the host installer.</li><li>If staging is full, uploads archive older completed files automatically. Use Archive completed updates to make room ahead of time.</li><li>Wait for upload and package checks. NCT continues running during validation.</li><li>Compare the installed and proposed releases. Choose Apply validated update, then Install update to confirm. Watch for the request result and the current step below.</li><li>NCT stops while the helper checks saved data and unfinished work.</li><li>The helper creates a cold backup, checks its checksum, and extracts a separate verification copy.</li><li>Byte counts describe only the named step, not the entire update. Steps without a known total show an indeterminate bar.</li><li>The helper installs the release and checks readiness and retained evidence.</li><li>Enter an existing NCT account when prompted. Clearing the password field means it was submitted, not that it was rejected.</li><li>Wait for the final restart and an explicit completion result before returning to NCT.</li><li>After returning, sign in normally if prompted, check the installed release, open an older scan in Scan History and save its XML. Keep the original full deployment ZIP for host recovery.</li></ol><h3 id="cleanupGuide">Free staging slots or disk space</h3>
 <ol>
   <li>To make room for another upload, select <strong>Archive completed updates</strong>. Recovery also archives the oldest eligible uploads automatically when staging fills.</li>
   <li>To reclaim disk space, select <strong>Delete archived uploads</strong>. Read the number and size of the files in the confirmation.</li>
   <li>Select <strong>Permanently delete</strong> to remove these installer files, or <strong>Cancel</strong> to keep them. Recovery preserves backups, receipts, staged files, and the current update. Keep a separate installer copy if you may need that exact package again.</li>
-</ol><p>How to use this: follow Upload → Review → Apply → Verify. Keep this page open to see saved progress. If the connection drops, wait for automatic status retry or choose Retry connection. The last checked information remains visible with actions disabled until fresh status arrives. Retry only reads status; it never repeats an update or restore. Use a new NCT handoff or emergency host code only when access has expired. The helper retains the operation.</p><p>How NCT uses this: the verified backup protects the existing accounts and evidence before the new release writes to them. A saved receipt connects the operator, package, original installation and verification results. Recovery identifies whether it will restore a backup or reconcile the original installation. Only an actual backup restore returns evidence to the backup time; later data is preserved separately. Older records may need administrator review.</p><p>After a host interruption, the helper pauses for explicit recovery review. It never guesses that an incomplete update succeeded. If recovery cannot prove the required container identity or backup, it stops and explains the failure.</p></details><button id="return">Return to NCT and close recovery workspace</button></fieldset></div>
+</ol><p>How to use this: follow Upload → Review → Apply → Verify. Keep this page open to see saved progress. If the connection drops, wait for automatic status retry or choose Retry connection. The last checked information remains visible with actions disabled until fresh status arrives. Retry only reads status; it never repeats an update or restore. Use a new NCT handoff or emergency host code only when access has expired. The helper retains the operation.</p><p>How NCT uses this: the verified backup protects the existing accounts and evidence before the new release writes to them. A saved receipt connects the operator, package, original installation and verification results. Recovery identifies whether it will restore a backup or reconcile the original installation. Only an actual backup restore returns evidence to the backup time; later data is preserved separately. Older records may need administrator review.</p><p>After a host interruption, the helper pauses for explicit recovery review. It never guesses that an incomplete update succeeded. If recovery cannot prove the required container identity or backup, it stops and explains the failure.</p></details><button id="return">Return to NCT and close recovery workspace</button></fieldset></div></div>
 <dialog id="deleteArchiveDialog" aria-labelledby="deleteArchiveHeading" aria-describedby="deleteArchiveSummary deleteArchiveScope">
   <h2 id="deleteArchiveHeading">Permanently delete archived uploads?</h2>
   <p id="deleteArchiveSummary"></p>
@@ -55,9 +97,147 @@ def console_page():
   </form>
 </dialog></main><script>
 const $=id=>document.getElementById(id);let current={},applicationUrl='',working=false,reconnecting=false,verifying=false,refreshing=false,activityClock=null;
-let reviewedApply=null,submittedApply=null,applyAttempt=null,shownRejection=null;
+let applyNeedsReview=false,reviewedApply=null,submittedApply=null,applyAttempt=null,shownRejection=null;
 const signInPhases=['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repair_sign_in'];
 let signInReady=false,legacySignIn=false,signInRevision=0;
+// This view observes the existing request and the helper's last saved state.
+// It never sends an action, advances a phase or starts another status timer.
+const installSteps=['Upload package','Validate package','Review and apply','Stop and check saved work',
+  'Create cold backup','Verify restored copy','Install and start NCT','Check retained evidence',
+  'Verify existing account','Restart and check readiness'];
+const installPhases={validated:2,fence_intent:3,backup_verified:6,replace_intent:6,candidate_created:6,
+  candidate_start_intent:6,awaiting_sign_in:8,release_intent:9,complete:10};
+const workSteps={stop:3,saved_data:3,inventory:3,backup_create:4,backup_hash:5,backup_extract:5,
+  backup_compare:5,install:6,start:6,evidence:7,account:8,final_restart:9};
+let refreshAfterTransfer=false,transfer=null,markedControl=null,lastList='',uploadNote='',errorStep='';
+let uploadFailure='';
+function statusKey(){return JSON.stringify([current.id,current.phase,current.plan_digest])}
+function measuredWork(value){
+  return Number.isSafeInteger(value.completed)&&Number.isSafeInteger(value.total)&&
+    value.completed>=0&&value.total>0&&value.completed<=value.total&&['bytes','files'].includes(value.unit);
+}
+function isSetup(){
+  return current.kind==='enable_console'||current.completion_kind==='console_enable'||current.verification_mode==='fresh_normal_sign_in';
+}
+function completedLabel(){
+  if(current.phase==='restored')return 'Recovery complete';
+  if(isSetup())return 'Console setup complete';
+  if(current.kind==='repair'||current.completion_kind==='work_repair')return 'Unfinished-work repair complete';
+  return current.completion_kind==='update'?'Update complete':'Operation complete';
+}
+function trackerModel(){
+  const phase=current.phase,activity=current.activity||{};
+  if(reconnecting)return {kind:'issue',label:'Connection lost',text:'The last known status may be out of date.',
+    next:'Waiting for fresh status. Retrying checks status only.',target:'retryStatus',jump:'Go to Retry connection'};
+  if(transfer)return {steps:installSteps,index:transfer.sent?1:0,kind:'active',label:'Working',
+    text:(transfer.sent?'Validating ':'Uploading ')+transfer.name,
+    next:transfer.sent?'Review the proposed release when validation finishes.':'Recovery will validate the package next.',
+    measurement:transfer.sent?null:transfer};
+  if(uploadFailure&&phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview){
+    return {kind:'issue',label:'Review the saved release',text:uploadFailure,
+      next:'Apply currently targets '+current.build_id+'. Check the release and commit below before continuing.',
+      target:'applyFeedback',jump:'Review saved release'};
+  }
+  if(errorStep===statusKey()&&!$('actionError').hidden&&$('actionError').textContent)return {kind:'issue',label:'Action needs attention',
+    text:$('actionError').textContent,next:'Review the action message and saved status before trying again.',
+    target:'actionError',jump:'Read action message'};
+  if(['failed','interrupted'].includes(phase))return {kind:'issue',label:'Needs attention',
+    text:current.detail||'Recovery stopped before completion.',next:'Review diagnostics before recovery. '+recoveryText(),
+    target:'diagnosticHeading',jump:'Go to diagnostics'};
+  if(phase==='idle')return {steps:installSteps,index:0,kind:'input',label:'Your turn',
+    text:'Choose an offline update package.',next:'Select the trusted .tar.gz file, then upload it for validation.',
+    target:'package',jump:'Go to package chooser'};
+  if(phase==='validated'){
+    const pending=!!submittedApply;
+    if(applyNeedsReview)return {kind:'issue',label:'Review required',text:$('applyFeedback').textContent,
+      next:'Check the saved release and request status.',target:'applyFeedback',jump:'Read request status'};
+    if(pending)return {steps:installSteps,index:2,kind:'wait',label:'Waiting for confirmation',
+      text:'Waiting for the first saved installation step.',next:'Keep this page open. Do not submit again.'};
+    if(!canApply())return {kind:'wait',label:'Waiting for a plan',text:operationStatusText('No applicable update plan is available.')};
+    return {steps:installSteps,index:2,kind:'input',label:'Your turn',text:'Package validated. Review the release.',
+      next:'Review the installed and proposed release, then choose Apply. NCT will stop for the backup.',target:'apply',jump:'Go to Apply validated update'};
+  }
+  if(phase==='repair_review')return {kind:'input',label:'Your turn',text:'Review unfinished work.',
+    next:'Read the repair plan and blockers before choosing an action.',target:'repairSummary',jump:'Go to repair plan'};
+  if(phase==='awaiting_compatible_recovery')return {kind:'input',label:'Your turn',
+    text:'Review the checked recovery version.',target:'resumeCompatible',jump:'Go to recovery review'};
+  if(['complete','restored'].includes(phase))return {kind:'done',label:completedLabel(),
+    text:operationStatusText('Operation finished.'),steps:completedLabel()==='Update complete'&&current.backup_verified&&current.evidence_verified&&current.controller_sign_in_verified?installSteps:[],index:installSteps.length,
+    target:'return',jump:'Go to Return to NCT'};
+  // A restore or repair may share the backup, sign-in and restart phases.
+  // Show its reported activity without asserting that an update took place.
+  const isInstall=!isSetup()&&current.kind!=='repair'&&(!current.completion_kind||current.completion_kind==='update')&&
+    Object.hasOwn(installPhases,phase)&&!!current.build_commit;
+  const index=activity.active&&Object.hasOwn(workSteps,activity.step)?workSteps[activity.step]:installPhases[phase];
+  const path=isInstall?{steps:installSteps,index}:{};
+  if(awaitingSignIn()&&!verifying){
+    if(!canVerify())return {kind:'wait',label:'Finishing checks',text:signInWaitText(),next:signInWaitText()};
+    return {...path,kind:'input',label:'Your turn',text:'Verify an existing NCT account.',
+      target:!$('username').value?'username':!$('password').value?'password':'verifyButton',jump:'Go to sign-in'};
+  }
+  const active=activity.active===true;
+  const fallback=verifying?'Checking sign-in and final readiness…':isInstall?installSteps[index]:current.detail;
+  return {...path,kind:active||verifying?'active':'wait',label:active||verifying?'Working':'Waiting for status',
+    text:active&&activity.label?activity.label:fallback||'Waiting for a saved checkpoint.',
+    measurement:active?activity:null,
+    next:isInstall&&installSteps[index+1]?'Next · '+installSteps[index+1]+'. Keep this workspace open.':undefined};
+}
+function staleWork(){
+  if(!activityClock||activityClock.activity.active!==true)return false;
+  const {server,client,activity}=activityClock;
+  return Number.isFinite(activity.updated_at)&&server+(Date.now()-client)/1000-activity.updated_at>=30;
+}
+function updateTracker(){
+  if($('workspace').hidden)return;
+  const model=trackerModel();
+  if(model.kind==='active'&&!transfer&&staleWork()){
+    model.label='Waiting for progress';
+    model.kind='wait';
+  }
+  const {kind,index,steps=[],measurement}=model;
+  const write=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value};
+  write('trackTitle',steps.length?'Update checklist':'Recovery status');
+  $('phaseBadge').className='flow-mark flow-'+kind;
+  write('phaseBadge',model.label);
+  write('currentStep',model.text);
+  if(model.next)write('nextAction',model.next);
+  const key=JSON.stringify([index,kind,model.label,steps]);
+  if(key!==lastList){
+    lastList=key;
+    const list=$('trackList');list.replaceChildren();list.hidden=!steps.length;
+    steps.forEach((step,i)=>{
+      const row=document.createElement('li'),mode=i<index?'done':i===index?kind:'future';
+      row.className='flow-mark flow-'+mode;
+      row.textContent=step;
+      row.setAttribute('aria-label',(i<index?'Completed':i===index?model.label:'Upcoming')+' · '+step);
+      if(i===index)row.setAttribute('aria-current','step');
+      list.append(row);
+    });
+  }
+  const measurable=measurement&&measuredWork(measurement);
+  $('trackMeter').hidden=!measurable;
+  if(measurable){
+    const pct=Math.floor(measurement.completed/measurement.total*100);
+    $('stepPercent').value=pct;
+    write('measureName',transfer?'Upload':'This step');
+    write('percentLabel',pct+'%');
+  }else{$('stepPercent').removeAttribute('value');write('percentLabel','')}
+  if(!transfer&&!measurement)write('checkpoint','');
+  if(markedControl&&markedControl!==model.target)$(markedControl).classList.remove('flow-target');
+  markedControl=model.target||null;
+  $('goToStep').hidden=!markedControl;
+  if(markedControl){
+    if(kind!=='done')$(markedControl).classList.add('flow-target');
+    write('goToStep',model.jump);
+  }
+}
+$('username').oninput=$('password').oninput=()=>{if(canVerify())updateTracker()};
+$('goToStep').onclick=()=>{
+  if(!markedControl)return;
+  const field=$(markedControl);
+  field.scrollIntoView({block:'center'});
+  field.focus({preventScroll:true});
+};
 function awaitingSignIn(){return signInPhases.includes(current.phase)}
 function canVerify(){return signInReady&&!reconnecting&&!verifying}
 function renderSignIn(){
@@ -68,21 +248,40 @@ function renderSignIn(){
 }
 function signInWaitText(){return 'Recovery is finishing its checks. Sign-in will appear when it’s ready.'}
 function recoveryText(){return current.recovery_guidance==='original_reconciliation'?'Resume the original NCT installation. No backup will be swapped.':current.recovery_guidance==='backup_restore'?'Restore the verified pre-update backup. Evidence collected after that backup will be preserved separately.':'The saved history does not establish whether the replacement wrote data. Ask the host administrator to review recovery before continuing.'}
-function updateActivityTimes(){if(!activityClock)return;const activity=activityClock.activity,now=activityClock.server+(Date.now()-activityClock.client)/1000;const age=Number.isFinite(activity.updated_at)?Math.max(0,Math.floor(now-activity.updated_at)):null,elapsed=Number.isFinite(activity.started_at)?Math.max(0,Math.floor(now-activity.started_at)):null;$('activityAge').textContent=(activity.active&&elapsed!==null?'Time in this step: '+elapsed+' seconds. ':'')+(age!==null?'Last work update '+age+' seconds ago.':'No work-update time reported by this helper.')+(activity.active===true&&age!==null&&age>=30?' Work has not reported a new checkpoint recently; keep this page open and review diagnostics if it continues.':'')+' A connected helper does not prove work is advancing.';}
+function updateActivityTimes(){
+  if(transfer){
+    const elapsed=Math.floor((Date.now()-transfer.started)/1000);
+    $('checkpoint').textContent=elapsed+' s in this step'+(transfer.sent?' · No validation total reported.':'');
+    return;
+  }
+  if(!activityClock||reconnecting)return;
+  const activity=activityClock.activity,now=activityClock.server+(Date.now()-activityClock.client)/1000;const age=Number.isFinite(activity.updated_at)?Math.max(0,Math.floor(now-activity.updated_at)):null,elapsed=Number.isFinite(activity.started_at)?Math.max(0,Math.floor(now-activity.started_at)):null;
+  if(activity.active===true){
+    const stale=age!==null&&age>=30;
+    $('checkpoint').textContent=[elapsed!==null?elapsed+' s in this step':'',age!==null?'Last checkpoint '+age+' s ago':'No checkpoint time',stale?'No recent checkpoint. Check diagnostics if this continues.':''].filter(Boolean).join(' · ');
+    if(stale&&$('phaseBadge').className==='flow-mark flow-active')updateTracker();
+  }
+  $('activityAge').textContent=(activity.active&&elapsed!==null?'Time in this step: '+elapsed+' seconds. ':'')+(age!==null?'Last work update '+age+' seconds ago.':'No work-update time reported by this helper.')+(activity.active===true&&age!==null&&age>=30?' Work has not reported a new checkpoint recently; keep this page open and review diagnostics if it continues.':'')+' A connected helper does not prove work is advancing.';}
 function operationStatusText(fallback){
   if(!current.detail)return fallback;
   return ['complete','restored'].includes(current.phase)?'Latest completed operation. '+current.detail:current.detail;
 }
-function showActivity(state){const activity=current.activity||{},wait=awaitingSignIn()&&!signInReady&&!verifying,measured=Number.isSafeInteger(activity.completed)&&Number.isSafeInteger(activity.total)&&activity.completed>=0&&activity.total>0&&activity.completed<=activity.total&&['bytes','files'].includes(activity.unit);$('currentStep').textContent=wait?signInWaitText():activity.active&&typeof activity.label==='string'?activity.label:operationStatusText('Choose an update package to begin.');$('reviewActivity').textContent=$('currentStep').textContent;const runtime=state.runtime;$('nctObservation').textContent=runtime&&runtime.available===true&&typeof runtime.running==='boolean'?(runtime.running?'NCT container is running; application readiness is checked separately.':'NCT container is stopped.'):'NCT container state is unavailable. This does not establish application health.';$('nextAction').textContent=verifying?'Wait here for sign-in verification and the final restart.':wait?signInWaitText():legacySignIn?'This Recovery helper reports the saved step only. If it is still finishing, wait for status and try again.':current.phase==='validated'?'Review the installed and proposed release, then choose Apply.':current.phase==='awaiting_sign_in'?'Enter an existing NCT account below to finish the update.':current.phase==='awaiting_compatible_recovery'?'Review and start the exact checked recovery version below. The older version remains stopped.':current.phase==='awaiting_restore_sign_in'?'Verify your existing account after recovery. '+recoveryText():['failed','interrupted'].includes(current.phase)?'Review diagnostics before recovery. '+recoveryText():['complete','restored'].includes(current.phase)?'To start a new update, upload its package below. To review the latest result, return to NCT and check a retained evidence download.':current.phase==='repair_review'?'Review the affected records and blockers below. Apply only the reviewed repair, or resume without repair.':current.phase==='awaiting_repair_sign_in'?'Verify your existing NCT account to finish the reviewed repair.':current.phase==='idle'?'Choose the NCT update .tar.gz file.':'Keep this workspace open. Closing it does not cancel host work.';$('verifyHeading').textContent=current.phase==='awaiting_restore_sign_in'?(current.recovery_outcome&&current.recovery_outcome.backup_swapped===true?'3. Verify sign-in after backup restoration':current.recovery_outcome&&current.recovery_outcome.backup_swapped===false?'3. Verify sign-in after original installation recovery':'3. Verify sign-in after recovery'):'3. Verify sign-in and finish';const bar=$('activityProgress');bar.hidden=activity.active!==true;if(measured){bar.max=activity.total;bar.value=activity.completed}else bar.removeAttribute('value');$('activityMeasurement').textContent=activity.active?(measured?activity.completed.toLocaleString()+' of '+activity.total.toLocaleString()+' '+activity.unit+' processed for this step.':'This step has no measurable total; no percentage is estimated.'):current.backup_verified===true&&['backup_verified','replace_intent'].includes(current.phase)?'Backup verified. Waiting for the next installation update.':'No active work step reported.';$('activityAge').textContent=Number.isFinite(activity.updated_at)?'Last work update: '+new Date(activity.updated_at*1000).toLocaleString()+'. A connected helper does not prove work is advancing.':'No work-update time reported by this helper.';$('rollback').textContent=current.recovery_guidance==='original_reconciliation'?'Resume original NCT':'Review recovery / restore';$('connectionAge').textContent='Last helper response: '+new Date().toLocaleTimeString();activityClock={activity,server:Number.isFinite(state.observed_at)?state.observed_at:Date.now()/1000,client:Date.now()};updateActivityTimes()}
+function showActivity(state){const activity=current.activity||{},wait=awaitingSignIn()&&!signInReady&&!verifying,measured=measuredWork(activity);const liveStep=wait?signInWaitText():activity.active&&typeof activity.label==='string'?activity.label:operationStatusText('Choose an update package to begin.');$('reviewActivity').textContent=liveStep;const runtime=state.runtime;$('nctObservation').textContent=runtime&&runtime.available===true&&typeof runtime.running==='boolean'?(runtime.running?'NCT container is running; application readiness is checked separately.':'NCT container is stopped.'):'NCT container state is unavailable. This does not establish application health.';$('nextAction').textContent=verifying?'Wait here for sign-in verification and the final restart.':wait?signInWaitText():legacySignIn?'This Recovery helper reports the saved step only. If it is still finishing, wait for status and try again.':current.phase==='validated'?'Review the installed and proposed release, then choose Apply.':current.phase==='awaiting_sign_in'?'Enter an existing NCT account below to finish the update.':current.phase==='awaiting_compatible_recovery'?'Review and start the exact checked recovery version below. The older version remains stopped.':current.phase==='awaiting_restore_sign_in'?'Verify your existing account after recovery. '+recoveryText():['failed','interrupted'].includes(current.phase)?'Review diagnostics before recovery. '+recoveryText():['complete','restored'].includes(current.phase)?'To start a new update, upload its package below. To review the latest result, return to NCT and check a retained evidence download.':current.phase==='repair_review'?'Review the affected records and blockers below. Apply only the reviewed repair, or resume without repair.':current.phase==='awaiting_repair_sign_in'?'Verify your existing NCT account to finish the reviewed repair.':current.phase==='idle'?'Choose the NCT update .tar.gz file.':'Keep this workspace open. Closing it does not cancel host work.';$('verifyHeading').textContent=current.phase==='awaiting_restore_sign_in'?(current.recovery_outcome&&current.recovery_outcome.backup_swapped===true?'3. Verify sign-in after backup restoration':current.recovery_outcome&&current.recovery_outcome.backup_swapped===false?'3. Verify sign-in after original installation recovery':'3. Verify sign-in after recovery'):'3. Verify sign-in and finish';const bar=$('activityProgress');bar.hidden=activity.active!==true;if(measured){bar.max=activity.total;bar.value=activity.completed}else bar.removeAttribute('value');$('activityMeasurement').textContent=activity.active?(measured?activity.completed.toLocaleString()+' of '+activity.total.toLocaleString()+' '+activity.unit+' processed for this step.':'This step has no measurable total; no percentage is estimated.'):current.backup_verified===true&&['backup_verified','replace_intent'].includes(current.phase)?'Backup verified. Waiting for the next installation update.':'No active work step reported.';$('activityAge').textContent=Number.isFinite(activity.updated_at)?'Last work update: '+new Date(activity.updated_at*1000).toLocaleString()+'. A connected helper does not prove work is advancing.':'No work-update time reported by this helper.';$('rollback').textContent=current.recovery_guidance==='original_reconciliation'?'Resume original NCT':'Review recovery / restore';$('connectionAge').textContent='Last helper response: '+new Date().toLocaleTimeString();activityClock={activity,server:Number.isFinite(state.observed_at)?state.observed_at:Date.now()/1000,client:Date.now()};updateActivityTimes()}
 const fragment=new URLSearchParams(location.hash.slice(1)),handoff=fragment.get('handoff');history.replaceState(null,'',location.pathname);try{const serialized=fragment.get('palette')||sessionStorage.getItem('nct-recovery-palette')||'{}',palette=JSON.parse(serialized);for(const key of ['--bg','--panel','--line','--text','--muted','--blue'])if(typeof palette[key]==='string'&&palette[key].length<100&&CSS.supports('color',palette[key]))document.documentElement.style.setProperty(key,palette[key]);sessionStorage.setItem('nct-recovery-palette',serialized)}catch(_){}
 async function api(route,body,method='POST'){const response=await fetch('/api'+route,{method,headers:{'Content-Type':'application/json','X-NCT-Recovery':'1'},...(method==='GET'?{}:{body:JSON.stringify(body||{})})});const value=await response.json();if(!response.ok){const error=Error(value.detail||'Recovery action failed');error.signInBusy=route==='/verify-sign-in'&&response.status===409&&value.detail==='Another recovery operation is already running';error.recoveryRejected=response.status>=400&&response.status<500&&typeof value?.detail==='string';error.accessRequired=route==='/status'&&value.access_required===true&&response.status===403;throw error}return value}
-function message(text){$('status').textContent=text}async function action(work){if(working)return;working=true;$('actionError').hidden=true;$('actionError').textContent='';$('busy').hidden=false;try{await work()}catch(error){$('actionError').textContent=error.message;$('actionError').hidden=false;message(error.message)}finally{working=false;$('busy').hidden=true}}
+function message(text){if($('status').textContent!==text)$('status').textContent=text}async function action(work){if(working)return;working=true;$('actionError').hidden=true;$('actionError').textContent='';$('busy').hidden=false;try{await work()}catch(error){errorStep=statusKey();$('actionError').textContent=error.message;$('actionError').hidden=false;message(error.message)}finally{working=false;$('busy').hidden=true;updateTracker();updateActivityTimes()}}
 function render(state){if(!state||typeof state!=='object'||Array.isArray(state)||!state.operation||typeof state.operation!=='object'||Array.isArray(state.operation)||typeof state.operation.phase!=='string'||typeof state.application_url!=='string'||typeof state.actor!=='string')throw Error('Recovery helper returned an invalid status.');const summary=state.operation.repair_summary;if(summary!==undefined&&summary!==null&&(typeof summary!=='object'||Array.isArray(summary)||!Number.isInteger(summary.affected_count)||summary.affected_count<0||!Number.isInteger(summary.preserved_scan_queue)||summary.preserved_scan_queue<0||typeof summary.safe_to_apply!=='boolean'||!Array.isArray(summary.categories)||!Array.isArray(summary.blockers)||!summary.blockers.every(item=>typeof item==='string')||!summary.categories.every(group=>group&&typeof group.category==='string'&&Array.isArray(group.actions)&&group.actions.every(item=>item&&typeof item.action==='string'&&typeof item.record==='string'))))throw Error('Recovery helper returned an invalid repair summary.');const failure=state.operation.apply_failure;if(failure!==undefined&&(failure===null||typeof failure!=='object'||Array.isArray(failure)||typeof failure.phase!=='string'||typeof failure.detail!=='string'||!Number.isFinite(failure.recorded_at)))throw Error('Recovery helper returned an invalid saved update failure.');if(current.plan_digest!==state.operation.plan_digest){submittedApply=null;applyAttempt=null;shownRejection=null;applyFeedback('')}if(state.sign_in_ready!==undefined&&typeof state.sign_in_ready!=='boolean')throw Error('Recovery helper returned an invalid sign-in status.');
   if(current.id!==state.operation.id||current.phase!==state.operation.phase)$('password').value='';
   current=state.operation;
   legacySignIn=awaitingSignIn()&&state.sign_in_ready===undefined&&current.activity?.active!==true;
   signInReady=awaitingSignIn()&&(state.sign_in_ready===true||legacySignIn);
-  showApplyRejection(current.apply_rejection);applicationUrl=state.application_url;$('workspace').hidden=false;$('access').hidden=true;const rows=[['Operator',state.actor],['Current saved step',awaitingSignIn()&&!signInReady&&!verifying?signInWaitText():current.activity&&current.activity.active&&typeof current.activity.label==='string'?current.activity.label:({idle:'Ready',validated:'Ready to apply',fence_intent:'Stopping NCT',backup_verified:'Backup verified',replace_intent:'Replacing NCT',candidate_created:'Starting the new version',awaiting_compatible_recovery:'Review checked recovery version',compatible_recovery_create_intent:'Creating checked recovery version',compatible_recovery_created:'Checked recovery version ready',compatible_recovery_start_intent:'Starting checked recovery version',awaiting_sign_in:'Verify your NCT sign-in',awaiting_restore_sign_in:'Verify sign-in after recovery',awaiting_repair_sign_in:'Verify NCT after repair',repair_review:'Review unfinished work',repair_intent:'Repairing unfinished work',repair_verified:'Repair verified',release_intent:'Finishing verification',complete:'Update complete',failed:'Update failed — review recovery result',restored:({work_repair:'Unfinished-work repair complete',preview_cancel:'Preview closed without repair',backup_restore:'Saved backup restored',original_reconciliation:'Original installation resumed without a backup swap',original_restart_unknown_history:'Original installation resumed; earlier write history unknown'})[current.completion_kind]||'Recovery complete',interrupted:'Needs recovery review',restore_intent:'Recovering the original installation',restore_swap_intent:'Returning to the backup time'})[current.phase]||'Working'],['Installed to proposed release',(current.installed_build_id||'Installed release not reported')+' to '+(current.build_id||'No package validated')],['Commit',current.build_commit||'—'],['Last verified running build',current.running_build_id||'Not yet verified'],['Running build commit',current.running_build_commit||'Not yet verified'],...(failure?[['Update failure that started recovery',failure.detail+' · saved at '+new Date(failure.recorded_at*1000).toLocaleString()]]:[]),['Cold backup',current.backup_verified?'Verified · '+new Date(current.backup_at*1000).toLocaleString():current.activity&&current.activity.active&&current.activity.step==='backup_create'?'Creating — verification follows':current.backup_path||current.activity&&['backup_hash','backup_extract','backup_compare'].includes(current.activity.step)?'Awaiting independent verification':'No verified backup reported'],['Preserved post-backup data',current.quarantine_path||'No restore performed'],['Saved backup file',current.backup_path||'Not yet created'],['Retained evidence',current.evidence_verified?'Verified':'Not yet checked'],['Existing-account sign-in',current.controller_sign_in_verified?'Verified':'Not yet checked']];$('checks').replaceChildren();for(const [key,value] of rows){const row=document.createElement('tr');for(const text of [key,value]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}$('checks').append(row)}$('detail').textContent=operationStatusText('Upload a package to begin.');$('apply').disabled=!canApply();renderSignIn();$('busy').hidden=!working&&['idle','validated','complete','restored','failed','interrupted','awaiting_sign_in','awaiting_compatible_recovery','awaiting_restore_sign_in','awaiting_repair_sign_in'].includes(current.phase);showActivity(state);message(operationStatusText('Recovery workspace ready.'))}
+  showApplyRejection(current.apply_rejection);applicationUrl=state.application_url;$('workspace').hidden=false;$('access').hidden=true;const rows=[['Operator',state.actor],['Current saved step',awaitingSignIn()&&!signInReady&&!verifying?signInWaitText():current.activity&&current.activity.active&&typeof current.activity.label==='string'?current.activity.label:({idle:'Ready',validated:'Ready to apply',fence_intent:'Stopping NCT',backup_verified:'Backup verified',replace_intent:'Replacing NCT',candidate_created:'Starting the new version',awaiting_compatible_recovery:'Review checked recovery version',compatible_recovery_create_intent:'Creating checked recovery version',compatible_recovery_created:'Checked recovery version ready',compatible_recovery_start_intent:'Starting checked recovery version',awaiting_sign_in:'Verify your NCT sign-in',awaiting_restore_sign_in:'Verify sign-in after recovery',awaiting_repair_sign_in:'Verify NCT after repair',repair_review:'Review unfinished work',repair_intent:'Repairing unfinished work',repair_verified:'Repair verified',release_intent:'Finishing verification',complete:completedLabel(),failed:'Update failed — review recovery result',restored:({work_repair:'Unfinished-work repair complete',preview_cancel:'Preview closed without repair',backup_restore:'Saved backup restored',original_reconciliation:'Original installation resumed without a backup swap',original_restart_unknown_history:'Original installation resumed; earlier write history unknown'})[current.completion_kind]||'Recovery complete',interrupted:'Needs recovery review',restore_intent:'Recovering the original installation',restore_swap_intent:'Returning to the backup time'})[current.phase]||'Working'],['Installed to proposed release',(current.installed_build_id||'Installed release not reported')+' to '+(current.build_id||'No package validated')],['Commit',current.build_commit||'—'],['Last verified running build',current.running_build_id||'Not yet verified'],['Running build commit',current.running_build_commit||'Not yet verified'],...(failure?[['Update failure that started recovery',failure.detail+' · saved at '+new Date(failure.recorded_at*1000).toLocaleString()]]:[]),['Cold backup',current.backup_verified?'Verified · '+new Date(current.backup_at*1000).toLocaleString():current.activity&&current.activity.active&&current.activity.step==='backup_create'?'Creating — verification follows':current.backup_path||current.activity&&['backup_hash','backup_extract','backup_compare'].includes(current.activity.step)?'Awaiting independent verification':'No verified backup reported'],['Preserved post-backup data',current.quarantine_path||'No restore performed'],['Saved backup file',current.backup_path||'Not yet created'],['Retained evidence',current.evidence_verified?'Verified':'Not yet checked'],['Existing-account sign-in',current.controller_sign_in_verified?'Verified':'Not yet checked']];$('checks').replaceChildren();for(const [key,value] of rows){const row=document.createElement('tr');for(const text of [key,value]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}$('checks').append(row)}$('detail').textContent=operationStatusText('Upload a package to begin.');$('apply').disabled=!canApply();renderSignIn();$('busy').hidden=!working&&['idle','validated','complete','restored','failed','interrupted','awaiting_sign_in','awaiting_compatible_recovery','awaiting_restore_sign_in','awaiting_repair_sign_in'].includes(current.phase);showActivity(state);
+  if(current.phase!=='validated'&&$('uploadStatus').textContent.includes('Package checked.'))$('uploadStatus').textContent=uploadNote;
+  if(current.phase!=='validated'&&submittedApply)applyFeedback('');
+  if(uploadFailure&&current.phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview)
+    applyFeedback('The upload did not confirm a new release. Apply currently targets '+current.build_id+'.');
+  if(current.activity?.active||awaitingSignIn())$('detail').textContent=$('reviewActivity').textContent;
+  message(current.activity?.active||awaitingSignIn()?$('reviewActivity').textContent:operationStatusText('Recovery workspace ready.'))}
 function renderStaging(staging){
   $('stagingControls').hidden=!staging;
   if(!staging)return;
@@ -97,11 +296,73 @@ function renderStaging(staging){
 function archivedText(count){
   return count===1?'Archived 1 completed upload and freed 1 slot.':'Archived '+count+' completed uploads and freed '+count+' slots.';
 }
-async function refresh(){if(refreshing)return;refreshing=true;const revision=signInRevision;try{const state=await api('/status',null,'GET');if(revision!==signInRevision)return;render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload;$('package').disabled=!canUpload;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{refreshing=false}}
+async function refresh(){if(refreshing)return;refreshing=true;const revision=signInRevision;try{const state=await api('/status',null,'GET');if(revision!==signInRevision||transfer)return;render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload;$('package').disabled=!canUpload;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){if(transfer)return;$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{
+  refreshing=false;
+  if(refreshAfterTransfer){refreshAfterTransfer=false;await refresh()}
+  else{updateTracker();updateActivityTimes()}
+}}
 async function exchange(code){try{await api('/exchange',{code});$('code').value='';await refresh()}catch(error){await refresh();throw error}}
 $('retryStatus').onclick=()=>{if(!working)refresh()};
 $('accessForm').onsubmit=event=>{event.preventDefault();action(()=>exchange($('code').value))};
-$('uploadForm').onsubmit=event=>{event.preventDefault();action(async()=>{const file=$('package').files[0];if(!file)throw Error('Choose an NCT update package');$('currentStep').textContent='Uploading the selected update package';$('nextAction').textContent='Wait for upload and validation before reviewing or applying.';$('uploadStatus').textContent='Uploading and validating. NCT continues running.';let result;try{result=await new Promise((resolve,reject)=>{const request=new XMLHttpRequest();request.open('POST','/api/upload');request.setRequestHeader('X-NCT-Recovery','1');request.upload.onprogress=event=>{if(event.lengthComputable){$('uploadStatus').textContent='Upload '+Math.round(event.loaded/event.total*100)+'% · validation follows';if(event.loaded===event.total){$('currentStep').textContent='Upload sent — checking the package';$('nextAction').textContent='Wait for package validation. NCT has not been replaced.'}}};request.onload=()=>{try{const value=JSON.parse(request.responseText);if(request.status>=400)throw Error(value.detail);resolve(value)}catch(error){reject(error)}};request.onerror=()=>reject(Error('Upload interrupted. Reopen recovery workspace to inspect status.'));request.send(file)})}catch(error){$('uploadStatus').textContent='Upload or validation failed: '+error.message;await refresh();throw error}$('uploadStatus').textContent=(result.archived_uploads?archivedText(result.archived_uploads)+' ':'')+'Package checked. NCT has not changed. Review the release and choose Apply to install it.';await refresh()})};
+$('uploadForm').onsubmit=event=>{
+  event.preventDefault();
+  return action(async()=>{
+    const file=$('package').files[0];
+    if(!file)throw Error('Choose an NCT update package');
+    signInRevision++;
+    uploadNote='';
+    uploadFailure='';
+    transfer={started:Date.now(),sent:false,name:file.name||'the selected package'};
+    $('workspaceControls').disabled=true;
+    $('package').disabled=$('upload').disabled=$('apply').disabled=true;
+    $('reviewActivity').textContent='Previous operation. Waiting for the new package check.';
+    $('uploadStatus').textContent='Uploading and validating. NCT continues running.';
+    message('Uploading the selected update package');
+    updateTracker();updateActivityTimes();
+    try{
+      const result=await new Promise((resolve,reject)=>{
+        const request=new XMLHttpRequest();
+        request.open('POST','/api/upload');
+        request.setRequestHeader('X-NCT-Recovery','1');
+        request.upload.onload=()=>{
+          if(!transfer||transfer.sent)return;
+          transfer={started:Date.now(),sent:true,name:transfer.name};
+          $('uploadStatus').textContent='Upload sent — checking the package';
+          message('Checking the uploaded package');
+          updateTracker();updateActivityTimes();
+        };
+        request.upload.onprogress=event=>{
+          if(!transfer||transfer.sent||!event.lengthComputable)return;
+          Object.assign(transfer,{completed:event.loaded,total:event.total,unit:'bytes'});
+          if(!measuredWork(transfer))return updateTracker();
+          if(event.loaded===event.total)return request.upload.onload();
+          updateTracker();
+          $('uploadStatus').textContent='Upload '+$('percentLabel').textContent+' · validation follows';
+        };
+        request.onload=()=>{
+          try{
+            const value=JSON.parse(request.responseText);
+            if(request.status>=400)throw Error(value.detail);
+            resolve(value);
+          }catch(error){reject(error)}
+        };
+        request.onerror=()=>reject(Error('Upload interrupted. Reopen recovery workspace to inspect status.'));
+        request.send(file);
+      });
+      uploadNote=result.archived_uploads?archivedText(result.archived_uploads):'';
+      $('uploadStatus').textContent=uploadNote+' Package checked. Review the release and choose Apply to install it.';
+    }catch(error){
+      uploadFailure='Upload or validation failed: '+error.message;
+      $('uploadStatus').textContent=uploadFailure;
+      $('package').value='';
+      throw Error('Could not confirm the new upload. '+error.message);
+    }finally{
+      transfer=null;
+      if(refreshing)refreshAfterTransfer=true;
+      else await refresh();
+    }
+  });
+};
 $('archiveCompleted').onclick=()=>action(async()=>{
   $('archiveCompleted').disabled=true;
   $('archiveStatus').textContent='Archiving completed uploads…';
@@ -165,7 +426,8 @@ $('deleteArchiveDialog').onclose=()=>{
 function canApply(){
   return current.phase==='validated'&&!!current.plan_digest&&submittedApply!==current.plan_digest;
 }
-function applyFeedback(text){
+function applyFeedback(text,needsReview=false){
+  applyNeedsReview=needsReview;
   const feedback=$('applyFeedback');
   if(feedback.textContent!==text)feedback.textContent=text;
 }
@@ -175,11 +437,11 @@ function showApplyRejection(rejected){
   const uncertain=submittedApply&&applyAttempt===null;
   shownRejection=rejected.attempt;
   if(uncertain){
-    applyFeedback('Recovery recorded a refusal before installation. '+rejected.detail+' Reopen the workspace to check the latest status before trying again.');
+    applyFeedback('Recovery recorded a refusal before installation. '+rejected.detail+' Reopen the workspace to check the latest status before trying again.',true);
   }else{
     submittedApply=null;
     applyAttempt=null;
-    applyFeedback('Recovery stopped before installation. '+rejected.detail);
+    applyFeedback('Recovery stopped before installation. '+rejected.detail,true);
   }
 }
 $('apply').onclick=()=>{
@@ -195,10 +457,14 @@ $('applyDialog').onclose=()=>{
   reviewedApply=null;
   if(!plan||$('applyDialog').returnValue!=='apply')return;
   if(working||$('workspaceControls').disabled||!canApply()||plan.digest!==current.plan_digest||plan.build!==current.build_id){
-    applyFeedback('The reviewed update is no longer ready to apply. Check the current release and try again.');
+    applyFeedback('The reviewed update is no longer ready to apply. Check the current release and try again.',true);
     return;
   }
+  applyNeedsReview=false;
+  uploadFailure='';
   submittedApply=plan.digest;
+  $('uploadStatus').textContent=uploadNote;
+  updateTracker();
   $('apply').disabled=true;
   return action(async()=>{
     applyFeedback('Sending the update request…');
@@ -212,9 +478,9 @@ $('applyDialog').onclose=()=>{
     }catch(error){
       if(error.recoveryRejected){
         submittedApply=null;
-        applyFeedback('Recovery declined the request. '+error.message);
+        applyFeedback('Recovery declined the request. '+error.message,true);
       }else{
-        applyFeedback('Could not confirm receipt of the update request. Check the current step before retrying. Recovery will keep checking status.');
+        applyFeedback('Could not confirm receipt of the update request. Check the current step before retrying. Recovery will keep checking status.',true);
       }
     }
     await refresh();
@@ -234,7 +500,7 @@ $('verifyForm').onsubmit=event=>{
     const {id:operationId,phase}=current;
     const password=$('password').value;
     $('password').value='';
-    renderSignIn();
+    renderSignIn();updateTracker();
     $('verifyButton').textContent='Checking sign-in…';
     $('verifyProgress').hidden=false;
     $('verifyFeedback').textContent='Checking sign-in and finishing NCT’s restart. Please wait—you will return to NCT automatically. The password field has been cleared after submission.';

@@ -8,6 +8,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY requirements-recovery.txt ./
 RUN pip install --no-cache-dir -r requirements-recovery.txt
-COPY app/recovery_console.py app/update_transport.py app/update_ui.py ./app/
+COPY app/recovery_console.py app/update_transport.py app/update_ui.py app/workflow_progress.py ./app/
 EXPOSE 8446
 CMD ["uvicorn", "app.recovery_console:app", "--host", "0.0.0.0", "--port", "8446", "--loop", "asyncio", "--http", "h11"]

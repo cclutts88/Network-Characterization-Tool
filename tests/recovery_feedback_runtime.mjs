@@ -9,7 +9,7 @@ const elements = new Map();
 function element(id) {
   if (!elements.has(id)) elements.set(id, {
     hidden: false, textContent: '', value: '', files: [{}], children: [],
-    open: false, showModal() { this.open = true; },
+    classList: {add() {}, remove() {}}, open: false, showModal() { this.open = true; },
     close(value = this.returnValue) { this.open = false; this.returnValue = value; return this.onclose(); },
     removeAttribute(name) {delete this[name];}, replaceChildren() { this.children = []; }, append(child) { this.children.push(child); },
   });
@@ -18,7 +18,7 @@ function element(id) {
 const state = {actor: 'fixture', application_url: '/nct', operation: {phase: 'idle'}};
 let poll;
 const context = vm.createContext({
-  document: {getElementById: element, querySelectorAll: () => [], createElement: () => ({children: [], append(child) {this.children.push(child);}})},
+  document: {getElementById: element, querySelectorAll: () => [], createElement: () => ({children: [], setAttribute(name,value){this[name]=value;}, append(child) {this.children.push(child);}})},
   location: {hash: '', pathname: '/', assign() {}}, history: {replaceState() {}},
   URLSearchParams, sessionStorage: {getItem() {}, setItem() {}}, CSS: {supports: () => false},
   fetch: async () => ({ok: true, json: async () => state}), setInterval(callback) {poll = callback;},
@@ -106,6 +106,7 @@ finishSubmit({ok: true, json: async () => ({accepted: true, attempt: 'new-attemp
 await pendingApply;
 assert.deepEqual(postCalls, Array.from({length: 2}, () => ['/api/apply', {plan_digest: 'plan-b'}]));
 assert.match(element('applyFeedback').textContent, /accepted/);
+assert.equal(element('phaseBadge').textContent, 'Waiting for confirmation');
 assert.equal(apply.disabled, true, 'an acknowledgement can precede the first saved step');
 state.operation.apply_rejection = {attempt: 'old-attempt', detail: 'Earlier failure'};
 await vm.runInContext('refresh()', context);
@@ -113,8 +114,14 @@ assert.equal(apply.disabled, true, 'an earlier rejection cannot release the new 
 state.operation.apply_rejection = {attempt: 'new-attempt', detail: 'Staged image changed after validation'};
 await vm.runInContext('refresh()', context);
 assert.match(element('applyFeedback').textContent, /stopped before installation.*Staged image changed/);
+assert.equal(element('phaseBadge').textContent, 'Review required');
 assert.equal(apply.disabled, false);
 assert.equal(postCalls.length, 2);
+applyResponse = async () => ({ok: true, json: async () => ({accepted:true,attempt:'second-attempt'})});
+apply.onclick();
+await dialog.close('apply');
+assert.equal(element('phaseBadge').textContent, 'Waiting for confirmation', 'old refusal must not override retry');
+assert.deepEqual(postCalls.pop(), ['/api/apply', {plan_digest:'plan-b'}]);
 
 state.operation = {phase: 'validated', build_id: 'Candidate C', plan_digest: 'plan-c'};
 await vm.runInContext('refresh()', context);
@@ -340,3 +347,43 @@ state.observed_at=100;state.operation={phase:'fence_intent',activity:{active:tru
 await vm.runInContext('refresh()',context);clock=60000;await vm.runInContext('updateActivityTimes()',context);
 assert.match(element('activityAge').textContent,/Time in this step: 70 seconds/);assert.match(element('activityAge').textContent,/65 seconds ago/);assert.match(element('activityAge').textContent,/not reported a new checkpoint/);
 state.operation.activity.active=false;state.operation.phase='complete';await vm.runInContext('refresh()',context);clock+=60000;await vm.runInContext('updateActivityTimes()',context);assert.ok(!element('activityAge').textContent.includes('not reported a new checkpoint'));
+
+for (const [fields,label] of [
+  [{kind:'enable_console'},'Console setup complete'],
+  [{verification_mode:'fresh_normal_sign_in'},'Console setup complete'],
+  [{completion_kind:'work_repair'},'Unfinished-work repair complete'],
+  [{},'Operation complete'],
+]) {
+  state.operation={phase:'complete',backup_verified:true,evidence_verified:true,controller_sign_in_verified:true,...fields};
+  await vm.runInContext('refresh()',context);
+  assert.equal(element('phaseBadge').textContent,label);
+  assert.equal(element('trackList').children.length,0);
+  assert.match(JSON.stringify(element('checks').children),new RegExp(label));
+}
+let xhr;
+context.XMLHttpRequest=class {
+  upload={}; status=400; responseText=JSON.stringify({detail:'Package not accepted'});
+  open() {} setRequestHeader() {} send(){xhr=this;}
+};
+element('package').files=[{name:'example.tar.gz'}];
+const uploadRequest=element('uploadForm').onsubmit({preventDefault(){}});
+assert.equal(element('package').disabled,true);
+assert.equal(element('workspaceControls').disabled,true);
+assert.match(element('currentStep').textContent,/example.tar.gz/);
+xhr.upload.onprogress({lengthComputable:true,loaded:999,total:1000});
+assert.equal(element('percentLabel').textContent,'99%');
+xhr.upload.onload();
+assert.equal(element('trackMeter').hidden,true);
+assert.match(element('currentStep').textContent,/Validating/);
+xhr.onload();
+await uploadRequest;
+assert.equal(element('phaseBadge').textContent,'Action needs attention');
+assert.equal(element('package').disabled,false);
+state.operation={phase:'validated',build_id:'Previous candidate',plan_digest:'known'};
+await vm.runInContext('refresh()',context);
+const replacement=element('uploadForm').onsubmit({preventDefault(){}});
+xhr.onload();
+await replacement;
+assert.equal(element('package').value,'');
+assert.match(element('nextAction').textContent,/Apply currently targets Previous candidate/);
+assert.match(element('applyFeedback').textContent,/Previous candidate/);

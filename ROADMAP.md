@@ -16006,6 +16006,44 @@ record of the installed build. This work does not change Range acceptance.
   Full regression, fresh install, actual rollback, assistive technology,
   exported contents and exhaustive workflow acceptance remain separate.
 
+### Progress cues for long workflows · development · 2026-12-13
+
+- The first rollout covers the independent Recovery console and the
+  Evidence intake and Saved analysis tables in System Health. Shared CSS
+  uses the current palette, distinct symbols, text and reduced-motion
+  support. No host, storage, schema, collection or authorization changes.
+- Recovery uses the existing upload events, helper checkpoints and status
+  requests. The side checklist moves above the form on smaller screens.
+  It marks the current step, shows the next action and reports percentages
+  only for valid measured byte or file totals within one step. At 30 seconds
+  without an active step checkpoint it indicates waiting. Connection loss,
+  validation failures and review decisions have distinct instructions.
+- **Your turn** highlights the control. The shortcut scrolls and focuses
+  without activation. Verification follows the existing account gate.
+  Repair, recovery and console setup do not get an update completion list.
+  A failed replacement upload clears the picker and names any previously
+  validated release still available to apply.
+- Evidence intake uses its existing stage list and next-action links.
+  Saved analysis distinguishes waiting, running and completed work.
+  Status refreshes preserve open identifiers and focus for matching rows.
+  Failed checks stop activity markers and offer a read-only retry.
+- **Development verification.** Isolated Linux regression passed 300
+  tests with one Node-dependent skip and one dependency deprecation
+  warning. Ran the skipped Recovery feedback test separately with Node,
+  along with ingestion and health runtime checks. After refinements, 106
+  focused Linux tests passed. The cached independent console runtime with
+  the revised UI modules rendered the same bytes as the Chromium fixture.
+  Offline Chromium passed at 1920 × 1024 and at 1024 × 900 and 760 × 900
+  with reduced motion and an alternate accent. Checks included 66% measured
+  backup, unmeasured verification, stale work, unavailable status, sign-in
+  focus without submission, completed steps and intake and job refresh.
+  Independent review cleared this development pass.
+- **Still open.** Package and rehearse the distinct Recovery image and
+  application through the supported upgrade and recovery paths before
+  Range acceptance. VM 301 remains on `5200e16`, which predates this panel.
+  Extend the cues to other long workflows as their real status data permits.
+  Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
