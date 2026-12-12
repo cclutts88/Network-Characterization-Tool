@@ -16084,8 +16084,27 @@ record of the installed build. This work does not change Range acceptance.
 - **Follow-up.** During validation the review table still showed the prior
   release's “Update complete” while the checklist identified the new upload.
   Label that receipt as previous or hide it until validation finishes.
-  Confirm a live retained-file download. Extend progress cues to other
-  long workflows as their status data permits. Keep Map last.
+  Extend progress cues to other long workflows as their status data permits.
+  Keep Map last.
+
+#### Receipt visibility and retained XML · 2026-12-13
+
+- VM 301 on `08f5840` served the same retained XML URL in Evidence Library
+  and Scan History. Chrome blocked the direct navigation from the library.
+  Scan History downloaded 87,450 bytes to disk. The saved XML parsed as
+  an Nmap run with eight host records and successful completion. SHA-256
+  `1cf739d2eacd3661d3ae3cc3d03f33ad7ff51281425f1758af5abc9d9b987f74`.
+- Recovery hides the previous review and its controls on upload, shows
+  the current filename through validation, then waits for fresh status.
+  An older response cannot reinstate completion or point to a stale Apply
+  button. The saved receipt remains available after a failed replacement.
+- Evidence Library scan XML now uses Scan History's shared authenticated
+  download path. It checks for nonempty XML responses, ignores duplicate
+  clicks while preparing the file and reports failures next to the link.
+  Source checks, filenames and retention rules remain in place.
+- Independent development review and four Node runtime checks passed,
+  including delayed status, connection loss, failed validation, duplicate
+  clicks and incorrect file responses. Exact-build Range checks pending.
 
 ### Bring previously scanned IPs into Hostname Evidence
 

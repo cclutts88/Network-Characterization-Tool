@@ -67,7 +67,9 @@ main{max-width:1440px}
   <p id="archiveStatus" role="status"></p>
   <p id="deleteStatus" role="status"></p>
 </div></section>
-<section><h2>2. Review and apply</h2><div class="step-activity"><p id="reviewActivity" role="status"></p><progress id="activityProgress" hidden aria-label="Measured work in the current step"></progress><p id="activityMeasurement"></p><p id="activityAge"></p><p id="connectionAge"></p></div><div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table></div><p id="detail"></p><button id="apply" class="primary" aria-describedby="applyFeedback" disabled>Apply validated update</button><p id="applyFeedback" tabindex="-1" role="status"></p><p>Apply stops NCT, checks unfinished work, verifies schema compatibility again, makes and independently restores a cold backup, then replaces NCT. Unresolved work blocks the update.</p></section>
+<section><h2>2. Review and apply</h2>
+<p id="pendingReview" role="status" hidden></p>
+<div id="savedReview"><div class="step-activity"><p id="reviewActivity" role="status"></p><progress id="activityProgress" hidden aria-label="Measured work in the current step"></progress><p id="activityMeasurement"></p><p id="activityAge"></p><p id="connectionAge"></p></div><div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table></div><p id="detail"></p><button id="apply" class="primary" aria-describedby="applyFeedback" disabled>Apply validated update</button><p id="applyFeedback" tabindex="-1" role="status"></p><p>Apply stops NCT, checks unfinished work, verifies schema compatibility again, makes and independently restores a cold backup, then replaces NCT. Unresolved work blocks the update.</p></div></section>
 <section id="verifySection" hidden><h2 id="verifyHeading">3. Verify sign-in and finish</h2><p>Use an existing NCT account. The password is sent only to your local NCT instance for this check and is never saved by the recovery helper. Collection and processing remain paused until verification succeeds. NCT then performs its final restart and resumes only the services paused for this update. This check confirms the running NCT version accepts your existing account; it does not sign your browser into NCT. Normal NCT sign-in may be needed after returning.</p><form id="verifyForm"><label>NCT username<input id="username" autocomplete="username" required></label><label>NCT password<input id="password" type="password" autocomplete="current-password" required></label><button id="verifyButton">Verify sign-in</button></form><p id="verifyFeedback" role="status" aria-live="polite">The password field clears when submitted. Wait here for the sign-in and final restart result.</p><progress id="verifyProgress" hidden aria-label="Checking sign-in and final restart"></progress></section>
 <section id="repairSection" hidden><h2>Review unfinished-work repair</h2><p>NCT is stopped for this review. The check preserves completed evidence and valid waiting scans. Apply only after reviewing the affected work and blockers. Restored collection remains paused for review in NCT.</p><pre id="repairSummary" tabindex="-1"></pre><div class="actions"><button id="applyRepair" disabled>Apply reviewed work repair</button><button id="cancelRepair">Resume NCT without repair</button></div></section>
 <section id="compatibleRecoverySection" class="warning" hidden><h2>Start the checked recovery version</h2><p>The saved backup and protected retirement history were restored, but the older NCT version cannot safely read them. It remains stopped. The helper has already checked one exact recovery version without using your saved data. Choose this action to start only that checked version, verify readiness and retained evidence, and then continue to normal sign-in verification.</p><button id="resumeCompatible" class="primary">Start checked recovery version</button></section>
@@ -133,6 +135,8 @@ function trackerModel(){
     text:(transfer.sent?'Validating ':'Uploading ')+transfer.name,
     next:transfer.sent?'Review the proposed release when validation finishes.':'Recovery will validate the package next.',
     measurement:transfer.sent?null:transfer};
+  if(!$('pendingReview').hidden)return {kind:'wait',label:'Waiting for status',
+    text:$('pendingReview').textContent,next:'Wait for a fresh status before reviewing the release.'};
   if(uploadFailure&&phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview){
     return {kind:'issue',label:'Review the saved release',text:uploadFailure,
       next:'Apply currently targets '+current.build_id+'. Check the release and commit below before continuing.',
@@ -281,6 +285,8 @@ function render(state){if(!state||typeof state!=='object'||Array.isArray(state)|
   if(uploadFailure&&current.phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview)
     applyFeedback('The upload did not confirm a new release. Apply currently targets '+current.build_id+'.');
   if(current.activity?.active||awaitingSignIn())$('detail').textContent=$('reviewActivity').textContent;
+  $('pendingReview').hidden=true;
+  $('savedReview').hidden=false;
   message(current.activity?.active||awaitingSignIn()?$('reviewActivity').textContent:operationStatusText('Recovery workspace ready.'))}
 function renderStaging(staging){
   $('stagingControls').hidden=!staging;
@@ -315,7 +321,10 @@ $('uploadForm').onsubmit=event=>{
     transfer={started:Date.now(),sent:false,name:file.name||'the selected package'};
     $('workspaceControls').disabled=true;
     $('package').disabled=$('upload').disabled=$('apply').disabled=true;
-    $('reviewActivity').textContent='Previous operation. Waiting for the new package check.';
+    // A receipt belongs to the last saved operation until a fresh status arrives.
+    $('savedReview').hidden=true;
+    $('pendingReview').hidden=false;
+    $('pendingReview').textContent='Uploading '+transfer.name+'. Review will be available after validation.';
     $('uploadStatus').textContent='Uploading and validating. NCT continues running.';
     message('Uploading the selected update package');
     updateTracker();updateActivityTimes();
@@ -328,6 +337,7 @@ $('uploadForm').onsubmit=event=>{
           if(!transfer||transfer.sent)return;
           transfer={started:Date.now(),sent:true,name:transfer.name};
           $('uploadStatus').textContent='Upload sent — checking the package';
+          $('pendingReview').textContent='Validating '+transfer.name+'. The release details will appear here.';
           message('Checking the uploaded package');
           updateTracker();updateActivityTimes();
         };
@@ -358,6 +368,7 @@ $('uploadForm').onsubmit=event=>{
       throw Error('Could not confirm the new upload. '+error.message);
     }finally{
       transfer=null;
+      $('pendingReview').textContent='Waiting for Recovery to confirm the saved release.';
       if(refreshing)refreshAfterTransfer=true;
       else await refresh();
     }

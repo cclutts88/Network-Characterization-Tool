@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
+const downloadScript=fs.readFileSync(new URL('../app/scan_download_ui.py',import.meta.url),'utf8').split("'''")[1];
 const source = fs.readFileSync(new URL("../app/ui.py", import.meta.url), "utf8");
 
 function handler(name) {
@@ -109,6 +110,7 @@ for (const outcome of ["success", "401", "404", "network", "body"]) {
     }
   };
   vm.createContext(context);
+  vm.runInContext(downloadScript,context);
   vm.runInContext(["scanArtifactLabel","scanArtifactNote","scanArtifactMarkup","scanArtifactStatus","saveScanArtifact","bindScanArtifactDownloads","selectRun"].map(handler).join("\n"),context);
   await context.selectRun("retained-run",button);
   let link=anchors[0];

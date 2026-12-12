@@ -1,5 +1,7 @@
 from fastapi.responses import HTMLResponse
 
+from app.scan_download_ui import SCAN_DOWNLOAD_JS
+
 
 def evidence_library_page():
     return HTMLResponse(r'''<!doctype html>
@@ -48,9 +50,25 @@ el('libraryFilters').addEventListener('input',filtersEdited);
 el('libraryFilters').addEventListener('change',filtersEdited);
 el('libraryReset').onclick=()=>{el('libraryFilters').reset();cursor='';stack=[];page=1;load();};
 el('libraryNext').onclick=()=>{stack.push(cursor);cursor=next;page++;load();};el('libraryPrevious').onclick=()=>{cursor=stack.pop()||'';page=Math.max(1,page-1);load();};
+{SCAN_DOWNLOAD_JS}
+async function saveScanXml(event,status){
+  event.preventDefault();
+  const link=event.currentTarget;
+  if(link.hasAttribute('aria-busy'))return;
+  link.setAttribute('aria-busy','true');
+  status.textContent='Preparing the original XML…';
+  try{
+    await prepareScanDownload(link.getAttribute('href'),'scan.xml',true);
+    status.textContent='XML download prepared. Check your browser’s downloads or save prompt.';
+  }catch(error){
+    status.textContent=error.message||'Could not prepare the XML. Try again.';
+  }finally{
+    link.removeAttribute('aria-busy');
+  }
+}
 el('libraryRows').onclick=async e=>{const retire=e.target.closest('[data-retire-record]');if(retire){const r=records[Number(retire.dataset.retireRecord)];await window.NCTRetirement.review({sourceFamily:r.source_family,encounterId:r.encounter_id,label:(labels[r.kind]||r.kind)+' · '+r.title,button:retire,onError:error=>{el('libraryStatus').textContent=error.message},after:()=>{cursor='';stack=[];page=1;load();}});return;}const button=e.target.closest('[data-library-record]');if(!button)return;const index=Number(button.dataset.libraryRecord),r=records[index],row=el('libraryDetail'+index),box=row.firstElementChild.firstElementChild;if(!row.hidden){row.hidden=true;button.setAttribute('aria-expanded','false');return;}row.hidden=false;button.setAttribute('aria-expanded','true');
 box.innerHTML=`<p><strong>Retained encounter:</strong> <code>${esc(r.id)}</code></p><p>${r.kind==='import'?'Imports with identical bytes can appear more than once because each encounter has its own analyst, time and scope. The original download may use the first saved filename. Analysis remains in Import & Investigate so a shared-content result cannot be mistaken for this encounter’s scope.':'Files are opened through the existing source checks. Analysis opens the retained source; it does not start collection.'}</p><p class="library-file-status" role="status"></p><ul class="library-files"></ul>`;
-const list=box.querySelector('ul'),status=box.querySelector('.library-file-status');if(r.download_url){const li=document.createElement('li'),a=document.createElement('a');a.href=r.download_url;a.textContent=r.kind==='scan'||r.kind==='import'?'Save original analysis-ready XML':r.kind==='hostname'?'Save original hostname evidence':'Save original Arkime evidence';li.append(a);list.append(li);}if(r.kind==='device'&&r.detail_url){status.textContent='Checking this collection’s retained files…';try{const response=await fetch(r.detail_url),data=await response.json();if(!response.ok)throw Error(data.detail||'Files unavailable');for(const f of data.artifacts||[]){if(typeof f.url!=='string'||!f.url.startsWith('/api/device-configs/'+encodeURIComponent(r.source_id)+'/files/'))continue;const li=document.createElement('li'),a=document.createElement('a');a.href=f.url;a.textContent=f.name;li.append(a);list.append(li);}const outputs=(data.artifacts||[]).filter(f=>f.name!=='manifest.json');status.textContent=outputs.length?'Select a file to save it. Follow your browser’s save prompt.':list.children.length?'Only the manifest is retained; no configuration or output file is available for this encounter.':'No retained files are currently available.';}catch(error){status.textContent=error.message;}}else if(r.download_url){status.textContent='Select the source link to save this retained encounter.';}else{status.textContent='This source is unavailable or needs review. Refresh the library after resolving the recorded issue.';}};
+const list=box.querySelector('ul'),status=box.querySelector('.library-file-status');if(r.download_url){const li=document.createElement('li'),a=document.createElement('a');a.href=r.download_url;if(r.kind==='scan')a.onclick=event=>saveScanXml(event,status);a.textContent=r.kind==='scan'||r.kind==='import'?'Save original analysis-ready XML':r.kind==='hostname'?'Save original hostname evidence':'Save original Arkime evidence';li.append(a);list.append(li);}if(r.kind==='device'&&r.detail_url){status.textContent='Checking this collection’s retained files…';try{const response=await fetch(r.detail_url),data=await response.json();if(!response.ok)throw Error(data.detail||'Files unavailable');for(const f of data.artifacts||[]){if(typeof f.url!=='string'||!f.url.startsWith('/api/device-configs/'+encodeURIComponent(r.source_id)+'/files/'))continue;const li=document.createElement('li'),a=document.createElement('a');a.href=f.url;a.textContent=f.name;li.append(a);list.append(li);}const outputs=(data.artifacts||[]).filter(f=>f.name!=='manifest.json');status.textContent=outputs.length?'Select a file to save it. Follow your browser’s save prompt.':list.children.length?'Only the manifest is retained; no configuration or output file is available for this encounter.':'No retained files are currently available.';}catch(error){status.textContent=error.message;}}else if(r.download_url){status.textContent='Select the source link to save this retained encounter.';}else{status.textContent='This source is unavailable or needs review. Refresh the library after resolving the recorded issue.';}};
 el('loadRetirementAudit').onclick=async()=>{const status=el('retirementAuditStatus');status.textContent='Loading the bounded audit…';try{const response=await fetch('/api/evidence-retirements?limit=100&offset=0'),data=await response.json();if(!response.ok)throw Error(data.detail||'Retirement audit unavailable');const items=Array.isArray(data.items)?data.items:[];el('retirementAuditRows').innerHTML=items.map(r=>`<tr><td>${esc(r.revision)}</td><td>${esc(r.retired_at)}</td><td>${esc(r.source_family)}</td><td><code>${esc(r.encounter_id)}</code></td><td>${esc(r.actor)}</td><td>${esc(r.reason)}</td></tr>`).join('')||'<tr><td colspan="6">No evidence retirement decisions are recorded.</td></tr>';status.textContent=`${items.length} retirement record${items.length===1?'':'s'} shown. This list has no source download or analysis links.`;}catch(error){status.textContent=error.message;}};
 load();})();
-</script></body></html>''')
+</script></body></html>'''.replace('{SCAN_DOWNLOAD_JS}', SCAN_DOWNLOAD_JS))
