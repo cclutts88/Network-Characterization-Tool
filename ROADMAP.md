@@ -15879,6 +15879,31 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   documented `resume-fresh` path if the initial install times out.
   VM 111 boots from the new 36 GiB disk. The original 32 GiB rehearsal
   disk remains available as `Unused Disk 0`. VM 301 was untouched.
+- **VM 301 deployment verified on 2026-12-12.** Recovery validated the
+  qualified archive against the running `80fa0ac` build. Its SHA-256
+  matched the VM 111 rehearsal. Recovery automatically archived one
+  completed upload to free a staging slot. The scan queue was empty and
+  both saved device runs were historical. The stopped-data check passed.
+- Recovery operation `15e8d483853c8824dc87f9a62e042313` independently
+  restored and matched the cold backup before installing
+  `0.16.0-local-r9-map-guide-bad31dc`. After the final restart the
+  console showed Update complete, with the cold backup, retained
+  evidence and existing-account sign-in all verified. HTTPS health
+  returned `bad31dc4d407c420a98064bdf7240a071dbba934` and readiness
+  was healthy after restart and again after the browser checks.
+- Chrome showed both prior device records and the same Map inventory
+  before and after the update. The inventory included 3 network devices,
+  10 interfaces, 10 subnet groups, 20 hosts, 26 MAC observations,
+  11 ARP neighbors and zero LLDP/CDP links.
+- All 12 expanded Map mouse checks passed on VM 301 at 1,024 × 900 and
+  1,440 × 900 with both top and bottom Guide settings. The pfSense badge
+  stayed within its card at `translate(23 52)`, clear of both labels.
+  Clicking it opened the two reviewed feeds in Map Controls. Blue
+  (`vtnet3`) and WAN (`vtnet0`) each opened the matching pre-update URL
+  and displayed the original saved Arkime session in a separate tab.
+  Close dismissed Map Controls while Map stayed expanded and the Guide
+  stayed visible. The original Guide-off setting persisted after reload.
+  Independent review cleared the VM 301 deployment and Map checks.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
