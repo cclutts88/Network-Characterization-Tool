@@ -15768,6 +15768,70 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   `map-guide-bad31dc-mouse.log` under `/opt/nct-qualification/results/`.
   The original operator-checks disc was reattached. Stable-demo approval
   remains open. VM 301 was untouched.
+- On 2026-12-12, the exact `bad31dc` source passed 3,035 Python tests
+  with 25 skipped and one warning. Application bytecode compilation and
+  all 25 JavaScript regression scripts passed in disconnected Linux
+  containers. All 54 manifest entries in the fresh-only offline kit
+  passed verification. The application image config digest matched the one
+  in the installed update archive
+  (`sha256:794e791628b2b64b616de9581f32cbf6ac58f5bd77fc490de0ed27b41a777843`).
+  The operator deferred fresh installation on an empty Linux host and kept
+  VM work on 111.
+- On VM 111, rebooting the installed `bad31dc` produced a new kernel boot
+  ID. At about five minutes of guest uptime Docker was still activating and
+  Recovery was waiting for it. Initial HTTPS requests reset or timed out.
+  By 499 seconds of uptime CA-verified HTTPS reported healthy readiness.
+  Both services started automatically and Chromium signed in with the
+  existing administrator account on the expected commit.
+- Recovery on VM 111 restored and verified the pre-update backup. The
+  installed `80fa0ac` runtime lacked the required retirement guard, so
+  Recovery kept it stopped. After existing-account verification, the
+  supported compatible-runtime path reached `restored` on
+  `bad31dc4d407c420a98064bdf7240a071dbba934`. HTTPS readiness passed.
+  The restored and quarantined inventories matched for one account and
+  seven registered originals. All seven live files matched their recorded
+  sizes and SHA-256 hashes. SQLite integrity and foreign-key checks passed.
+  Recovery preserved later evidence in quarantine and kept scan, passive
+  and device contact and storage maintenance paused. The guest receipt is
+  `/opt/nct-qualification/results/bad31dc-compatible-rollback.json`.
+- After the restore, Chromium opened all eight operator destinations over
+  trusted HTTPS. Analyze recognized the retained XML as a duplicate, showed
+  two hosts and narrowed to one with the OpenSSH filter. Device History
+  opened the saved Range Firewall configuration. Reach explained the
+  unknown offline result, and the Blue import opened its matching Hunt
+  context and returned to the network-wide view. At both 1,024 and 1,440
+  pixels, the expanded Map badge stayed within its owner card and cleared its
+  labels. Opening it displayed both feed choices. The backend log recorded no traceback,
+  database-lock error, out-of-memory message or HTTP 5xx during the run.
+- In a separate signed-in Chromium session, a novice reviewer chose actions
+  from relayed screen labels. The reviewer first tried the firewall's device
+  details, then found the feeds through Map Controls → Analytical overlay →
+  Sensor coverage. The Blue-interface selection opened its matching Original
+  Saved Sessions Record. Closing that tab and then Map Controls left the Map
+  expanded. The backend observer counted zero matching errors and the running
+  NCT container reported zero restarts and no OOM kill. VM 111's original
+  operator-checks disc was reattached.
+- A separate loopback-only fixture on VM 111 upgraded a retirement-protected
+  `80fa0ac` installation to `bad31dc` and explicitly rolled back to the
+  original running `80fa0ac`. The `complete` and `restored` receipts
+  passed for the exact archive
+  (`b177f83928982f5041364f4954346e3d8c030a434473ee83091d3e4594314f80`).
+  Both preserved one account, one scan, two registered artifacts, two
+  observations, their row identities, runtime settings, helper and console.
+  The authenticated original XML download matched its hash after each
+  transition. A file created after the backup matched its hash in quarantine.
+  Receipts are under `/opt/nct-qualification/results/bad31dc-guarded-7SGa5G/`.
+- The fixture's first upload observer timed out after 180 seconds, before
+  Apply. A longer client wait succeeded on the same verified baseline. During
+  initial fixture preparation, the old runtime reported that it held its
+  writer guard until process exit because it could not confirm all writers
+  had stopped. The rehearsal covered explicit rollback. The fixture services
+  stopped afterward, and trusted HTTPS on the installed NCT service still
+  reported healthy readiness and exact `bad31dc`. VM 301 was untouched.
+- The retained installation is qualified for a guided demo. Stable-demo
+  sign-off remains open pending a fresh installation of the exact kit on
+  an empty host. Allow time for cold startup and check HTTPS readiness before
+  beginning the walkthrough.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
