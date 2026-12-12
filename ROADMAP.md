@@ -15832,6 +15832,53 @@ changes the runtime packaging, not evidence identity, scope or ingestion semanti
   sign-off remains open pending a fresh installation of the exact kit on
   an empty host. Allow time for cold startup and check HTTPS readiness before
   beginning the walkthrough.
+- Fresh-install qualification resumed on VM 111 with the operator's approval.
+  After a graceful shutdown, Proxmox detached the 32 GiB rehearsal volume
+  `Das_Boot:111/vm-111-disk-0.qcow2` as `Unused Disk 0`. The new 36 GiB
+  volume `Das_Boot:111/vm-111-disk-1.qcow2` was the sole attached hard disk
+  at `scsi0`. The offline Ubuntu 24.04.3 installer required a single blank
+  disk of that size before partitioning. The qualification disc contained the
+  exact 54-entry kit and passed a checksum check after mastering.
+- Ubuntu 24.04.3 LTS completed installation on the new disk. VM 111's
+  firmware initially tried only its three optical drives. Selecting
+  `scsi0` as the sole boot device and cold-starting the VM booted kernel
+  `6.8.0-71-generic` from `/dev/sda2`. The guest showed only loopback
+  before Docker installation. The offline payload checksum, guest-side
+  54-entry manifest, empty-host checks and package prerequisites passed.
+- Both release images passed runtime admission. The first application
+  startup exceeded the installer's 120-second HTTPS readiness limit.
+  Once the guest answered over CA-verified HTTPS, the packaged
+  `resume-fresh` command verified the existing empty installation and
+  continued administrator setup. The installer reached step 6 of 6.
+  Docker and `nct-recovery-host` both reported active before first sign-in.
+  Chromium signed in with the new administrator account over CA-verified
+  HTTPS. Recovery reached `complete`, issued a fresh-install receipt for
+  the same operation and cleared the maintenance marker. VM 111 then rebooted.
+- After reboot, both services were active at 362 seconds of guest uptime.
+  The CA-verified readiness endpoint reported `ready` and `healthy: true`
+  by 390 seconds, before any browser sign-in or test data creation.
+- After the kernel boot ID changed, Chromium signed in and verified
+  `bad31dc4d407c420a98064bdf7240a071dbba934`. All eight operator
+  workspace checks passed. Expanded Map displayed its empty state before
+  test data was added. The guest saved `clean-map.png` in
+  `/opt/nct-qualification/results/`.
+- With a synthetic firewall collection and two reviewed capture feeds,
+  Chromium passed all 12 mouse checks at 1,024 × 900 and 1,440 × 900,
+  with the Guide docked top and bottom at each width. In all four layouts
+  the Range Firewall badge opened the details panel. Blue ingress and
+  WAN egress each opened its matching original Arkime session in a new
+  tab. Close dismissed the panel with Map expanded and the Guide visible.
+  The runner exited 0. During the Map check the backend log had no matching
+  tracebacks, database-lock errors, out-of-memory errors or HTTP 5xx
+  responses. Docker reported NCT running with zero restarts and no OOM
+  kill. Final CA-verified HTTPS health returned the same commit.
+- **Stable guided-demo candidate on VM 111, 2026-12-12.** Independent
+  review cleared the exact `bad31dc` build based on this fresh install
+  and the earlier retained-data upgrade and rollback rehearsals. Allow
+  for cold startup, verify HTTPS readiness before a demo, and use the
+  documented `resume-fresh` path if the initial install times out.
+  VM 111 boots from the new 36 GiB disk. The original 32 GiB rehearsal
+  disk remains available as `Unused Disk 0`. VM 301 was untouched.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
