@@ -33,15 +33,14 @@ Before deployment, storage inspection already flagged a missing or
 unsafe collection directory and one excluded collection. The update
 does not address that warning.
 
-## Live application update in progress
+## Live application update
 
 Recovery operation `bfc259da` accepted the exact package digest.
 In KST, source validation finished at 21:16:57. The cold backup
 finished at 21:19:40 and the independently restored copy matched
 at 21:20:49. The running commit matched at 21:21:43. The retained
-evidence check passed at 21:23:13. Account verification and final
-restart remain pending. Collection and processing stay paused
-until Recovery completes.
+evidence check passed at 21:23:13. The application then awaited
+account verification.
 
 ## Live checks before final restart
 
@@ -64,6 +63,32 @@ until Recovery completes.
   and earlier directory warning matched the baseline. No collection,
   evidence change, storage repair or live backup restore was requested.
 
+## After the final restart
+
+- Recovery verified the existing account at 21:44:10 KST and the
+  final restart at 21:45:02. The application returned to Network
+  Scope. Reopening Recovery showed Update complete, all ten times
+  in order and the expected commit, readiness, account and evidence
+  checks. All four upload slots were occupied. Two older uploads
+  were eligible for archiving. No installers were moved or deleted.
+- System Health still reported the baseline totals, all five work
+  counters at zero and the existing collection directory warning.
+  The 22 Evidence Library records remained visible. The affected record's
+  original XML link triggered a browser download event. The browser
+  did not provide a local file path, so the bytes were not checked.
+- At 1920 × 959, fresh Hierarchy again showed two gateways above
+  the firewall, then the subnets. On the expanded board, switching
+  between Hierarchy and Spider web changed the positions of all
+  13 objects. Both views fit after selecting the preset, with zero
+  overlapping node group bounds. No new collection was started.
+- Loading the saved layout on a fresh Map page produced the same
+  13 positions at 1920 × 959 and 1920 × 903 on this build. Expanding
+  the workspace and fitting the board moved four subnet groups in
+  board coordinates at both sizes. Nine positions held. At 1920 × 959,
+  loading the saved board again after leaving expanded mode still
+  differed from the fresh load for those four subnets. Test changes
+  were discarded and the original layout was never overwritten.
+
 ## Follow-up before acceptance
 
 1. Expanding the fresh Hierarchy initially left cards outside the
@@ -73,8 +98,8 @@ until Recovery completes.
    four differently placed subnets versus the previous build. Both
    builds showed unsaved changes immediately after loading. Determine
    whether these four objects have saved coordinates or received
-   automatic placement, and retest at identical viewport heights.
-   The original layout was never overwritten.
-3. Finish the existing-account check and final restart, then repeat
-   the read-only Map and evidence checks. These are administrator
-   tests on an isolated VM. Mission acceptance remains separate.
+   automatic placement. Check how expanding the workspace affects
+   that placement and the unsaved changes indicator.
+
+These are administrator tests on an isolated VM. Mission acceptance
+remains separate.
