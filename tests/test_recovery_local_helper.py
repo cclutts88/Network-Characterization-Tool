@@ -14,6 +14,44 @@ spec.loader.exec_module(module)
 IMAGE = "sha256:" + "a" * 64
 
 
+def test_slow_maintenance_creation_keeps_one_request_and_other_timeouts(monkeypatch):
+    engine = module.Docker()
+    calls = []
+
+    def request(method, path, body=None, *, timeout=60):
+        calls.append((method, path, timeout))
+        if path.endswith("/json"):
+            return {}
+        if timeout < 75:
+            raise TimeoutError()
+        return {"Id": "created-once"}
+
+    monkeypatch.setattr(engine, "api", request)
+    name = "nct-maintenance-helper-" + "a" * 24
+    assert engine.create(name, {}) == "created-once"
+    assert calls == [("POST", "/containers/create?name=" + name, 180)]
+    for other in ("nct", "nct-recovery-console", name + "-other"):
+        with pytest.raises(TimeoutError):
+            engine.create(other, {})
+        assert calls[-1] == ("POST", "/containers/create?name=" + other, 60)
+    engine.observe("nct")
+    assert calls[-1] == ("GET", "/containers/nct/json", 3)
+
+
+def test_maintenance_create_timeout_is_specific_and_does_not_replay(monkeypatch):
+    engine = module.Docker()
+    calls = []
+
+    def unavailable(*args, **kwargs):
+        calls.append(args)
+        raise TimeoutError()
+
+    monkeypatch.setattr(engine, "api", unavailable)
+    with pytest.raises(ValueError, match="timed out creating the maintenance helper"):
+        engine.create("nct-maintenance-helper-" + "b" * 24, {})
+    assert len(calls) == 1
+
+
 class Engine:
     def __init__(self, failure=None):
         self.failure, self.calls, self.item, self.created = failure, [], None, None

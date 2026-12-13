@@ -284,7 +284,17 @@ class Docker:
         return run(["docker", *args], timeout=180, max_output_bytes=max_output_bytes)
 
     def create(self, name, config):
-        result = self.api("POST", "/containers/create?name=" + urllib.parse.quote(name), config)
+        # Docker can take longer than a status request to allocate a helper
+        # after backup extraction. Bound this one create and never replay it.
+        helper = re.fullmatch(r"nct-maintenance-helper-[0-9a-f]{24}", name)
+        try:
+            result = self.api("POST", "/containers/create?name=" + urllib.parse.quote(name),
+                              config, timeout=180 if helper else 60)
+        except (TimeoutError, socket.timeout) as exc:
+            if not helper:
+                raise
+            raise ValueError("Docker timed out creating the maintenance helper. "
+                             "Creation was not retried. Check the saved operation and Docker status.") from exc
         return result["Id"]
 
     def inventory(self):

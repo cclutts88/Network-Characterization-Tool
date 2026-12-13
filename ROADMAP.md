@@ -16544,6 +16544,27 @@ record of the installed build. This work does not change Range acceptance.
   a local date change, exact synthetic preview and Cancel with no commit.
   Phase 3 still needs a separate VM 301 retest. Keep Map last.
 
+#### Recovery helper creation after backup extraction · 2026-12-13
+
+- VM 301 validated the exact `120b117` release twice. Both attempts
+  timed out about 60 seconds into independent backup comparison.
+  Docker reported two broken pipes and two created, never-started
+  snapshot helpers with read-only verification mounts and no restart
+  policy. Each saved helper receipt said stopped. The original `c3562af`
+  resumed both times without a backup swap. Recovery verified readiness,
+  evidence and the existing sign-in. Neither backup qualified. The
+  underlying cause of Docker's delayed replies remains unconfirmed.
+- Use the existing Docker API and one creation request. Only generated
+  maintenance helper names get a 180-second timeout. Ordinary creates
+  retain 60 seconds and status observations retain three. A timeout
+  identifies the failing step. No automatic retry, skipped comparison,
+  cleanup of late containers or change to application evidence paths.
+- 209 Linux Recovery tests passed including simulated delayed creation
+  and a timeout without replay. The skipped Node feedback check passed
+  separately. The full local Phase 3 archive also passed 3,050 Linux
+  tests with 25 skips before the helper change. Qualify the new helper
+  separately with the recovered source and unchanged application archive.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
