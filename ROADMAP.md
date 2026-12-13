@@ -16325,6 +16325,61 @@ record of the installed build. This work does not change Range acceptance.
   and reload at 1920 and 1024. Broader regression and exact-build Range
   checks remain open. Map remains deferred.
 
+#### Phase 1 and Recovery checklist · `cb133a5` · 2026-12-13
+
+- Packaged commit `cb133a5a9ebab3b2a33813c09976b1c1143e42f1` for the
+  VM 301 `8a1e6c5` application, console and original helper only. Schema
+  stays at 16. The staged source entry leaves the general registry alone.
+  Application archive SHA-256
+  `d663f2b4b173d22caa689c29960e47b30609d2d3fe97ec6908084d4b01323b38`.
+  Tested manifest SHA-256
+  `bdef1ee7c456716cd7076fe520f1a412389cb31064c41cffc0e12e6af4b28cfb`.
+  Read-only ISO SHA-256
+  `72993bb8915427d7b6c5804da1c29573c0179a4a35da14f78fc6b2224d042530`.
+- Linux reported 265 passes, one Node skip and one dependency warning.
+  The skipped Node feedback test passed on Windows. All 149 application
+  files and the console render matched the packaged images. Both offline
+  Chromium suites passed, including receipt replacement and reload.
+- The isolated Docker/TLS rehearsal used a controlled process in place
+  of systemd. It recovered an interrupted console replacement, preserved
+  the prior receipt, verified ten ordered completion times after sign-in,
+  checked the original XML and restored the `8a1e6c5` backup. Later
+  evidence and Arkime configuration survived. Independent package review
+  cleared transfer subject to the matching manifest and successful
+  restore, both confirmed in the final acceptance receipt.
+- Proxmox verified the ISO SHA-256 and VM 301 verified the mounted
+  files and package manifest. The console upgrade left the application
+  healthy on `8a1e6c5` with its start time, zero restarts and previous
+  receipt unchanged. The old receipt displayed no inferred times.
+- At 1920 × 903 in Chrome, the previous completion cleared on package
+  selection. Upload showed measured progress. Validation showed elapsed
+  time with no Apply action. Recovery archived one older completed
+  upload, accepted the exact source and target and kept both timestamps
+  unchanged after a reload. Apply was submitted once.
+- Recovery operation `b214200bd094534416cf51f0121e3574` completed.
+  Guest HTTPS health and readiness, both running commits, the archive
+  SHA-256 and all ten ordered receipt timestamps matched. Independent
+  cold backup restore and comparison, retained evidence, existing-account
+  sign-in and final restart passed. NCT returned to Network Scope.
+  The ISO was unmounted and the virtual drive restored to empty.
+- Reopening Recovery showed ten local date/time labels from 12:03:46
+  through 12:14:22 KST, also available in accessible step labels. No
+  horizontal overflow. At full width the completed sidebar needed
+  vertical scrolling for the last steps and Return shortcut. The
+  shortcut worked. Keep the next action in view in a layout follow-up.
+- Visible rows matched before and after across all 12 intake encounters,
+  all 28 requests, all 28 saved results and four version groups. The
+  saved work queue was clear.
+- [Full-screen novice retest and remaining issues](docs/PHASE1_OPERATOR_RETEST_2026-12-13.md)
+  covers 46 non-Map destinations. Empty, stale and filtered reports,
+  source navigation, one device record and count explanations passed.
+  The two XML download paths returned identical eight-host evidence.
+  Nine of ten scan rows repeated a CIDR. The only live device pair mixed
+  a state upload with configuration evidence and failed comparison.
+  Keep that eligibility issue and compatible live comparison open.
+  The Guide setting was restored. No change to VM 111 or Map.
+  Independent review cleared the scoped deployment and retest record.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
