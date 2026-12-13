@@ -16756,6 +16756,29 @@ record of the installed build. This work does not change Range acceptance.
   concurrent load. Independent review cleared local development only.
   No deployment, live Range acceptance or production data changes.
 
+#### VM 301 communications update · 2026-12-13
+
+- [Deployment and retest](docs/COMMUNICATIONS_VM301_RETEST_2026-12-13.md).
+  Recovery installed foundation application `37348dc` over `b2aa68f`.
+  All ten steps completed. The independent backup check, account,
+  evidence, readiness, 22 library rows and links, retained XML download
+  and System Health totals passed. Recovery remains on Phase 3.
+- Range showed 22 addresses across six windows. Verified scope
+  switching, reverse peer review and Back, matching Map and Analyze
+  receipts, focused Hunt and Arkime links, grouped role candidates
+  and eight selectable manual subnet links. No manual card or role
+  was saved on the VM. Live MP ID and saved-layout checks remain open.
+- The full Linux rerun passed 3,082 tests. Separate Node runs covered
+  24 skips. Sealed R4 remains unavailable. Independent review cleared
+  the deployment record and test fixture correction. This is local
+  administrator verification only.
+- Next, fix Arkime port utilization paging. It slices service candidates
+  before checking eligibility. One live window required 15 empty pages
+  before the only result. Keep scope, evidence and revision checks and
+  bounded reads. Also clear stale sign-in alerts when Recovery confirms
+  the same operation and fix singular window labels. Four upload slots
+  are occupied. Use Recovery's archive action before the next update.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,

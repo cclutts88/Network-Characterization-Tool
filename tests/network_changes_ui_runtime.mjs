@@ -12,6 +12,12 @@ const evidenceLinks = () => "<span>evidence-link</span>";
 const renderHostSnapshot = () => "";
 const renderChangedHost = () => "";
 const comparisonHostName = host => host.ip || host.key || "Unknown address";
+// The extracted task router calls the Passive Inventory controller on every switch.
+const passiveView = {
+  loads: 0, stops: 0,
+  async load() { this.loads += 1; },
+  stop() { this.stops += 1; },
+};
 const renderNetworkChangeScope = Function(
   "esc", "networkChangeScopeLabel", "scanRef", "evidenceLinks",
   "renderHostSnapshot", "renderChangedHost", "comparisonHostName",
@@ -95,6 +101,10 @@ await eval([
   "assert.equal(nodes.comparisonBaseline.value,'operator-choice','repeat task activation must preserve the analyst baseline');",
   "assert.equal(candidateLoads,1,'repeat task activation must reuse the successful candidate load');",
   "assert.equal(statusCalls,1,'the deep-link selection notice must appear only once');",
+  "const stops=passiveView.stops;location.hash='#passiveInventory';await requestAnalysisTaskActivation();",
+  "assert.equal(passiveView.loads,1);assert.equal(passiveView.stops,stops);",
+  "location.hash='#networkChangesPanel';await requestAnalysisTaskActivation();",
+  "assert.equal(passiveView.stops,stops+1);assert.equal(nodes.comparisonBaseline.value,'operator-choice');",
   "})()",
 ].join("\n"));
 
