@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--baseline-tools',type=Path,required=True)
     parser.add_argument('--exercise-crash-after-create',action='store_true')
     parser.add_argument('--with-arkime-mount',action='store_true')
+    parser.add_argument('--expect-checklist-times',action='store_true')
     args = parser.parse_args()
     root = args.root
     if root.name != '_data' or not root.parent.name.startswith('nct-helper-upgrade-') or root.parent.parent != Path('/var/lib/docker/volumes') or any(root.iterdir()):
@@ -256,6 +257,13 @@ def main():
             time.sleep(1)
         else:raise AssertionError(host.public())
         verify_account('awaiting_sign_in')
+        if args.expect_checklist_times:
+            receipt = request('/api/status',console=True)['operation']
+            keys = ('upload','validate','apply','stop','backup','verify_backup','install','evidence','account','restart')
+            times = receipt['checklist_completed_at']
+            assert set(times) == set(keys) and [times[k] for k in keys] == sorted(times.values())
+            assert times['restart'] == receipt['updated_at'] and times['upload'] > 0
+            print('PASS: ten ordered completion times on the verified update receipt.')
         assert request('/health')['build_commit']==release['commit']
         verify_xml()
         assert all(host_module.digest_file(data/p)==v for p,v in canonical_before.items())

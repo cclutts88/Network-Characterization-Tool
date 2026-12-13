@@ -578,6 +578,15 @@ class Host:
         if state.get("activity"):
             state["activity"] = {**state["activity"], "active": False}
         state.update(values, phase=phase, updated_at=time.time())
+        # Display-only milestones on this upload's receipt. A second release_intent
+        # during finalization must not move the verified account timestamp.
+        times = state.get("checklist_completed_at")
+        if isinstance(times, dict) and state.get("completion_kind", "update") == "update":
+            finished = {"validated": "validate", "fence_intent": "apply",
+                        "backup_verified": "verify_backup", "awaiting_sign_in": "evidence",
+                        "release_intent": "account", "complete": "restart"}.get(phase)
+            if finished:
+                times.setdefault(finished, state["updated_at"])
         event = {"phase": phase, "at": state["updated_at"], "actor": state.get("actor"),
                  "plan_digest": state.get("plan_digest"), "original_id": state.get("original", {}).get("Id"),
                  "candidate_id": state.get("candidate_id"), "swap": state.get("swap")}
@@ -607,6 +616,13 @@ class Host:
         saved = self.read()
         if (saved.get("id"), saved.get("phase")) != (state.get("id"), state.get("phase")):
             raise ValueError("Activity no longer belongs to the current operation")
+        # These transitions follow a successful inventory, synced backup and
+        # candidate health check respectively. Reuse the existing status write.
+        times = state.get("checklist_completed_at")
+        if fresh and isinstance(times, dict) and state.get("completion_kind", "update") == "update":
+            finished = {"backup_create": "stop", "backup_hash": "backup", "evidence": "install"}.get(step)
+            if finished:
+                times.setdefault(finished, now)
         state["activity"] = value
         save(self.current, state)
         # No event per file and no growing per-artifact progress history.
@@ -897,6 +913,7 @@ class Host:
     def public(self):
         state = self.read()
         allowed = {"id", "phase", "detail", "actor", "build_id", "build_commit", "running_build_id", "running_build_commit", "updated_at", "plan_digest", "package_sha256", "controller_sign_in_verified", "evidence_verified", "backup_verified", "backup_at", "quarantine_path", "backup_path", "preserved_paths", "repair_summary", "kind", "completion_kind", "activity", "recovery_outcome", "verification_mode", "apply_failure", "compatible_recovery"}
+        allowed.add("checklist_completed_at")
         value = {k: v for k, v in state.items() if k in allowed}
         if state["phase"] == "validated":
             rejection = self.root / ("apply-rejected-" + state["id"] + ".json")
@@ -1149,6 +1166,7 @@ class Host:
                     remaining -= len(block)
                 output.flush()
                 os.fsync(output.fileno())
+            uploaded_at = time.time()
             manifest, expanded = validate_package(archive, folder / "release", with_size=True)
             docker_root = Path(self.engine.command("info", "--format", "{{.DockerRootDir}}").strip())
             if not docker_root.is_absolute() or not docker_root.is_dir() or shutil.disk_usage(docker_root).free < 2 * expanded + 1024**3:
@@ -1190,6 +1208,7 @@ class Host:
             self.compatibility(state, preview=True)
             self.prepare_compatible_recovery_proof(state)
             state["plan_digest"] = hashlib.sha256(canonical(state)).hexdigest()
+            state["checklist_completed_at"] = {"upload": uploaded_at}
             self.phase(state, "validated", detail="Package and exact source build match. Apply takes a cold backup before replacing NCT. Checksums verify integrity; use a trusted release source.")
             return {**self.public(), "archived_uploads": archived}
 

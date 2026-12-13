@@ -89,6 +89,10 @@ def test_interruption_keeps_last_measurement_but_ends_working_indicator(tmp_path
 
 def test_backup_progress_measures_real_bytes_and_verifies_exact_contents(tmp_path):
     host, _ = planned_host(tmp_path)
+    staged = host.read()
+    assert 'checklist_completed_at' not in host.public()
+    staged['checklist_completed_at'] = {'upload': 100, 'validate': 101}
+    host_module.save(host.current, staged)
     (host.data / 'large.bin').write_bytes(b'abc' * 1024**2)
     before = {p.name:p.read_bytes() for p in host.data.iterdir() if p.is_file()}
     checkpoints = []
@@ -103,6 +107,11 @@ def test_backup_progress_measures_real_bytes_and_verifies_exact_contents(tmp_pat
     state = host.read()
     assert state['backup_verified'] and state['evidence_verified']
     assert state['phase'] == 'awaiting_sign_in'
+    saved = host.public()['checklist_completed_at']
+    keys = ('upload', 'validate', 'apply', 'stop', 'backup', 'verify_backup', 'install', 'evidence')
+    assert set(saved) == set(keys)
+    assert [saved[key] for key in keys] == sorted(saved.values())
+    assert saved['evidence'] == state['updated_at']
     measured = [x for x in checkpoints if x['step'] in {'backup_create','backup_extract','backup_hash'} and x.get('completed') == x.get('total')]
     assert {x['step'] for x in measured} == {'backup_create','backup_extract','backup_hash'}
     assert next(x for x in measured if x['step']=='backup_create')['total'] == sum(map(len,before.values()))

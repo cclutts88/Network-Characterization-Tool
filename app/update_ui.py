@@ -26,6 +26,7 @@ main{max-width:1440px}
 #tracker p{margin:.35em 0}
 #trackList{list-style:none;padding:0;margin:1em 0}
 #trackList li{display:flex;padding:.35em .55em;border-inline-start:3px solid transparent;font-weight:450;color:var(--muted)}
+#trackList time{display:block;font-size:.82em;font-variant-numeric:tabular-nums;color:var(--muted)}
 #trackList li[aria-current]{font-weight:700;color:var(--text);border-color:var(--blue);background:var(--bg)}
 #trackMeter label{display:flex;justify-content:space-between;gap:8px;margin:10px 0 0}
 #trackMeter progress{display:block}
@@ -51,6 +52,7 @@ main{max-width:1440px}
     <progress id="stepPercent" max="100"></progress>
   </div>
   <small id="checkpoint"></small>
+  <small id="trackTimeNote" hidden>Last completed · your local time</small>
   <ol id="trackList" aria-label="Steps"></ol>
   <div class="flow-next"><strong>What to do next</strong><p id="nextAction"></p>
     <button type="button" id="goToStep" hidden></button></div>
@@ -107,6 +109,7 @@ let signInReady=false,legacySignIn=false,signInRevision=0;
 const installSteps=['Upload package','Validate package','Review and apply','Stop and check saved work',
   'Create cold backup','Verify restored copy','Install and start NCT','Check retained evidence',
   'Verify existing account','Restart and check readiness'];
+const completionKeys=['upload','validate','apply','stop','backup','verify_backup','install','evidence','account','restart'];
 const installPhases={validated:2,fence_intent:3,backup_verified:6,replace_intent:6,candidate_created:6,
   candidate_start_intent:6,awaiting_sign_in:8,release_intent:9,complete:10};
 const workSteps={stop:3,saved_data:3,inventory:3,backup_create:4,backup_hash:5,backup_extract:5,
@@ -234,15 +237,32 @@ function updateTracker(){
   write('phaseBadge',model.label);
   write('currentStep',model.text);
   if(model.next)write('nextAction',model.next);
-  const key=JSON.stringify([index,kind,model.label,steps]);
+  // Only saved timestamps for this operation. A replacement upload may
+  // still be waiting for the helper to retire the preceding receipt.
+  const saved=transfer||selection||previousReceipt?{}:current.checklist_completed_at||{};
+  const times=steps.map((_,i)=>{
+    const at=saved[completionKeys[i]];
+    return i<index&&Number.isFinite(at)&&at>0&&at<=8640000000000?at:null;
+  });
+  const key=JSON.stringify([index,kind,model.label,steps,times]);
   if(key!==lastList){
     lastList=key;
     const list=$('trackList');list.replaceChildren();list.hidden=!steps.length;
+    $('trackTimeNote').hidden=!times.some(Boolean);
     steps.forEach((step,i)=>{
       const row=document.createElement('li'),mode=i<index?'done':i===index?kind:'future';
       row.className='flow-mark flow-'+mode;
-      row.textContent=step;
-      row.setAttribute('aria-label',(i<index?'Completed':i===index?model.label:'Upcoming')+' · '+step);
+      let label=(i<index?'Completed':i===index?model.label:'Upcoming')+' · '+step;
+      if(times[i]){
+        const date=new Date(times[i]*1000),stamp=document.createElement('time'),text=document.createElement('span');
+        stamp.dateTime=date.toISOString();
+        stamp.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'});
+        text.textContent=step;
+        text.append(stamp);
+        row.append(text);
+        label+=' · Last completed '+stamp.textContent+' local time';
+      }else row.textContent=step;
+      row.setAttribute('aria-label',label);
       if(i===index)row.setAttribute('aria-current','step');
       list.append(row);
     });

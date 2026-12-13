@@ -16310,6 +16310,21 @@ record of the installed build. This work does not change Range acceptance.
 - Pending exact-build Range checks and a novice retest of the count
   explanations. Neither VM was changed. Keep Map last.
 
+#### Update checklist completion times · foundation · 2026-12-13
+
+- The Recovery helper records ten completion times on each new update
+  receipt. Last completed uses the browser’s local date and time for
+  finished steps only. It survives reloads and clears for a replacement
+  package. Older receipts keep their original checkmarks without invented
+  times. The timestamps do not control authorization or update decisions.
+- Isolated install and rollback of Phase 1 alone (`61c5510`) passed from
+  `8a1e6c5`. Hold that package locally. Include these timestamps in the
+  VM 301 candidate and repeat the rehearsal with all ten times checked.
+- Independent review cleared the code. Focused Linux tests passed 116,
+  Node feedback passed and offline Chromium checked receipt replacement
+  and reload at 1920 and 1024. Broader regression and exact-build Range
+  checks remain open. Map remains deferred.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

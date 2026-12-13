@@ -10,9 +10,11 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
     for(const width of [1920,1024]){
       const page=await browser.newPage({viewport:{width,height:903}});
       page.setDefaultTimeout(12000);
-      const old={id:'old',phase:'complete',completion_kind:'update',detail:'Previous release verified.',
+      const keys=['upload','validate','apply','stop','backup','verify_backup','install','evidence','account','restart'];
+      const times=Object.fromEntries(keys.map((key,i)=>[key,1797000000+i]));
+      const old={checklist_completed_at:times,id:'old',phase:'complete',completion_kind:'update',detail:'Previous release verified.',
         backup_verified:true,evidence_verified:true,controller_sign_in_verified:true};
-      const next={id:'new',phase:'validated',plan_digest:'test-plan',build_id:'Candidate B'};
+      const next={checklist_completed_at:{upload:1797000810,validate:1797000811,restart:1797000812},id:'new',phase:'validated',plan_digest:'test-plan',build_id:'Candidate B'};
       const errors=[],posts=[];
       let reads=0,releasePoll,releaseUpload;
       const pollGate=new Promise(resolve=>{releasePoll=resolve});
@@ -33,6 +35,9 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       });
       await page.goto('https://recovery.invalid/');
       await page.locator('#phaseBadge').getByText('Update complete',{exact:true}).waitFor();
+      const stamps=page.locator('#trackList time');
+      assert.deepEqual(await stamps.evaluateAll(rows=>rows.map(t=>t.dateTime)),Object.values(times).map(at=>new Date(at*1000).toISOString()));
+      assert.ok(await page.locator('#trackTimeNote').isVisible());
       const pendingPoll=page.waitForRequest(r=>r.url().endsWith('/api/status'));
       await page.locator('#package').setInputFiles({name:'new.tar.gz',mimeType:'application/gzip',buffer:Buffer.from('sample')});
       await page.evaluate(()=>{
@@ -46,6 +51,7 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
         new MutationObserver(inspect).observe(document.body,{childList:true,attributes:true,subtree:true,characterData:true});
       });
       await pendingPoll;
+      assert.equal(await stamps.count(),0);
       const sent=page.waitForRequest(r=>r.url().endsWith('/api/upload'));
       await page.locator('#upload').click();
       await sent;
@@ -62,6 +68,12 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       assert.deepEqual(await page.evaluate(()=>window.stale),[]);
       assert.deepEqual(errors,[]);
       assert.deepEqual(posts,['/api/upload']);
+      assert.equal(await stamps.count(),2);
+      const updated=await stamps.allTextContents();
+      assert.ok(updated.every(value=>value.length>0));
+      await page.reload();
+      await stamps.first().waitFor();
+      assert.deepEqual(await stamps.allTextContents(),updated);
       console.log({width,reads,posts,stale:0});
       await page.close();
     }
