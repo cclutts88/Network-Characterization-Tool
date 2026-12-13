@@ -1,6 +1,64 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkMapModes(page,width,guide){
+ const base={scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const nodes=[{...base,id:'border',label:'Border',kind:'gateway'}],edges=[];
+ for(let i=0;i<4;i++){
+  nodes.push({...base,id:'switch'+i,label:'Switch '+i,kind:'device'},
+    {...base,id:'net'+i,label:'LAN '+(3-i),network:'192.0.2.'+(i*32)+'/27',kind:'subnet'});
+  edges.push({id:'up'+i,source:'border',target:'switch'+i,relation:'topology_neighbor',label:'Neighbor'},
+    {id:'down'+i,source:'switch'+i,target:'net'+i,relation:'directly_connected',label:'Connected'});
+ }
+ await page.route('**/api/network-map',route=>route.fulfill({json:{
+  generated_at:run.created_at,nodes,edges,summary:{gateways:1,devices:4,subnets:4,relationships:8},warnings:[]
+ }}));
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('[data-node="border"]').first().waitFor();
+ const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))));
+ const boxes=()=>page.locator('#map .node').evaluateAll(items=>Object.fromEntries(items.map(n=>{
+  const rect=n.querySelector('rect').getBoundingClientRect();
+  return [n.dataset.node,{x:rect.x+rect.width/2,y:rect.y+rect.height/2,w:rect.width,h:rect.height}];
+ })));
+ const topDown=async()=>{
+  assert.equal(await page.inputValue('#edgeStyle'),'orthogonal');
+  assert.ok(await page.isDisabled('#edgeStyle'));
+  const b=await boxes();
+  for(let i=0;i<4;i++){
+   const d=b['switch'+i],s=b['net'+i];
+   assert.ok(b.border.y+b.border.h/2<d.y-d.h/2&&d.y+d.h/2<s.y-s.h/2,'gateway, device and subnet should form separate levels');
+   assert.ok(Math.abs(d.x-s.x)<24,'each subnet belongs under its own switch');
+  }
+ };
+ const radial=async()=>{
+  assert.equal(await page.inputValue('#edgeStyle'),'direct');
+  assert.ok(await page.isEnabled('#edgeStyle'));
+  const b=await boxes(),hub=b.border;
+  const spokes=Array.from({length:4},(_,i)=>b['switch'+i]);
+  for(const key of ['x','y']){
+   assert.ok(Math.min(...spokes.map(n=>n[key]))<hub[key]-40&&Math.max(...spokes.map(n=>n[key]))>hub[key]+40,'the hub should have branches on both sides');
+  }
+  const distance=n=>Math.hypot(n.x-hub.x,n.y-hub.y);
+  for(let i=0;i<4;i++)assert.ok(distance(b['net'+i])>distance(spokes[i]),'subnets must fan out past the devices');
+ };
+ await settle();
+ assert.equal(await page.inputValue('#layoutPreset'),'hierarchy');
+ await topDown();
+ await page.selectOption('#layoutPreset','web');await settle();await radial();
+ await page.click('#toggleWorkspace');await settle();
+ await page.click('#toggleMapControls');await settle();
+ assert.equal(await page.locator('#mapControlSidebar #layoutPreset').count(),1);
+ await page.selectOption('#layoutPreset','hierarchy');await settle();await topDown();
+ await page.selectOption('#layoutPreset','web');await settle();await radial();
+ await page.click('#closeMapControls');await page.click('#toggleWorkspace');await settle();
+ assert.equal(await page.inputValue('#layoutPreset'),'web');
+ await page.click('#toggleEditMode');await settle();await radial();
+ await page.selectOption('#layoutPreset','hierarchy');await settle();await topDown();
+ await page.click('#undoLayout');await settle();
+ assert.equal(await page.inputValue('#layoutPreset'),'web');await radial();
+ await page.click('#redoLayout');await settle();await topDown();
+ console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
+}
 async function checkMapMovement(page,width,guide){
  const nodes=[],edges=[];
  for(let i=0;i<24;i++){
@@ -23,6 +81,10 @@ async function checkMapMovement(page,width,guide){
  assert.equal(await page.locator('#map .node').count(),48);
  assert.equal(collisions,0);
  await page.click('#toggleWorkspace');await settle();
+ await page.click('#toggleMapControls');
+ await page.selectOption('#gatewayGrouping','joined');await settle();
+ await page.click('#closeMapControls');await settle();
+ assert.equal(await page.locator('.gateway-compound-hull').count(),24);
  await page.click('#toggleEditMode');await settle();
  const hit=await page.evaluate(()=>{
   const box=document.getElementById('mapCanvas').getBoundingClientRect(),result=[];
@@ -78,6 +140,16 @@ async function checkMapMovement(page,width,guide){
  await page.click('#loadLayout');await settle();
  assert.deepEqual(await where(),dropped);
  assert.ok(await node.evaluate(el=>el.classList.contains('locked')));
+ assert.equal(await page.inputValue('#gatewayGrouping'),'joined');
+ const partner=hit.id.startsWith('gw')?hit.id.replace('gw','lan'):hit.id.replace('lan','gw');
+ const companion=page.locator('#map [data-node="'+partner+'"]');
+ const joinedPosition=await companion.getAttribute('transform');
+ await page.selectOption('#layoutPreset','web');await settle();
+ assert.equal(await page.inputValue('#gatewayGrouping'),'separate');
+ assert.deepEqual(await where(),dropped,'Spider web must respect the saved lock');
+ assert.notEqual(await companion.getAttribute('transform'),joinedPosition,'an unlocked companion must join the new layout');
+ await page.selectOption('#layoutPreset','hierarchy');await settle();
+ assert.deepEqual(await where(),dropped,'Hierarchy must respect the saved lock');
  console.log('No initial overlap, first drag, pan, lock, zoom and saved layout passed',width,guide);
 }
 
@@ -860,6 +932,7 @@ if(guide){
  await page.focus('#role');
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
+await checkMapModes(page,width,guide);
 await checkMapMovement(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}

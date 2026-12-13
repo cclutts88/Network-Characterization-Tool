@@ -16931,6 +16931,42 @@ record of the installed build. This work does not change Range acceptance.
   Next apply the requested top-down hierarchy to fresh maps. The
   Network Scopes review remains queued after Map.
 
+#### Map usability · Hierarchy and Spider web · foundation · 2026-12-13
+
+- The original presets could misalign subnets and switches or put
+  disconnected objects at the same angle. Expanded Map also left the
+  selector outside the workspace. The exact result on the reported
+  mission board remains unverified.
+- Fresh maps now start in Hierarchy with separate gateways. Gateways
+  sit above devices, subnets and hosts. Parent connections guide the
+  order within a level. Rows wrap on large boards. Hierarchy shows
+  right-angle trunks in the line control and preserves individual
+  route overrides. Spider web places successive neighbors outward
+  from the WAN gateway or a connected hub. Top anchor retains its
+  upper position when chosen. Unconnected objects get outer seats
+  without inventing connections. Grid remains available.
+- Select a layout near Edit or in Map Controls → Map features when
+  expanded. Selecting Hierarchy or Spider web separates joined pairs
+  and rearranges unlocked objects. A locked member stays in place.
+  Undo restores the previous arrangement and grouping. Save a layout
+  to keep the change. Existing saved snapshots retain their settings.
+- Reused the same selector, visible topology, adjacency, final spacing
+  pass, camera, history and saved layouts across both Map views. Only
+  the selected placement algorithm runs. No new data boundary,
+  evidence processing or backend requests. The default presentation
+  change follows the requested Map design. No architectural deviation.
+- Offline Chromium checked a four-branch network with reverse-numbered
+  subnets, relative placement, both selector locations, Undo and Redo,
+  pan, locks, companion release and reload. All four browser settings
+  passed, including the 1024 px guided view after adjusting fit margins
+  to keep endpoint controls visible on the small fixture. All 279
+  focused Linux tests, 26 Node checks and the benchmark self-test
+  passed. Operator, backend and independent review cleared local work.
+- Main and VM 301 remain unchanged. Validate on a real saved board
+  before operational acceptance, including a WAN gateway locked away
+  from center. Spider web respects that lock. The Network Scopes
+  review follows Map.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
