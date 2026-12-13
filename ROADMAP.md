@@ -16582,15 +16582,13 @@ record of the installed build. This work does not change Range acceptance.
   All 19 non-scan links matched. Live files were not downloaded.
   Keep Phase 3 local until its own qualification. Map stays last.
 
-#### Recovery staging and Phase 3 Range retest · in progress · 2026-12-13
+#### Recovery staging and Phase 3 Range retest · VM 301 verified · 2026-12-13
 
-- VM 301 has four occupied slots including two reconciled attempts with
-  the same package hash as the successful update. Reuse the protected
-  receipts, maintenance lock and private archive for an explicit action.
-  Check bytes on demand. Keep automatic cleanup, deletion eligibility,
-  backups, evidence, validated uploads and the current operation unchanged.
-- Qualify the mixed source above, exercise the two duplicate uploads in
-  Recovery, then check Phase 3 at full width. Map stays last.
+- VM 301 started with four occupied slots including two reconciled
+  attempts with the same package hash as the successful update.
+  The archive action reuses the protected receipts, maintenance lock
+  and private archive. Automatic cleanup and deletion eligibility
+  are unchanged.
 - The new control is manual. It requires a successful current installer,
   matching protected receipts, verified sign-in and evidence and explicit
   proof that each recovered attempt resumed the original before the
@@ -16610,8 +16608,20 @@ record of the installed build. This work does not change Range acceptance.
   scripts passed. The application container lacked host tools and a
   small test filesystem failed the launcher's free-space gate. The Debian
   acceptance image passed 3,063 tests with 25 skips. Node covered 24.
-  The historical sealed R4 fixture was unavailable. Live checks remain
-  pending the exact-package upgrade and rollback rehearsal.
+  The historical sealed R4 fixture was unavailable.
+- [Rehearsal and VM 301 results](docs/PHASE3_OPERATOR_RETEST_2026-12-13.md).
+  The isolated upgrade, rollback and restore passed. On VM 301 the
+  operator archived two recovered duplicates and verified all four
+  original receipts and installer hashes. Recovery installed `b2aa68f`
+  at schema 16. Three of four slots are now occupied. The cold backup,
+  evidence, sign-in, final restart and ten saved step times verified.
+- Full-width Chrome showed matching mouse and keyboard guidance, correct
+  tutorial focus and unchanged resume options. All 22 evidence entries
+  and analysis links matched. Files and context showed UTC and local
+  time. Canceling the Management preview preserved the catalog.
+  Independent review cleared local verification. Next, run the
+  independent analyst exercise with overlapping addresses
+  in disposable scopes and record the handoff. Map stays last.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
