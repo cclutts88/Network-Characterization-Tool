@@ -15,6 +15,32 @@ def mission_environment_page() -> HTMLResponse:
 #roleReview summary{cursor:pointer;width:fit-content}
 #roleReview details{margin-top:6px}
 #roleReviewPages{margin-top:10px}
+#rolePortEditor{min-width:0}
+#rolePortEditor .role-port-tools{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+#rolePortEditor .role-port-tools label{flex:1 1 230px;min-width:0}
+#rolePortEditor .role-port-tools input{width:100%;min-width:0}
+#rolePortEditor .table-wrap{max-height:315px;overflow:auto}
+#rolePortTable{min-width:465px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+#rolePortTable th{top:0;padding:9px 10px}
+#rolePortTable th:first-child{width:92px}
+#rolePortTable th:nth-child(2){width:115px}
+#rolePortTable th:last-child{width:96px}
+#rolePortTable td{padding:3px;vertical-align:middle;border-right:1px solid var(--line)}
+#rolePortTable :is(input,select,button){width:100%;min-width:0;min-height:36px;padding:6px 8px;border:1px solid transparent;border-radius:4px;background:transparent}
+#rolePortTable :is(input,select,button):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#rolePortTable tr:focus-within td{background:color-mix(in srgb,var(--accent) 7%,var(--panel))}
+#rolePortTable button:hover{color:var(--bad)}
+#rolePortMessage{color:var(--bad);margin:6px 0 0}
+#rolePortMessage:empty{display:none}
+.role-dialog{width:min(520px,94vw);max-height:90vh;padding:22px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.role-dialog::backdrop{background:rgb(0 0 0 / .65)}
+.role-dialog form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.role-dialog :is(h2,p){margin:0}
+.role-dialog details{max-height:25vh;overflow:auto}
+.role-dialog summary{cursor:pointer;color:var(--accent)}
+#confirmRoleError{color:var(--bad)}
+#confirmRoleError:empty{display:none}
+.role-address-head button{margin-left:auto}
 </style>
 <script src="/assets/nct-session.js"></script></head><body><header><strong>NCT</strong> · Network Correlation &amp; Triage</header><main>
 
@@ -38,9 +64,26 @@ def mission_environment_page() -> HTMLResponse:
 <section class="panel" id="specialDeviceRolesPanel"><div class="actions"><h2>Special Device Roles</h2><button id="refreshRoleEvidence" type="button">Refresh retained evidence</button><span id="roleEvidenceStatus" class="muted"></span></div>
 <p>Review saved roles and possible matches from retained evidence. Choose a scope to narrow the results or record a role. Only saved declarations appear on the <a href="/network-map">Network Map</a> with an MP ID marker.</p>
 <label>Network Scope<select id="roleScope" required><option value="">Choose a scope</option></select></label>
-<div class="actions"><h3>Recognized services and roles</h3><button type="button" id="chooseRole">Go to role catalog</button></div>
+<dialog class="role-dialog" id="draftScopeDialog" aria-labelledby="draftScopeTitle"><form id="draftScopeForm">
+<h2 id="draftScopeTitle">Choose a scope</h2>
+<label>Network Scope<select id="draftScope" required></select></label>
+<div class="actions"><button type="submit" class="primary">Start draft</button><button type="button" id="cancelDraftScope">Cancel</button></div>
+</form></dialog>
+<dialog class="role-dialog" id="confirmRoleDialog" aria-labelledby="confirmRoleTitle"><form id="confirmRoleForm">
+<h2 id="confirmRoleTitle">Confirm device role</h2>
+<strong id="confirmRoleIdentity"></strong>
+<div><p id="confirmRoleSignals"></p><p class="muted" id="confirmRoleWhy"></p></div>
+<details id="confirmRoleSources"><summary>Review supporting evidence</summary><div id="confirmRoleLinks"></div></details>
+<p>Save only if the mission partner has verified this role. This adds a Mission Partner Identified (MP ID) marker to the Network Map. Observed ports and services stay separate.</p>
+<label>Service or server name (optional)<input id="confirmRoleLabel" maxlength="120"></label>
+<label>How was this role verified?<input id="confirmRoleReason" required maxlength="500" placeholder="Who confirmed it and how?" autocomplete="off"></label>
+<p id="confirmRoleError" role="alert"></p>
+<div class="actions"><button type="submit" class="primary" id="confirmRoleSave">Confirm and save role</button><button type="button" id="cancelConfirmRole">Cancel</button></div>
+</form></dialog>
+<div class="actions"><h3>Recognized services and roles</h3><button type="button" id="newPartnerServer" hidden>Add mission partner server</button><button type="button" id="chooseRole">Go to role catalog</button></div>
 <p id="roleReviewSummary" tabindex="-1" class="muted" role="status"></p>
 <p class="section-note">Addresses are grouped within one scope. A shared address can represent several devices. Compare saved roles with destination traffic under <a href="/arkime#arkimeTrafficAnalysis">Arkime → Port utilization by destination IP</a> after choosing a retained Sessions source.</p>
+<div id="roleConfirmation" tabindex="-1" role="status" hidden><strong></strong> <a href="/network-map">Open Network Map</a></div>
 <div id="roleReview" class="role-addresses"></div>
 <div class="actions" id="roleReviewPages" hidden><button type="button" id="roleBack">Previous results</button><button type="button" id="roleMore">Next results</button></div>
 <details class="role-catalog" id="roleComparison"><summary>Saved role declarations and evidence comparison</summary><div class="role-catalog-body">
@@ -48,9 +91,18 @@ def mission_environment_page() -> HTMLResponse:
 <small>On smaller screens scroll the table sideways to review all roles.</small><div class="table-wrap role-table-wrap" data-nct-table-mode="contained" data-nct-guide-mode="contained" data-nct-narrow-mode="contained" role="region" tabindex="0" aria-label="Mission Partner Identified roles and possible evidence matches table"><table class="role-table"><thead><tr><th>Role and scope</th><th>Mission Partner Identified IPs</th><th>Declared ports and services</th><th>Evidence for declared devices</th><th>Possible matches shown by evidence</th><th>Observed ports and services</th><th>Why the possible match is shown</th></tr></thead><tbody id="roleRows"><tr><td colspan="7">Loading special device roles…</td></tr></tbody></table></div><p class="section-note muted">Possible matches are same-scope investigation leads recognized from retained evidence. They are not recommendations, live validation, or automatic role assignments. The Map identifies only active mission-partner declarations.</p>
 </div></details>
 <p>One role can contain primary, alternate, and backup IP addresses, and one IP can have several roles. Each address remains a separate declaration. NCT does not test the live device or authorize collection.</p>
-<details id="roleCatalog" class="role-catalog" open><summary>Common network and server roles · <span id="roleCatalogSummary">choose a scope</span></summary><div class="role-catalog-body"><p><strong>Choose a role to start a draft.</strong> This only fills the declaration form; it does not save, validate, or assign a role. Typical ports are examples only and are never copied into the mission-partner fields.</p><div id="roleCatalogGrid" class="role-catalog-grid" aria-live="polite"></div><p class="section-note muted">Possible matches are retained-evidence investigation leads in the selected scope. They are not live validation, recommendations, authorization, proof of a device function, or automatic assignments.</p></div></details>
+<details id="roleCatalog" class="role-catalog" open><summary>Common network and server roles · <span id="roleCatalogSummary">choose a scope</span></summary><div class="role-catalog-body"><p><strong>Choose a role to start a draft.</strong> This only fills the declaration form; it does not save, validate, or assign a role. Typical ports are examples only and are never copied into the mission-partner fields.</p><p class="section-note" id="roleCatalogHelp"></p><div id="roleCatalogGrid" class="role-catalog-grid" aria-live="polite"></div><p class="section-note muted">Possible matches are retained-evidence investigation leads in the selected scope. They are not live validation, recommendations, authorization, proof of a device function, or automatic assignments.</p></div></details>
 <p id="roleDraftState" class="role-draft" role="status" aria-live="polite">No role draft selected. Choose a common role above, or use Other mission-specific role.</p>
-<form id="roleForm" class="role-form"><input id="roleId" type="hidden"><input id="roleVersion" type="hidden" value="0"><input id="roleKey" type="hidden"><label id="customRoleLabel" hidden>Mission-specific function name<input id="customRole" maxlength="120" placeholder="Example: PKI certificate authority"></label><label class="wide">Mission Partner Identified IP addresses<textarea id="roleAddresses" required placeholder="One IPv4 or IPv6 address per line&#10;10.50.15.10&#10;10.50.15.11"></textarea></label><label>Device or service label<input id="roleDeviceLabel" maxlength="120" placeholder="Example: Primary and backup DNS"></label><label>Known ports, if known <span class="muted">(optional; partner-supplied)</span><textarea id="rolePorts" placeholder="One per line or comma separated&#10;443/tcp&#10;8443/tcp"></textarea></label><label>Known service names, if known <span class="muted">(optional; partner-supplied)</span><textarea id="roleServices" placeholder="One per line or comma separated&#10;https&#10;mission portal"></textarea></label><label class="wide">Reason for declaration<input id="roleReason" maxlength="500" required placeholder="Who identified this role and why is the entry being recorded?"></label><div class="actions wide"><button class="primary" id="saveRole" type="submit">Record role for these addresses</button><button id="cancelRole" type="button" hidden>Cancel edit</button></div></form><p id="roleStatus" role="status" aria-live="polite"></p>
+<form id="roleForm" class="role-form"><input id="roleId" type="hidden"><input id="roleVersion" type="hidden" value="0"><input id="roleKey" type="hidden"><label class="wide" id="customRoleLabel" hidden>Mission-specific function name<input id="customRole" maxlength="120" placeholder="Example: Logistics application"></label><span class="wide muted" id="customRoleHelp" hidden>Give each custom function a name. Save servers separately for different ports or names. NCT looks for other addresses in this scope with matching open services or traffic to these destination ports. Review possible matches above.</span><label class="wide">Mission Partner Identified IP addresses<textarea id="roleAddresses" required placeholder="One IPv4 or IPv6 address per line&#10;10.50.15.10&#10;10.50.15.11"></textarea></label>
+<div class="wide" id="rolePortEditor">
+<strong id="rolePortTitle">Partner-identified ports and services <span class="muted">(optional)</span></strong>
+<p class="section-note muted">Paste spreadsheet rows into an empty port cell or press Enter to move down. Names without ports stay unpaired.</p>
+<div class="role-port-tools"><label>Service or server name (optional)<input id="roleDeviceLabel" maxlength="120" placeholder="Add a name for this role"></label><button type="button" id="addRolePort">+ Add row</button></div>
+<div class="table-wrap" data-nct-table-mode="contained" data-nct-guide-mode="contained" data-nct-narrow-mode="contained" role="region" aria-labelledby="rolePortTitle" tabindex="0">
+<table id="rolePortTable" aria-labelledby="rolePortTitle"><thead><tr><th scope="col">Port</th><th scope="col">Protocol</th><th scope="col">Service name (optional)</th><th scope="col">Action</th></tr></thead>
+<tbody id="rolePortRows"></tbody></table></div>
+<template id="rolePortRow"><tr><td><input aria-label="Port" inputmode="numeric" maxlength="5" placeholder="443"></td><td><select aria-label="Protocol"><option value="">Choose</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="sctp">SCTP</option></select></td><td><input aria-label="Service name" maxlength="80" placeholder="Add a name"></td><td><button type="button">Remove</button></td></tr></template>
+<p id="rolePortMessage" role="status"></p></div><label class="wide">Reason for declaration<input id="roleReason" maxlength="500" required placeholder="Who identified this role and why is the entry being recorded?"></label><div class="actions wide"><button class="primary" id="saveRole" type="submit">Record role for these addresses</button><button id="cancelRole" type="button" hidden>Cancel edit</button></div></form><p id="roleStatus" role="status" aria-live="polite"></p>
 <div class="actions" id="roleSavedActions" hidden><button id="reviewSavedRole" type="button">Review saved roles</button><a href="/network-map">Open Network Map</a></div></section>
 <section class="panel" id="coveragePanel"><h2>Reviewed coverage declarations</h2><p>These are administrator-recorded descriptions, separate from the automatic evidence summary in Networks, Devices and Visibility. Unknown means no reviewed answer. It does not mean zero, unavailable, prohibited, or healthy.</p>
 <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Mission environment coverage table"><table><thead><tr><th>Network Scope</th><th>Nmap evidence</th><th>Nmap authorization</th><th>Arkime</th><th>Kibana</th><th>Configuration</th><th>Blind spots</th><th>Action</th></tr></thead><tbody id="scopeRows"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
@@ -89,13 +141,115 @@ async function recordSafety(){const scope=state.scopes.find(item=>item.scope_id=
 function renderObserved(){const body=$('observedRows'),headers=body.closest('table').tHead.rows[0].cells;body.replaceChildren();if(!state.observed_networks?.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=7;cell.textContent=state.scopes.length?'No scoped Saved Network or device-identified network ranges are available yet.':'Create a Network Scope to begin the Mission Environment.';row.append(cell);body.append(row)}for(const item of state.observed_networks||[]){const row=document.createElement('tr');const values=[item.scope_label,item.network_name||'Device-identified network',item.network,`${item.reported_address_count||0} unique reported address${item.reported_address_count===1?'':'es'}`];for(const value of values){const cell=document.createElement('td');cell.textContent=value;row.append(cell)}if(item.scope_id&&item.network){const review=document.createElement('a');review.className='inventory-review';review.href='/analysis?'+new URLSearchParams({inventoryScope:item.scope_id,inventorySubnet:item.network})+'#networkOverview';review.textContent='Review matching inventory group';review.setAttribute('aria-label','Review inventory for '+item.network+' in '+item.scope_label);row.cells[1].append(document.createElement('br'),review)}const devices=document.createElement('td'),deviceCount=document.createElement('strong'),deviceLinks=document.createElement('div');deviceLinks.className='source-links';deviceCount.textContent=`${item.network_device_count||0} network device${item.network_device_count===1?'':'s'} · ${item.device_collection_count||0} collection${item.device_collection_count===1?'':'s'}`;devices.append(deviceCount);for(const source of item.network_device_sources||[]){const link=document.createElement('a');link.href=source.source_url;link.textContent=`${source.label} · ${source.address||'address not reported'}`;deviceLinks.append(link)}if(!(item.network_device_sources||[]).length){const none=document.createElement('small');none.textContent='No retained device configuration source';deviceLinks.append(none)}devices.append(deviceLinks);row.append(devices);const visibility=document.createElement('td'),strong=document.createElement('strong'),sources=document.createElement('small'),list=document.createElement('ul');strong.textContent=item.visibility;sources.textContent=`Nmap ${item.nmap_address_count} · Device ${item.device_address_count} · Arkime ${item.arkime_address_count}`;list.className='limit-list';for(const limit of item.blind_spots||[]){const li=document.createElement('li');li.textContent=limit;list.append(li)}visibility.append(strong,sources,list);row.append(visibility);const latest=document.createElement('td');for(const [name,value] of [['Nmap',item.latest_nmap_at],['Device',item.latest_device_at],['Arkime',item.latest_arkime_at]]){const line=document.createElement('small');line.textContent=`${name}: ${value?new Date(value).toLocaleString():'none retained'}`;latest.append(line)}row.append(latest);Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index].textContent);body.append(row)}const meta=state.observed_network_metadata||{},unmapped=Number(meta.unmapped_nmap_address_count||0)+Number(meta.unmapped_arkime_address_count||0);$('observedNote').textContent=`Automatic summary from retained metadata only. It makes no network contact and has no authorization effect.${unmapped?` ${unmapped} retained address observation${unmapped===1?' is':'s are'} outside a saved or device-identified range and therefore omitted from this network-level table.`:''}${meta.truncated?' The bounded display was truncated; use source workspaces for complete detail.':''}`}
 function roleDefinition(key){return (state.special_role_definitions||[]).find(item=>item.role_key===key)}
 function roleScopeOptions(){const select=$('roleScope'),current=select.value,prompt=document.createElement('option');prompt.value='';prompt.textContent='Choose a scope';select.replaceChildren(prompt,...state.scopes.map(item=>{const option=document.createElement('option');option.value=item.scope_id;option.textContent=item.scope_label;return option}));if(current&&[...select.options].some(option=>option.value===current))select.value=current;else if(state.scopes.length===1)select.value=state.scopes[0].scope_id}
-function showCustomRole(){$('customRoleLabel').hidden=$('roleKey').value!=='other'}
+function declaredRoleServices(item){
+ return [...(item.declared_ports||[]).map(port=>[port,item.declared_port_names?.[port]].filter(Boolean).join(' · ')),
+  ...(item.declared_services||[]).map(name=>name+' (port unknown)')];
+}
+function portError(field,message){
+ $('rolePortMessage').textContent=message;field.focus();return null;
+}
+let roleDraftChanged=false;
+$('roleForm').addEventListener('input',()=>{roleDraftChanged=true});
+function canReplaceRoleDraft(){
+ return !roleDraftChanged||confirm('Discard the unfinished role details? Cancel to keep editing them.');
+}
+function addRolePort(port='',protocol='',name='',after=null){
+ const body=$('rolePortRows'),row=$('rolePortRow').content.firstElementChild.cloneNode(true);
+ const [number,transport,label,remove]=row.querySelectorAll('input,select,button');
+ number.value=port;transport.value=protocol;label.value=name;
+ remove.onclick=()=>{
+  const next=row.nextElementSibling||row.previousElementSibling;
+  roleDraftChanged=true;row.remove();$('rolePortMessage').textContent='';
+  (next?.querySelector('input')||addRolePort()).focus();
+ };
+ row.onkeydown=event=>{
+  if(event.key!=='Enter'||event.isComposing||event.target.tagName!=='INPUT')return;
+  event.preventDefault();
+  const next=row.nextElementSibling||addRolePort().closest('tr');
+  next.cells[event.target.closest('td').cellIndex].querySelector('input').focus();
+ };
+ number.onpaste=event=>{
+  const text=event.clipboardData.getData('text/plain');
+  if(!/[\t\n\r]/.test(text))return;
+  event.preventDefault();
+  if(number.value||transport.value||label.value)return portError(number,'Use an empty row to paste without replacing existing details.');
+  const rows=text.trimEnd().split(/\r?\n/).filter(line=>line.trim()).map(line=>line.split('\t').map(cell=>cell.trim()));
+  if(!rows.length||rows.length>50||rows.some(([n,p='',service='',...extra])=>
+   extra.length||!/^[0-9]{1,5}$/.test(n)||+n<1||+n>65535||!/^(tcp|udp|sctp)$/i.test(p)||service.length>80)){
+   return portError(number,'Paste up to 50 rows with a port from 1 to 65535, TCP, UDP or SCTP, and an optional name up to 80 characters.');
+  }
+  let anchor=row;
+  for(const [n,p,service] of rows)anchor=addRolePort(n,p.toLowerCase(),service,anchor).closest('tr');
+  roleDraftChanged=true;row.remove();$('rolePortMessage').textContent='';anchor.querySelector('input').focus();
+ };
+ if(after)after.after(row);else body.append(row);
+ return number;
+}
+function loadRolePorts(item={}){
+ $('rolePortRows').replaceChildren();$('rolePortMessage').textContent='';
+ for(const key of item.declared_ports||[]){
+  const [port,protocol]=key.split('/');addRolePort(port,protocol,item.declared_port_names?.[key]);
+ }
+ for(const name of item.declared_services||[])addRolePort('','',name);
+ if(!$('rolePortRows').children.length)addRolePort();
+}
+function readRolePorts(){
+ const declared_ports=[],declared_port_names={},declared_services=[];
+ $('rolePortMessage').textContent='';
+ for(const row of $('rolePortRows').rows){
+  const [number,transport,label]=row.querySelectorAll('input,select');
+  const value=number.value.trim(),name=label.value.trim();
+  if(!value&&!transport.value){if(name)declared_services.push(name);continue}
+  if(!/^[0-9]{1,5}$/.test(value)||+value<1||+value>65535)return portError(number,'Enter a port from 1 to 65535.');
+  if(!transport.value)return portError(transport,'Choose TCP, UDP or SCTP for this port.');
+  const key=Number(value)+'/'+transport.value;
+  if(declared_ports.includes(key))return portError(number,'Remove the duplicate entry for '+key+'.');
+  declared_ports.push(key);if(name)declared_port_names[key]=name;
+ }
+ if(declared_ports.length>50||declared_services.length>50)return portError($('addRolePort'),'Use up to 50 ports and 50 unpaired names per role.');
+ return {declared_ports,declared_port_names,declared_services};
+}
+$('addRolePort').onclick=()=>addRolePort().focus();
+loadRolePorts();
+function showCustomRole(){
+ const custom=$('roleKey').value==='other';
+ $('customRoleHelp').hidden=$('customRoleLabel').hidden=!custom;
+ $('customRole').required=custom;
+}
+$('newPartnerServer').onclick=()=>chooseDraftScope(roleDefinition('other'));
 function appendRoleMatchSources(root,match){const sources=match.supporting_sources||[],wrap=document.createElement('div');wrap.className='source-links';if(!sources.length){const unavailable=document.createElement('small');unavailable.textContent='Exact supporting source is unavailable for this legacy result.';wrap.append(unavailable)}for(const source of sources){const line=document.createElement('div'),context=document.createElement('small'),link=document.createElement('a');context.textContent=`${source.source_kind||'Retained evidence'} · ${source.observed_at?new Date(source.observed_at).toLocaleString():'source time unavailable'}`;link.href=source.source_url;link.textContent=[source.label||'Open exact retained source',source.service_name,source.product].filter(Boolean).join(' · ');line.append(context,link);wrap.append(line)}if(match.supporting_sources_truncated){const limited=document.createElement('small');limited.textContent=`Showing ${sources.length} of ${match.supporting_source_count} exact supporting sources.`;wrap.append(limited)}root.append(wrap)}
 $('reviewSavedRole').onclick=()=>{$('roleReviewSummary').focus();$('roleReviewSummary').scrollIntoView({block:'center'})};
-function renderRoleCatalog(){const root=$('roleCatalogGrid'),scopeId=$('roleScope').value,selected=$('roleKey').value,roles=(state.special_device_roles||[]).filter(item=>item.scope_id===scopeId),catalog=state.special_role_catalog||[];root.replaceChildren();const addresses=new Set(roles.map(item=>item.address)),groups=new Set(roles.map(item=>`${item.role_key}|${item.custom_role||''}`));$('roleCatalogSummary').textContent=scopeId?`${groups.size} recorded role group${groups.size===1?'':'s'} · ${addresses.size} declared address${addresses.size===1?'':'es'}`:'choose a scope';for(const definition of state.special_role_definitions||[]){const card=document.createElement('article'),title=document.createElement('h3'),description=document.createElement('p'),ports=document.createElement('small'),declared=document.createElement('strong'),matches=document.createElement('div'),button=document.createElement('button');const row=catalog.find(item=>item.scope_id===scopeId&&item.role_key===definition.role_key),roleAddresses=new Set(roles.filter(item=>item.role_key===definition.role_key).map(item=>item.address));card.className='role-catalog-card'+(selected===definition.role_key?' selected':'');title.textContent=definition.label;description.textContent=definition.description;ports.textContent=`Typical ports (examples only): ${(definition.typical_ports||[]).length?definition.typical_ports.join(', '):'No reliable generic port rule'}`;declared.textContent=scopeId?`Mission-partner declarations in this scope: ${roleAddresses.size} distinct address${roleAddresses.size===1?'':'es'}`:'Mission-partner declarations: choose a scope';matches.textContent=scopeId?(definition.assessment_support==='declaration_only'?'Possible matches in retained evidence: not assessed from generic ports':`Possible matches in retained evidence: ${row?.possible_match_count||0}`):'Possible matches in retained evidence: choose a scope';if(row?.possible_matches?.length){const details=document.createElement('details'),summary=document.createElement('summary');details.className='role-catalog-evidence';summary.textContent=`Review ${row.possible_matches.length}${row.possible_matches_truncated?' of '+row.possible_match_count:''} retained-evidence match${row.possible_match_count===1?'':'es'}`;details.append(summary);for(const match of row.possible_matches){const item=document.createElement('div'),identity=document.createElement('code'),scope=document.createElement('small'),signals=document.createElement('small'),when=document.createElement('small');item.className='role-catalog-match';identity.textContent=match.address;scope.textContent=`Scope: ${match.scope_label||row.scope_label}`;signals.textContent=roleSignals(match);when.textContent=`Latest retained evidence: ${match.latest_evidence_at?new Date(match.latest_evidence_at).toLocaleString():'time not available'}`;item.append(identity,scope,signals,when);appendRoleMatchSources(item,match);details.append(item)}card.append(details)}button.type='button';button.textContent='Use this role';button.disabled=!state.can_edit||!scopeId||!!$('roleId').value;button.setAttribute('aria-pressed',String(selected===definition.role_key));button.onclick=()=>startRoleDraft(definition.role_key);card.prepend(title,description,ports,declared,matches);card.append(button);root.append(card)}}
+function canStartRoleDraft(){return state.can_edit&&state.scopes.length>0&&!$('roleId').value}
+function chooseDraftScope(definition){
+ if(!canStartRoleDraft())return;
+ if($('roleScope').value){
+  if(!canReplaceRoleDraft())return;
+  resetRoleForm();startRoleDraft(definition.role_key);return;
+ }
+ const dialog=$('draftScopeDialog'),select=$('draftScope'),snapshot=state;
+ $('draftScopeTitle').textContent='Choose a scope for '+definition.label;
+ select.replaceChildren(...Array.from($('roleScope').options,option=>option.cloneNode(true)));
+ select.value='';
+ $('cancelDraftScope').onclick=()=>dialog.close();
+ $('draftScopeForm').onsubmit=event=>{
+  event.preventDefault();dialog.close();
+  if(snapshot!==state||!canStartRoleDraft()||!canReplaceRoleDraft())return;
+  $('roleScope').value=select.value;
+  resetRoleForm();startRoleDraft(definition.role_key);
+ };
+ dialog.showModal();
+}
+function renderRoleCatalog(){
+ $('newPartnerServer').hidden=!state.can_edit||!roleDefinition('other');
+ $('newPartnerServer').disabled=!canStartRoleDraft();
+ $('roleCatalogHelp').textContent=!state.can_edit?'Read only. An administrator can record or confirm roles.':
+  !state.scopes.length?'Create an active Network Scope to start a draft.':
+  $('roleId').value?'Save or cancel your current edit before starting another role.':
+  !$('roleScope').value?'Select Use this role to choose a scope and start a draft.':'';
+ const root=$('roleCatalogGrid'),scopeId=$('roleScope').value,selected=$('roleKey').value,roles=(state.special_device_roles||[]).filter(item=>item.scope_id===scopeId),catalog=state.special_role_catalog||[];root.replaceChildren();const addresses=new Set(roles.map(item=>item.address)),groups=new Set(roles.map(item=>`${item.role_key}|${item.custom_role||''}`));$('roleCatalogSummary').textContent=scopeId?`${groups.size} recorded role group${groups.size===1?'':'s'} · ${addresses.size} declared address${addresses.size===1?'':'es'}`:'choose a scope';for(const definition of state.special_role_definitions||[]){const card=document.createElement('article'),title=document.createElement('h3'),description=document.createElement('p'),ports=document.createElement('small'),declared=document.createElement('strong'),matches=document.createElement('div'),button=document.createElement('button');const row=catalog.find(item=>item.scope_id===scopeId&&item.role_key===definition.role_key),roleAddresses=new Set(roles.filter(item=>item.role_key===definition.role_key).map(item=>item.address));card.className='role-catalog-card'+(selected===definition.role_key?' selected':'');title.textContent=definition.label;description.textContent=definition.description;ports.textContent=`Typical ports (examples only): ${(definition.typical_ports||[]).length?definition.typical_ports.join(', '):'No reliable generic port rule'}`;declared.textContent=scopeId?`Mission-partner declarations in this scope: ${roleAddresses.size} distinct address${roleAddresses.size===1?'':'es'}`:'Mission-partner declarations: choose a scope';matches.textContent=scopeId?(definition.assessment_support==='declaration_only'?'Possible matches in retained evidence: not assessed from generic ports':`Possible matches in retained evidence: ${row?.possible_match_count||0}`):'Possible matches in retained evidence: choose a scope';if(row?.possible_matches?.length){const details=document.createElement('details'),summary=document.createElement('summary');details.className='role-catalog-evidence';summary.textContent=`Review ${row.possible_matches.length}${row.possible_matches_truncated?' of '+row.possible_match_count:''} retained-evidence match${row.possible_match_count===1?'':'es'}`;details.append(summary);for(const match of row.possible_matches){const item=document.createElement('div'),identity=document.createElement('code'),scope=document.createElement('small'),signals=document.createElement('small'),when=document.createElement('small');item.className='role-catalog-match';identity.textContent=match.address;scope.textContent=`Scope: ${match.scope_label||row.scope_label}`;signals.textContent=roleSignals(match);when.textContent=`Latest retained evidence: ${match.latest_evidence_at?new Date(match.latest_evidence_at).toLocaleString():'time not available'}`;item.append(identity,scope,signals,when);appendRoleMatchSources(item,match);appendConfirmRole(item,row,match);details.append(item)}card.append(details)}button.type='button';button.textContent='Use this role';button.disabled=!canStartRoleDraft();button.setAttribute('aria-pressed',String(selected===definition.role_key));button.onclick=()=>chooseDraftScope(definition);card.prepend(title,description,ports,declared,matches);card.append(button);root.append(card)}}
 function startRoleDraft(roleKey){if(!$('roleScope').value){$('roleDraftState').textContent='Choose a Network Scope before starting a role draft.';$('roleScope').focus();return}$('roleId').value='';$('roleVersion').value='0';$('roleKey').value=roleKey;$('customRole').value='';$('roleAddresses').disabled=false;$('saveRole').textContent='Record role for these addresses';$('cancelRole').hidden=false;$('cancelRole').textContent='Clear draft';const definition=roleDefinition(roleKey);$('roleDraftState').textContent=`Draft only — not saved. ${definition?.label||'Role'} selected for ${$('roleScope').selectedOptions[0]?.textContent||'the chosen scope'}. Complete the mission-partner fields below.`;showCustomRole();renderRoleCatalog();$('roleForm').scrollIntoView({behavior:'smooth',block:'nearest'});(roleKey==='other'?$('customRole'):$('roleAddresses')).focus()}
-function resetRoleForm(){const form=$('roleForm'),scope=$('roleScope').value;form.reset();$('roleId').value='';$('roleVersion').value='0';$('roleKey').value='';$('roleAddresses').disabled=false;$('saveRole').textContent='Record role for these addresses';$('cancelRole').hidden=true;$('cancelRole').textContent='Clear draft';roleScopeOptions();if(scope&&[...$('roleScope').options].some(option=>option.value===scope))$('roleScope').value=scope;form.querySelectorAll('input,textarea,button[type=submit]').forEach(node=>node.disabled=!state.can_edit);$('roleDraftState').textContent='No role draft selected. Choose a common role above, or use Other mission-specific role.';showCustomRole();renderRoles()}
-function openRole(item){$('roleId').value=item.role_id;$('roleVersion').value=item.version;$('roleScope').value=item.scope_id;$('roleKey').value=item.role_key;$('customRole').value=item.custom_role||'';$('roleAddresses').value=item.address;$('roleAddresses').disabled=true;$('roleDeviceLabel').value=item.device_label||'';$('rolePorts').value=(item.declared_ports||[]).join('\n');$('roleServices').value=(item.declared_services||[]).join('\n');$('roleReason').value='';$('saveRole').textContent='Save this address declaration';$('cancelRole').hidden=false;$('cancelRole').textContent='Cancel edit';$('roleDraftState').textContent=`Editing saved declaration for ${item.role_label} at ${item.address}. Scope and address are locked. Cancel edit to review another scope.`;showCustomRole();renderRoles();$('roleForm').scrollIntoView({behavior:'smooth',block:'nearest'});$('roleReason').focus()}
+function resetRoleForm(){roleDraftChanged=false;const form=$('roleForm'),scope=$('roleScope').value;form.reset();loadRolePorts();$('roleId').value='';$('roleVersion').value='0';$('roleKey').value='';$('roleAddresses').disabled=false;$('saveRole').textContent='Record role for these addresses';$('cancelRole').hidden=true;$('cancelRole').textContent='Clear draft';roleScopeOptions();if(scope&&[...$('roleScope').options].some(option=>option.value===scope))$('roleScope').value=scope;form.querySelectorAll('input,textarea,button[type=submit]').forEach(node=>node.disabled=!state.can_edit);$('roleDraftState').textContent='No role draft selected. Choose a common role above, or use Other mission-specific role.';showCustomRole();renderRoles()}
+function openRole(item){if(!canReplaceRoleDraft())return;roleDraftChanged=false;$('roleId').value=item.role_id;$('roleVersion').value=item.version;$('roleScope').value=item.scope_id;$('roleKey').value=item.role_key;$('customRole').value=item.custom_role||'';$('roleAddresses').value=item.address;$('roleAddresses').disabled=true;$('roleDeviceLabel').value=item.device_label||'';loadRolePorts(item);$('roleReason').value='';$('saveRole').textContent='Save this address declaration';$('cancelRole').hidden=false;$('cancelRole').textContent='Cancel edit';$('roleDraftState').textContent=`Editing saved declaration for ${item.role_label} at ${item.address}. Scope and address are locked. Cancel edit to review another scope.`;showCustomRole();renderRoles();$('roleForm').scrollIntoView({behavior:'smooth',block:'nearest'});$('roleReason').focus()}
 async function retireRole(item){const reason=window.prompt(`Why should ${item.address} be retired from ${item.role_label}?`);if(reason===null)return;if(!reason.trim()){$('roleStatus').textContent='Enter a reason to retire the declaration.';return}try{await api(`/api/mission-environment/special-roles/${encodeURIComponent(item.role_id)}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_version:item.version,reason:reason.trim()})});$('roleStatus').textContent='Role declaration retired. Historical revisions remain retained.';await load()}catch(error){$('roleStatus').textContent=error.message}}
 function roleCell(){const cell=document.createElement('td'),list=document.createElement('div');list.className='role-cell-list';cell.append(list);return [cell,list]}
 function roleCard(){const card=document.createElement('article');card.className='role-cell-card';return card}
@@ -115,10 +269,59 @@ function roleSignals(match){
   (match.supporting_sources||[]).some(s=>s.source_kind==='Device configuration')?'Device configuration':''
  ].filter(Boolean).join(' · ')||'No matching signal in the reviewed evidence';
 }
+function createRoleDeclarations(payload){
+ return api('/api/mission-environment/special-roles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+}
+function appendConfirmRole(root,definition,match){
+ if(!state.can_edit||!definition.role_key||!match.address||!match.scope_id||match.scope_id!==definition.scope_id)return;
+ const button=document.createElement('button');
+ button.type='button';button.textContent='Review & confirm';
+ button.onclick=()=>openRoleConfirmation(definition,match);
+ root.append(button);
+}
+function openRoleConfirmation(definition,match){
+ const snapshot=state,dialog=$('confirmRoleDialog'),form=$('confirmRoleForm'),error=$('confirmRoleError');
+ const save=$('confirmRoleSave'),cancel=$('cancelConfirmRole'),links=$('confirmRoleLinks');
+ const identity=[definition.role_label||definition.label,match.address,match.scope_label||match.scope_id].join(' · ');
+ form.reset();error.textContent='';
+ $('confirmRoleIdentity').textContent=identity;
+ $('confirmRoleSignals').textContent=roleSignals(match);
+ $('confirmRoleWhy').textContent=match.explanation||match.status_label;
+ $('confirmRoleSources').open=false;links.replaceChildren();appendRoleMatchSources(links,match);
+ for(const link of links.querySelectorAll('a')){link.target='_blank';link.rel='noopener'}
+ cancel.onclick=()=>dialog.close();
+ dialog.oncancel=event=>{if(save.disabled)event.preventDefault()};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(save.disabled)return;
+  if(snapshot!==state||!state.can_edit){error.textContent='The view changed. Close and review this match again.';return}
+  const reason=$('confirmRoleReason').value.trim();
+  if(!reason){error.textContent='Enter who verified this role and how.';$('confirmRoleReason').focus();return}
+  save.disabled=cancel.disabled=true;error.textContent='';
+  try{
+   await createRoleDeclarations({scope_id:match.scope_id,addresses:[match.address],role_key:definition.role_key,
+    custom_role:definition.custom_role||'',device_label:$('confirmRoleLabel').value.trim(),reason});
+   dialog.close();
+   const refreshed=await load(),notice=$('roleConfirmation');
+   notice.querySelector('strong').textContent='Saved · MP ID · '+identity+(refreshed?'':' · Refresh failed. Reload to see the saved role.');
+   notice.hidden=false;notice.focus();notice.scrollIntoView({block:'center'});
+  }catch(err){error.textContent=err.message}
+  finally{save.disabled=cancel.disabled=false}
+ };
+ dialog.showModal();
+}
 function renderRoleReview(start){
+ $('roleConfirmation').hidden=true;
  const size=8,saved=(state.special_device_roles||[]).filter(inRoleScope),catalog=(state.special_role_catalog||[]).filter(inRoleScope);
  const rows=saved.map(item=>({item,label:item.role_label,match:item.assessment,saved:true}));
- for(const role of catalog)for(const item of role.possible_matches||[])rows.push({item,label:role.label,match:item,saved:false});
+ const custom=new Map();
+ for(const role of saved){
+  if(role.role_key!=='other'||!role.custom_role)continue;
+  const key=JSON.stringify([role.scope_id,role.custom_role.toLowerCase()]);
+  if(!custom.has(key))custom.set(key,role);
+ }
+ for(const role of custom.values())catalog.push({...role,label:role.role_label});
+ for(const role of catalog)for(const item of role.possible_matches||[])rows.push({item,label:role.label,match:item,saved:false,definition:role});
  const groups=new Map();
  for(const row of rows){
   const key=JSON.stringify([row.item.scope_id,row.item.address]);
@@ -130,22 +333,23 @@ function renderRoleReview(start){
  const limited=state.special_role_metadata?.truncated||catalog.some(r=>r.possible_matches_truncated)||state.scope_total>state.scopes.length;
  summary.textContent=(rows.length?
   `${saved.length} saved roles · ${rows.length-saved.length} possible matches · Showing ${start+1}–${Math.min(start+size,addresses.length)} of ${addresses.length} scoped addresses`:
-  'No saved roles or matching signals in this view. Check the scope and retained evidence.')+(limited?' Partial view. Scope or evidence limits apply.':'');
+  'No saved roles or matching signals in this view. Check the scope and retained evidence.')+(limited?' Partial view. Scope or evidence limits apply.':'')+(state.can_edit?'':' Read only. An administrator can confirm a role.');
  for(const entries of addresses.slice(start,start+size)){
   const group=document.createElement('article'),heading=document.createElement('h3');
   const {address,scope_label}=entries[0].item;
   const savedCount=entries.filter(row=>row.saved).length;
   heading.textContent=[address,scope_label,savedCount>1?savedCount+' saved roles':''].filter(Boolean).join(' · ');
   group.className='role-address';group.append(heading);
-  for(const {item,label,match,saved} of entries){
+  for(const {item,label,match,saved,definition} of entries){
   const card=document.createElement('div'),head=document.createElement('div'),status=document.createElement('strong'),role=document.createElement('strong'),signals=document.createElement('div');
   head.className='role-address-head';
   status.textContent=saved?'Saved · MP ID':'Possible match';role.textContent=label;
   head.append(status,role,document.createTextNode(item.device_label||''));
+  if(!saved)appendConfirmRole(head,definition,item);
   signals.textContent=roleSignals(match);card.append(head,signals);
   if(saved&&(item.declared_ports?.length||item.declared_services?.length)){
    const declared=document.createElement('small');
-   declared.textContent='Declared · '+[...(item.declared_ports||[]),...(item.declared_services||[])].join(', ');
+   declared.textContent='Declared · '+declaredRoleServices(item).join(', ');
    card.append(declared);
   }
   const details=document.createElement('details'),title=document.createElement('summary'),explanation=document.createElement('p');
@@ -162,9 +366,6 @@ function renderRoleReview(start){
  $('roleBack').onclick=()=>page(start-size);$('roleMore').onclick=()=>page(start+size);
 }
 $('chooseRole').onclick=()=>{
- if(state.can_edit&&!$('roleScope').value&&state.scopes.length){
-  $('roleScope').focus();$('roleScope').reportValidity();return;
- }
  $('roleCatalog').open=true;
  $('roleCatalog').querySelector('summary').focus();
  $('roleCatalog').scrollIntoView({block:'start'});
@@ -172,27 +373,27 @@ $('chooseRole').onclick=()=>{
 function renderRoles(){
  roleScopeOptions();renderRoleReview(0);renderRoleCatalog();const body=$('roleRows');body.replaceChildren();const roles=(state.special_device_roles||[]).filter(inRoleScope);
  if(!roles.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=7;cell.textContent='No Mission Partner Identified special device roles are recorded in this view.';row.append(cell);body.append(row)}
- const groups=new Map();for(const item of roles){const key=[item.scope_id,item.role_key,item.custom_role||''].join('|');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
+ const groups=new Map();for(const item of roles){const key=JSON.stringify([item.scope_id,item.role_key,(item.custom_role||'').toLowerCase()]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
  for(const items of groups.values()){
   const first=items[0],row=document.createElement('tr'),role=document.createElement('td'),roleName=document.createElement('strong'),scope=document.createElement('small'),labelNote=document.createElement('small');
-  roleName.textContent=first.role_label;scope.textContent=`Scope: ${first.scope_label}`;labelNote.textContent=first.device_label||`${items.length} mission-partner identified address${items.length===1?'':'es'}`;role.append(roleName,scope,labelNote);
+  roleName.textContent=first.role_label;scope.textContent=`Scope: ${first.scope_label}`;labelNote.textContent=`${items.length} mission-partner identified address${items.length===1?'':'es'}`;role.append(roleName,scope,labelNote);
   const [declaredCell,declaredList]=roleCell(),[declaredDetailsCell,declaredDetailsList]=roleCell(),[assessmentCell,assessmentList]=roleCell(),[possibleCell,possibleList]=roleCell(),[observedCell,observedList]=roleCell(),[whyCell,whyList]=roleCell();
   for(const item of items){
-   const declared=roleCard(),address=document.createElement('code'),changed=document.createElement('small'),actions=document.createElement('div'),edit=document.createElement('button'),retire=document.createElement('button');address.textContent=item.address;changed.textContent=`Version ${item.version} · ${item.actor} · ${new Date(item.recorded_at).toLocaleString()}`;actions.className='actions';edit.type='button';edit.textContent='Review or edit';edit.disabled=!state.can_edit;edit.onclick=()=>openRole(item);retire.type='button';retire.textContent='Retire';retire.disabled=!state.can_edit;retire.onclick=()=>retireRole(item);actions.append(edit,retire);declared.append(address,changed,actions);declaredList.append(declared);
-   const details=roleCard(),ports=document.createElement('small'),services=document.createElement('small');ports.textContent=`Ports: ${(item.declared_ports||[]).length?item.declared_ports.join(', '):'none supplied'}`;services.textContent=`Services: ${(item.declared_services||[]).length?item.declared_services.join(', '):'none supplied'}`;details.append(item.address,ports,services);declaredDetailsList.append(details);
+   const declared=roleCard(),address=document.createElement('code'),changed=document.createElement('small'),actions=document.createElement('div'),edit=document.createElement('button'),retire=document.createElement('button');address.textContent=item.address;changed.textContent=`Version ${item.version} · ${item.actor} · ${new Date(item.recorded_at).toLocaleString()}`;actions.className='actions';edit.type='button';edit.textContent='Review or edit';edit.disabled=!state.can_edit;edit.onclick=()=>openRole(item);retire.type='button';retire.textContent='Retire';retire.disabled=!state.can_edit;retire.onclick=()=>retireRole(item);actions.append(edit,retire);declared.append(address);if(item.device_label)declared.append(document.createTextNode(item.device_label));declared.append(changed,actions);declaredList.append(declared);
+   const details=roleCard(),services=document.createElement('small');services.textContent=declaredRoleServices(item).join(', ')||'None supplied';details.append(item.address,services);declaredDetailsList.append(details);
    const assessed=roleCard(),status=document.createElement('strong'),explanation=document.createElement('small'),signals=document.createElement('small');status.className=`role-status ${item.assessment.status}`;status.textContent=item.assessment.status_label;explanation.textContent=item.assessment.explanation;signals.textContent=roleSignals(item.assessment);assessed.append(item.address,status,explanation,signals);if(item.assessment.supporting_sources?.length)appendRoleMatchSources(assessed,item.assessment);assessmentList.append(assessed);
   }
   const possible=first.possible_matches||[];
   if(!possible.length){emptyRoleCard(possibleList,'No other same-scope address currently has retained evidence supporting this role.');emptyRoleCard(observedList,'No possible-match signals to show.');emptyRoleCard(whyList,'Nothing is recognized as a possible match. Missing evidence does not prove that no alternate exists.');}
   for(const match of possible){
-   const identity=roleCard(),address=document.createElement('code'),status=document.createElement('small');address.textContent=match.address;status.className=`role-status ${match.status}`;status.textContent=match.status_label;identity.append(address,status);possibleList.append(identity);
+   const identity=roleCard(),address=document.createElement('code'),status=document.createElement('small');address.textContent=match.address;status.className=`role-status ${match.status}`;status.textContent=match.status_label;identity.append(address,status);appendConfirmRole(identity,first,match);possibleList.append(identity);
    const observed=roleCard(),services=document.createElement('small');services.textContent=roleSignals(match);observed.append(match.address,services);observedList.append(observed);
    const reason=roleCard(),explanation=document.createElement('small');explanation.textContent=match.explanation;reason.append(match.address,explanation);appendRoleMatchSources(reason,match);whyList.append(reason);
   }
   row.append(role,declaredCell,declaredDetailsCell,assessmentCell,possibleCell,observedCell,whyCell);body.append(row)
  }
  const editing=!!$('roleId').value;
- $('roleForm').querySelectorAll('input,textarea,button[type=submit]').forEach(node=>node.disabled=!state.can_edit);
+ $('roleForm').querySelectorAll('input,textarea,select,#rolePortEditor button,button[type=submit]').forEach(node=>node.disabled=!state.can_edit);
  $('roleScope').disabled=editing||!state.scopes.length;
  $('roleAddresses').disabled=editing||!state.can_edit;
  if(!state.can_edit)$('cancelRole').hidden=true
@@ -203,7 +404,7 @@ async function openTool(item){$('toolEditor').hidden=false;$('toolTitle').textCo
 async function openScope(item){$('scopeEditor').hidden=false;$('scopeTitle').textContent=`${item.scope_label} coverage`;$('scopeId').value=item.scope_id;$('scopeVersion').value=item.version;$('nmapCoverage').value=item.nmap_coverage;$('arkimeCoverage').value=item.arkime_coverage;$('kibanaCoverage').value=item.kibana_coverage;$('configCoverage').value=item.config_coverage;$('nmapAuthorization').value=item.nmap_authorization;$('deviceEvidence').value=item.device_evidence;$('scopeNotes').value=item.notes;$('scopeReason').value='';const stored=new Set(item.blind_spots.filter(value=>value!=='active_scan_prohibited'));$('blindSpots').querySelectorAll('input').forEach(input=>input.checked=stored.has(input.value));$('scopeForm').querySelectorAll('input,select,textarea,button[type=submit]').forEach(node=>node.disabled=!state.can_edit);showProhibited();await history('scope',item.scope_id,$('scopeHistory'));$('scopeEditor').scrollIntoView({behavior:'smooth',block:'nearest'})}
 function showProhibited(){$('prohibitedNote').hidden=$('nmapAuthorization').value!=='prohibited'}$('nmapAuthorization').onchange=showProhibited;
 function updateRoleEvidenceStatus(){$('roleEvidenceStatus').textContent='Refreshed '+new Date().toLocaleTimeString()}
-async function load(){setStatus('Loading Mission Environment…');try{[state,safety]=await Promise.all([api(`/api/mission-environment?limit=${limit}&offset=${offset}`),api('/api/collection-safety-setup')]);await loadScopeRecords();renderSafety();renderTools();renderObserved();renderRoles();renderScopes();updateRoleEvidenceStatus();setStatus(state.can_edit?'Mission Environment loaded. Changes require a reason.':'Mission Environment loaded read-only.')}catch(error){setStatus(error.message,true)}}$('roleForm').onsubmit=async event=>{event.preventDefault();if($('roleForm').getAttribute('aria-busy')==='true')return;const roleId=$('roleId').value,addresses=lines($('roleAddresses').value),payload={scope_id:$('roleScope').value,role_key:$('roleKey').value,custom_role:$('customRole').value,device_label:$('roleDeviceLabel').value,declared_ports:lines($('rolePorts').value),declared_services:lines($('roleServices').value),reason:$('roleReason').value};if(!payload.scope_id){$('roleStatus').textContent='Choose the Network Scope for this declaration.';$('roleScope').focus();return}if(!payload.role_key){$('roleStatus').textContent='Choose a role from the common-role catalog before saving.';$('roleCatalog').open=true;$('roleCatalog').scrollIntoView({behavior:'smooth',block:'nearest'});return}if(!addresses.length){$('roleStatus').textContent='Enter at least one IPv4 or IPv6 address.';return}if(!roleId){const existing=new Set((state.special_device_roles||[]).filter(item=>item.scope_id===payload.scope_id&&item.role_key===payload.role_key&&(item.custom_role||'').toLocaleLowerCase()===(payload.custom_role||'').toLocaleLowerCase()).map(item=>item.address));const duplicates=addresses.filter(address=>existing.has(address));if(duplicates.length){$('roleStatus').textContent=`${duplicates.join(', ')} already has this active role in the selected scope. Use Review or edit for that declaration, or enter a different address.`;return}}$('roleForm').setAttribute('aria-busy','true');$('saveRole').disabled=true;try{if(roleId){await api(`/api/mission-environment/special-roles/${encodeURIComponent(roleId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expected_version:Number($('roleVersion').value),address:addresses[0]})})}else{await api('/api/mission-environment/special-roles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,addresses})})}$('roleSavedActions').hidden=false;const continuation=roleId?null:{scopeId:payload.scope_id,roleKey:payload.role_key,customRole:payload.custom_role};resetRoleForm();await load();if(continuation){$('roleScope').value=continuation.scopeId;startRoleDraft(continuation.roleKey);if(continuation.roleKey==='other')$('customRole').value=continuation.customRole;$('roleDraftState').textContent=`Saved. Ready to add another address to ${roleDefinition(continuation.roleKey)?.label||continuation.customRole||'this role'} in ${$('roleScope').selectedOptions[0]?.textContent||'the selected scope'}.`;$('roleStatus').textContent='Role declarations recorded for every address. The same role and scope remain selected for another entry.'}else $('roleStatus').textContent='Role declaration updated.'}catch(error){$('roleStatus').textContent=error.message}finally{$('roleForm').removeAttribute('aria-busy');$('saveRole').disabled=!state.can_edit}};$('roleScope').onchange=()=>{if(!$('roleId').value&&$('roleKey').value){const definition=roleDefinition($('roleKey').value);$('roleDraftState').textContent=`Draft only — not saved. ${definition?.label||'Role'} now applies to ${$('roleScope').selectedOptions[0]?.textContent||'the chosen scope'}. Complete the mission-partner fields below.`}renderRoles()};$('cancelRole').onclick=resetRoleForm;
+async function load(){setStatus('Loading Mission Environment…');try{[state,safety]=await Promise.all([api(`/api/mission-environment?limit=${limit}&offset=${offset}`),api('/api/collection-safety-setup')]);await loadScopeRecords();renderSafety();renderTools();renderObserved();renderRoles();renderScopes();updateRoleEvidenceStatus();setStatus(state.can_edit?'Mission Environment loaded. Changes require a reason.':'Mission Environment loaded read-only.');return true}catch(error){setStatus(error.message,true);return false}}$('roleForm').onsubmit=async event=>{event.preventDefault();if($('roleForm').getAttribute('aria-busy')==='true')return;const portFields=readRolePorts();if(!portFields)return;const roleId=$('roleId').value,addresses=lines($('roleAddresses').value),payload={scope_id:$('roleScope').value,role_key:$('roleKey').value,custom_role:$('customRole').value,device_label:$('roleDeviceLabel').value,...portFields,reason:$('roleReason').value};if(!payload.scope_id){$('roleStatus').textContent='Choose the Network Scope for this declaration.';$('roleScope').focus();return}if(!payload.role_key){$('roleStatus').textContent='Choose a role from the common-role catalog before saving.';$('roleCatalog').open=true;$('roleCatalog').scrollIntoView({behavior:'smooth',block:'nearest'});return}if(!addresses.length){$('roleStatus').textContent='Enter at least one IPv4 or IPv6 address.';return}if(!roleId){const existing=new Set((state.special_device_roles||[]).filter(item=>item.scope_id===payload.scope_id&&item.role_key===payload.role_key&&(item.custom_role||'').toLocaleLowerCase()===(payload.custom_role||'').toLocaleLowerCase()).map(item=>item.address));const duplicates=addresses.filter(address=>existing.has(address));if(duplicates.length){$('roleStatus').textContent=`${duplicates.join(', ')} already has this active role in the selected scope. Use Review or edit for that declaration, or enter a different address.`;return}}$('roleForm').setAttribute('aria-busy','true');$('saveRole').disabled=true;try{if(roleId){await api(`/api/mission-environment/special-roles/${encodeURIComponent(roleId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expected_version:Number($('roleVersion').value),address:addresses[0]})})}else{await createRoleDeclarations({...payload,addresses})}$('roleSavedActions').hidden=false;const continuation=roleId?null:{scopeId:payload.scope_id,roleKey:payload.role_key,customRole:payload.custom_role};resetRoleForm();await load();if(continuation){$('roleScope').value=continuation.scopeId;startRoleDraft(continuation.roleKey);if(continuation.roleKey==='other')$('customRole').value=continuation.customRole;$('roleDraftState').textContent=`Saved. Ready to add another address to ${continuation.customRole||roleDefinition(continuation.roleKey)?.label||'this role'} in ${$('roleScope').selectedOptions[0]?.textContent||'the selected scope'}.`;$('roleStatus').textContent='Role declarations recorded for every address. The same role and scope remain selected for another entry.'}else $('roleStatus').textContent='Role declaration updated.'}catch(error){$('roleStatus').textContent=error.message}finally{$('roleForm').removeAttribute('aria-busy');$('saveRole').disabled=!state.can_edit}};$('roleScope').onchange=()=>{if(!$('roleId').value&&$('roleKey').value){const definition=roleDefinition($('roleKey').value);$('roleDraftState').textContent=`Draft only — not saved. ${definition?.label||'Role'} now applies to ${$('roleScope').selectedOptions[0]?.textContent||'the chosen scope'}. Complete the mission-partner fields below.`}renderRoles()};$('cancelRole').onclick=resetRoleForm;
 $('toolForm').onsubmit=async event=>{event.preventDefault();try{await api(`/api/mission-environment/tools/${encodeURIComponent($('toolKey').value)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_version:Number($('toolVersion').value),availability:$('availability').value,version_text:$('versionText').value,access_method:$('accessMethod').value,notes:$('toolNotes').value,reason:$('toolReason').value})});$('toolEditor').hidden=true;await load();setStatus('Tool declaration saved. Relevant passive guidance will use the new version after analysts review it.')}catch(error){setStatus(error.message,true)}};
 $('scopeForm').onsubmit=async event=>{event.preventDefault();try{const blind_spots=[...$('blindSpots').querySelectorAll('input:checked')].map(input=>input.value);await api(`/api/mission-environment/scopes/${encodeURIComponent($('scopeId').value)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_version:Number($('scopeVersion').value),nmap_coverage:$('nmapCoverage').value,arkime_coverage:$('arkimeCoverage').value,kibana_coverage:$('kibanaCoverage').value,config_coverage:$('configCoverage').value,nmap_authorization:$('nmapAuthorization').value,device_evidence:$('deviceEvidence').value,blind_spots,notes:$('scopeNotes').value,reason:$('scopeReason').value})});$('scopeEditor').hidden=true;await load();$('scopeRows').closest('.table-wrap').scrollLeft=0;setStatus('Coverage declaration saved. Prohibited blocks later Nmap collection after exact review; Unknown does not imply permission.')}catch(error){setStatus(error.message,true)}};
 $('scopeIdentityForm').onsubmit=saveScopeIdentity;$('clearIdentityScope').onclick=resetScopeIdentity;$('archiveIdentityScope').onclick=archiveScopeIdentity;$('showArchivedScopes').onchange=renderScopeIdentities;$('refreshRoleEvidence').onclick=async()=>{const button=$('refreshRoleEvidence');button.disabled=true;$('roleEvidenceStatus').textContent='Refreshing retained evidence…';try{await load()}finally{button.disabled=false}};$('safetyScope').onchange=updateNoStrikeScopeContext;$('safetyAdd').onclick=addSafetyEntries;$('safetyRecord').onclick=recordSafety;$('cancelTool').onclick=()=>{$('toolEditor').hidden=true};$('cancelScope').onclick=()=>{$('scopeEditor').hidden=true;$('scopeRows').closest('.table-wrap').scrollLeft=0};$('previous').onclick=()=>{offset=Math.max(0,offset-limit);load()};$('next').onclick=()=>{if(offset+limit<state.scope_total){offset+=limit;load()}};load();

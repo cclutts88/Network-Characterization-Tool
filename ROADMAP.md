@@ -17083,7 +17083,45 @@ Manual device links use a separate renderer.
   backend and independent review cleared local development.
   VM 301 and main remain unchanged.
 
+#### Special Device Roles and custom servers · foundation · 2026-12-13
+
+- Add mission partner server starts a custom draft. Use this role now
+  prompts for a scope when needed. One optional server name sits above
+  the port, protocol and service name grid. Spreadsheet paste, Enter,
+  add and remove work on draft rows. Each saved IP can be edited
+  independently. Old unpaired names stay unpaired. Switching drafts
+  prompts before discarding changes. Create and edit reject duplicate
+  active functions on the same scoped IP regardless of capitalization.
+- Review & confirm records a partner-verified role for one IP in one
+  scope with an administrator's reason. It leaves the manual draft
+  intact. Observations never fill declared ports or create a role.
+  Create and edit now accept all 17 catalog keys. Existing versioned
+  declarations and Map markers carry names keyed by port and protocol.
+- The shared assessment now surfaces same-scope custom leads at the
+  top. A declared 958/tcp matches retained destination traffic or a
+  reported open service. A matching source port alone cannot qualify.
+  DNS and NTP passive leads require destination traffic from a different
+  port and either a matching application tag or multiple distinct
+  source IPs. This may miss symmetric peers or sparse captures.
+  The filters affect leads only. No evidence is removed.
+- Reused existing scoped receipts, role API, history, permissions and
+  Map annotations. No new collection, schema migration, data boundary
+  or architectural deviation. Local development checks passed 411
+  focused Linux tests, 26 Node scripts, benchmark self-test and offline
+  Chromium at four Guide, theme and width settings. Operator, backend
+  and independent review cleared local development. Full regression
+  and VM 301 acceptance remain pending. Main remains unchanged.
+- [ ] Measure response size for large role groups. Check a shared
+  match list against clients that expect per-declaration evidence.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
+
+- [ ] Use Mission Environment → Networks, Devices and Visibility for
+  reviewed classifications. Internal includes mission partner networks.
+  Likely internal indicates configuration support awaiting review.
+  External requires a reviewed outside network. Unknown covers gaps.
+  Keep the current scope-relative Communications comparison distinct
+  from reviewed ownership. Classification cannot authorize collection.
 
 - [ ] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and

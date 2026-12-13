@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from enum import Enum
+
 from app.database import configure_database, connect_database
 from app.artifacts import (
     get_artifact,
@@ -225,6 +227,7 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.map_connection_traffic_ui import connection_traffic_page
 from app.mission_environment_ui import mission_environment_page
 from app.mission_environment import (
+    SPECIAL_ROLE_KEYS,
     MissionEnvironmentConflict,
     ReviewedMissionScope,
     create_special_device_roles,
@@ -882,17 +885,20 @@ class MissionScopeUpdateRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+SpecialDeviceRoleKey = Enum(
+    "SpecialDeviceRoleKey", {key: key for key in sorted(SPECIAL_ROLE_KEYS)}, type=str,
+)
+
+
 class SpecialDeviceRoleCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_id: str = Field(min_length=1, max_length=200)
     addresses: list[str] = Field(min_length=1, max_length=50)
-    role_key: Literal[
-        "directory_controller", "dns_server", "dhcp_server", "default_gateway",
-        "ntp_server", "web_proxy", "other",
-    ]
+    role_key: SpecialDeviceRoleKey
     custom_role: str = Field(default="", max_length=120)
     device_label: str = Field(default="", max_length=120)
     declared_ports: list[str] = Field(default_factory=list, max_length=50)
+    declared_port_names: dict[str, str] | None = Field(default=None, max_length=50)
     declared_services: list[str] = Field(default_factory=list, max_length=50)
     reason: str = Field(min_length=1, max_length=500)
 
@@ -902,13 +908,11 @@ class SpecialDeviceRoleUpdateRequest(BaseModel):
     expected_version: int = Field(ge=1)
     scope_id: str = Field(min_length=1, max_length=200)
     address: str = Field(min_length=1, max_length=64)
-    role_key: Literal[
-        "directory_controller", "dns_server", "dhcp_server", "default_gateway",
-        "ntp_server", "web_proxy", "other",
-    ]
+    role_key: SpecialDeviceRoleKey
     custom_role: str = Field(default="", max_length=120)
     device_label: str = Field(default="", max_length=120)
     declared_ports: list[str] = Field(default_factory=list, max_length=50)
+    declared_port_names: dict[str, str] | None = Field(default=None, max_length=50)
     declared_services: list[str] = Field(default_factory=list, max_length=50)
     reason: str = Field(min_length=1, max_length=500)
 
@@ -3028,9 +3032,10 @@ def mission_environment_special_roles_create(
     try:
         records = create_special_device_roles(
             DB_PATH, scope_id=payload.scope_id, addresses=list(payload.addresses),
-            role_key=payload.role_key, custom_role=payload.custom_role,
+            role_key=payload.role_key.value, custom_role=payload.custom_role,
             device_label=payload.device_label, actor=actor, reason=payload.reason,
             declared_ports=list(payload.declared_ports),
+            declared_port_names=payload.declared_port_names,
             declared_services=list(payload.declared_services),
         )
         return {"created": len(records), "records": records}
@@ -3047,9 +3052,10 @@ def mission_environment_special_role_update(
         return save_special_device_role(
             DB_PATH, role_id=role_id, expected_version=payload.expected_version,
             scope_id=payload.scope_id, address=payload.address,
-            role_key=payload.role_key, custom_role=payload.custom_role,
+            role_key=payload.role_key.value, custom_role=payload.custom_role,
             device_label=payload.device_label, actor=actor, reason=payload.reason,
             declared_ports=list(payload.declared_ports),
+            declared_port_names=payload.declared_port_names,
             declared_services=list(payload.declared_services),
         )
     except (KeyError, ValueError) as exc:

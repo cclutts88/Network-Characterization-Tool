@@ -2406,6 +2406,7 @@ def annotate_mission_partner_roles(nodes: dict[str, dict], db_path: Path) -> int
             "role_label": declaration["role_label"],
             "device_label": declaration.get("device_label") or "",
             "declared_ports": list(declaration.get("declared_ports") or []),
+            "declared_port_names": dict(declaration.get("declared_port_names") or {}),
             "declared_services": list(declaration.get("declared_services") or []),
             "declared_by": declaration.get("actor"),
             "declared_at": declaration.get("recorded_at"),

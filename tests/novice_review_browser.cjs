@@ -215,11 +215,28 @@ const page=await browser.newPage({viewport:{width,height:width===1920?903:900},t
 page.setDefaultTimeout(8000);
 let releaseUtilization;
 const utilizationGate=new Promise(resolve=>{releaseUtilization=resolve});
-const retirementRequests=[],passiveRequests=[];
+const retirementRequests=[],passiveRequests=[],rolePosts=[];
+let adminRoles=false;
+const recordedRoles=[];
 let hold,release;const pending=new Promise(resolve=>{release=resolve});
 const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
+ if(path==='/api/mission-environment/special-roles'&&route.request().method()==='POST'){
+   assert.ok(adminRoles);
+   const body=route.request().postDataJSON();
+   rolePosts.push(body);
+   const recordedRole={...body,address:body.addresses[0],role_id:'saved-'+rolePosts.length,role_label:body.custom_role||'Web server',scope_label:'Lab',
+      version:1,actor:'Training',recorded_at:run.completed_at,assessment:{status_label:'Some supporting evidence',explanation:'Training'}};
+   recordedRoles.unshift(recordedRole);
+   return route.fulfill({json:{created:1,records:[recordedRole]}});
+ }
+ if(path.startsWith('/api/mission-environment/special-roles/')&&route.request().method()==='PATCH'){
+   const saved=recordedRoles.find(item=>path.endsWith('/'+item.role_id)),body=route.request().postDataJSON();
+   assert.ok(adminRoles&&saved&&saved.version===body.expected_version&&saved.address===body.address);
+   Object.assign(saved,body,{version:saved.version+1});
+   return route.fulfill({json:saved});
+ }
  if(path==='/api/analysis/passive-inventory'){
    const id=url.searchParams.get('scope_id'),address=url.searchParams.get('address')||'';
    passiveRequests.push([id,address]);
@@ -305,7 +322,7 @@ await page.route('**/*',async route=>{
   {id:'subnet:other:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Other LAN',scope_id:'other',scope_label:'Other',sources:[],host_count:0},
   {id:'ip:lab:192.0.2.10',kind:'host',label:'192.0.2.10',ip:'192.0.2.10',addresses:guide?['192.0.2.10','192.0.2.11']:['192.0.2.10'],scope_id:'lab',scope_label:'Lab',
    mission_partner_identified:true,mission_special_roles:['DNS server','Backup server'].map((role_label,index)=>({
-    role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],
+    role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],declared_ports:['53/tcp'],declared_port_names:{'53/tcp':'Transfer'},
     declared_by:'Training',declared_at:run.completed_at,source_url:'/settings/mission-environment#specialDeviceRolesPanel'
    })),services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
@@ -335,12 +352,15 @@ await page.route('**/*',async route=>{
  {...run,run_id:'waiting',summary_processing_state:'waiting',completed_at:'2026-01-01T03:00:00Z',device_address:'192.0.2.1'},
  {...run,operation:'manual_upload',status:'uploaded',summary_processing_state:'historical',device_address:'192.0.2.1'},
  {...run,run_id:'recent',operation:'configuration_pull',summary_verification_status:'verified',summary_processing_state:'completed',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
- '/api/mission-environment':{scopes:[{scope_id:'lab',scope_label:'Lab'},{scope_id:'other',scope_label:'Other'}],tools:[],
+ '/api/network-scopes':[{scope_id:'lab',label:'Lab',active:true},{scope_id:'other',label:'Other',active:true}],
+ '/api/mission-environment':{can_edit:adminRoles,special_role_definitions:[
+   {role_key:'web_application_server',label:'Web server',description:'Web services',typical_ports:['443/tcp']},
+   {role_key:'other',label:'Other mission-specific role',description:'Custom function',typical_ports:[]}],scope_total:2,scopes:[{scope_id:'lab',scope_label:'Lab',blind_spots:[]},{scope_id:'other',scope_label:'Other',blind_spots:[]}],tools:[],
  special_device_roles:['DNS server','Backup server','Archive'].map((role_label,index)=>({
     scope_id:index===2?'other':'lab',scope_label:index===2?'Other':'Lab',address:'192.0.2.10',role_label,role_key:['dns_server','backup_server','other'][index],
     version:1,actor:'Training',recorded_at:run.completed_at,assessment:{status_label:'Not assessed',explanation:'Training'}
  })),
- special_role_catalog:[{scope_id:'lab',label:'Web server',possible_matches:[{
+ special_role_catalog:[{scope_id:'lab',role_key:'web_application_server',label:'Web server',possible_match_count:1,possible_matches:[{
     address:'192.0.2.10',scope_id:'lab',scope_label:'Lab',status_label:'Some supporting evidence',
     supporting_sources:[{source_kind:'Nmap',service_name:'https',port_protocol:'443/tcp',product:'Example',source_url:'/saved'}]
  }]}],
@@ -354,6 +374,14 @@ await page.route('**/*',async route=>{
  '/api/scan-history-groups':{groups:[{group_id:'a',name:'Example',label:'Example',cidr:'192.0.2.0/24',scan_count:1,latest_scan_at:run.completed_at,latest_scan_name:'Example'}]},
  '/api/scan-history-groups/a/runs':{runs:[run]},
  }[path]||{items:[],rows:[],groups:[],runs:[],scopes:[],pagination:{},assignments:[]};
+ if(path==='/api/mission-environment'&&recordedRoles.length){
+   data.special_device_roles.unshift(...recordedRoles.map(role=>role.custom_role==='Logistics'?{
+     ...role,possible_matches:[{scope_id:'lab',scope_label:'Lab',address:'192.0.2.43',
+       traffic_matches:['958/tcp (destination)'],status_label:'Some supporting evidence',
+       explanation:'Arkime recorded traffic to 958/tcp.',supporting_sources:[{source_kind:'Arkime',source_url:'/saved'}]}]
+   }:role));
+   Object.assign(data.special_role_catalog[0],{possible_match_count:0,possible_matches:[]});
+ }
  return route.fulfill({json:data});
 });
 const go=path=>page.goto('https://nct.invalid'+path);
@@ -695,12 +723,145 @@ await go('/settings/mission-environment#specialDeviceRolesPanel');
 const roleReview=page.locator('#roleReview');
 await roleReview.getByText('192.0.2.10 · Lab · 2 saved roles',{exact:true}).waitFor();
 assert.equal(await roleReview.locator('article').count(),2);
+const reviewMatch=roleReview.getByRole('button',{name:'Review & confirm'});
+assert.equal(await reviewMatch.count(),0);
+const useRole=page.locator('#roleCatalogGrid article').filter({hasText:'Web server'}).getByRole('button',{name:'Use this role'});
+assert.ok(await useRole.isDisabled());
 assert.match(await roleReview.innerText(),/Possible match.*Web server.*443\/tcp · https · Example/s);
 await page.selectOption('#roleScope',{label:'Other'});
 assert.match(await roleReview.innerText(),/Archive/);
 assert.doesNotMatch(await roleReview.innerText(),/DNS server|Possible match/);
 assert.equal(await page.locator('#saveRole').isDisabled(),true);
-console.log('Scoped server roles and destination-port review passed',width,guide);
+adminRoles=true;
+await page.reload();
+await reviewMatch.waitFor();
+assert.equal(await page.inputValue('#roleScope'),'');
+await useRole.click();
+await page.click('#cancelDraftScope');
+assert.equal(await page.inputValue('#roleKey'),'');
+await useRole.click();
+await page.selectOption('#draftScope','lab');
+await page.click('#draftScopeForm button[type=submit]');
+assert.equal(await page.inputValue('#roleScope'),'lab');
+assert.equal(await page.inputValue('#roleKey'),'web_application_server');
+await page.fill('#roleAddresses','192.0.2.80');
+await page.fill('#roleReason','Unfinished draft');
+const portRows=page.locator('#rolePortRows tr');
+await page.fill('#roleDeviceLabel','Lab portal');
+assert.ok(await page.locator('#roleDeviceLabel').evaluate(input=>
+ input.getBoundingClientRect().bottom<=document.querySelector('#rolePortTable thead').getBoundingClientRect().top));
+const pastePorts=async text=>portRows.first().getByLabel('Port',{exact:true}).evaluate((input,text)=>{
+ const clipboardData=new DataTransfer();clipboardData.setData('text/plain',text);
+ input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+},text);
+await pastePorts('53\ttcp\tTransfer\n70000\tudp\tInvalid');
+assert.match(await page.innerText('#rolePortMessage'),/65535/);
+assert.equal(await portRows.count(),1);
+await pastePorts('53\tTCP\tTransfer\r\n53\tudp\tResolver\r\n8443\ttcp\t\r\n');
+assert.equal(await portRows.count(),3);
+assert.equal(await portRows.last().getByLabel('Service name').inputValue(),'');
+await portRows.last().getByLabel('Service name').press('Enter');
+assert.equal(await portRows.count(),4);
+assert.ok(await portRows.last().getByLabel('Service name').evaluate(e=>e===document.activeElement));
+await portRows.last().getByRole('button',{name:'Remove'}).click();
+await page.click('#addRolePort');
+await portRows.last().getByLabel('Port',{exact:true}).fill('53');
+await portRows.last().getByLabel('Protocol').selectOption('tcp');
+await page.click('#saveRole');
+assert.match(await page.innerText('#rolePortMessage'),/duplicate/);
+assert.equal(rolePosts.length,0);
+await portRows.last().getByRole('button',{name:'Remove'}).click();
+assert.ok(await page.locator('#rolePortTable').evaluate(table=>{
+ const cells=Array.from(table.rows[1].cells);
+ return table.parentElement.scrollWidth<=table.parentElement.clientWidth+1&&cells.every((cell,i)=>
+   Math.abs(cell.getBoundingClientRect().left-table.rows[0].cells[i].getBoundingClientRect().left)<1);
+}));
+await page.click('#roleCatalogGrid details summary');
+await page.locator('#roleCatalogGrid').getByRole('button',{name:'Review & confirm'}).click();
+await page.keyboard.press('Escape');
+await reviewMatch.click();
+const confirmDialog=page.locator('#confirmRoleDialog');
+assert.match(await confirmDialog.innerText(),/Web server · 192.0.2.10 · Lab.*443\/tcp · https · Example/s);
+await page.click('#confirmRoleSave');
+assert.ok(await confirmDialog.isVisible());
+await page.fill('#confirmRoleReason','   ');
+await page.click('#confirmRoleSave');
+assert.equal(rolePosts.length,0);
+await page.click('#cancelConfirmRole');
+await reviewMatch.click();
+await page.fill('#confirmRoleReason','Partner inventory');
+await page.click('#confirmRoleSave');
+await page.locator('#roleConfirmation').waitFor();
+assert.deepEqual(rolePosts,[{scope_id:'lab',addresses:['192.0.2.10'],role_key:'web_application_server',
+ custom_role:'',device_label:'',reason:'Partner inventory'}]);
+assert.doesNotMatch(await page.innerText('#roleConfirmation'),/Refresh failed/);
+assert.match(await roleReview.textContent(),/Lab · 3 saved roles/);
+assert.doesNotMatch(await roleReview.innerText(),/Possible match|Archive/);
+assert.equal(await page.inputValue('#roleAddresses'),'192.0.2.80');
+assert.equal(await page.inputValue('#roleReason'),'Unfinished draft');
+assert.equal(await portRows.nth(1).getByLabel('Service name').inputValue(),'Resolver');
+await page.click('#saveRole');
+await roleReview.getByText('192.0.2.80 · Lab',{exact:true}).waitFor();
+assert.equal(rolePosts[1].device_label,'Lab portal');
+assert.deepEqual(rolePosts[1].declared_ports,['53/tcp','53/udp','8443/tcp']);
+assert.deepEqual(rolePosts[1].declared_port_names,{'53/tcp':'Transfer','53/udp':'Resolver'});
+assert.deepEqual(rolePosts[1].declared_services,[]);
+assert.match(await roleReview.innerText(),/53\/tcp · Transfer, 53\/udp · Resolver, 8443\/tcp/);
+await page.click('#roleComparison summary');
+await page.locator('#roleRows tr').filter({hasText:'Web server'}).getByRole('button',{name:'Review or edit'}).first().click();
+assert.equal(await portRows.count(),3);
+assert.equal(await page.inputValue('#roleDeviceLabel'),'Lab portal');
+assert.equal(await portRows.first().getByLabel('Service name').inputValue(),'Transfer');
+assert.equal(await portRows.nth(1).getByLabel('Protocol').inputValue(),'udp');
+assert.equal(await portRows.nth(1).getByLabel('Service name').inputValue(),'Resolver');
+assert.ok(await useRole.isDisabled());
+await page.click('#cancelRole');
+assert.equal(await portRows.count(),1);
+await page.click('#newPartnerServer');
+await page.fill('#customRole','Unfinished function');
+await page.fill('#roleDeviceLabel','Unfinished server');
+await page.fill('#roleAddresses','192.0.2.40');
+await page.fill('#roleReason','Draft reason');
+await pastePorts('958\ttcp\tDraft');
+page.once('dialog',dialog=>dialog.dismiss());
+await page.click('#newPartnerServer');
+assert.equal(await page.inputValue('#customRole'),'Unfinished function');
+assert.equal(await portRows.first().getByLabel('Port',{exact:true}).inputValue(),'958');
+page.once('dialog',dialog=>dialog.accept());
+await page.click('#newPartnerServer');
+for(const id of ['customRole','roleDeviceLabel','roleAddresses','roleReason'])assert.equal(await page.inputValue('#'+id),'');
+assert.equal(await portRows.first().getByLabel('Port',{exact:true}).inputValue(),'');
+for(const [fn,label,address,port] of [['Logistics','Stock A','192.0.2.41','958'],['Scheduling','Calendar B','192.0.2.42','9443']]){
+ await page.click('#newPartnerServer');
+ assert.equal(await page.inputValue('#customRole'),'');
+ await page.fill('#customRole',fn);
+ await page.fill('#roleDeviceLabel',label);
+ await page.fill('#roleAddresses',address);
+ await pastePorts(port+'\ttcp\t'+fn+' portal');
+ await page.fill('#roleReason','Partner list');
+ await page.click('#saveRole');
+ await roleReview.getByText(fn,{exact:true}).first().waitFor();
+}
+await page.locator('#roleRows tr').filter({hasText:'Logistics'}).getByRole('button',{name:'Review or edit'}).click();
+assert.equal(await page.inputValue('#roleAddresses'),'192.0.2.41');
+assert.equal(await page.inputValue('#roleDeviceLabel'),'Stock A');
+await page.fill('#roleDeviceLabel','Inventory A');
+await page.fill('#roleReason','Updated partner list');
+await page.click('#saveRole');
+await roleReview.getByText('Inventory A').waitFor();
+const customLead=roleReview.locator('article').filter({hasText:'192.0.2.43'});
+assert.ok((await customLead.innerText()).includes('958/tcp (destination)'));
+await customLead.getByRole('button',{name:'Review & confirm'}).click();
+assert.equal(await page.innerText('#confirmRoleIdentity'),'Logistics · 192.0.2.43 · Lab');
+await page.click('#cancelConfirmRole');
+assert.equal(rolePosts.length,4);
+assert.match(await roleReview.innerText(),/Scheduling.*Calendar B.*9443\/tcp · Scheduling portal/s);
+assert.match(await roleReview.innerText(),/Logistics.*Inventory A.*958\/tcp · Logistics portal/s);
+await page.selectOption('#roleScope','other');
+assert.match(await roleReview.innerText(),/Archive/);
+assert.doesNotMatch(await roleReview.innerText(),/Web server/);
+adminRoles=false;
+console.log('Scoped server roles, manual draft, match confirmation and destination-port review passed',width,guide);
 assert.equal(passiveRequests.length,0);
 await go('/analysis?passiveScope=lab#passiveInventory');
 await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
@@ -853,6 +1014,7 @@ const roleDetails=page.locator('#details .mission-role-details');
 await roleDetails.waitFor();
 assert.equal(await roleDetails.locator('li').count(),2);
 assert.match(await roleDetails.innerText(),/Known services: Backup/);
+assert.match(await roleDetails.innerText(),/53\/tcp · Transfer/);
 assert.equal(await roleDetails.locator('li code').last().innerText(),guide?'192.0.2.11':'192.0.2.10');
 assert.equal(await roleDetails.locator('a').first().getAttribute('href'),'/settings/mission-environment#specialDeviceRolesPanel');
 await page.click('#expandCommunications');

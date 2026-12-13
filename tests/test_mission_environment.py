@@ -676,6 +676,111 @@ def test_special_role_assessment_uses_server_signals_without_recommending_device
     assert "possible_alternates" not in roles[("10.0.0.53", "dns_server")]
 
 
+def _role_traffic_fixture(tmp_path):
+    db_path = tmp_path / "analyzer.db"
+    init_mission_environment_storage(db_path)
+    scope = scope_record(db_path)
+    with connect_database(db_path) as db:
+        db.executescript(
+            """
+            CREATE TABLE arkime_imports (
+                import_id TEXT PRIMARY KEY, scope_id TEXT, imported_at TEXT
+            );
+            CREATE TABLE arkime_session_receipts (
+                receipt_id TEXT PRIMARY KEY, import_id TEXT, session_id TEXT,
+                source_node TEXT, source_ip TEXT, source_port INTEGER,
+                destination_ip TEXT, destination_port INTEGER, transport TEXT,
+                applications_json TEXT, first_packet TEXT, last_packet TEXT
+            );
+            """
+        )
+        db.execute(
+            "INSERT INTO arkime_imports VALUES ('shared-import', ?, ?)",
+            (scope["scope_id"], "2026-10-23T12:00:00+00:00"),
+        )
+    return db_path, scope
+
+
+def test_custom_server_recognition_matches_only_scoped_destination_port_and_transport(tmp_path):
+    db_path, scope = _role_traffic_fixture(tmp_path)
+    second = create_network_scope(
+        db_path, label="Separate", description="", created_by="admin", reason="Separate scope",
+    )
+    with connect_database(db_path) as db:
+        db.execute(
+            "INSERT INTO arkime_imports VALUES ('other', ?, ?)",
+            (second["scope_id"], "2026-10-23T12:00:00+00:00"),
+        )
+        for index, (source, sport, target, port, protocol, window) in enumerate([
+            (1, 51000, 2, 958, "tcp", "shared-import"),
+            (2, 958, 1, 51000, "tcp", "shared-import"),
+            (3, 958, 4, 52000, "tcp", "shared-import"),
+            (1, 51000, 5, 958, "udp", "shared-import"),
+            (1, 51000, 6, 958, "tcp", "other"),
+            (1, 51000, 7, 958, "tcp", "shared-import"),
+        ]):
+            db.execute(
+                """INSERT INTO arkime_session_receipts VALUES
+                   (?, ?, ?, 'sensor-a', ?, ?, ?, ?, ?, '[]', ?, ?)""",
+                (str(index), window, str(index), f"10.0.0.{source}", sport, f"10.0.0.{target}",
+                 port, protocol, "2026-10-23T11:59:03+00:00", "2026-10-23T11:59:04+00:00"),
+            )
+    def declare(address, port):
+        create_special_device_roles(
+            db_path, scope_id=scope["scope_id"], addresses=[address], role_key="other",
+            custom_role="Partner portal", device_label="", actor="admin", reason="Partner list",
+            declared_ports=[port],
+        )
+
+    declare("10.0.0.7", "958/tcp")
+    declare("10.0.0.8", "443/tcp")
+    roles = get_mission_environment(db_path)["special_device_roles"]
+    assert len(roles) == 2
+    for role in roles:
+        match, = role["possible_matches"]
+        assert match["address"] == "10.0.0.2"
+        assert match["traffic_matches"] == ["958/tcp (destination)"]
+        assert [r["receipt_id"] for r in match["supporting_sources"]] == ["0"]
+        assert match["role_assignment_effect"] == "none"
+    declare("10.0.0.2", "958/tcp")
+    roles = get_mission_environment(db_path)["special_device_roles"]
+    assert all(not role["possible_matches"] for role in roles)
+    confirmed = next(role for role in roles if role["address"] == "10.0.0.2")
+    assert confirmed["assessment"]["traffic_matches"] == ["958/tcp (destination)"]
+
+
+def test_catalog_dns_ntp_need_server_side_evidence(tmp_path):
+    db_path, scope = _role_traffic_fixture(tmp_path)
+    with connect_database(db_path) as db:
+        for index, (source, sport, target, port, app) in enumerate([
+            (1, 123, 2, 123, "ntp"), (3, 53, 4, 45000, "dns"),
+            (5, 51000, 6, 53, "dns"), (5, 51000, 7, 123, "ntp"),
+            (5, 52000, 8, 53, ""), (5, 52000, 8, 53, ""),
+            (5, 52000, 9, 123, ""), (6, 52000, 9, 123, ""),
+            (9, 123, 7, 123, "ntp"), (5, 51000, 10, 443, "https"),
+        ]):
+            db.execute(
+                """INSERT INTO arkime_session_receipts VALUES
+                   (?, 'shared-import', ?, 'sensor-a', ?, ?, ?, ?, 'udp', ?, ?, ?)""",
+                (str(index), str(index), f"10.0.0.{source}", sport, f"10.0.0.{target}", port,
+                 f'["{app}"]', "2026-10-23T11:59:03+00:00", "2026-10-23T11:59:04+00:00"),
+            )
+    for role in ("dns_server", "ntp_server"):
+        create_special_device_roles(
+            db_path, scope_id=scope["scope_id"], addresses=["10.0.0.20"], role_key=role,
+            custom_role="", device_label="Verified", actor="admin", reason="Partner list",
+            declared_ports=["443/udp"],
+        )
+    environment = get_mission_environment(db_path)
+    for rows in [environment["special_role_catalog"], environment["special_device_roles"]]:
+        matches = {row["role_key"]: {m["address"]: m for m in row["possible_matches"]}
+                   for row in rows}
+        assert set(matches["dns_server"]) == {"10.0.0.6"}
+        assert set(matches["ntp_server"]) == {"10.0.0.7", "10.0.0.9"}
+        assert matches["ntp_server"]["10.0.0.7"]["supporting_source_count"] == 1
+        assert "2 distinct" in matches["ntp_server"]["10.0.0.9"]["explanation"]
+
+
 def test_special_role_assessment_preserves_same_session_id_receipts_from_all_sensors(tmp_path):
     db_path = tmp_path / "analyzer.db"
     init_mission_environment_storage(db_path)

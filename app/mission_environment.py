@@ -47,7 +47,7 @@ SPECIAL_ROLE_BATCH_LIMIT = 50
 SPECIAL_ROLE_CATALOG_MATCH_LIMIT = 25
 SPECIAL_ROLE_SUPPORTING_SOURCE_LIMIT = 25
 SPECIAL_ROLE_KEY_PREFIX = "mission_special_role:"
-SPECIAL_ROLE_ASSESSMENT_VERSION = "special-device-role-assessment:4"
+SPECIAL_ROLE_ASSESSMENT_VERSION = "special-device-role-assessment:5"
 SPECIAL_ROLE_DEFINITIONS = (
     ("directory_controller", "Directory service / domain controller", {
         ("tcp", 53), ("udp", 53), ("tcp", 88), ("udp", 88),
@@ -1008,9 +1008,23 @@ def _special_role_evidence(
                     }
                     signal["observations"].append(observation)
                     try:
-                        signal["applications"].update(json.loads(row["applications_json"] or "[]"))
+                        applications = json.loads(row["applications_json"] or "[]")
+                        signal["applications"].update(applications)
                     except (TypeError, json.JSONDecodeError):
-                        pass
+                        applications = []
+                    # Keep original receipts intact. Separately index directional
+                    # observations for DNS/NTP discovery, excluding peer traffic.
+                    if (side == "destination" and key[:2] in SERVER_DISCOVERY_PORTS
+                            and row["source_ip"] and row["source_ip"] != address
+                            and row["source_port"] and row["source_port"] != port):
+                        sample = target.setdefault("server_destinations", {}).setdefault(
+                            key, {"senders": set(), "applications": set(), "observations": []},
+                        )
+                        sample["senders"].add(row["source_ip"])
+                        sample["applications"].update(
+                            str(app).casefold() for app in applications
+                        )
+                        sample["observations"].append(observation)
                     if str(row["first_packet"] or "") < str(signal["first_packet"] or ""):
                         signal["first_packet"] = row["first_packet"]
                     if str(row["last_packet"] or "") > str(signal["last_packet"] or ""):
@@ -1077,6 +1091,50 @@ def _special_role_evidence(
     return evidence, candidates, truncated
 
 
+SERVER_DISCOVERY_APPS = {"dns_server": "dns", "ntp_server": "ntp"}
+SERVER_DISCOVERY_PORTS = set().union(*(
+    SPECIAL_ROLE_PROTOCOL_PORTS[key] for key in SERVER_DISCOVERY_APPS
+))
+
+
+def _possible_role_match(declaration: dict, evidence: dict) -> tuple[dict, dict]:
+    """Apply a higher bar to new server leads than to reviewing a saved role."""
+    role_key = declaration["role_key"]
+    app = SERVER_DISCOVERY_APPS.get(role_key)
+    if not app:
+        return _assess_special_role(declaration, evidence), evidence
+
+    # Another device's custom ports and services cannot identify this server.
+    traffic = {}
+    reasons = []
+    for key, sample in evidence.get("server_destinations", {}).items():
+        if key[:2] not in SPECIAL_ROLE_PROTOCOL_PORTS[role_key]:
+            continue
+        count = len(sample["senders"])
+        tagged = app in sample["applications"]
+        if not tagged and count < 2:
+            continue
+        signal = evidence["traffic_ports"][key]
+        observations = sample["observations"]
+        traffic[key] = {
+            **signal, "observations": observations, "applications": sample["applications"],
+            "session_count": len(observations), "observation_count": len(observations),
+            "first_packet": min((o["first_packet"] for o in observations if o["first_packet"]), default=None),
+            "last_packet": max((o["last_packet"] for o in observations if o["last_packet"]), default=None),
+            "source_url": observations[0]["source_url"],
+        }
+        detail = f"{count} distinct source IPs" if count > 1 else "one source IP"
+        tag = f" tagged as {app.upper()}" if tagged else ""
+        reasons.append(f"Arkime recorded traffic{tag} to {key[1]}/{key[0]} from {detail}.")
+    filtered = {**evidence, "traffic_ports": traffic}
+    assessment = _assess_special_role({"role_key": role_key, "version": 0}, filtered)
+    if assessment["service_matches"]:
+        reasons.insert(0, "Nmap reported an open port used by this service.")
+    if reasons:
+        assessment["explanation"] = " ".join(reasons + ["Verify the role before saving."])
+    return assessment, filtered
+
+
 def _assess_special_role(declaration: dict, evidence: dict) -> dict:
     role_key = str(declaration["role_key"])
     declared_ports = list(declaration.get("declared_ports") or [])
@@ -1089,7 +1147,9 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
     }
     expected = SPECIAL_ROLE_PROTOCOL_PORTS.get(role_key, set()) | declared_port_pairs
     services = list(evidence.get("open_services", {}).values())
-    traffic = list(evidence.get("traffic_ports", {}).values())
+    all_traffic = list(evidence.get("traffic_ports", {}).values())
+    traffic = [signal for signal in all_traffic
+               if role_key != "other" or signal["side"] == "destination"]
     configs = list(evidence.get("config_sources", {}).values())
     service_protocol_ports = {
         (str(item.get("protocol") or "").casefold(), int(item["port"]))
@@ -1114,27 +1174,18 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
     })
     declared_port_service_matches = sorted({
         f"{port}/{protocol}" for protocol, port in declared_port_pairs
-        if (protocol, port) in {
-            (str(item.get("protocol") or "").casefold(), int(item["port"]))
-            for item in services
-        }
+        if (protocol, port) in service_protocol_ports
     })
     declared_port_traffic_matches = sorted({
         f"{port}/{protocol}" for protocol, port in declared_port_pairs
-        if (protocol, port) in {
-            (str(item.get("transport") or "").casefold(), int(item["port"]))
-            for item in traffic
-        }
+        if (protocol, port) in traffic_protocol_ports
     })
     status = "not_assessed"
     explanation = "No assessment rule exists for this custom role."
     if role_key == "other":
         if not declared_ports and not declared_services:
             explanation = "No known ports or service names were supplied for evidence comparison."
-        elif (
-            (declared_port_service_matches or declared_service_matches)
-            and declared_port_traffic_matches
-        ):
+        elif set(declared_port_service_matches).intersection(declared_port_traffic_matches):
             status = "evidence_consistent"
             explanation = "Retained service evidence and passive traffic are consistent with the operator-supplied identifier details."
         elif (
@@ -1212,7 +1263,7 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
                 "applications": sorted(item["applications"], key=str.casefold),
             }
             for item in sorted(
-                traffic,
+                all_traffic,
                 key=lambda value: (
                     int(value.get("port") or 0), str(value.get("transport") or ""),
                     str(value.get("side") or ""),
@@ -1287,6 +1338,8 @@ def _special_role_supporting_sources(
         side = str(signal.get("side") or "")
         token = f"{port}/{protocol}"
         full_token = f"{token} ({side})"
+        if role_key == "other" and side != "destination":
+            continue
         if full_token not in traffic_matches and token not in declared_traffic_matches:
             continue
         for observation in signal.get("observations") or []:
@@ -1385,17 +1438,33 @@ def _special_roles_snapshot(
     for (scope_id, _role_key, _custom_role), items in groups.items():
         declared_addresses = {str(item["address"]) for item in items}
         representative = items[0]
+        if _role_key == "other":
+            # Servers with the same named function can use different ports.
+            # Collect the group's rules once, without changing any declaration.
+            representative = {
+                "role_key": "other", "version": 0,
+                "declared_ports": sorted({port for item in items
+                                          for port in item.get("declared_ports") or []}),
+                "declared_services": sorted({name for item in items
+                                             for name in item.get("declared_services") or []}),
+            }
         candidates = []
         for (candidate_scope, address), candidate_evidence in retained.items():
             if candidate_scope != scope_id or address in declared_addresses:
                 continue
-            assessment = _assess_special_role(representative, candidate_evidence)
+            assessment, supporting = _possible_role_match(representative, candidate_evidence)
             if assessment["status"] not in {
                 "evidence_consistent", "some_supporting_evidence",
             }:
                 continue
+            if _role_key == "other" and assessment["traffic_matches"]:
+                ports = ", ".join(assessment["declared_port_traffic_matches"])
+                assessment["explanation"] = (
+                    f"Arkime recorded traffic to {ports}, a destination used by this "
+                    "custom function in this scope. Verify the role before saving."
+                )
             supporting_sources, supporting_source_count = _special_role_supporting_sources(
-                str(representative["role_key"]), assessment, candidate_evidence,
+                str(representative["role_key"]), assessment, supporting,
             )
             candidates.append({
                 "scope_id": scope_id,
@@ -1451,13 +1520,13 @@ def _special_roles_snapshot(
                 for (candidate_scope, address), candidate_evidence in retained.items():
                     if candidate_scope != scope_id or address in declared_addresses:
                         continue
-                    assessment = _assess_special_role(draft, candidate_evidence)
+                    assessment, supporting = _possible_role_match(draft, candidate_evidence)
                     if assessment["status"] not in {
                         "evidence_consistent", "some_supporting_evidence",
                     }:
                         continue
                     supporting_sources, supporting_source_count = _special_role_supporting_sources(
-                        role_key, assessment, candidate_evidence,
+                        role_key, assessment, supporting,
                     )
                     matches.append({
                         "scope_id": scope_id,
@@ -1514,6 +1583,7 @@ def _validate_special_device_role_fields(
     *, scope_id: str, address: str, role_key: str, custom_role: str,
     device_label: str, actor: str, reason: str,
     declared_ports: list[str] | None = None,
+    declared_port_names: dict[str, str] | None = None,
     declared_services: list[str] | None = None,
 ) -> dict:
     scope_id = _text(scope_id, "scope_id", 200, required=True)
@@ -1538,6 +1608,13 @@ def _validate_special_device_role_fields(
             port_values.append(canonical)
     if len(port_values) > 50:
         raise ValueError("Enter 50 or fewer known ports")
+    # A port label belongs only to that exact port and transport. Older
+    # free-standing service names have no reliable positional relationship.
+    port_names = {}
+    for key, name in (declared_port_names or {}).items():
+        if key not in port_values:
+            raise ValueError("Each service name must refer to a declared port and protocol")
+        port_names[key] = _text(name, "service name", 80, required=True)
     service_values = []
     for raw in declared_services or []:
         value = _text(raw, "declared_service", 80, required=True)
@@ -1552,6 +1629,7 @@ def _validate_special_device_role_fields(
         "custom_role": custom_role,
         "device_label": _text(device_label, "device_label", 120),
         "declared_ports": port_values,
+        "declared_port_names": port_names if declared_port_names is not None else None,
         "declared_services": service_values,
         "actor": _text(actor, "actor", 100, required=True),
         "reason": _text(reason, "reason", 500, required=True),
@@ -1565,19 +1643,23 @@ def _validate_role_id(role_id: str) -> str:
     return value
 
 
+def _role_identity(item: dict) -> tuple[str, str, str, str]:
+    return (item["scope_id"], item["address"], item["role_key"],
+            str(item.get("custom_role") or "").casefold())
+
+
 def _insert_special_device_role_version(
     db: sqlite3.Connection, *, role_id: str, expected_version: int,
-    fields: dict, active: bool = True,
+    fields: dict, current: dict | None, active: bool = True,
 ) -> dict:
-    current = next(
-        (item for item in _latest_special_role_records(db) if item["role_id"] == role_id),
-        None,
-    )
-    current_version = int(current.get("version") or 0) if current else 0
-    if current_version != expected_version:
-        raise MissionEnvironmentConflict("Special device role changed in another session")
-    if current and (current["scope_id"], current["address"]) != (fields["scope_id"], fields["address"]):
-        raise MissionEnvironmentConflict("A saved role cannot change scope or address. Record a separate declaration.")
+    current_version = expected_version
+    port_names = fields["declared_port_names"]
+    if port_names is None:
+        # Older clients cannot send this field. Preserve labels on remaining ports.
+        port_names = {
+            port: name for port, name in ((current or {}).get("declared_port_names") or {}).items()
+            if port in fields["declared_ports"]
+        }
     timestamp = _utc_now()
     record = {
         "role_id": role_id, "version": current_version + 1,
@@ -1585,6 +1667,7 @@ def _insert_special_device_role_version(
         "role_key": fields["role_key"], "custom_role": fields["custom_role"],
         "device_label": fields["device_label"], "active": active,
         "declared_ports": fields["declared_ports"],
+        "declared_port_names": port_names,
         "declared_services": fields["declared_services"],
         "actor": fields["actor"], "reason": fields["reason"],
         "recorded_at": timestamp, "supersedes_version": current_version or None,
@@ -1604,6 +1687,7 @@ def save_special_device_role(
     address: str, role_key: str, custom_role: str, device_label: str,
     actor: str, reason: str,
     declared_ports: list[str] | None = None,
+    declared_port_names: dict[str, str] | None = None,
     declared_services: list[str] | None = None,
 ) -> dict:
     init_mission_environment_storage(db_path)
@@ -1611,6 +1695,7 @@ def save_special_device_role(
         scope_id=scope_id, address=address, role_key=role_key,
         custom_role=custom_role, device_label=device_label, actor=actor, reason=reason,
         declared_ports=declared_ports, declared_services=declared_services,
+        declared_port_names=declared_port_names,
     )
     if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 0:
         raise ValueError("expected_version must be zero or greater")
@@ -1625,8 +1710,19 @@ def save_special_device_role(
             raise KeyError("Network Scope not found")
         if not bool(scope["active"]):
             raise ValueError("Archived Network Scopes cannot receive role declarations")
+        records = _latest_special_role_records(db)
+        current = next((item for item in records if item["role_id"] == role_id), None)
+        current_version = int(current.get("version") or 0) if current else 0
+        if current_version != expected_version:
+            raise MissionEnvironmentConflict("Special device role changed in another session")
+        if current and (current["scope_id"], current["address"]) != (fields["scope_id"], fields["address"]):
+            raise MissionEnvironmentConflict("A saved role cannot change scope or address. Record a separate declaration.")
+        identity = _role_identity(fields)
+        if any(item["role_id"] != role_id and item.get("active", True)
+               and _role_identity(item) == identity for item in records):
+            raise MissionEnvironmentConflict("This address already has this active role in the selected scope")
         return _insert_special_device_role_version(
-            db, role_id=role_id, expected_version=expected_version, fields=fields,
+            db, role_id=role_id, expected_version=expected_version, fields=fields, current=current,
         )
 
 
@@ -1634,6 +1730,7 @@ def create_special_device_roles(
     db_path: Path, *, scope_id: str, addresses: list[str], role_key: str,
     custom_role: str, device_label: str, actor: str, reason: str,
     declared_ports: list[str] | None = None,
+    declared_port_names: dict[str, str] | None = None,
     declared_services: list[str] | None = None,
 ) -> list[dict]:
     """Create one independently traceable declaration per submitted address atomically."""
@@ -1647,6 +1744,7 @@ def create_special_device_roles(
             scope_id=scope_id, address=address, role_key=role_key,
             custom_role=custom_role, device_label=device_label, actor=actor, reason=reason,
             declared_ports=declared_ports, declared_services=declared_services,
+            declared_port_names=declared_port_names,
         )
         for address in addresses
     ]
@@ -1668,20 +1766,16 @@ def create_special_device_roles(
                 f"Special Device Roles supports at most {SPECIAL_ROLE_DECLARATION_LIMIT} active or retained role identities"
             )
         active_signatures = {
-            (item.get("scope_id"), item.get("address"), item.get("role_key"), item.get("custom_role"))
-            for item in current if item.get("active", True)
+            _role_identity(item) for item in current if item.get("active", True)
         }
-        submitted = {
-            (item["scope_id"], item["address"], item["role_key"], item["custom_role"])
-            for item in validated
-        }
+        submitted = {_role_identity(item) for item in validated}
         if active_signatures & submitted:
             raise MissionEnvironmentConflict(
                 "One of these addresses already has this active role in the selected scope"
             )
         return [
             _insert_special_device_role_version(
-                db, role_id=uuid.uuid4().hex, expected_version=0, fields=item,
+                db, role_id=uuid.uuid4().hex, expected_version=0, fields=item, current=None,
             )
             for item in validated
         ]
