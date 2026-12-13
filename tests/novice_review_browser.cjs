@@ -116,8 +116,11 @@ await page.route('**/*',async route=>{
  '/api/network-map':{generated_at:run.created_at,summary:{devices:0,gateways:0,hosts:1,interfaces:0,relationships:0,subnets:0},edges:[],warnings:[],nodes:[
   {id:'subnet:lab:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Branch LAN',scope_id:'lab',scope_label:'Lab',sources:[],host_count:0},
   {id:'subnet:other:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Other LAN',scope_id:'other',scope_label:'Other',sources:[],host_count:0},
-  {id:'ip:lab:192.0.2.10',kind:'host',label:'192.0.2.10',ip:'192.0.2.10',addresses:['192.0.2.10'],scope_id:'lab',scope_label:'Lab',
-   services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
+  {id:'ip:lab:192.0.2.10',kind:'host',label:'192.0.2.10',ip:'192.0.2.10',addresses:guide?['192.0.2.10','192.0.2.11']:['192.0.2.10'],scope_id:'lab',scope_label:'Lab',
+   mission_partner_identified:true,mission_special_roles:['DNS server','Backup server'].map((role_label,index)=>({
+    role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],
+    declared_by:'Training',declared_at:run.completed_at,source_url:'/settings/mission-environment#specialDeviceRolesPanel'
+   })),services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
  '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
  '/api/arkime/traffic-analysis':{...retained,import_id:url.searchParams.get('import_id'),source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
@@ -611,7 +614,43 @@ await go('/network-map');
 await page.locator('[aria-label$="to individual endpoint view"]').first().click();
 await page.locator('[aria-label^="Expand endpoints for"]').first().click();
 await page.locator('[data-node="ip:lab:192.0.2.10"]').first().click();
+const compact=page.locator('#selectedObjectSummary');
+await compact.getByText(guide?'2 declarations · DNS server (192.0.2.10), Backup server (192.0.2.11)':
+  '2 declared roles · DNS server, Backup server',{exact:true}).waitFor();
+assert.match(await compact.innerText(),/Scope · Lab/);
+assert.equal(await page.locator('[data-node="ip:lab:192.0.2.10"] .mission-role-marker').count(),1);
+assert.ok(await compact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+const viewport=()=>page.locator('#mapCanvas').evaluate(el=>[el.scrollLeft,el.scrollTop,el.querySelector('svg').getBoundingClientRect().width]);
+const quick=page.locator('#summaryCommunications');
+assert.equal(await quick.innerText(),'Communications · 192.0.2.10');
+await quick.focus();
+const originalViewport=await viewport();
+const beforePivot=passiveRequests.length;
+await page.keyboard.press('Enter');
+await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
+assert.deepEqual(passiveRequests.slice(beforePivot),[['lab','192.0.2.10']]);
+await page.locator('#cmBody').getByText('1 configuration match').click();
+assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
+await page.click('#cmGroups');
+await page.locator('#cmBody').getByText('Show addresses').click();
+await page.locator('#cmBody').getByText('Explore peer').click();
+await page.locator('#cmBody').getByText('Show addresses').click();
+await page.locator('#cmBody').getByText('192.0.2.12').waitFor();
+await page.click('#cmBack');await page.click('#cmBack');
+await page.locator('#cmBody').getByText('198.51.100.4').waitFor();
+assert.match(await page.innerText('#cmTitle'),/192\.0\.2\.10/);
+await page.keyboard.press('Escape');
+await page.locator('#communicationMap').waitFor({state:'hidden'});
+assert.ok(await quick.evaluate(button=>document.activeElement===button));
+assert.deepEqual(await viewport(),originalViewport);
+assert.match(await compact.innerText(),/192\.0\.2\.10/);
 await page.getByText('Open full details',{exact:true}).click();
+const roleDetails=page.locator('#details .mission-role-details');
+await roleDetails.waitFor();
+assert.equal(await roleDetails.locator('li').count(),2);
+assert.match(await roleDetails.innerText(),/Known services: Backup/);
+assert.equal(await roleDetails.locator('li code').last().innerText(),guide?'192.0.2.11':'192.0.2.10');
+assert.equal(await roleDetails.locator('a').first().getAttribute('href'),'/settings/mission-environment#specialDeviceRolesPanel');
 await page.click('#expandCommunications');
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
 await page.click('#cmGroups');
@@ -637,7 +676,8 @@ await page.click('#manualApply');
 const card=page.locator('g.manual-device');
 await card.waitFor();
 assert.match(await card.textContent(),/Manual · Confirmed/);
-assert.equal(await page.locator('[data-manual-link="Theorized"]').count(),1);
+assert.equal(await card.locator('rect').getAttribute('stroke-dasharray'),'none');
+assert.equal(await page.locator('[data-manual-link="Theorized"]').getAttribute('stroke-dasharray'),'7 5');
 await page.click('#undoLayout');
 assert.equal(await card.count(),0);
 await page.click('#redoLayout');
@@ -654,8 +694,26 @@ await card.focus();await page.keyboard.press('Enter');
 assert.equal(await manual.locator('[name=source]').inputValue(),'Partner diagram');
 assert.equal(await manual.locator('#manualSubnets select').inputValue(),'Theorized');
 await page.click('#manualCancel');
+await page.click('#toggleEditMode');
+await card.focus();await page.keyboard.press('Enter');
+await manual.locator('[name=confidence]').selectOption('Theorized');
+await manual.locator('#manualSubnets select').selectOption('Confirmed');
+await page.click('#manualApply');
+assert.match(await card.textContent(),/Manual · Theorized/);
+assert.equal(await card.locator('rect').getAttribute('stroke-dasharray'),'7 5');
+assert.equal(await page.locator('[data-manual-link="Confirmed"]').getAttribute('stroke-dasharray'),'none');
+await card.focus();await page.keyboard.press('Enter');
+page.once('dialog',d=>d.accept());
+await page.click('#manualRemove');
+assert.equal(await card.count(),0);
+assert.equal(await page.locator('[data-manual-link]').count(),0);
+await page.click('#undoLayout');
+assert.equal(await page.locator('[data-manual-link="Confirmed"]').count(),1);
+await page.click('#undoLayout');
+assert.match(await card.textContent(),/Manual · Confirmed/);
+assert.equal(await page.locator('[data-manual-link="Theorized"]').count(),1);
+console.log('Map multi-role details, compact communication pivot, keyboard return and independent confidence edits passed',width,guide);
 if(width===1920&&guide){
- await page.click('#toggleEditMode');
  for(let i=2;i<=5;i++){
   await page.click('#addManualDevice');
   await manual.locator('[name=scope]').selectOption(i===5?'empty':'lab');

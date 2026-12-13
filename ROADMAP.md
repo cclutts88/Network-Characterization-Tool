@@ -16851,6 +16851,37 @@ record of the installed build. This work does not change Range acceptance.
   No architectural deviation. VM 301 is unchanged. The Recovery UI
   requires separate helper packaging and qualification before rollout.
 
+#### Map usability · endpoint selection and manual connections · foundation · 2026-12-13
+
+- Select an endpoint on Map. The compact summary includes its scope
+  and up to two declared role labels with a count for additional roles.
+  Declarations on different addresses show the corresponding IPs.
+  Open full details for declared services, ports, analyst and source.
+  MP ID marks a declaration. It does not verify live operation.
+- Communications identifies the exact IP and opens the existing
+  passive review without expanding the whole workspace. Both controls
+  require a single known scope and an endpoint IP. Missing context
+  gets an explanation. Selection alone never fetches passive records.
+  Follow a peer to other contacts and use Back to retrace the review.
+  Closing restores focus and keeps the selection and Map viewport.
+- In four Graphite and Amber layouts, Chromium checked single and
+  multiple addresses, configuration context, reverse peer review,
+  source links and keyboard return. It also verified separate solid
+  and dashed choices on manual cards and subnet links, layout reload,
+  editing, removal, undo and scope isolation. These remain layout
+  records under the existing Phase 4 deviation.
+- Two additional local fixtures showed 120 hosts in one group and
+  across six subnets. In each, all 12 MP ID markers were clear of the
+  host labels in all four layouts.
+  Opening the selected IP issued one scoped passive request. Focused
+  Linux checks passed 428 tests, with one Node skip covered separately.
+  All 26 Node scripts and the benchmark self-test passed. Operator,
+  backend and independent review cleared local development. No new
+  data model, architectural deviation or change to VM 301.
+- Remaining Map review includes dense layouts with several connected
+  subnets, navigation and control placement on larger saved maps.
+  Network Scopes remains queued after the Map review.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,

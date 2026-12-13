@@ -235,7 +235,36 @@ await eval(`(() => {
   ${handler("reportedConnectionInterface")}
   ${handler("connectionSpeed")}
   ${handler("mapTrafficLink")}
+  ${handler("mapCommunicationTarget")}
+  ${handler("appendEndpointContext")}
   ${handler("renderSelectedObjectSummary")}
+  const endpoint={kind:'host',ip:'192.0.2.10',scope_id:'lab'};
+  assert.deepEqual(mapCommunicationTarget(endpoint),{ip:endpoint.ip,scope:'lab'});
+  for(const change of [{scope_id:'unresolved'},{scope_id:''},{ip:''},{collection_scope_id:'other'},{scope_ids:['lab','other']},{capture_scope_ids:['other']}]){
+    const target=mapCommunicationTarget({...endpoint,...change});
+    assert.ok(target.reason&&!target.scope&&!target.ip);
+  }
+  assert.equal(mapCommunicationTarget({...endpoint,kind:'subnet'}),null);
+  const document={createElement:()=>({children:[],append(item){this.children.push(item)}})};
+  const pivots=[];
+  const openCommunications=(...args)=>pivots.push(args);
+  ${handler("mapCommunicationButton")}
+  const preview=document.createElement('div');
+  appendEndpointContext(preview,{...endpoint,scope_label:'Lab',mission_special_roles:
+    ['DNS','DNS','Backup','Archive'].map(role_label=>({role_label,address:endpoint.ip}))});
+  const [scope,roles,review]=preview.children[0].children;
+  assert.equal(scope,'Scope · Lab');
+  assert.equal(roles.textContent,'3 declared roles · DNS, Backup +1 more');
+  assert.equal(review.textContent,'Communications · 192.0.2.10');
+  assert.equal(pivots.length,0);
+  review.onclick();
+  assert.deepEqual(pivots,[['lab','192.0.2.10']]);
+  appendEndpointContext(preview,{...endpoint,capture_scope_ids:['other']});
+  assert.deepEqual(preview.children[1].children,['Communications need one known Network Scope for this IP.']);
+  appendEndpointContext(preview,{...endpoint,kind:'device',addresses:[endpoint.ip,'192.0.2.11'],
+    mission_special_roles:[{role_label:'DNS',address:'192.0.2.11'}]});
+  assert.equal(preview.children[2].children[1].textContent,'1 declaration · DNS (192.0.2.11)');
+  assert.equal(preview.children[2].children[2].textContent,'Communications · 192.0.2.10');
 
   renderSelectedObjectSummary({label:'Mission DNS',address:'10.77.0.10'});
   assert.equal(typeof open.onclick,'function','Open full details has native click activation');

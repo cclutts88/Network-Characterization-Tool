@@ -1060,6 +1060,7 @@ SHELL_SCRIPT = r"""
         toggleLegend:['Show or hide legend','Toggles the legend containing only symbols currently represented on the map.','This changes available canvas space, not evidence.'],
         toggleMapControls:['Show or hide Map Controls','Opens or closes the detailed presentation and editing controls.','No topology or evidence changes until a specific control is used.'],
         toggleDetails:['Show or hide object details','Toggles the selected-object information pane.','This changes only the visible workspace.'],
+        summaryCommunications:['Review observed communications','Opens saved Arkime session records for this IP in the selected endpoint’s scope. Start with destination ports or group peers.','Use Back to retrace a peer or Close to return to the Map. Traffic alone cannot establish a route or confirm an open port.'],
         openSelectedDetails:['Open full details','Expands the Map workspace to show details for the selected host, device, or connection. The summary stays above the Map when full details are hidden.','For a connection, open full details to see saved evidence and expand its end-to-end path.'],
         toggleMinimap:['Show or hide minimap','Toggles the label-free navigation overview.','This changes only the visible workspace.'],
         toggleEditMode:['Enter or leave edit mode','Enables or disables manual layout editing tools. Leaving edit mode does not automatically save changes.','Save the layout when the arrangement should be available later.'],
