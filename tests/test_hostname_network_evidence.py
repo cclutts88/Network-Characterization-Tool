@@ -271,9 +271,10 @@ def test_import_error_rolls_back_original_and_index(review_fixture, monkeypatch)
     with connect_database(db, read_only=True) as connection:
         rows = {row[0]: row for row in _hostname_catalog(evidence, connection)}
     assert orphan["evidence_id"] not in rows
-    assert rows[retained["evidence_id"]][-2:] == (
-        dev["network_scope_association"]["scope"]["scope_id"], "Reviewed DHCP export",
-    )
+    _, _, _, _, scope_id, label, file_keys = rows[retained["evidence_id"]]
+    assert scope_id == dev["network_scope_association"]["scope"]["scope_id"]
+    assert label == "Reviewed DHCP export"
+    assert json.loads(file_keys) == ["csv"]
     manifest_path = evidence / retained["evidence_id"] / "manifest.json"
     edited = json.loads(manifest_path.read_bytes())
     del edited["network_evidence"]

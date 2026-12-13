@@ -979,8 +979,11 @@ def test_transient_queue_error_is_visible_as_retrying_then_recovers(
     retry_started = threading.Event()
     allow_retry = threading.Event()
 
-    def unavailable_once(*args, **kwargs):
+    def unavailable_once(path):
         nonlocal calls
+        # A worker from another test may still be draining its own database.
+        if path.resolve() != db_path.resolve():
+            return original_dispatch(path)
         calls += 1
         if calls == 1:
             raise sqlite3.OperationalError("temporary queue storage failure")
@@ -989,7 +992,7 @@ def test_transient_queue_error_is_visible_as_retrying_then_recovers(
             retry_started.set()
             if not allow_retry.wait(timeout=10):
                 raise AssertionError("The test did not release the retry")
-        return original_dispatch(*args, **kwargs)
+        return original_dispatch(path)
 
     monkeypatch.setattr(jobs, "_INTAKE_RETRY_DELAYS", (0.1,))
     monkeypatch.setattr(jobs, "dispatch_next_pipeline_intake", unavailable_once)

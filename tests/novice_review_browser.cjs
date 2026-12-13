@@ -36,10 +36,15 @@ const page=await browser.newPage({viewport:{width,height:width===1920?903:900},t
 page.setDefaultTimeout(8000);
 let releaseUtilization;
 const utilizationGate=new Promise(resolve=>{releaseUtilization=resolve});
+const retirementRequests=[];
 const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
+ if(path.startsWith('/api/evidence-retirements')&&route.request().method()==='POST'){
+   retirementRequests.push([path,route.request().postDataJSON()]);
+   return route.fulfill({json:{identity_count:1,impact:['Removed from review'],confirmation:'RETIRE '+stateId,review_token:'fixture'}});
+ }
  if(path==='/api/evidence-library'&&url.searchParams.get('file_format')==='pcap'){
    const items=url.searchParams.get('kind')==='scan'&&!url.searchParams.get('q')?[{
      id:'scan:saved',kind:'scan',title:'Saved scan',formats:['xml','pcap'],
@@ -81,7 +86,7 @@ await page.route('**/*',async route=>{
    connector_contract:'contract'.repeat(10),export_completeness:'complete',operator_export_assessment:'complete',
    capture_coverage:'unknown',returned_count:8,continuity:'not_comparable',gap_seconds:null,raw_url:'/saved'
  }]},
- '/api/evidence-library':{total:1,items:[{kind:'device',id:'device:'+stateId,source_id:stateId,detail_url:'/api/device-configs/'+stateId,status:'Retained pfSense state file'}]},
+ '/api/evidence-library':{total:1,can_retire:true,items:[{kind:'device',source_family:'device_collection',encounter_id:stateId,retire_eligible:true,saved_at:'2026-01-01T18:30:45+00:00',id:'device:'+stateId,source_id:stateId,detail_url:'/api/device-configs/'+stateId,status:'Retained pfSense state file'}]},
  ['/api/device-configs/'+stateId]:{artifacts:[{name:'state.txt',url:'/api/device-configs/'+stateId+'/files/state.txt'}]},
  '/api/device-configs':[
  {...run,run_id:stateId,operation:'pfsense_state_upload',status:'retained',completed_at:'2026-01-01T02:00:00Z',device_address:'192.0.2.1'},
@@ -92,7 +97,7 @@ await page.route('**/*',async route=>{
  {...run,run_id:'recent',operation:'configuration_pull',summary_verification_status:'verified',summary_processing_state:'completed',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
  '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
  '/api/auth/me':{authentication_enabled:false},
- '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset}}}},
+ '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset},guided_tutorials:{version:1,tracks:{mission_environment:{step_id:'scope-description',completed:false}}}}}},
  '/api/analysis/network/page':{hosts,host_count:hosts.length,nmap_host_count:hosts.length,source:{scope_summaries:[{display_name:'Example'}]},network_scopes:[{label:'Lab',scope_id:'lab'}],facets:{subnets:[{name:'192.0.2.0/24'}]},pagination:{total:hosts.length,limit:25,offset:0}},
  '/api/scan-comparisons/candidates':Number(url.searchParams.get('offset'))?{items:[{...candidate(5,'paged'),run_ids:['child','paged']}],pagination:{has_more:false}}:{pagination:{has_more:true,limit:25},items:[candidate(3,'latest'),candidate(2,'different','other'),candidate(1,'same'),candidate(4,'future'),{...candidate(5,'legacy'),network_scope:null}]},
  '/api/scan-runs/saved/analysis':{display_name:'Saved example',metadata:run,analysis:{hosts:[],host_count:0}},
@@ -132,7 +137,21 @@ await button('Guided Setup & Tutorials').click();
 assert.equal(await page.locator('.nct-tutorial-center-card').evaluate(e=>e.scrollTop),0);
 assert.equal(await page.evaluate(()=>document.activeElement.id),'nct-tutorial-center-title');
 assert.equal(await page.locator('.nct-tutorial-track').first().getByText('Restart').count(),0);
+const tracks=page.locator('#nct-tutorial-track-list');
+const progress=await tracks.innerText();
+assert.match(progress,/Administrator setup · Step 2 of/);
+const activeId=()=>page.evaluate(()=>document.activeElement.id);
+await page.keyboard.press('Escape');
+assert.equal(await activeId(),'nct-account-toggle');
+assert.equal(await button('Account and settings').getAttribute('aria-expanded'),'false');
+await page.keyboard.press('Tab');
+assert.ok(await page.evaluate(()=>document.activeElement!==document.body&&document.activeElement.offsetWidth>0));
+assert.notEqual(await activeId(),'nct-account-toggle');
+await button('Account and settings').click();
+await button('Guided Setup & Tutorials').click();
+assert.equal(await tracks.innerText(),progress);
 await page.locator('#nct-tutorial-center-close').click();
+assert.equal(await activeId(),'nct-account-toggle');
 assert.equal(await page.locator('.network-host-row').count(),2);
 await page.mouse.move(1,1);
 await page.focus('#networkSearch');
@@ -265,7 +284,25 @@ await waitText('#eligibilityHint','pfSense state file');
 assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
 assert.equal(await page.locator('#baselineRun option').count(),1);
 await page.click('#originalRecord');
+assert.equal(await page.locator('[data-retire-record]').count(),0);
 await page.locator('[data-library-record]').first().click();
+const times=page.locator('.library-detail time');
+assert.equal(await times.first().innerText(),'2026-01-01T18:30:45.000Z');
+assert.equal(await times.last().innerText(),await page.evaluate(()=>new Date('2026-01-02T03:30:45+09:00').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'})));
+const manage=page.locator('.library-management');
+const retire=manage.locator('[data-retire-record]');
+assert.equal(await retire.isVisible(),false);
+await manage.locator('summary').press('Enter');
+assert.match(await manage.innerText(),/original files and audit history remain/);
+assert.equal(await retire.isVisible(),true);
+await retire.click();
+await waitText('#nctRetirementSource',stateId);
+assert.equal(await page.innerText('#nctRetirementChallenge'),'RETIRE '+stateId);
+await page.click('#nctRetirementCancel');
+assert.equal(await page.locator('#nctRetirementDialog').isVisible(),false);
+assert.deepEqual(retirementRequests,[['/api/evidence-retirements/preview',{source_family:'device_collection',encounter_id:stateId}]]);
+await manage.locator('summary').press('Enter');
+assert.equal(await retire.isVisible(),false);
 assert.equal(await page.inputValue('#librarySearch'),stateId);
 assert.equal(await page.locator('.library-files a').first().getAttribute('href'),'/api/device-configs/'+stateId+'/files/state.txt');
 await page.click('#libraryReset');
@@ -284,6 +321,8 @@ const overflow=await page.locator('#libraryRows').evaluate(el=>{
 });
 assert.equal(await page.locator('.library-scroll-hint').isVisible(),overflow);
 await page.click('[data-library-record]');
+assert.equal(await page.locator('.library-management').count(),0);
+await waitText('.library-detail','Save time unavailable');
 assert.deepEqual(await page.locator('.library-files a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
  ['/api/scan-runs/saved/artifacts/xml','/api/scan-runs/saved/artifacts/pcap']);
 const filterBounds=await page.locator('#libraryFilters').evaluate(form=>{
@@ -343,6 +382,28 @@ assert.equal(await page.inputValue('#baselineRun'),'');
 assert.equal(await page.textContent('#comparison'),'');
 assert.equal(analysisRequests.length,count);
 await go('/settings/mission-environment#missionScopePanel');
+const missionUrl=page.url();
+const nmapGroup=page.locator('[data-path-group="Nmap scans"]');
+if(!await nmapGroup.evaluate(e=>e.open))await nmapGroup.locator(':scope > summary').click();
+const scanMenu=page.locator('[data-path-group="Scan Details"] > summary');
+const description=page.locator('#nct-guide-description');
+await scanMenu.hover();
+if(guide){
+ assert.match(await description.innerText(),/Saved Networks.*Network Scope.*Scan Profiles/);
+ assert.match(await page.innerText('#nct-guide-data-use'),/selected network and profile version/);
+ await page.locator('#nct-guide-pin').click();
+ await nmapGroup.locator(':scope > summary').focus();
+ assert.match(await description.innerText(),/Saved Networks.*Scan Profiles/);
+ await page.locator('#nct-guide-pin').click();
+ await nmapGroup.locator(':scope > summary').focus();
+ await page.keyboard.press('Tab');
+ assert.ok(await scanMenu.evaluate(e=>e===document.activeElement));
+ assert.match(await page.innerText('#nct-guide-data-use'),/selected network and profile version/);
+ assert.match(await description.innerText(),/Saved Networks.*Scan Profiles/);
+}else assert.equal(await description.isVisible(),false);
+await scanMenu.press('Enter');
+assert.equal(page.url(),missionUrl);
+console.log('Tutorial focus, source details, Management and Scan Details passed',width,guide);
 await page.getByText('See coverage gaps',{exact:true}).click();
 await checkLayout('observedRows');
 const review=page.locator('#observedRows a').first();

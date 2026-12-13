@@ -16508,6 +16508,42 @@ record of the installed build. This work does not change Range acceptance.
   and Arkime Sessions JSON with the retained records. Bulk selection and
   packaging stay with Export Manager. Keep Map last.
 
+#### File format release checks · 2026-12-13
+
+- Tested the sealed `120b117` application and console against `c3562af`
+  at schema 16. The first full run exposed a stale hostname tuple
+  assertion and a queue retry fixture that could intercept another
+  database's worker. Assert the scope, label and CSV role explicitly
+  and inject the error only for the fixture database. No worker or
+  catalog behavior changed. The 5,000-row selector exceeded five
+  seconds on the first run and passed the unchanged limit on rerun.
+- Linux reran the sealed source with just those two test files overlaid.
+  3,050 passed and 25 skipped. Separate Node and browser checks covered
+  24 skips. The historical sealed R4 fixture was unavailable.
+  A shorter disposable Docker volume name resolved a Unix socket path
+  limit. The isolated TLS rehearsal verified crash recovery, the exact
+  update, ten ordered timestamps, account and evidence preservation,
+  and restoration to `c3562af` with a controlled helper process.
+
+#### Phase 3 operator guidance and handoff · local · 2026-12-13
+
+- Scan Details explains Saved Networks and Scan Profiles on hover and
+  focus, including how NCT uses the selection. It uses the existing Guide
+  and respects pinning. Accounts retains its Phase 2 role explanation.
+  Escape and Close return to Account and settings. Tab advances and
+  reopening Guided Setup & Tutorials preserves progress.
+- Files and context shows UTC and browser-local save time for a zoned
+  timestamp. An unknown time stays unavailable. The existing authorized
+  retirement action moves under Management with consequences ahead of
+  review. No new API, data processing, permission or evidence change.
+  Updated How NCT Works, the Guide and the retirement tutorial.
+- Independent review cleared 172 focused Linux checks and separate
+  Node runtime checks. Offline Chromium passed at 1920 × 903 with the
+  Guide on and off, 1024 on and 1440 off across Graphite and Amber.
+  Covered a saved second tutorial step, next Tab, both guidance paths,
+  a local date change, exact synthetic preview and Cancel with no commit.
+  Phase 3 still needs a separate VM 301 retest. Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
