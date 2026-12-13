@@ -16811,10 +16811,22 @@ record of the installed build. This work does not change Range acceptance.
   placement read. Three repeats of the Map capture suite passed all
   60 checks and the final full run passed. Cause unconfirmed. Keep
   the existing assertion and evidence consistency checks intact.
-- Pending live retest on the next VM 301 update. Reopen the original
-  window, clear the expression and confirm the sole destination appears
-  immediately with its original evidence. Recovery alert cleanup,
-  singular window wording and the wider Map review remain open.
+
+#### Arkime pagination on VM 301 · verified · 2026-12-13
+
+- [Deployment and live checks](docs/ARKIME_PAGING_VM301_RETEST_2026-12-13.md).
+  Recovery operation `564dbcee` installed `89781e0` over `37348dc`.
+  The backup, retained evidence, existing account and restart passed.
+  All 22 library rows and links matched. The work counters stayed zero.
+  Two older completed installers were archived. Three slots are in use.
+- In the original window the service from page 16 appeared alone on
+  page one and matched after Refresh. All seven live windows fit on
+  one page. Multiple pages were exercised with the offline fixture.
+  Independent review cleared local administrator verification.
+- Follow up on Clear expression during initial loading. On both builds
+  an early click sometimes left the filter active until a second click.
+  Recovery alert cleanup, singular window wording and the wider Map
+  review remain open.
 
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
