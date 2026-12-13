@@ -117,6 +117,21 @@ def test_guide_distinguishes_count_units_report_coverage_and_device_comparisons(
     assert "Open evidence displays one collection" in guide and "Compare collections" in guide
 
 
+def test_novice_follow_up_keeps_source_context_and_table_labels():
+    guide = how_nct_works_page().body.decode()
+    assert "=192.0.2.1" in guide and "=192.0.2.1" in SHELL_SCRIPT
+    assert "Return to Scan History" in guide and "What to do next above" in guide
+    assert "Account audit history" in guide and "Review one exposure report" in SHELL_SCRIPT
+    assert "observation point, Network Scope and local interval above the filters" in guide
+    assert "content:attr(data-label)" in SHELL_SCRIPT and "data-nct-reflow" in SHELL_SCRIPT
+    assert 'data-nct-reflow="actions"' in mission_environment_page().body.decode()
+    arkime = arkime_page().body.decode()
+    assert arkime.count("data-nct-reflow=") == 5
+    assert arkime.index('id="trafficContext"') < arkime.index('id="trafficExpressionTools"')
+    inventory = analysis_page().body.decode()
+    assert inventory.index('id="networkSearch"') < inventory.index('id="networkMatchHint"') < inventory.index('id="networkPageSize"')
+
+
 def test_retained_totals_explain_which_records_are_counted():
     inventory = analysis_page().body.decode().split('id="networkSummaryCards"', 1)[1].split("</p>", 1)[0]
     assert "all scopes before filtering" in inventory and "both source counts" in inventory
@@ -3119,7 +3134,9 @@ def test_automated_and_imported_results_share_the_same_renderer():
     assert 'id="comparisonBaseline"' in html
     assert 'id="comparisonCurrent"' in html
     assert "Compare two specific scans" in html
-    assert "if(runId)await openRun(runId)" in html
+    assert "if(runId){await openRun(runId);if(ownsTask())focusRequestedEvidence();return}" in html
+    assert "savedResult?['analysisPanel']" in SHELL_SCRIPT
+    assert 'id="backToScanHistory">Return to Scan History' in html
     assert "focusRequestedEvidence()" in html
     assert "coverage_warnings" in html
     assert 'id="comparisonResult"' in html

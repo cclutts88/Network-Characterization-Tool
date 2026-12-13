@@ -5,9 +5,15 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
 const stateId='b'.repeat(32);
-const pages={'/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
+const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
+const retained={import_id:'a'.repeat(64),scope:{label:'Lab',version:1},scope_label:'Lab',operator_sensor:'Observation point',
+  query_start:run.created_at,query_end:run.completed_at,imported_at:run.completed_at,queued_at:run.created_at,actor:'Example',
+  bounding_mode:'both',summary_basis:'all_groups',returned_count:8,export_completeness:'complete',capture_coverage:'unknown',
+  raw_url:'/saved',parser_version:'test',name:'Example',state:'complete',version:1,next_window_start:run.created_at,next_window_end:run.completed_at};
+const pair={items:[retained,{...retained,name:'Long'.repeat(45),operator_sensor:'Observation'.repeat(16),import_id:'c'.repeat(64)}],
+  pagination:{offset:0,total:2,has_more:false}};
 const candidate=(day,name,scope='lab')=>({selection_run_id:name,display_name:name,completed_at:'2026-01-0'+day+'T01:00:00Z',scope:{fingerprint:scope,targets:[scope]},network_scope:{scope_id:scope,scope_label:scope}});
 const reports=['empty','ordinary','stale','missing'].map((name,index)=>({
   name,saved_network_id:name,cidr:'192.0.2.0/24',has_report:name!=='missing',
@@ -27,15 +33,34 @@ const browser=await chromium.launch({headless:true});
 try{
 for (const [width,guide,preset] of [[1920,true,'graphite_soc'],[1920,false,'amber_crt'],[1024,true,'amber_crt'],[1440,false,'graphite_soc']]){
 const page=await browser.newPage({viewport:{width,height:width===1920?903:900},timezoneId:'Asia/Seoul'});
-page.setDefaultTimeout(4200);
-const errors=[],analysisRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
+page.setDefaultTimeout(8000);
+let releaseUtilization;
+const utilizationGate=new Promise(resolve=>{releaseUtilization=resolve});
+const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
  if(path.startsWith('/api/device-analysis/'))analysisRequests.push(url.href);
  const report=reports.find(r=>path==='/api/reachability/exposure-reports/'+r.saved_network_id);
  if(report)return route.fulfill({json:reportFixture(report)});
+ if(path==='/api/arkime/service-utilization'){
+   utilizationRequests.push(url.searchParams.get('import_id'));
+   await utilizationGate;
+   return route.fulfill({json:{...retained,rows:[],pagination:{candidate_total:0,has_more:false},checked_candidates:0}});
+ }
+ const expression=url.searchParams.get('expression');
+ const hosts=url.searchParams.get('search')==='=192.0.2.1'?[host]:[host,{...host,host_key:'other',ip:'192.0.2.10'}];
+ if(path==='/api/arkime/traffic-analysis'&&url.searchParams.get('import_id')==='c'.repeat(64))
+   return route.fulfill({json:{...retained,import_id:'c'.repeat(64),source_kind:'summary_csv',analysis_mode:'reported_summary_groups',
+     operator_sensor:'Other observation point',reported_groups:[],active_filters:[],unfiltered_row_count:0,filtered_row_count:0}});
+
  const data={
+ '/api/auth/users':[], '/api/auth/audit':[],
+ '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
+ '/api/arkime/traffic-analysis':{...retained,source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
+   active_filters:expression?[{field:'ip.src',operator:'==',value:'192.0.2.1'}]:[],filter_expression:expression||'',
+   metric_definition:'Saved rows',top_source_addresses:[],top_destination_addresses:[],public_destination_addresses:[],
+   destination_port_activity:[],transport_activity:[],application_activity:[],vlan_activity:[],correlated_paths:[]},
  '/api/reachability/exposure-reports':{reports},
  '/api/device-analysis/saved':{run_id:'saved',interfaces:[],device:{name:'Earlier example'}},
  '/api/device-analysis/recent':{run_id:'recent',interfaces:[],device:{name:'Later example'}},
@@ -57,10 +82,10 @@ await page.route('**/*',async route=>{
  {...run,run_id:'waiting',summary_processing_state:'waiting',completed_at:'2026-01-01T03:00:00Z',device_address:'192.0.2.1'},
  {...run,operation:'manual_upload',status:'uploaded',summary_processing_state:'historical',device_address:'192.0.2.1'},
  {...run,run_id:'recent',operation:'configuration_pull',summary_verification_status:'verified',summary_processing_state:'completed',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
- '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'}]},
+ '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
  '/api/auth/me':{authentication_enabled:false},
  '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset}}}},
- '/api/analysis/network/page':{hosts:[host],host_count:1,nmap_host_count:1,source:{scope_summaries:[{display_name:'Example'}]},network_scopes:[{label:'Lab',scope_id:'lab'}],facets:{subnets:[{name:'192.0.2.0/24'}]},pagination:{total:1,limit:25,offset:0}},
+ '/api/analysis/network/page':{hosts,host_count:hosts.length,nmap_host_count:hosts.length,source:{scope_summaries:[{display_name:'Example'}]},network_scopes:[{label:'Lab',scope_id:'lab'}],facets:{subnets:[{name:'192.0.2.0/24'}]},pagination:{total:hosts.length,limit:25,offset:0}},
  '/api/scan-comparisons/candidates':Number(url.searchParams.get('offset'))?{items:[{...candidate(5,'paged'),run_ids:['child','paged']}],pagination:{has_more:false}}:{pagination:{has_more:true,limit:25},items:[candidate(3,'latest'),candidate(2,'different','other'),candidate(1,'same'),candidate(4,'future'),{...candidate(5,'legacy'),network_scope:null}]},
  '/api/scan-runs/saved/analysis':{display_name:'Saved example',metadata:run,analysis:{hosts:[],host_count:0}},
  '/api/scan-runs-grouped':[],
@@ -70,10 +95,25 @@ await page.route('**/*',async route=>{
  return route.fulfill({json:data});
 });
 const go=path=>page.goto('https://nct.invalid'+path);
+const checkLayout=async id=>{
+ const body=page.locator('#'+id);
+ await body.locator(':scope > tr > td[data-label]').first().waitFor();
+ const result=await body.evaluate(b=>{
+   const wrap=b.closest('.table-wrap'),heads=Array.from(b.closest('table').tHead.rows[0].cells);
+   const rows=Array.from(b.rows).filter(r=>r.cells.length>1);
+   const stacked=getComputedStyle(rows[0]).display==='grid';
+   return {width:wrap.clientWidth,content:wrap.scrollWidth,rows:rows.length,stacked,
+    valid:rows.every(r=>Array.from(r.cells).every((c,i)=>c.dataset.label===heads[i].textContent&&c.clientWidth>=1&&
+      c.scrollWidth<=c.clientWidth+1&&(stacked?getComputedStyle(c,'::before').content.includes(c.dataset.label):
+      Math.abs(c.getBoundingClientRect().left-heads[i].getBoundingClientRect().left)<1)))};
+ });
+ console.log(id,result);
+ assert.ok(result.valid&&result.rows===2&&result.content<=result.width+1,JSON.stringify(result));
+};
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
 await go('/analysis?inventoryScope=lab&inventorySubnet=192.0.2.0%2F24#networkOverview');
-await page.locator('.network-host-row').waitFor();
+await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.locator('#networkScopeFilter').inputValue(),'lab');
 assert.equal(await page.locator('#networkSubnet').inputValue(),'192.0.2.0/24');
 await page.waitForFunction(()=>!document.documentElement.classList.contains('nct-shell-loading'));
@@ -85,21 +125,29 @@ assert.equal(await page.locator('.nct-tutorial-center-card').evaluate(e=>e.scrol
 assert.equal(await page.evaluate(()=>document.activeElement.id),'nct-tutorial-center-title');
 assert.equal(await page.locator('.nct-tutorial-track').first().getByText('Restart').count(),0);
 await page.locator('#nct-tutorial-center-close').click();
-const loaded=page.waitForResponse(r=>r.url().includes('/api/analysis/network/page?')&&r.url().includes('search=192'));
-await page.locator('#networkSearch').fill('192');await loaded;
+assert.equal(await page.locator('.network-host-row').count(),2);
+await page.mouse.move(1,1);
+await page.focus('#networkSearch');
+if(guide)await page.locator('#nct-guide-description').filter({hasText:'=192.0.2.1'}).waitFor();
+await page.locator('#networkSearch').fill('=192.0.2.1');
+await page.waitForFunction(()=>document.querySelectorAll('.network-host-row').length===1);
 await page.locator('.identity-evidence summary').first().click();
 await page.getByText('Open source analysis',{exact:true}).first().click();
 await page.locator('#analysisTitle').waitFor();
 if(guide)await page.locator('#nct-guide-description').filter({hasText:/selected name|saved scan|retained result|source|saved result/i}).waitFor();
 await page.waitForFunction(()=>document.querySelector('#analysisStatus')?.textContent.startsWith('Prepared saved analysis opened'));
+assert.match(await page.innerText('#nct-page-context'),/Review a saved scan/);
+assert.ok(await page.isHidden('#xmlForm'));
 await page.goBack();
-await page.locator('.network-host-row').waitFor();
-assert.equal(await page.locator('#networkSearch').inputValue(),'192');
+await page.locator('.network-host-row').first().waitFor();
+assert.equal(await page.locator('#networkSearch').inputValue(),'=192.0.2.1');
 assert.equal(await page.locator('.identity-evidence[open]').count(),1);
+assert.equal(await page.locator('.network-host-row').count(),1);
+assert.match(await page.innerText('.network-host-row'),/192\.0\.2\.1\b/);
 await page.locator('[data-inventory-source]').first().click();
 await page.locator('#backToInventory').click();
-await page.locator('.network-host-row').waitFor();
-assert.equal(await page.inputValue('#networkSearch'),'192');
+await page.locator('.network-host-row').first().waitFor();
+assert.equal(await page.inputValue('#networkSearch'),'=192.0.2.1');
 await go('/analysis#networkChangesPanel');
 await page.waitForFunction(()=>document.querySelector('#comparisonBaseline')?.value==='same');
 const checkPair=async()=>{
@@ -150,6 +198,34 @@ console.log({width,guide,windows});
 assert.ok(windows.content<=windows.available+1&&!windows.clipped);
 assert.equal(windows.buttons,2);
 if(windows.available<=1200)assert.equal(windows.labels,7);
+const utilizationStarted=page.waitForRequest(r=>r.url().includes('/api/arkime/service-utilization?'));
+await button('Analyze traffic').first().click();
+await utilizationStarted;
+await page.locator('#trafficContext').waitFor();
+const selected=await page.innerText('#trafficContext');
+assert.ok(selected.includes(retained.import_id)&&selected.includes('Observation point')&&selected.includes('Lab')&&selected.includes('10:00'),selected);
+assert.ok((await page.locator('#trafficContext').boundingBox()).y<(await page.locator('#trafficExpressionInput').boundingBox()).y);
+const pendingUtilization=await page.locator('#serviceComparisonResult').elementHandle();
+assert.deepEqual(utilizationRequests,[retained.import_id]);
+await page.fill('#trafficExpressionInput','ip.src == 192.0.2.1');
+await page.click('#trafficApplyExpression');
+await page.locator('#trafficAnalysisResult').filter({hasText:'Filtered 2 of 8'}).waitFor();
+assert.equal(await page.innerText('#trafficContext'),selected);
+assert.ok(await pendingUtilization.evaluate(node=>node===document.querySelector('#serviceComparisonResult')));
+releaseUtilization();
+const utilization=page.locator('#serviceComparisonResult').filter({hasText:'Exact Arkime source and receipts'});
+await utilization.waitFor();
+await page.click('#trafficClearFilters');
+await page.locator('#trafficAnalysisResult').filter({hasNotText:'Filtered 2 of 8'}).waitFor();
+await utilization.waitFor();
+assert.deepEqual(utilizationRequests,[retained.import_id]);
+await go('/arkime?analyze='+'c'.repeat(64)+'#arkimeTrafficAnalysis');
+await page.locator('#trafficContext').filter({hasText:'Other observation point'}).waitFor();
+assert.match(await page.innerText('#trafficContext'),/Saved communication summary.*Start with the reported groups/s);
+await go('/arkime#arkimeConnector');
+for(const id of ['pullRows','pullRunRows','rows'])await checkLayout(id);
+await go('/arkime#arkimeSummaryHistory');
+await checkLayout('summaryRows');
 await go('/reachability#exposureReportPanel');
 const row=id=>page.locator('.exposure-network[data-network-id="'+id+'"] > summary');
 const waitText=async(selector,text)=>page.locator(selector).filter({hasText:text}).first().waitFor();
@@ -159,6 +235,7 @@ assert.match(await row('empty').innerText(),/Current/);
 assert.doesNotMatch(await row('missing').innerText(),/No paths evaluated/);
 assert.doesNotMatch(await row('ordinary').innerText(),/No paths evaluated/);
 await row('empty').click();
+if(guide)await page.locator('#nct-guide-title').filter({hasText:/review one exposure report/i}).waitFor();
 await waitText('#reportStatus','Exposure is unknown');
 assert.match(await page.innerText('#reportStatus'),/no observed services.*Saved evidence only.*wider inventory.*25-candidate limit/);
 assert.ok(await page.locator('#reportFilters').isHidden());
@@ -226,6 +303,7 @@ assert.equal(await page.textContent('#comparison'),'');
 assert.equal(analysisRequests.length,count);
 await go('/settings/mission-environment#missionScopePanel');
 await page.getByText('See coverage gaps',{exact:true}).click();
+await checkLayout('observedRows');
 const review=page.locator('#observedRows a').first();
 // Reproduce the narrower network-name column seen with the Guide docked.
 if(guide)await review.evaluate(a=>a.parentElement.style.width='125px');
@@ -241,7 +319,7 @@ console.log({width,guide,coverageLink:point});
 assert.ok(point.hit,JSON.stringify(point));
 if(guide)assert.ok(point.lines>1,'exercise a real multiline link');
 await page.mouse.click(point.x,point.y);
-await page.locator('.network-host-row').waitFor();
+await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.inputValue('#networkScopeFilter'),'lab');
 await go('/scans#scanHistory');
 await page.locator('#history summary').first().click();
@@ -249,6 +327,24 @@ await page.locator('[data-analyze]').first().waitFor();
 const result=await page.locator('.history-table').first().evaluate(t=>[t.parentElement.clientWidth,t.parentElement.scrollWidth,t.querySelector('[data-analyze]').getBoundingClientRect().right,innerWidth]);
 console.log({width,guide,preset,result});assert.ok(result[1]<=result[0]+1);
 assert.ok(result[2] < result[3]);
+await page.locator('[data-analyze]').first().click();
+await page.locator('#analysisStatus').filter({hasText:'Prepared saved analysis opened'}).waitFor();
+assert.match(await page.innerText('#nct-page-context'),/Review a saved scan/);
+assert.ok(await page.isHidden('#xmlForm'));
+await page.click('#backToScanHistory');
+await page.locator('#history summary').first().waitFor();
+await go('/analysis?run=saved');
+await page.locator('#analysisStatus').filter({hasText:'Prepared saved analysis opened'}).waitFor();
+await page.click('#openXmlImport');
+await page.locator('#xmlFile').waitFor();
+assert.match(await page.innerText('#nct-page-context'),/Upload authorized Nmap XML/);
+await go('/admin/users');
+await page.locator('#role').waitFor();
+if(guide){
+ await page.locator('#nct-guide-title').filter({hasText:/analyst accounts/i}).waitFor();
+ await page.focus('#role');
+ assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
+}
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
 await page.close();

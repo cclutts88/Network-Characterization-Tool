@@ -24,14 +24,14 @@ main{max-width:1440px}
   padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
 #tracker h2{margin:0 0 .55rem}
 #tracker p{margin:.35em 0}
-#trackList{list-style:none;padding:0;margin:1em 0}
-#trackList li{display:flex;padding:.35em .55em;border-inline-start:3px solid transparent;font-weight:450;color:var(--muted)}
+#trackList{list-style:none;padding:0;margin:.4em 0 0}
+#trackList li{display:flex;padding:.18em .55em;border-inline-start:3px solid transparent;font-weight:450;color:var(--muted)}
 #trackList time{display:block;font-size:.82em;font-variant-numeric:tabular-nums;color:var(--muted)}
 #trackList li[aria-current]{font-weight:700;color:var(--text);border-color:var(--blue);background:var(--bg)}
 #trackMeter label{display:flex;justify-content:space-between;gap:8px;margin:10px 0 0}
 #trackMeter progress{display:block}
 #checkpoint{display:block;margin-top:.5rem;font-variant-numeric:tabular-nums}
-.flow-next{border-top:1px solid var(--line);padding-top:.7rem}
+.flow-next{border-block:1px solid var(--line);padding-block:.5rem;margin-block:.5rem}
 #goToStep{width:100%;border-color:var(--blue);margin-top:.4rem;color:var(--blue)}
 .journey{display:block;margin-top:0}
 #tracker button:focus-visible{outline-offset:2px}
@@ -52,10 +52,10 @@ main{max-width:1440px}
     <progress id="stepPercent" max="100"></progress>
   </div>
   <small id="checkpoint"></small>
-  <small id="trackTimeNote" hidden>Last completed · your local time</small>
-  <ol id="trackList" aria-label="Steps"></ol>
   <div class="flow-next"><strong>What to do next</strong><p id="nextAction"></p>
     <button type="button" id="goToStep" hidden></button></div>
+  <small id="trackTimeNote" hidden>Last completed · your local time</small>
+  <ol id="trackList" aria-label="Steps"></ol>
 </aside>
 <div class="recovery-body">
 <section class="journey" aria-label="Update progress"><h2>NCT observation</h2><p id="nctObservation"></p></section><fieldset id="workspaceControls"><section><h2>1. Upload and validate</h2><p>Choose a trusted NCT update <code>.tar.gz</code> package. Its image checksum is included. Validation checks the exact installed build, image identity, saved data compatibility and space. It loads the release image locally but does not replace or stop NCT. Original terminal deployment ZIP packages use the terminal installer.</p><form id="uploadForm"><label>Offline update package<input id="package" type="file" accept=".gz,.tgz" required></label><button id="upload" class="primary">Upload and validate package</button></form><p id="uploadStatus" role="status"></p>

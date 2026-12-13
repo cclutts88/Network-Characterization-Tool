@@ -38,6 +38,14 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       const stamps=page.locator('#trackList time');
       assert.deepEqual(await stamps.evaluateAll(rows=>rows.map(t=>t.dateTime)),Object.values(times).map(at=>new Date(at*1000).toISOString()));
       assert.ok(await page.locator('#trackTimeNote').isVisible());
+      const checkAction=async()=>{
+        const visible=await page.locator('#goToStep').evaluate(button=>{
+          const tracker=button.closest('#tracker').getBoundingClientRect(),box=button.getBoundingClientRect();
+          return box.height>0&&box.top>=tracker.top&&box.bottom<=Math.min(innerHeight,tracker.bottom)&&box.right<=tracker.right;
+        });
+        assert.ok(visible,'Next action must be visible before scrolling the checklist');
+      };
+      await checkAction();
       const pendingPoll=page.waitForRequest(r=>r.url().endsWith('/api/status'));
       await page.locator('#package').setInputFiles({name:'new.tar.gz',mimeType:'application/gzip',buffer:Buffer.from('sample')});
       await page.evaluate(()=>{
@@ -69,6 +77,7 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       assert.deepEqual(errors,[]);
       assert.deepEqual(posts,['/api/upload']);
       assert.equal(await stamps.count(),2);
+      await checkAction();
       const updated=await stamps.allTextContents();
       assert.ok(updated.every(value=>value.length>0));
       await page.reload();

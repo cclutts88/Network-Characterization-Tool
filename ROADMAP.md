@@ -16403,9 +16403,43 @@ record of the installed build. This work does not change Range acceptance.
 
 #### Second-priority novice workflows · foundation · 2026-12-13
 
-- In development. Start with Guide-open Mission and Arkime table widths,
-  then source context, exact search, saved scan entry and follow-up
-  guidance and checklist layout. Map stays last.
+- Independent review cleared the local corrections. Mission coverage,
+  three Sessions and API Pulls tables and Retained Summaries now reuse
+  Coverage Windows layout through an opt-in shell rule. Labels come
+  from each table header. Long names, dates and actions fit at measured
+  widths of 586, 1002, 1136 and 1482 px in offline Chromium.
+- Traffic Patterns shows the saved source, observation point, Network
+  Scope and local interval before filters. The first action distinguishes
+  sessions from grouped summaries. Expressions filter paths, rankings
+  or groups. Port utilization stays tied to the entire selected source.
+- Independent checks found that task activation could discard the first
+  utilization reply. A repeat navigation event or early expression could
+  also duplicate the read. The active task now owns the request and the
+  same result element survives an expression redraw. A delayed response
+  test counted one read through filtering, receipt and clearing filters.
+  Failed initial source links can retry. No new cache, poller, processing
+  path, network collection or change to underlying evidence.
+- The Host Inventory search field and focused Guide show the exact IP
+  shortcut. With two sample addresses ending in .1 and .10, Back kept
+  the exact .1 filter, one row and the open source details. Both saved
+  scan routes open the result with return links and skip unrelated upload
+  reads. Direct XML entry still works. Report rows and Accounts have
+  specific guidance. Recovery presents the next action above the steps
+  while keeping all ten local timestamps.
+- The initial Linux run passed 271 with one Node skip and one obsolete
+  saved-scan control-flow assertion. Updated the assertion for the saved
+  route. The UI, Guide, inventory, Arkime and saved analysis run passed
+  190. The final overlapping UI and Guide rerun passed 112. Eleven Node
+  scripts passed on Windows, including the skipped Recovery check.
+  Synthetic Chromium and independent novice replay passed 1920 × 903
+  Guide on and off, 1024 on and 1440 off across Graphite and Amber.
+  Recovery passed at 1920 and 1024, including shortcut visibility, receipt
+  replacement and reload. Backend observation was limited to the local
+  diff, isolated containers and synthetic requests.
+- Pending exact-build Range verification, full regression and stable demo
+  qualification. Keep Scan Details guidance, tutorial focus, retirement
+  placement and local/UTC handoff times queued. Keep Map last. Neither
+  VM nor the sealed packages changed.
 
 ### Bring previously scanned IPs into Hostname Evidence
 

@@ -19,7 +19,7 @@ from app.device_ui import device_config_page
 from app.mission_environment_ui import mission_environment_page
 from app.reachability_ui import reachability_page
 from app.scan_references_ui import scan_references_script
-from app.session_ui import session_script
+from app.session_ui import analyst_admin_page, session_script
 from app.ui import operator_page
 
 
@@ -31,6 +31,7 @@ def render(root: Path) -> None:
         "library": evidence_library_page,
         "analysis": analysis_page,
         "scans": operator_page,
+        "accounts": analyst_admin_page,
         "session": session_script,
         "references": scan_references_script,
         "arkime": arkime_page,
