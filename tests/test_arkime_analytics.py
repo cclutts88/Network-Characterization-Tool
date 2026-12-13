@@ -84,6 +84,90 @@ def test_unified_utilization_keeps_observed_and_nmap_only_services(tmp_path):
     assert unknown["span_milliseconds"] == 30000
 
 
+def test_utilization_skips_fifteen_empty_pages_before_the_only_observation(tmp_path):
+    from app.arkime_service_comparison import compare_unobserved_services
+
+    db = tmp_path / "sparse.db"
+    scope = create_network_scope(db, label="One", created_by="admin")
+    session = _session(1, source="192.0.2.1", destination="192.0.2.10", port=443)
+    imported = import_arkime_sessions_json(
+        db, content=json.dumps({"data": [session]}).encode(), original_filename="one.json",
+        media_type="application/json", scope_id=scope["scope_id"], operator_sensor="sensor",
+        query_start=START, query_end=END, bounding_mode="both", operator_export_assessment="complete",
+        capture_coverage="unknown", query_expression="", actor="analyst",
+    )
+    ports = list(range(1, 396))
+    _process_nmap(db, scope, _nmap_xml(ports, [("tcp", p, "closed") for p in ports]), "closed")
+    before = db.read_bytes()
+    result = compare_unobserved_services(db, imported["import_id"], include_traffic=True)
+    assert [(r["port"], r["traffic_status"], r["receipt_ordinals"]) for r in result["rows"]] == [
+        (443, "observed", [0])
+    ]
+    assert result["pagination"] == {"offset": 0, "limit": 25, "candidate_total": 1, "has_more": False}
+    assert result["checked_candidates"] == 1
+    assert db.read_bytes() == before
+
+
+def test_utilization_pages_only_eligible_rows_and_rejects_changed_states(tmp_path):
+    from app.arkime_service_comparison import ArkimeComparisonChanged, compare_unobserved_services
+
+    db = tmp_path / "paged.db"
+    scope = create_network_scope(db, label="One", created_by="admin")
+    imported = _import_sessions(db, scope)
+    ports = list(range(1, 121))
+    services = [("tcp", p, "open" if p % 4 == 0 else "closed") for p in ports]
+    _process_nmap(db, scope, _nmap_xml(ports, services, address="8.8.8.8"), "mixed")
+
+    def read(**kwargs):
+        return compare_unobserved_services(db, imported["import_id"], include_traffic=True, **kwargs)
+
+    first = read()
+    revision = first["candidate_revision"]
+    second = read(offset=25, candidate_revision=revision)
+    assert len(first["rows"]) == 25 and first["pagination"]["has_more"]
+    assert not second["pagination"]["has_more"]
+    assert first["pagination"]["candidate_total"] == 32
+    assert first["rows"] + second["rows"] == read(limit=100)["rows"]
+    assert read(candidate_revision=revision) == first
+    with pytest.raises(ArkimeComparisonChanged, match="outside the results"):
+        read(offset=50, candidate_revision=revision)
+    assert [r["port"] for r in first["rows"] + second["rows"] if r["traffic_status"] == "not_recorded"] == ports[3::4]
+    assert next(r for r in first["rows"] if r["port"] == 53)["active_label"] == "Nmap reported closed"
+    # Same keys, different latest report. The old page must not silently skip a row.
+    _process_nmap(db, scope, _nmap_xml(ports, [("tcp", p, "closed") for p in ports],
+                                       address="8.8.8.8", start=1893451000), "newer")
+    with pytest.raises(ArkimeComparisonChanged):
+        read(offset=25, candidate_revision=revision)
+    with pytest.raises(ArkimeComparisonChanged):
+        read(offset=0, candidate_revision=revision)
+    assert read()["pagination"]["candidate_total"] == 2
+
+
+def test_utilization_reuses_assessment_completion_in_one_snapshot(tmp_path, monkeypatch):
+    import app.arkime_service_comparison as comparison
+
+    db = tmp_path / "shared.db"
+    scope = create_network_scope(db, label="One", created_by="admin")
+    imported = _import_sessions(db, scope)
+    ports = list(range(1, 110))
+    xml = _nmap_xml(ports, [("tcp", p, "open") for p in ports])
+    host = xml[xml.index(b"<host "):xml.index(b"</host>")+7]
+    xml = xml.replace(host, host + host.replace(b"192.0.2.10", b"192.0.2.11"))
+    _process_nmap(db, scope, xml, "shared")
+    queries = []
+
+    def traced(*args, **kwargs):
+        connection = connect_database(*args, **kwargs)
+        connection.set_trace_callback(queries.append)
+        return connection
+
+    monkeypatch.setattr(comparison, "connect_database", traced)
+    result = comparison.compare_unobserved_services(db, imported["import_id"], include_traffic=True)
+    assert result["pagination"]["candidate_total"] == 220
+    assert sum("json_valid(assessment.payload_json)" in sql for sql in queries) == 1
+    assert sum("AS endpoint_facts_json" in sql for sql in queries) == 2
+
+
 def test_port_review_uses_every_current_role_in_the_exact_scope(tmp_path):
     from app.arkime_service_comparison import ArkimeComparisonChanged, compare_unobserved_services
     from app.mission_environment import create_special_device_roles, retire_special_device_role
@@ -209,6 +293,10 @@ def test_inverse_comparison_pages_candidates_and_is_read_only(tmp_path):
     pages = [first] + [compare_unobserved_services(db, imported["import_id"], limit=1, offset=index, candidate_revision=first["candidate_revision"]) for index in range(1, 3)]
     assert [page["rows"][0]["port"] for page in pages] == [20, 21, 22]
     assert [page["pagination"]["has_more"] for page in pages] == [True, True, False]
+    beyond = compare_unobserved_services(
+        db, imported["import_id"], offset=2**64, candidate_revision=first["candidate_revision"],
+    )
+    assert beyond["rows"] == [] and not beyond["pagination"]["has_more"]
     assert db.read_bytes() == before
     with pytest.raises(ArkimeAnalyticsError):
         compare_unobserved_services(db, imported["import_id"], limit=True)

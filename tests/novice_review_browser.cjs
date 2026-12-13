@@ -85,11 +85,16 @@ await page.route('**/*',async route=>{
  if(path==='/api/arkime/service-utilization'){
    utilizationRequests.push(url.searchParams.get('import_id'));
    await utilizationGate;
-   return route.fulfill({json:{...retained,rows:[{
-     address:'192.0.2.10',port:1234,protocol:'tcp',label:'No traffic recorded in this selected source',
+   const offset=Number(url.searchParams.get('offset'));
+   assert.equal(url.searchParams.get('candidate_revision'),
+     [2,3].includes(utilizationRequests.length)?'d'.repeat(64):null);
+   const rows=Array.from({length:26},(_,i)=>({
+     address:'192.0.2.10',port:1234+i,protocol:'tcp',label:'No traffic recorded in this selected source',
      traffic_status:'not_recorded',retained_session_rows:0,active_label:'Nmap reported open',
-     role_review:{status:'review_port',roles:['DNS server','Training <archive>'],declared:[],typical:[]}
-   }],pagination:{candidate_total:1,has_more:false},checked_candidates:1}});
+     role_review:i===0?{status:'review_port',roles:['DNS server','Training <archive>'],declared:[],typical:[]}:null
+   })).slice(offset,offset+25);
+   return route.fulfill({json:{...retained,rows,candidate_revision:'d'.repeat(64),
+     pagination:{candidate_total:26,has_more:offset===0},checked_candidates:rows.length}});
  }
  const expression=url.searchParams.get('expression');
  const hosts=[host,{...host,host_key:'other',ip:'192.0.2.10'}].filter(h=>!url.searchParams.get('search')?.startsWith('=')||url.searchParams.get('search')==='='+h.ip);
@@ -305,6 +310,20 @@ await page.click('#trafficClearFilters');
 await page.locator('#trafficAnalysisResult').filter({hasNotText:'Filtered 2 of 8'}).waitFor();
 await utilization.waitFor();
 assert.deepEqual(utilizationRequests,[retained.import_id]);
+assert.match(await utilization.innerText(),/Destination services 1–25 of 26/);
+await button('Next services').click();
+await utilization.filter({hasText:'Destination services 26–26 of 26'}).waitFor();
+assert.equal(await utilization.locator('tbody tr').count(),1);
+assert.match(await utilization.innerText(),/1259 \/ tcp/);
+assert.equal(await button('Next services').count(),0);
+await button('Previous services').click();
+await utilization.filter({hasText:'Destination services 1–25 of 26'}).waitFor();
+assert.equal(await utilization.locator('tbody tr').count(),25);
+assert.equal(await button('Previous services').count(),0);
+assert.deepEqual(utilizationRequests,Array(3).fill(retained.import_id));
+await button('Refresh port utilization').click();
+await utilization.filter({hasText:'Destination services 1–25 of 26'}).waitFor();
+assert.equal(utilizationRequests.length,4);
 await go('/arkime?analyze='+'c'.repeat(64)+'#arkimeTrafficAnalysis');
 await page.locator('#trafficContext').filter({hasText:'Other observation point'}).waitFor();
 assert.match(await page.innerText('#trafficContext'),/Saved communication summary.*Start with the reported groups/s);

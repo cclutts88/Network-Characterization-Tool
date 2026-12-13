@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 
 from app.database import connect_database
 from app.nmap_evidence import NMAP_ENDPOINT_PARSER
@@ -778,7 +779,21 @@ def get_foundation_receipt_services(
     }
 
 
-_OBSERVATION_CANDIDATES_BASE = """
+_ASSESSMENT_COMPLETION = """
+       CASE
+           WHEN json_valid(assessment.payload_json)
+           THEN CASE
+               WHEN json_type(
+                   assessment.payload_json,
+                   '$.facts.coverage.completion.successful'
+               ) = 'true'
+               THEN 1
+               ELSE 0
+           END
+           ELSE NULL
+       END
+"""
+_OBSERVATION_CANDIDATES_TEMPLATE = """
 WITH current_assignments AS (
     SELECT assignment.*
     FROM artifact_scope_assignments assignment
@@ -792,26 +807,12 @@ SELECT assignment.assignment_id, assignment.revision, assignment.event_kind,
        assignment.assigned_at, assignment.actor AS assignment_actor, assignment.reason,
        assessment.assessment_id, assessment.parser_version, assessment.assessed_at,
        assessment.recorded_at,
-       CASE
-           WHEN json_valid(assessment.payload_json)
-           THEN CASE
-               WHEN json_type(
-                   assessment.payload_json,
-                   '$.facts.coverage.completion.successful'
-               ) = 'true'
-               THEN 1
-               ELSE 0
-           END
-           ELSE NULL
-       END AS completion_successful,
+       {completion} AS completion_successful,
        receipt.facts_json AS endpoint_facts_json,
        observation.observation_id, observation.sha256, observation.source_kind,
        observation.source_ref, observation.observed_at, observation.original_filename,
        observation.actor AS observation_actor,
-       (SELECT COUNT(*) FROM service_receipts service
-        JOIN service_entities entity ON entity.entity_id = service.service_id
-        WHERE service.assessment_id = assessment.assessment_id
-          AND entity.host_id = receipt.host_id) AS service_count
+       {service_count} AS service_count
 FROM current_assignments assignment
 JOIN assessment_scope_assignment_links link
   ON link.assignment_id = assignment.assignment_id
@@ -824,6 +825,18 @@ JOIN artifact_observations observation
   ON observation.observation_id = assessment.artifact_observation_id
 WHERE assessment.parser_version = ?
 """
+_OBSERVATION_CANDIDATES_BASE = _OBSERVATION_CANDIDATES_TEMPLATE.format(
+    completion=_ASSESSMENT_COMPLETION,
+    service_count="""(SELECT COUNT(*) FROM service_receipts service
+        JOIN service_entities entity ON entity.entity_id = service.service_id
+        WHERE service.assessment_id = assessment.assessment_id
+          AND entity.host_id = receipt.host_id)""",
+)
+# Exact services need no per-host inventory count. Defer completion to the
+# shared assessment lookup and avoid re-reading unrelated service receipts.
+_SERVICE_CANDIDATES_BASE = _OBSERVATION_CANDIDATES_TEMPLATE.format(
+    completion="NULL", service_count="NULL",
+)
 _OBSERVATION_CANDIDATES_ORDER = """
 ORDER BY assessment.assessment_id, assignment.assignment_id
 LIMIT ?
@@ -859,14 +872,18 @@ def active_endpoint_rows(db, scope_id, addresses):
     """, (scope_id, NMAP_ENDPOINT_PARSER, scope_id, *addresses, *params)).fetchall()
 
 
-def _active_service_candidates(db, scope_id, entity_id):
+def _active_service_candidates(db, scope_id, entity_id, completion=None):
     """Apply retirement in the caller's snapshot, before ordering or bounding candidates."""
     active, params = _active_observation_filter(db)
-    return db.execute(
-        _OBSERVATION_CANDIDATES_BASE + active + _OBSERVATION_CANDIDATES_ORDER,
+    query = _OBSERVATION_CANDIDATES_BASE if completion is None else _SERVICE_CANDIDATES_BASE
+    rows = db.execute(
+        query + active + _OBSERVATION_CANDIDATES_ORDER,
         (scope_id, entity_id, NMAP_ENDPOINT_PARSER, *params,
          MAX_CURRENT_SERVICE_CANDIDATES + 1),
     ).fetchall()
+    if completion is None or len(rows) > MAX_CURRENT_SERVICE_CANDIDATES:
+        return rows
+    return [dict(row, completion_successful=completion(row["assessment_id"])) for row in rows]
 
 
 def _supported_observation_candidate(row: sqlite3.Row) -> tuple[dict, tuple[Decimal, Decimal] | None, bool]:
@@ -912,7 +929,7 @@ def _supported_observation_candidate(row: sqlite3.Row) -> tuple[dict, tuple[Deci
             "detail": presence.get("detail"),
         },
         "collection_window": {"start": start, "end": end},
-        "service_count": int(row["service_count"]),
+        "service_count": int(row["service_count"]) if row["service_count"] is not None else None,
     }
     return record, numeric_interval, completed
 
@@ -1352,7 +1369,35 @@ def get_foundation_exact_service_states_snapshot(
         raise ValueError(
             f"exact services must contain 1 to {MAX_CURRENT_SERVICE_PAGE} entries"
         )
-    page_keys: list[tuple[str, int]] = []
+    return next(_exact_service_pages(db, scope_id, entity_id, services))
+
+
+def exact_service_page_reader(db: sqlite3.Connection, scope_id: str):
+    """Share assessment completion checks only within one caller-owned read transaction."""
+    if not db.in_transaction:
+        raise ValueError("Service paging requires a read snapshot")
+
+    @lru_cache(maxsize=MAX_CURRENT_SERVICE_CANDIDATES)
+    def completion(assessment_id):
+        # A single assessment can describe thousands of endpoints. Read its
+        # completion field once instead of parsing the entire payload per host.
+        return db.execute(
+            f"SELECT {_ASSESSMENT_COMPLETION} FROM entity_assessments assessment "
+            "WHERE assessment.assessment_id = ? AND assessment.scope_id = ?",
+            (assessment_id, scope_id),
+        ).fetchone()[0]
+
+    def pages(entity_id, services):
+        return _exact_service_pages(db, scope_id, entity_id, services, completion)
+
+    return pages
+
+
+def _exact_service_pages(db, scope_id, entity_id, services, completion=None):
+    """Select the endpoint history once and yield bounded exact-service pages."""
+    if not isinstance(services, list) or not 1 <= len(services) <= MAX_CURRENT_SERVICE_KEYS:
+        raise ValueError(f"exact services must contain 1 to {MAX_CURRENT_SERVICE_KEYS} entries")
+    keys = set()
     for item in services:
         if not isinstance(item, tuple) or len(item) != 2:
             raise ValueError("each exact service must contain protocol and port")
@@ -1362,10 +1407,8 @@ def get_foundation_exact_service_states_snapshot(
             raise ValueError("protocol must be TCP, UDP, or SCTP")
         if type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("port must be between 0 and 65535")
-        key = (protocol, port)
-        if key not in page_keys:
-            page_keys.append(key)
-    page_keys.sort()
+        keys.add((protocol, port))
+    ordered_keys = sorted(keys)
 
     scope_row = db.execute(
         """SELECT scope_id, label, description, version, active
@@ -1379,7 +1422,7 @@ def get_foundation_exact_service_states_snapshot(
     ).fetchone()
     if scope_row is None or endpoint is None:
         raise KeyError("Processed endpoint not found in this Network Scope")
-    rows = _active_service_candidates(db, scope_id, entity_id)
+    rows = _active_service_candidates(db, scope_id, entity_id, completion)
     if len(rows) > MAX_CURRENT_SERVICE_CANDIDATES:
         raise ValueError(
             "Current service-state selection exceeds the reviewed per-address "
@@ -1428,27 +1471,56 @@ def get_foundation_exact_service_states_snapshot(
         selection_status = "unavailable"
         selection_reason = "No successful supported source record is available"
 
+    context = {
+        "contract": CURRENT_SERVICE_STATE_CONTRACT,
+        "scope": _scope(scope_row),
+        "endpoint": {"entity_id": endpoint["entity_id"], "address": endpoint["address"]},
+        "selection": {
+            "status": selection_status,
+            "reason": selection_reason,
+            "successful_candidate_count": len(candidates),
+            "relevant_source_count": len(relevant),
+            "unknown_time_count": len(unknown),
+            "incomplete_record_count": incomplete_count,
+        },
+        "selection_revision": selection_revision,
+        "read_only": True,
+        "claims": {
+            "latest_defensible_source_reported_state": selection_status == "ordered",
+            "live_or_current_network_truth": False,
+            "physical_device_identity": False,
+            "exact_last_seen_timestamp": False,
+            "absence_or_disappearance": False,
+        },
+    }
+    for start in range(0, len(ordered_keys), MAX_CURRENT_SERVICE_PAGE):
+        page_keys = ordered_keys[start:start + MAX_CURRENT_SERVICE_PAGE]
+        yield {**context, "services": _exact_service_page(
+            entity_id, db, page_keys, relevant, selection_status, selection_reason,
+        )}
+
+
+def _exact_service_page(entity_id, db, page_keys, relevant, selection_status, selection_reason):
     explicit = {}
     if relevant:
         assessment_ids = sorted({
             item["record"]["assessment"]["assessment_id"] for item in relevant
         })
         assessment_marks = ",".join("?" for _ in assessment_ids)
-        key_clause = " OR ".join(
-            "(entity.protocol = ? AND entity.port = ?)" for _ in page_keys
-        )
-        parameters: list[object] = [*assessment_ids, entity_id]
-        for protocol, port in page_keys:
-            parameters.extend([protocol, port])
+        # Look up each bounded key through the host/protocol/port index instead
+        # of scanning every receipt of the assessment again for each page.
+        marks = ",".join("(?, ?)" for _ in page_keys)
         service_rows = db.execute(
-            f"""SELECT receipt.assessment_id, entity.protocol, entity.port,
-                        entity.entity_id AS service_id, receipt.facts_json
-                 FROM service_receipts receipt
-                 JOIN service_entities entity ON entity.entity_id = receipt.service_id
-                 WHERE receipt.assessment_id IN ({assessment_marks})
-                   AND entity.host_id = ? AND ({key_clause})
-                 ORDER BY receipt.assessment_id, entity.protocol, entity.port""",
-            parameters,
+            f"""WITH requested(protocol, port) AS (VALUES {marks})
+                SELECT receipt.assessment_id, entity.protocol, entity.port,
+                       entity.entity_id AS service_id, receipt.facts_json
+                FROM requested
+                CROSS JOIN service_entities entity
+                CROSS JOIN service_receipts receipt
+                WHERE entity.host_id = ? AND entity.protocol = requested.protocol
+                  AND entity.port = requested.port AND receipt.service_id = entity.entity_id
+                  AND receipt.assessment_id IN ({assessment_marks})""",
+            [*(v for key in page_keys for v in key), entity_id, *assessment_ids],
         ).fetchall()
         explicit = {
             (row["assessment_id"], row["protocol"], int(row["port"])): {
@@ -1490,29 +1562,7 @@ def get_foundation_exact_service_states_snapshot(
             "reason": reason,
             "evidence": evidence,
         })
-    return {
-        "contract": CURRENT_SERVICE_STATE_CONTRACT,
-        "scope": _scope(scope_row),
-        "endpoint": {"entity_id": endpoint["entity_id"], "address": endpoint["address"]},
-        "selection": {
-            "status": selection_status,
-            "reason": selection_reason,
-            "successful_candidate_count": len(candidates),
-            "relevant_source_count": len(relevant),
-            "unknown_time_count": len(unknown),
-            "incomplete_record_count": incomplete_count,
-        },
-        "services": selected_services,
-        "selection_revision": selection_revision,
-        "read_only": True,
-        "claims": {
-            "latest_defensible_source_reported_state": selection_status == "ordered",
-            "live_or_current_network_truth": False,
-            "physical_device_identity": False,
-            "exact_last_seen_timestamp": False,
-            "absence_or_disappearance": False,
-        },
-    }
+    return selected_services
 
 
 _EXACT_SERVICE_CANDIDATES_SQL = _PRIMARY_CTE + """

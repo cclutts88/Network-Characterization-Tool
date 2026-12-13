@@ -16779,6 +16779,43 @@ record of the installed build. This work does not change Range acceptance.
   the same operation and fix singular window labels. Four upload slots
   are occupied. Use Recovery's archive action before the next update.
 
+#### Arkime destination service paging · foundation · 2026-12-13
+
+- Reproduced the [VM 301 symptom](docs/COMMUNICATIONS_VM301_RETEST_2026-12-13.md#follow-up)
+  with 395 closed service keys followed by a single observed destination.
+  Arkime → Traffic Patterns → Port utilization by destination IP now
+  counts eligible rows before paging. The only result appears on page
+  one. A second fixture returned 25 and seven visible rows in order.
+- Each request uses one read transaction. Existing scope, retirement,
+  assignment, chronology and coverage checks still govern the comparison.
+  Traffic stays visible independently of Nmap. Unobserved services
+  require a defensible open report. Unknown destination fields retain
+  their uncertainty. The older inverse API keeps raw candidate paging.
+- Next and Previous both carry the revision, including a return to page
+  one. A changed comparison requires Refresh port utilization. Reuse
+  the exact service selector in batches of 100 and read each endpoint's
+  history once per request. Completion checks are shared for the same
+  assessment within that read. The combined limit stays at 10,000 keys.
+  No schema changes, new worker or persistent result storage.
+- Synthetic reads with two extra observed keys took 0.28 seconds for
+  9,998 ports on one host, 0.39 seconds for 1,000 one-port hosts and
+  4.54 seconds for 9,998 one-port hosts. Each page checks eligibility
+  again. These local timings exclude import time and concurrent use.
+- Final Linux suite passed 3,085 tests with four warnings. All 26 Node
+  runtime scripts and the benchmark self-test passed, covering 24 of
+  25 skips. The sealed R4 fixture was unavailable. Chromium verified
+  Next, Previous and Refresh and replayed the actual sparse fixture
+  response across four Graphite and Amber layouts. Novice, backend
+  and independent reviews cleared local development.
+- The earlier full run returned HTTP 409 once on the initial Map
+  placement read. Three repeats of the Map capture suite passed all
+  60 checks and the final full run passed. Cause unconfirmed. Keep
+  the existing assertion and evidence consistency checks intact.
+- Pending live retest on the next VM 301 update. Reopen the original
+  window, clear the expression and confirm the sole destination appears
+  immediately with its original evidence. Recovery alert cleanup,
+  singular window wording and the wider Map review remain open.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
