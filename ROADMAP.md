@@ -16987,6 +16987,78 @@ record of the installed build. This work does not change Range acceptance.
   Fit devices brought the full board into view. Verify expansion
   and exit with all three presets and with existing locks.
 
+#### Map personalization · planned after the two Map fixes · 2026-12-13
+
+Keep Hierarchy, Spider web and Grid as the built-in choices. Today a
+named layout stores board contents and presentation together. Hybrid
+draws membership links directly and other standard links with right
+angles. Hierarchy forces right angles unless a link has an override.
+Manual device links use a separate renderer.
+
+- [ ] Let each analyst save, duplicate, preview, apply and reset
+  personal presets, with a preferred preset for each layout type.
+  Start fresh maps in Hierarchy unless the analyst chooses otherwise.
+  Offer starter presets for overview, traffic investigation,
+  infrastructure review and briefings. Keep advanced options collapsed.
+- [ ] Reuse analyst workspace preferences and saved layout controls.
+  Store reusable display choices separately from board content. Never
+  copy scopes, evidence, object IDs, positions, locks, hidden or parked
+  lists, annotations or manual devices into a reusable preset. Opening
+  a saved board restores its settings. Applying preferences to it
+  requires an explicit action with Undo. Preserve old layouts, shared
+  boards and other analysts' defaults.
+- [ ] Give each layout independent line settings. Suggest right angles
+  for Hierarchy, direct lines for Spider web and Hybrid for Grid.
+  Keep existing saved choices. Include curved lines as a display option.
+  When Hybrid is selected, show an editable breakdown by connection
+  type with a small preview. Allow Direct or Right-angle for each row.
+  Start with the suggested rules below. Make the Hierarchy behavior
+  explicit when a user chooses a different style.
+
+| Connection type | Suggested Hybrid style |
+| --- | --- |
+| Host to subnet membership | Direct |
+| Device to configured subnet or reviewed interface attachment | Right-angle |
+| Device neighbors reported by LLDP or CDP | Right-angle |
+| Shared transit segment or reported next hop | Right-angle |
+| ARP neighbor or learned switchport MAC | Direct |
+| Recorded traceroute hop or destination association | Direct |
+| Observed address translation | Direct |
+| Manual device to subnet | Right-angle |
+| Other or new relationship | Right-angle |
+
+- [ ] Let analysts adjust individual relationship types within a row.
+  A manual line override wins, followed by the board's selected style
+  and Hybrid rules, then the personal preset and built-in fallback.
+  Show why a selected line uses its style and allow clearing an override.
+  Resolve styles from existing relationship metadata without querying
+  evidence again. Preserve confidence marks and trace gaps. A line's
+  shape never establishes adjacency, direction or a physical path.
+- [ ] Control shared trunks independently of line shape. Offer separate
+  paths or combine compatible segments visually. Show connection
+  counts and let analysts expand or inspect each contributing link.
+  Keep scope, endpoints, evidence and confidence distinct. Provide
+  controls for thickness, color, opacity, labels, highlighting and
+  dimming unrelated objects.
+- [ ] Personalize card density, icons, hostname or IP, badges, vendor,
+  role and evidence indicators. Include spacing, fit or startup zoom,
+  grid snapping, line magnets, minimap, gateway grouping, transit
+  labels and handling of new discoveries. Preserve manual placements.
+- [ ] For hosts without subnet membership, reuse Unmapped hosts per
+  scope. Offer a side panel, bottom tray, outer perimeter, designated
+  zone or hidden with a visible count and reveal action. Distinguish
+  unmapped hosts from disconnected components, parked and hidden
+  objects. Allow automatic placement or review when evidence changes.
+  Never infer a connection from proximity or group placement.
+- [ ] Configure collapsed, grouped or individual endpoints, automatic
+  collapse thresholds, sorting, expansion direction, group movement,
+  lock inheritance, position memory and group boundary connections.
+  Expanding a group must preserve unrelated objects and explicit locks.
+- [ ] Test different analysts and scopes, old and shared boards, preview,
+  reset, Undo, reload, unavailable relations, and all three layouts in
+  compact and expanded Map. Verify that switching presets only changes
+  presentation and that every combined line remains inspectable.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
