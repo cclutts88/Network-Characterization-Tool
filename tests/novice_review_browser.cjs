@@ -8,7 +8,7 @@ const stateId='b'.repeat(32);
 const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
-const retained={import_id:'a'.repeat(64),scope:{label:'Lab',version:1},scope_label:'Lab',operator_sensor:'Observation point',
+const retained={import_id:'a'.repeat(64),scope:{scope_id:'lab',label:'Lab',version:1},scope_label:'Lab',operator_sensor:'Observation point',
   query_start:run.created_at,query_end:run.completed_at,imported_at:run.completed_at,queued_at:run.created_at,actor:'Example',
   bounding_mode:'both',summary_basis:'all_groups',returned_count:8,export_completeness:'complete',capture_coverage:'unknown',
   raw_url:'/saved',parser_version:'test',name:'Example',state:'complete',version:1,next_window_start:run.created_at,next_window_end:run.completed_at};
@@ -36,10 +36,24 @@ const page=await browser.newPage({viewport:{width,height:width===1920?903:900},t
 page.setDefaultTimeout(8000);
 let releaseUtilization;
 const utilizationGate=new Promise(resolve=>{releaseUtilization=resolve});
-const retirementRequests=[];
+const retirementRequests=[],passiveRequests=[];
+let hold,release;const pending=new Promise(resolve=>{release=resolve});
 const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
+ if(path==='/api/analysis/passive-inventory'){
+   const id=url.searchParams.get('scope_id'),address=url.searchParams.get('address')||'';
+   passiveRequests.push([id,address]);
+   if(!id)return route.fulfill({json:{scopes:['lab','other'].map(scope_id=>({scope_id,label:scope_id,active:true,windows:2}))}});
+   if(hold&&id==='lab')await pending;
+   const rows=address?(address.startsWith('2001:')?[1]:[1,2]).map(index=>({...retained,import_id:'saved-'+index,scope_version:1,
+    calculated_export_completeness:'partial',records:2,first_packet:run.created_at,last_packet:run.completed_at,
+    first_receipt:'first-'+index,last_receipt:'last-'+index})):
+    [id==='lab'?'192.0.2.10':'192.0.2.99','2001:db8:1234:5678:abcd:1234:5678:9abc'].map(address=>({
+     address,windows:address.startsWith('2001:')?1:2,first_packet:run.created_at,last_packet:run.completed_at}));
+   return route.fulfill({json:{scope:{scope_id:id,label:id},address,items:rows,revision:'b'.repeat(64),
+    window_count:2,sensor_count:1,record_count:4,pagination:{offset:0,total:rows.length,has_more:false}}});
+ }
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
  if(path.startsWith('/api/evidence-retirements')&&route.request().method()==='POST'){
    retirementRequests.push([path,route.request().postDataJSON()]);
@@ -247,6 +261,8 @@ assert.ok(selected.includes(retained.import_id)&&selected.includes('Observation 
 assert.ok((await page.locator('#trafficContext').boundingBox()).y<(await page.locator('#trafficExpressionInput').boundingBox()).y);
 const pendingUtilization=await page.locator('#serviceComparisonResult').elementHandle();
 assert.deepEqual(utilizationRequests,[retained.import_id]);
+const combined=page.getByText('Passive Inventory · all windows in this scope',{exact:true});
+assert.equal(await combined.getAttribute('href'),'/analysis?passiveScope=lab#passiveInventory');
 await page.fill('#trafficExpressionInput','ip.src == 192.0.2.1');
 await page.click('#trafficApplyExpression');
 await page.locator('#trafficAnalysisResult').filter({hasText:'Filtered 2 of 8'}).waitFor();
@@ -449,6 +465,40 @@ assert.match(await roleReview.innerText(),/Archive/);
 assert.doesNotMatch(await roleReview.innerText(),/DNS server|Possible match/);
 assert.equal(await page.locator('#saveRole').isDisabled(),true);
 console.log('Scoped server roles and destination-port review passed',width,guide);
+assert.equal(passiveRequests.length,0);
+await go('/analysis?passiveScope=lab#passiveInventory');
+await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
+assert.equal(await page.locator('#networkOverview').isVisible(),false);
+await checkLayout('passiveRows');
+await page.locator('#passiveRows button').first().click();
+await page.locator('#passiveRows').getByText('Open in Hunt').first().waitFor();
+await checkLayout('passiveRows');
+assert.equal(await page.locator('#passiveRows a').first().getAttribute('href'),'/arkime?sessions=saved-1&receipt=first-1#arkimeConnector');
+assert.equal(await page.locator('#passiveRows').getByText('Open in Hunt').first().getAttribute('href'),'/hunting?arkime=saved-1#huntOverview');
+await page.click('#passiveBack');
+await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
+await page.locator('#passiveRows button').last().click();
+await page.locator('#passiveRows').getByText('Open in Hunt').waitFor();
+assert.match(await page.innerText('#passiveTotalLabel'),/Entire scope · lab/);
+assert.match(await page.innerText('#passivePage'),/of 1 window/);
+await page.click('#passiveBack');
+await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
+hold=true;
+const waiting=page.waitForRequest(req=>req.url().includes('passive-inventory?scope_id=lab'));
+await page.selectOption('#passiveSize','50');await waiting;
+await page.selectOption('#passiveScope','other');release();
+await page.locator('#passiveRows').getByText('192.0.2.99').waitFor();
+assert.doesNotMatch(await page.innerText('#passiveRows'),/192\.0\.2\.10/);
+assert.equal(new URL(page.url()).searchParams.get('passiveScope'),'other');
+await page.reload();
+await page.locator('#passiveRows').getByText('192.0.2.99').waitFor();
+assert.equal(await page.inputValue('#passiveScope'),'other');
+await page.locator('#passiveInventory').getByText('Host Inventory',{exact:true}).click();
+await page.locator('.network-host-row').first().waitFor();
+assert.equal(await page.locator('#passiveInventory').isVisible(),false);
+await page.click('#openPassiveInventory');
+await page.locator('#passiveRows').getByText('192.0.2.99').waitFor();
+console.log('Passive scope, layout, evidence links and stale response passed',width,guide);
 await go('/scans#scanHistory');
 await page.locator('#history summary').first().click();
 await page.locator('[data-analyze]').first().waitFor();

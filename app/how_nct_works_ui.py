@@ -22,6 +22,7 @@ def how_nct_works_page(*, app_version: str = "development",
 <p>One device can appear in several scans, have two addresses and generate many saved records. Compare the scope, dates and unit before treating a difference as missing evidence.</p>
 <ul>
 <li><a href="/analysis#networkOverview">Host Inventory</a> combines the latest complete, comparable scan groups and device evidence across scopes. The cards show totals before filtering. The same host can contribute to both source counts.</li>
+<li><a href="/analysis#passiveInventory">Passive Inventory</a> lists each IP observed across saved Arkime Sessions windows in one scope. Review an address to see contributing sensors and exact records. Overlapping sources can repeat traffic. Address sightings do not establish device identity, open ports or continuous visibility.</li>
 <li><a href="/hostnames#hostnameReview">Review Hostnames</a> counts each IP once in the selected scope. Older observations and session endpoints can appear even without a name. Choose Evidence for the address to check its history.</li>
 <li><a href="/scans#scanHistory">Scan History</a> groups retained runs by subnet or target. Expand a group to see individual runs and dates.</li>
 <li><a href="/evidence-library">Evidence Library</a> counts active encounters matching the filters. Repeated imports can count separately. Each scan row shows identical CIDRs once and keeps the saved network names and distinct targets. Original scan records stay intact. Saved dates use UTC.</li>

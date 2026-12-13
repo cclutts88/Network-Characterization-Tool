@@ -381,6 +381,7 @@ from app.network_evidence_cache import (
     NetworkEvidenceSourceChanged,
     capture_network_evidence_snapshot,
 )
+from app.passive_inventory import passive_inventory
 from app.network_inventory import (
     NETWORK_INVENTORY_SORTS,
     NetworkEvidenceUnavailableError,
@@ -5972,6 +5973,24 @@ def _current_network_revision_conflict(
     ),
 ) -> None:
     raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/analysis/passive-inventory")
+def passive_inventory_page(
+    scope_id: str = Query(default="", max_length=200),
+    address: str = Query(default="", max_length=64),
+    search: str = Query(default="", max_length=64),
+    revision: str = Query(default="", max_length=64),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    try:
+        return passive_inventory(DB_PATH, scope_id=scope_id, address=address, search=search,
+                                 revision=revision, limit=limit, offset=offset)
+    except (KeyError, ArkimeEvidenceError) as exc:
+        raise _arkime_error(exc) from exc
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Passive inventory is unavailable. Check evidence storage.") from exc
 
 
 @app.get("/api/analysis/network/page")

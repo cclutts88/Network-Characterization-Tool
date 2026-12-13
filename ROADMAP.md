@@ -16660,6 +16660,58 @@ record of the installed build. This work does not change Range acceptance.
   Independent review cleared local development. Live Range validation
   and broader Map work remain separate.
 
+#### Passive Inventory across saved windows · locally verified · 2026-12-13
+
+- The operator requested a combined summary across saved windows in
+  one Network Scope with independent active and passive views under
+  Analyze → Current Network. Host Inventory retains its existing totals,
+  filters and exports. Passive Inventory opens separately and also
+  accepts a scope link from Arkime Traffic Patterns.
+- This extends the earlier §6.9 passive-only view. Group each reported
+  address once within a scope across retained Sessions JSON and API
+  imports. Keep summary CSVs out. Every contributing import is a
+  separate window, including overlapping or repeated exports. Record
+  counts do not measure unique sessions. A shared or reassigned address
+  cannot establish a physical device identity.
+- The first page shows scope totals, observed addresses, earliest and
+  latest retained packet times and window counts. Select an address to
+  review contributing sensors, frozen scope labels and versions, query
+  windows, capture and export limits and exact boundary receipts.
+  Traffic Patterns and Hunt links open the entire selected source.
+  No passive row creates a canonical host, listener, vulnerability,
+  topology edge, role assignment or collection request. Map remains the
+  last step of the current usability pass.
+- Read only on demand. A changed source set invalidates prior page and
+  detail references. Retirement, incomplete receipts and oversize scopes
+  fail closed. The selector supports 1,000 scopes. Each combined view
+  supports 1,000 windows and 1,000,000 receipts. No schema migration.
+- Offline Linux passed 248 checks, followed by 129 overlapping checks
+  after review fixes. Node passed inventory paging, Hunt and Arkime
+  regressions. Four intercepted Chromium layouts passed with Graphite
+  and Amber, including narrow widths, scope changes, delayed replies,
+  URL reload, evidence links and whole-scope labels in address details.
+  Individual receipt and Hunt link destinations were checked as URLs.
+  A synthetic SQLite timing run with 1,000,000 records, 1,000 windows
+  and 10,001 addresses took 2.35 seconds for the summary, 1.53 seconds
+  for exact search and 2.05 seconds to list windows for an address
+  present in every record. Independent review cleared local development.
+  Concurrent load and live Range remain untested.
+
+### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
+
+- [ ] After the Map usability work, walk through how operators create,
+  select and switch Network Scopes, assign evidence to a scope and
+  correct an assignment. Record where defaults come from and when a
+  selection carries over, resets or requires an explicit choice.
+- [ ] Trace the same workflow through collection, Evidence Library,
+  Arkime, both Current Network inventories, Hunt, Map and exports.
+  Check what scope is visible before each action and distinguish a
+  view filter from an assignment that changes how evidence is used.
+- [ ] Test unassigned evidence, overlapping IPs in two scopes, saved
+  links, reloads and corrections. Verify that original assignments
+  remain traceable and that switching views cannot reassign evidence.
+  Use the findings to recommend consistent controls across NCT.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

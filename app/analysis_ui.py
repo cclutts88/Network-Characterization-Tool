@@ -30,12 +30,49 @@ def analysis_page() -> HTMLResponse:
   <style>.processed-evidence-workspace{margin-top:24px;padding-top:20px;border-top:1px solid #3a756d}.processed-evidence-controls{display:grid;grid-template-columns:minmax(240px,1fr) auto;gap:10px;align-items:end;max-width:760px}.processed-evidence-claims{margin:12px 0;padding:12px 14px;border:1px solid #9a7427;border-radius:9px;background:#2b2416;color:#ffe3a8}.processed-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}.processed-evidence-endpoint{min-width:0;padding:12px;border:1px solid #315264;border-radius:9px;background:#0d1a22}.processed-evidence-endpoint.receipts-open{grid-column:1/-1}.processed-evidence-endpoint.current-services-open{grid-column:1/-1}.processed-evidence-endpoint h4{margin:0 0 5px;color:var(--accent);font-size:15px}.processed-evidence-endpoint .actions{margin-top:8px}.processed-evidence-current-services,.processed-evidence-receipts{grid-column:1/-1;min-width:0;margin-top:4px}.processed-evidence-current-services thead th{position:static;top:auto}.processed-evidence-current-services td{overflow-wrap:anywhere}.processed-evidence-last-open{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.processed-evidence-last-open-result{margin-top:8px;min-width:260px}.processed-evidence-last-open-result .quality-warning{margin-top:0}.processed-evidence-receipt{margin:9px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#09141b}.processed-evidence-receipt.primary{border-color:#34765b}.processed-evidence-receipt h5{margin:0 0 6px;color:#dffcf4;font-size:13px}.processed-evidence-receipt p{margin:4px 0}.processed-evidence-receipt button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#07171b}.processed-evidence-services{margin:8px 0 0;padding-left:19px}.processed-evidence-history{margin-top:12px}.processed-evidence-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}.processed-evidence-pager .actions{margin:0}.processed-evidence-mac-result{margin-top:10px}.processed-evidence-mac-list{display:grid;gap:8px;margin:10px 0}.processed-evidence-mac-item{padding:10px;border:1px solid var(--line);border-radius:8px;background:#0d1a22}.processed-evidence-mac-item p{margin:3px 0}.processed-evidence-mac-item .meta{overflow-wrap:anywhere}.processed-evidence-comparison{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.processed-evidence-comparison h5,.processed-evidence-comparison h6{margin:0 0 6px}.processed-evidence-comparison-selection,.processed-evidence-comparison-records{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.processed-evidence-comparison-selection>div,.processed-evidence-comparison-record{padding:10px;border:1px solid var(--line);border-radius:8px;background:#09141b}.processed-evidence-comparison-result{margin-top:10px}@media(max-width:700px){.processed-evidence-controls,.processed-evidence-comparison-selection,.processed-evidence-comparison-records{grid-template-columns:1fr}.processed-evidence-pager{align-items:flex-start;flex-direction:column}}</style>
   <style>.network-overview{padding:0;overflow:clip}.network-overview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:20px;border-bottom:1px solid var(--line)}.network-overview-head p{margin:0}.network-overview-body{padding:0 20px 20px}.network-workflow{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end;margin:16px 0 10px}.network-table-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:0 0 14px;padding:10px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--panel) 72%,var(--bg))}.network-filter-field{flex:1 1 360px;min-width:min(100%,300px)}.network-table-controls select{min-width:82px}.network-table-controls button{padding:9px 12px}.network-page-summary{min-width:190px;align-self:center;text-align:center}.network-search-control{display:grid;grid-template-columns:1fr auto;gap:7px;align-items:end}.network-search-control button{padding:9px 11px}.network-table{min-width:1020px}.network-table td{font-size:12px}.network-table .host-title{font-size:13px}.service-chip,.dataset-chip,.origin-chip{display:inline-block;margin:0 4px 4px 0;padding:3px 6px;border:1px solid #315264;border-radius:6px;background:#0d2029;color:#d8eef7}.service-chip.nonstandard{border-color:#8d548f;background:#37223a;color:#f3d0f5}.dataset-chip{border-color:#406b60;background:#102a27;color:#b9f0e2}.origin-chip{border-color:#6a5c39;background:#292316;color:#ffe3a8;font-size:10px;font-weight:800;text-transform:uppercase}.hostname-origin{display:inline-block;margin-top:3px;color:#9cd4ff;font-size:10px}.hostname-origin.conflict{color:#ffc66d}.network-empty{padding:28px;text-align:center;color:var(--muted)}.network-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}.network-pager .actions{margin:0}.network-scope-note{max-width:430px;text-align:right}.network-evidence-row>td{padding:0 8px 9px}.identity-evidence{margin:0;border:1px solid #294553;border-radius:8px;background:#0a151d}.identity-evidence>summary{cursor:pointer;padding:8px 10px;color:#9cd4ff;font-weight:750}.identity-evidence-body{padding:0 10px 10px}.identity-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}.identity-evidence-card{padding:9px;border:1px solid var(--line);border-radius:7px;background:#0d1a22}.identity-evidence-card strong{display:block}.identity-evidence-card p{margin:3px 0;color:var(--muted)}.retained-scan-panel{margin-top:15px;border:1px solid var(--line);border-radius:9px;background:#0b171f}.retained-scan-panel summary{cursor:pointer;padding:11px 13px;font-weight:750}.retained-scan-controls{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;padding:0 13px 13px}.host-identity-controls{display:grid;grid-template-columns:minmax(220px,1fr) auto auto;gap:10px;align-items:end;padding:0 13px 13px}.host-identity-controls input{width:100%}@media(max-width:900px){.network-overview-head{display:block}.network-scope-note{text-align:left;margin-top:8px}.network-workflow{grid-template-columns:1fr 1fr}.retained-scan-controls,.host-identity-controls{grid-template-columns:1fr}}@media(max-width:620px){.network-workflow{grid-template-columns:1fr}.network-table-controls{align-items:stretch}.network-table-controls>*{width:100%}.network-page-summary{text-align:left}.network-pager{align-items:flex-start;flex-direction:column}}</style>
 <style id="bounded-lfa-host-lists">.lfa-host-list{min-width:150px}.lfa-host-list>summary{cursor:pointer;color:var(--blue);font-weight:750}.lfa-list-open{display:none}.lfa-host-list[open] .lfa-list-closed{display:none}.lfa-host-list[open] .lfa-list-open{display:inline}.lfa-host-list-body{max-height:none;overflow:visible;margin-top:7px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#09141b}.lfa-host-list-body:focus{outline:2px solid var(--accent);outline-offset:2px}.lfa-host-list-body>div{padding:2px 0;white-space:nowrap}</style>
+<style>
+#passiveInventory [hidden]{display:none!important}
+#passiveInventory :is(td,th,.network-filter-field,select){min-width:0;max-width:100%;overflow-wrap:anywhere}
+#passiveInventory .network-overview-head,#passiveInventory .network-table-controls{flex-wrap:wrap}
+#passiveTable table{min-width:0;width:100%;table-layout:fixed}
+#passiveTable td{vertical-align:top}
+#passiveTable :is(a,small){display:block;margin:3px 0}
+#passiveTable button{white-space:normal}
+#networkOverview>.actions{padding:14px 20px 0}
+</style>
 <script src="/assets/nct-scan-references.js"></script><script src="/assets/nct-session.js"></script><style>{INTAKE_CSS}</style></head>
 <body>
   <header><div class="nct-brand" aria-label="NCT, Network Characterization Tool"><strong>NCT</strong><span><b>N</b>etwork <b>C</b>haracterization <b>T</b>ool</span></div></header>
   <main>
     <section id="pageLoading" class="panel" role="status"><strong>Loading retained Analyze workspace…</strong><p class="meta">Reading completed scans and any requested evidence.</p></section>
+    <section id="passiveInventory" class="panel network-overview hidden" data-workspace-card="passive-inventory">
+      <div class="network-overview-head"><div><h2 id="passiveTitle" tabindex="-1">Passively observed addresses</h2>
+        <p class="meta">One row per address across saved Arkime Sessions windows in one scope. No scan is required. An address can represent different devices over time.</p></div>
+        <a href="#networkOverview">Host Inventory</a></div>
+      <div class="network-overview-body">
+        <div class="network-table-controls">
+          <div class="network-filter-field"><label for="passiveScope">Network Scope</label><select id="passiveScope"></select></div>
+          <button id="passiveRefresh" type="button" class="secondary">Refresh</button>
+          <a href="/arkime#arkimeCoverageWindows">Coverage windows</a>
+        </div>
+        <div id="passiveTotals" hidden><strong id="passiveTotalLabel"></strong><div id="passiveCounts" class="cards"></div></div>
+        <p class="meta">Passively observed · Not actively validated here. Overlapping windows may repeat records. Totals include retained Sessions JSON and API results, excluding summary CSVs. Times describe saved observations within this scope.</p>
+        <div class="network-table-controls" id="passiveControls" hidden>
+          <div class="network-filter-field" id="passiveFilter"><label for="passiveSearch">Filter by IP address</label>
+            <input id="passiveSearch" type="search" maxlength="64" placeholder="Partial match or =address for an exact IP"></div>
+          <button id="passiveBack" type="button" class="secondary" hidden>Back to addresses</button>
+          <div><label for="passiveSize">Rows per page</label><select id="passiveSize"><option>25</option><option>50</option><option>100</option></select></div>
+          <span id="passivePage" class="meta" aria-live="polite"></span>
+          <button id="passivePrev" type="button" class="secondary">Previous</button><button id="passiveNext" type="button" class="secondary">Next</button>
+        </div>
+        <div id="passiveStatus" class="status" role="status"></div>
+        <div class="table-wrap" id="passiveTable" data-nct-reflow="actions" data-nct-table-mode="contained" data-nct-guide-mode="contained" data-nct-narrow-mode="contained" role="region" aria-label="Passive evidence" tabindex="0" hidden>
+          <table><thead id="passiveHead"></thead><tbody id="passiveRows"></tbody></table>
+        </div>
+      </div>
+    </section>
     <section id="networkOverview" class="panel network-overview hidden" data-workspace-card="current-network-evidence">
+      <div class="actions"><a id="openPassiveInventory" href="#passiveInventory">Open Passive Inventory · Arkime Sessions</a></div>
       <div class="network-overview-head"><div><h2>Current network evidence</h2><p class="meta">Newest retained Nmap results and device configuration evidence, consolidated by host. The table grows with the page so vertical navigation uses the main page scrollbar. On narrower screens, use the table's horizontal scrollbar only when extra columns do not fit.</p></div><p id="networkScopeSummary" class="meta network-scope-note"></p></div>
       <div class="network-overview-body">
         <div id="networkSummaryCards" class="cards"></div><p class="meta">Totals cover all scopes before filtering. Inventory combines the latest complete, comparable scan groups with device evidence. A host can appear in both source counts and have several findings. Check Last observed in local time or open <a href="/scans#scanHistory">Scan History</a> for older runs.</p>
@@ -96,6 +133,112 @@ async function loadNetworkOverview(){
   }
   return loadNetworkPage(1,false)
 }
+const passiveView=(()=>{
+ const scope=$('passiveScope'),size=$('passiveSize'),search=$('passiveSearch');
+ let controller,timer,revision='',address='',offset=0,listOffset=0,addressCount;
+ const utc=value=>esc(value.replace('T',' ').replace('+00:00','').replace('.000',''));
+ const message=(text,kind='')=>setStatus('passiveStatus',text,kind);
+ function stop(){clearTimeout(timer);controller?.abort();controller=null}
+ function clear(){
+  $('passiveRows').replaceChildren();$('passiveHead').replaceChildren();
+  $('passiveTable').hidden=true;$('passivePage').textContent='';
+  $('passivePrev').disabled=$('passiveNext').disabled=true;
+ }
+ async function request(params,render){
+  stop();clear();
+  const active=new AbortController();controller=active;
+  message('Reading retained Arkime Sessions…');
+  try{
+   const response=await fetch('/api/analysis/passive-inventory?'+new URLSearchParams(params),{signal:active.signal});
+   const data=await response.json();
+   if(controller!==active||currentAnalysisTask()!=='passiveInventory')return;
+   if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Passive inventory could not be loaded.');
+   render(data);
+  }catch(error){
+   if(controller!==active||active.signal.aborted)return;
+   clear();$('passiveTotals').hidden=true;
+   message(error.message,'bad');
+  }
+ }
+ function windowRow(item){
+  const id=encodeURIComponent(item.import_id),receipt=key=>'/arkime?sessions='+id+'&receipt='+encodeURIComponent(key)+'#arkimeConnector';
+  const first=receipt(item.first_receipt),last=receipt(item.last_receipt);
+  return '<tr><td><strong>'+esc(item.operator_sensor)+'</strong><small>'+esc(item.scope_label)+' · v'+esc(item.scope_version)+'</small>'+
+   '<small>Capture '+esc(item.capture_coverage)+' · Export '+esc(item.calculated_export_completeness)+'</small></td>'+
+   '<td>'+utc(item.query_start)+'<br>to '+utc(item.query_end)+'</td>'+
+   '<td>'+esc(item.records)+' records<a href="'+first+'">First · '+utc(item.first_packet)+'</a><a href="'+last+'">Last · '+utc(item.last_packet)+'</a></td>'+
+   '<td><a href="/arkime?analyze='+id+'#arkimeTrafficAnalysis">Traffic Patterns</a>'+
+   '<a href="/hunting?arkime='+id+'#huntOverview">Open in Hunt</a><small>'+esc(item.import_id)+'</small></td></tr>';
+ }
+ function render(data){
+  if(data.scope.scope_id!==scope.value||data.address!==address||(revision&&data.revision!==revision))
+   throw new Error('The saved selection changed. Refresh the scope.');
+  const p=data.pagination;
+  revision=data.revision;offset=p.offset;
+  if(!address&&!search.value.trim())addressCount=p.total;
+  const totals=[[data.window_count,'Saved windows'],[data.sensor_count,'Sensor labels'],[data.record_count,'Session records']];
+  if(addressCount!==undefined)totals.unshift([addressCount,'Observed addresses']);
+  $('passiveTotalLabel').textContent='Entire scope · '+data.scope.label;
+  $('passiveTotals').hidden=false;
+  $('passiveCounts').innerHTML=totals.map(([number,label])=>'<div class="card"><b>'+esc(number)+'</b>'+label+'</div>').join('');
+  $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+p.total+(address?' windows':' addresses');
+  $('passivePrev').disabled=!offset;$('passiveNext').disabled=!p.has_more;
+  message(!data.items.length?(search.value?'No matching address in this scope.':'No session addresses in these saved windows.'):
+   address?'Each row covers one saved window. First and last open the exact records for this address. Traffic Patterns and Hunt open the entire window.':
+   'Most recently observed first. Counts above cover the entire selected scope.');
+  if(!data.items.length)return;
+  const headers=address?['Sensor and scope','Query window (UTC)','Records for this IP (UTC)','Full source']:['IP address','First observed (UTC)','Last observed (UTC)','Evidence'];
+  $('passiveHead').innerHTML='<tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr>';
+  $('passiveRows').innerHTML=data.items.map(item=>address?windowRow(item):
+   '<tr><td><code>'+esc(item.address)+'</code></td><td>'+utc(item.first_packet)+'</td><td>'+utc(item.last_packet)+'</td>'+
+   '<td><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+item.windows+' window'+(item.windows===1?'':'s')+'</button></td></tr>').join('');
+  for(const row of $('passiveRows').rows)Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index]);
+  $('passiveTable').hidden=false;
+ }
+ function page(next){
+  $('passiveBack').hidden=!address;$('passiveFilter').hidden=!!address;
+  $('passiveTitle').textContent=address?'Saved windows for '+address:'Passively observed addresses';
+  return request({scope_id:scope.value,limit:size.value,offset:next,address,revision,search:address?'':search.value.trim()},render);
+ }
+ function select(){
+  stop();clear();address=revision=search.value='';listOffset=offset=0;
+  $('passiveTitle').textContent='Passively observed addresses';
+  addressCount=undefined;$('passiveTotals').hidden=true;$('passiveControls').hidden=!scope.value;
+  if(!scope.value){message('Choose a Network Scope to review its saved windows.');return}
+  return page(0);
+ }
+ async function load(){
+  $('passiveInventory').classList.remove('hidden');
+  const previous=scope.value||new URLSearchParams(location.search).get('passiveScope');
+  scope.replaceChildren(new Option('Choose a scope',''));scope.disabled=true;select();
+  await request({},data=>{
+   for(const s of data.scopes)scope.add(new Option(s.label+(s.active?'':' (archived)')+' · '+s.windows+' windows',s.scope_id));
+   scope.disabled=!data.scopes.length;
+   if(!data.scopes.length){message('No retained Arkime Sessions windows. Summary CSVs cannot supply individual session records.');return}
+   if(previous&&!data.scopes.some(s=>s.scope_id===previous)){message('The previous scope has no available windows. Choose a different scope.');return}
+   if(previous||data.scopes.length===1)scope.value=previous||data.scopes[0].scope_id;
+   select();
+  });
+ }
+ scope.onchange=()=>{
+  const url=new URL(location.href);
+  if(scope.value)url.searchParams.set('passiveScope',scope.value);
+  else url.searchParams.delete('passiveScope');
+  history.replaceState(history.state,'',url);
+  select();
+ };
+ $('passiveRefresh').onclick=load;
+ search.oninput=()=>{stop();clear();message('Filtering addresses…');timer=setTimeout(()=>page(0),300)};
+ $('passivePrev').onclick=()=>page(Math.max(0,offset-Number(size.value)));
+ $('passiveNext').onclick=()=>page(offset+Number(size.value));
+ size.onchange=()=>{listOffset=0;page(0)};
+ $('passiveRows').onclick=event=>{
+  const button=event.target.closest('[data-passive-address]');if(!button)return;
+  address=button.dataset.passiveAddress;listOffset=offset;page(0);$('passiveTitle').focus();
+ };
+ $('passiveBack').onclick=()=>{address='';page(listOffset);$('passiveTitle').focus()};
+ return {load,stop};
+})();
 let inventoryOrigin=null;
 $('networkHostRows').addEventListener('click',event=>{
   if(event.target.closest('[data-scope-only]')){clearTimeout(networkSearchTimer);$('networkSearch').value='';$('networkSubnet').value='';$('networkSubnet').focus();loadNetworkPage(1);return}
@@ -355,7 +498,7 @@ function prepareRunComparison(runId){const selected=comparisonForRun(runId);if(c
   const analysisLoadedTasks=new Set();
   function currentAnalysisTask(){return(location.hash||'#networkOverview').slice(1)}
   function stopHiddenAnalysisWork(){if(currentAnalysisTask()!=='xmlImport'){sourceRevision++;nmapAssignmentRequest++;clearTimeout(nmapAssignmentPoll);nmapAssignmentPoll=null}}
-  async function activateAnalysisTask(revision=analysisActivationRevision){if(!analysisWorkspaceReady)return;const task=currentAnalysisTask(),ownsTask=()=>revision===analysisActivationRevision&&task===currentAnalysisTask(),params=new URLSearchParams(location.search),runId=params.get('run'),compareRunId=params.get('compare');stopHiddenAnalysisWork();if(task==='networkOverview'){if(!analysisLoadedTasks.has(task)){const loaded=await loadNetworkOverview();if(loaded&&ownsTask())analysisLoadedTasks.add(task)}return}if(task==='networkOutliersPanel'){if(!analysisLoadedTasks.has('networkOverview')){const loaded=await loadNetworkOverview();if(loaded&&ownsTask())analysisLoadedTasks.add('networkOverview');return}await loadNetworkOutliers();return}if(task==='networkChangesPanel'){if(!analysisLoadedTasks.has(task)){const loaded=await Promise.all([loadComparisonCandidates(compareRunId||runId||''),loadProcessedEvidenceScopes()]);if(loaded.every(Boolean)&&ownsTask())analysisLoadedTasks.add(task)}if(ownsTask()&&compareRunId&&preparedComparisonDeepLink!==compareRunId&&prepareRunComparison(compareRunId))preparedComparisonDeepLink=compareRunId;return}if(task==='xmlImport'){$('openXmlImport').hidden=!runId;if(runId){await openRun(runId);if(ownsTask())focusRequestedEvidence();return}const assignments=loadNmapAssignments(),processed=analysisLoadedTasks.has('processed-evidence')?Promise.resolve(true):loadProcessedEvidenceScopes();const loaded=await Promise.all([assignments,processed]);if(ownsTask()){if(loaded[1])analysisLoadedTasks.add('processed-evidence');if(loaded.every(Boolean))analysisLoadedTasks.add(task);focusRequestedEvidence()}return}}
+  async function activateAnalysisTask(revision=analysisActivationRevision){if(!analysisWorkspaceReady)return;const task=currentAnalysisTask(),ownsTask=()=>revision===analysisActivationRevision&&task===currentAnalysisTask(),params=new URLSearchParams(location.search),runId=params.get('run'),compareRunId=params.get('compare');stopHiddenAnalysisWork();if(task==='passiveInventory'){await passiveView.load();return}passiveView.stop();if(task==='networkOverview'){if(!analysisLoadedTasks.has(task)){const loaded=await loadNetworkOverview();if(loaded&&ownsTask())analysisLoadedTasks.add(task)}return}if(task==='networkOutliersPanel'){if(!analysisLoadedTasks.has('networkOverview')){const loaded=await loadNetworkOverview();if(loaded&&ownsTask())analysisLoadedTasks.add('networkOverview');return}await loadNetworkOutliers();return}if(task==='networkChangesPanel'){if(!analysisLoadedTasks.has(task)){const loaded=await Promise.all([loadComparisonCandidates(compareRunId||runId||''),loadProcessedEvidenceScopes()]);if(loaded.every(Boolean)&&ownsTask())analysisLoadedTasks.add(task)}if(ownsTask()&&compareRunId&&preparedComparisonDeepLink!==compareRunId&&prepareRunComparison(compareRunId))preparedComparisonDeepLink=compareRunId;return}if(task==='xmlImport'){$('openXmlImport').hidden=!runId;if(runId){await openRun(runId);if(ownsTask())focusRequestedEvidence();return}const assignments=loadNmapAssignments(),processed=analysisLoadedTasks.has('processed-evidence')?Promise.resolve(true):loadProcessedEvidenceScopes();const loaded=await Promise.all([assignments,processed]);if(ownsTask()){if(loaded[1])analysisLoadedTasks.add('processed-evidence');if(loaded.every(Boolean))analysisLoadedTasks.add(task);focusRequestedEvidence()}return}}
   async function requestAnalysisTaskActivation(){const requestedTask=currentAnalysisTask();if(analysisActivationPromise&&analysisActivationTask===requestedTask)return analysisActivationPromise;const revision=++analysisActivationRevision,pending=(async()=>{try{await activateAnalysisTask(revision)}catch(error){if(requestedTask!==currentAnalysisTask())return;if(requestedTask==='networkOverview'||requestedTask==='networkOutliersPanel')setStatus('networkStatus',error.message,'bad');else setStatus('analysisStatus',error.message,'bad')}})();analysisActivationPromise=pending;analysisActivationTask=requestedTask;try{await pending}finally{if(analysisActivationPromise===pending){analysisActivationPromise=null;analysisActivationTask=''}}}
   async function initializeAnalysisPage(){document.querySelector('main').setAttribute('aria-busy','true');try{await loadAuthenticatedAnalyst();const params=new URLSearchParams(location.search);if(params.get('compare')&&(!location.hash||location.hash==='#networkOverview')){history.replaceState(null,'',location.pathname+location.search+'#networkChangesPanel');window.dispatchEvent(new HashChangeEvent('hashchange'))}else if(params.get('run')&&(!location.hash||location.hash==='#networkOverview')){history.replaceState(null,'',location.pathname+location.search+'#xmlImport');window.dispatchEvent(new HashChangeEvent('hashchange'))}analysisWorkspaceReady=true;window.addEventListener('nct:taskchange',requestAnalysisTaskActivation);await requestAnalysisTaskActivation()}finally{$('pageLoading').classList.add('hidden');document.querySelector('main').setAttribute('aria-busy','false')}}
 initializeAnalysisPage();
