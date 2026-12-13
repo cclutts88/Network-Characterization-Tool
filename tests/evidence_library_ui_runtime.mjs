@@ -10,7 +10,7 @@ const context={location:{search:'?device='+'a'.repeat(32)},document:{getElementB
 vm.runInNewContext(source.replace('{SCAN_DOWNLOAD_JS}',downloadScript),context);
 assert.equal(requests.length,1);
 assert.ok(requests[0].url.includes('q='+'a'.repeat(32)+'&kind=device'));
-el('librarySearch').value='new filter';el('libraryFilters').listeners.input();
+el('librarySearch').value='new filter';el('libraryFormat').value='pcap';el('libraryFilters').listeners.change();
 requests[0].resolve({ok:true,json:async()=>({items:[],total:100,next_cursor:'["old","cursor"]',scopes:[],device_coverage:'old'})});
 await new Promise(setImmediate);
 assert.equal(el('libraryNext').disabled,true,'Old response must not enable paging for draft filters');
@@ -18,6 +18,7 @@ assert.match(el('libraryStatus').textContent,/Filters changed/);
 assert.equal(el('libraryRows').innerHTML,'');
 el('libraryFilters').onsubmit({preventDefault(){}});
 assert.match(requests[1].url,/q=new\+filter/);
+assert.match(requests[1].url,/file_format=pcap/);
 assert.equal(new URL('http://test'+requests[1].url).searchParams.get('after'),'');
 requests[1].resolve({ok:true,json:async()=>({items:[],total:0,next_cursor:'',scopes:[],device_coverage:'current'})});
 await new Promise(setImmediate);

@@ -34,7 +34,11 @@ def test_authenticated_read_only_catalog_and_protected_device_download(store,mon
     downloaded=client.get(file['url'])
     assert downloaded.status_code==200 and downloaded.content==b'representative retained configuration'
     assert client.get('/api/device-configs/'+('a'*32)+'/files/not-allowed.txt').status_code==404
-    for query in ['limit=101','kind=unsupported','start=invalid','after=bad','q='+('a'*201)]:
+    scan(p,'f'*32,artifacts=[{'name':'pcap','size_bytes':100}])
+    matched=client.get('/api/evidence-library?kind=scan&file_format=pcap').json()
+    assert matched['total']==1 and matched['items'][0]['formats']==['pcap']
+    assert client.get('/api/evidence-library?kind=device&file_format=pcap').json()['total']==0
+    for query in ['file_format=bogus','limit=101','kind=unsupported','start=invalid','after=bad','q='+('a'*201)]:
         assert client.get('/api/evidence-library?'+query).status_code==422
     with sqlite3.connect(p) as db: db.execute("UPDATE scan_runs SET manifest_json='invalid'")
     assert client.get('/api/evidence-library').status_code==200
@@ -70,3 +74,9 @@ def test_filters_precede_paging_on_large_catalog(store):
     result=lib.list_evidence(p,root,q='needle',limit=25)
     assert result['total']==1 and result['items'][0]['source_id']=='4999'
     assert not result['next_cursor']
+    with sqlite3.connect(p) as db:
+        db.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id='4999'",
+                   ('{"name":"needle","artifacts":[{"name":"pcap"}]}',))
+    result=lib.list_evidence(p,root,kind="scan",file_format="pcap",limit=25)
+    assert result["total"]==1 and result["items"][0]["source_id"]=="4999"
+    assert not result["next_cursor"]

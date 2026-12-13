@@ -16477,6 +16477,37 @@ record of the installed build. This work does not change Range acceptance.
   Consider clearer filename guidance and a file-format filter alongside
   encounter type. Keep Map last.
 
+#### Evidence Library file format filter · foundation · 2026-12-13
+
+- Added File format alongside Evidence type. Select Nmap scan and PCAP,
+  for example, to find retained scan encounters with a recorded capture.
+  Files and context now exposes scan captures, individual XML variants
+  and optional hostname captures through existing download checks.
+  Other covers remaining hostname originals including native VyOS text.
+  Manifests and logs do not create JSON or Other matches.
+- Reused the catalog's active encounter, scope, count and cursor queries.
+  The shared file roles in `app/evidence_files.py` describe sources for
+  navigation and future export selection. An encounter can match multiple
+  formats but counts once. Match before paging. Device file roles are
+  recorded during the existing disposable index rebuild and publication.
+  No retained schema change, new collection, file content parser, export
+  worker or separate source of truth. A recorded match does not verify
+  bytes or establish configuration comparison eligibility.
+- Novice and backend review caught extension search confusion, narrow
+  table navigation, malformed artifact entries and canonical VyOS sources.
+  Addressed these and checked that malformed siblings cannot block the
+  existing download resolver. Offline Chromium passed at 1920 × 903 with
+  Guide on and off, 1024 on and 1440 off across Graphite and Amber.
+  Checked combined filters, a zero-result recovery, links and reset.
+  Linux passed 330 focused tests including a 5,000-record catalog.
+  The skipped Node test passed on Windows along with the scan artifact
+  check. Updated How NCT Works and contextual guidance.
+- Independent local review cleared the original-name fix for truncated
+  device uploads. At the next approved VM 301 update,
+  check the blue net PCAP and XML against Scan History, both device roles,
+  and Arkime Sessions JSON with the retained records. Bulk selection and
+  packaging stay with Export Manager. Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

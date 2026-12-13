@@ -2166,6 +2166,7 @@ def evidence_library_workspace():
 def evidence_library_catalog(
     request: Request,
     q: str = Query(default="", max_length=200), kind: str = "",
+    file_format: str = Query(default="", max_length=20),
     scope: str = Query(default="", max_length=100),
     analyst: str = Query(default="", max_length=100), start: str = "", end: str = "",
     limit: int = Query(default=25, ge=1, le=100),
@@ -2180,6 +2181,7 @@ def evidence_library_catalog(
             hostname_root=HOSTNAME_EVIDENCE_DIR,
             q=q,
             kind=kind,
+            file_format=file_format,
             scope=scope,
             analyst=analyst,
             start=start,

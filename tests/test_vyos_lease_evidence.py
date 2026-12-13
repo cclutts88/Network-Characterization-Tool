@@ -100,7 +100,7 @@ def test_preview_and_confirm_vyos_pools_reuse_retirement_and_scope_paths(candida
         assert browser.get(lease["source_line_url"]).text == content.decode().splitlines()[index + 2] + "\n"
         decide(db, answer_id, index, review)
         scope_id = network["network_scope_association"]["scope"]["scope_id"]
-        found = list_evidence(db, db.parent, hostname_root=root, kind="hostname", scope=scope_id)
+        found = list_evidence(db, db.parent, hostname_root=root, kind="hostname", scope=scope_id, file_format="other")
         rows = [row for row in found["items"] if row["source_id"] == ident]
         assert len(rows) == 1 and rows[0]["analysis_url"] == f"/hostnames?vyos={ident}#scopedHostnameReview"
     assert len(approved_scoped_names(db)) == 2

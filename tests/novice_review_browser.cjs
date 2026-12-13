@@ -40,6 +40,14 @@ const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',e
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
+ if(path==='/api/evidence-library'&&url.searchParams.get('file_format')==='pcap'){
+   const items=url.searchParams.get('kind')==='scan'&&!url.searchParams.get('q')?[{
+     id:'scan:saved',kind:'scan',title:'Saved scan',formats:['xml','pcap'],
+     download_url:'/api/scan-runs/saved/artifacts/xml',
+     attachments:[{label:'Packet capture (PCAP)',url:'/api/scan-runs/saved/artifacts/pcap'}]
+   }]:[];
+   return route.fulfill({json:{total:items.length,items}});
+ }
  if(path.startsWith('/api/device-analysis/'))analysisRequests.push(url.href);
  const report=reports.find(r=>path==='/api/reachability/exposure-reports/'+r.saved_network_id);
  if(report)return route.fulfill({json:reportFixture(report)});
@@ -260,6 +268,39 @@ await page.click('#originalRecord');
 await page.locator('[data-library-record]').first().click();
 assert.equal(await page.inputValue('#librarySearch'),stateId);
 assert.equal(await page.locator('.library-files a').first().getAttribute('href'),'/api/device-configs/'+stateId+'/files/state.txt');
+await page.click('#libraryReset');
+await page.selectOption('#libraryType','scan');
+await page.fill('#librarySearch','.pcap');
+await page.selectOption('#libraryFormat','pcap');
+await page.click('#libraryFilters button[type=submit]');
+await waitText('#libraryRows','clear the search text');
+assert.equal(await page.inputValue('#librarySearch'),'.pcap');
+await page.fill('#librarySearch','');
+await page.click('#libraryFilters button[type=submit]');
+await waitText('#libraryRows','Files · PCAP · Nmap XML');
+const overflow=await page.locator('#libraryRows').evaluate(el=>{
+ const area=el.closest('.table-wrap');
+ return area.scrollWidth>area.clientWidth;
+});
+assert.equal(await page.locator('.library-scroll-hint').isVisible(),overflow);
+await page.click('[data-library-record]');
+assert.deepEqual(await page.locator('.library-files a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
+ ['/api/scan-runs/saved/artifacts/xml','/api/scan-runs/saved/artifacts/pcap']);
+const filterBounds=await page.locator('#libraryFilters').evaluate(form=>{
+ const r=form.getBoundingClientRect();
+ return [...form.querySelectorAll('input,select,.library-actions button')].every(el=>{
+  const box=el.getBoundingClientRect();
+  return box.width>0&&box.left>=r.left-1&&box.right<=r.right+1;
+ });
+});
+assert.ok(filterBounds,'File format and adjacent controls must fit the form');
+await page.selectOption('#libraryType','arkime_sessions');
+await page.click('#libraryFilters button[type=submit]');
+await waitText('#libraryRows','No records match');
+await page.click('#libraryReset');
+await waitText('#libraryRows','Retained pfSense state file');
+assert.equal(await page.inputValue('#libraryFormat'),'');
+console.log('File format filter, capture link and reset passed',width,guide);
 assert.deepEqual(analysisRequests,[]);
 await go('/device-analysis#deviceEvidencePicker');
 await page.selectOption('#currentRun','unverified');

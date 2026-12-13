@@ -17,8 +17,12 @@ def test_library_guide_theme_and_static_table_contract():
     assert '<thead>' in page and page.index('<thead>')<page.index('<tbody')
     assert '</form>' in page and '\x0c' not in page
     assert 'Only the manifest is retained' in page
+    assert 'id="libraryFormat"' in page and 'All formats' in page
+    assert 'file_format:' in page and 'File format' in page
+    assert 'Clear extension searches' in SHELL_SCRIPT
     assert 'href="/evidence-library"' in SHELL_SCRIPT
     guide=how_nct_works_page().body.decode()
+    assert 'Nmap scan and PCAP' in guide and 'Other covers remaining hostname' in guide
     assert 'Open analysis shows an explanation and an Open Scan History link' in guide
     assert 'Opening the link does not compute analysis or launch a scan' in guide
     for text in ['Evidence Library','literal text','temporary runtime','each import encounter','Library reads never rebuild','selected encounter','another separately saved record with the same original bytes','retirement audit record','shared-content compatibility view','They do not expose a retired upload']:

@@ -155,6 +155,8 @@ def test_all_sources_encounters_filters_and_legacy(store):
     lib.rebuild_device_index(p,root)
     result=lib.list_evidence(p,root)
     assert result['total']==5
+    assert lib.list_evidence(p,root,file_format='xml')['total']==3
+    assert lib.list_evidence(p,root,file_format='xml',scope='scope')['total']==1
     assert len({r['id'] for r in result['items']})==5
     assert lib.list_evidence(p,root,q='Office Servers')['total']==1
     assert lib.list_evidence(p,root,q='10.2.0.0/24')['total']==1
@@ -409,6 +411,10 @@ def test_common_catalog_lists_and_filters_arkime_and_hostname_encounters(store):
         p, root, hostname_root=hostname_root, scope='scope',
     )['total'] == 2
 
+    assert lib.list_evidence(p, root, hostname_root=hostname_root, file_format="csv")["total"] == 2
+    assert lib.list_evidence(p, root, hostname_root=hostname_root, file_format="json")["total"] == 1
+    assert lib.list_evidence(p, root, hostname_root=hostname_root, file_format="csv", kind="arkime_summary")["total"] == 1
+
     retire_for_catalog(p, ARKIME_SESSIONS_IMPORT, 'sessions')
     retire_for_catalog(p, ARKIME_SUMMARY_IMPORT, 'summary')
     retire_for_catalog(p, HOSTNAME_EVIDENCE_UPLOAD, evidence_id)
@@ -459,3 +465,119 @@ def test_device_retirement_between_catalog_snapshot_and_actions_suppresses_links
     assert not row['detail_url']
     assert not row['analysis_url']
     assert not row['download_url']
+
+
+def test_file_formats_select_encounters_before_paging_and_keep_safe_links(store):
+    from app.poc import ARTIFACT_FILES
+    p, root = store
+    scan(p, "a", artifacts=[{"name": "manifest"}, {"name": "stdout"}])
+    for run in ("b", "c"):
+        scan(p, run, artifacts=[
+            {"name": "pcap", "download_url": "https://invalid.example"},
+            {"name": "xml"}, {"name": "tcp_xml"}, {"name": "pcap"},
+            {"name": "discovery_pcap"}, {"name": "../file"}, "bad", None,
+        ], discovery_accountability_capture={"status": "captured_packets"})
+    options = dict(kind="scan", q="Office Servers", file_format="pcap", limit=1)
+    first = lib.list_evidence(p, root, **options)
+    second = lib.list_evidence(p, root, after=first["next_cursor"], **options)
+    assert first["total"] == second["total"] == 2
+    assert not second["next_cursor"]
+    rows = first["items"] + second["items"]
+    assert [r["source_id"] for r in rows] == ["b", "c"]
+    assert set(rows[0]["formats"]) == {"pcap", "xml"}
+    assert rows[0]["download_url"] == "/api/scan-runs/b/artifacts/xml"
+    assert [x["url"] for x in rows[0]["attachments"]] == [
+        "/api/scan-runs/b/artifacts/" + name
+        for name in ("tcp_xml", "pcap", "discovery_pcap")
+    ]
+    assert {key for key, (_, mime) in ARTIFACT_FILES.items()
+            if mime in ("application/xml", "application/vnd.tcpdump.pcap")} == set(lib.SCAN_FILES)
+    assert lib.list_evidence(p, root, file_format="xml")["total"] == 2
+    assert lib.list_evidence(p, root, file_format="json")["total"] == 0
+    assert lib.list_evidence(p, root, file_format="other")["total"] == 0
+    retire_for_catalog(p, NMAP_SCAN_RUN, "b")
+    assert lib.list_evidence(p, root, **options)["total"] == 1
+
+
+def test_capture_failures_and_missing_files_are_not_advertised(store):
+    p, root = store
+    scan(p, "a", capture_status="failed", artifacts=[
+        {"name": "pcap"}, {"name": "discovery_pcap"}, {"name": "xml", "size_bytes": 0},
+    ])
+    scan(p, "b", artifacts={"pcap": {"name": "pcap"}})
+    scan(p, "d", artifacts=[{"name": "pcap", "size_bytes": "0"}, {"name": "xml", "size_bytes": -1}])
+    scan(p, "c", name="capture.pcap", artifacts=["pcap", {"name": "capture_stderr"}])
+    assert lib.list_evidence(p, root, file_format="pcap")["total"] == 0
+    assert lib.list_evidence(p, root, file_format="xml")["total"] == 0
+    for row in lib.list_evidence(p, root)["items"]:
+        assert row["formats"] == [] and not row["attachments"] and not row["download_url"]
+
+
+def test_device_file_roles_and_publication_without_get_walk(store, monkeypatch):
+    p, root = store
+    state = device(root)
+    state.write_text(json.dumps(dict(run_id="a"*32, operation="pfsense_state_upload", status="retained")))
+    (state.parent / "uploaded-state.txt").write_text("state")
+    configuration = device(root, "b"*32, source_filename="b"*75 + ".json.backup")
+    (configuration.parent / ("uploaded-" + "b"*75 + ".json")).write_text("config")
+    (configuration.parent / "accountability.pcap").write_bytes(b"x"*80)
+    device(root, "c"*32)
+    lib.rebuild_device_index(p, root)
+    extra = root / ("d"*32) / "manifest.json"
+    extra.parent.mkdir()
+    (extra.parent / ("uploaded-" + "d"*80)).write_text("{}")
+    with lib.device_metadata_publication(p, root, extra):
+        device(root, "d"*32, source_filename="d"*90 + ".JsOn")
+    monkeypatch.setattr(Path, "glob", lambda *a: pytest.fail("Catalog GET walked the device directory"))
+    def matches(fmt):
+        return [row["source_id"] for row in lib.list_evidence(p, root, file_format=fmt)["items"]]
+    assert matches("state") == ["a"*32]
+    assert matches("config") == ["b"*32, "d"*32]
+    assert matches("pcap") == ["b"*32]
+    assert matches("json") == ["d"*32]
+    assert matches("xml") == []
+    assert lib.list_evidence(p, root, kind="device")["total"] == 4
+
+
+def test_hostname_formats_and_optional_capture(store):
+    p, root = store
+    base = p.parent / "hostname-evidence"
+    for letter, suffix in (("a", "JSON"), ("b", "txt"), ("c", "csv")):
+        folder = base / (letter * 32)
+        folder.mkdir(parents=True)
+        original = "source." + suffix
+        (folder / "manifest.json").write_text(json.dumps({
+            "filename": original, "stored_name": "uploaded-" + original,
+            "evidence_id": folder.name, "accountability_filename": "optional.pcapng",
+        }))
+        if letter != "c":
+            (folder / ("uploaded-" + original)).write_text("saved")
+        if letter == "a":
+            (folder / "accountability.pcap").write_bytes(b"capture")
+    def matches(fmt):
+        return lib.list_evidence(p, root, hostname_root=base, file_format=fmt)["items"]
+    assert matches("csv") == []
+    assert len(matches("other")) == 1
+    assert matches("json") == matches("pcap")
+    row, = matches("pcap")
+    assert row["attachments"][0]["url"] == "/api/hostnames/evidence/" + "a"*32 + "/accountability"
+
+
+def test_scan_capture_route_uses_only_recorded_allowlisted_file(store):
+    from app.poc import artifact_path, run_directory
+    p, root = store
+    run_id = "a" * 32
+    manifest = {"run_id": run_id, "artifacts": [None, "bad", {}, {"name": "pcap", "size_bytes": 80}]}
+    directory = run_directory(run_id, p.parent)
+    directory.mkdir(parents=True)
+    capture = directory / "capture.pcap"
+    capture.write_bytes(b"x" * 80)
+    scan(p, run_id, **manifest)
+    row, = lib.list_evidence(p, root, file_format="pcap")["items"]
+    link, = row["attachments"]
+    assert link["url"] == f"/api/scan-runs/{run_id}/artifacts/pcap"
+    assert artifact_path(manifest, link["url"].split("/")[-1], p.parent)[0] == capture
+    with pytest.raises(FileNotFoundError):
+        artifact_path({**manifest, "artifacts": None}, "pcap", p.parent)
+    with pytest.raises(FileNotFoundError):
+        artifact_path(manifest, "xml", p.parent)

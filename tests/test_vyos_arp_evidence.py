@@ -96,7 +96,7 @@ def test_import_links_scope_and_retirement_are_independent(candidate, monkeypatc
     assert browser.get(line).text == content.decode().splitlines()[2] + "\n"
     assert browser.get(line + "/dns-match").status_code == 404
     assert not review_scoped_hostname(db, dns_id, 0)["approve_ready"]
-    catalog = list_evidence(db, db.parent, hostname_root=root, kind="hostname")
+    catalog = list_evidence(db, db.parent, hostname_root=root, kind="hostname", file_format="other")
     assert any(row["source_id"] == item["evidence_id"] and row["status"] == "Retained VyOS neighbor table"
                and f"?vyos={item['evidence_id']}" in row["analysis_url"] for row in catalog["items"])
 

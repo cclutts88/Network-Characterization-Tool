@@ -6175,8 +6175,11 @@ def artifact_path(
 ) -> tuple[Path, str]:
     if artifact_name not in ARTIFACT_FILES:
         raise ValueError("Unknown artifact")
-    available = {item["name"] for item in manifest.get("artifacts", [])}
-    if artifact_name not in available:
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list) or not any(
+        isinstance(item, dict) and item.get("name") == artifact_name
+        for item in artifacts
+    ):
         raise FileNotFoundError("Artifact is not available")
     filename, media_type = ARTIFACT_FILES[artifact_name]
     path = (run_directory(manifest["run_id"], data_dir) / filename).resolve()
