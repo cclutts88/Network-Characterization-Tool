@@ -6,9 +6,10 @@ const source=fs.readFileSync('app/evidence_library_ui.py','utf8').match(/<script
 const nodes=new Map();
 const el=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',innerHTML:'',textContent:'',disabled:false,hidden:false,listeners:{},replaceChildren(){this.innerHTML='';},addEventListener(name,fn){this.listeners[name]=fn;},reset(){for(const x of nodes.values())x.value='';}});return nodes.get(id);};
 const requests=[];
-const context={document:{getElementById:el},URLSearchParams,fetch(url){return new Promise(resolve=>requests.push({url,resolve}));}};
+const context={location:{search:'?device='+'a'.repeat(32)},document:{getElementById:el},URLSearchParams,fetch(url){return new Promise(resolve=>requests.push({url,resolve}));}};
 vm.runInNewContext(source.replace('{SCAN_DOWNLOAD_JS}',downloadScript),context);
 assert.equal(requests.length,1);
+assert.ok(requests[0].url.includes('q='+'a'.repeat(32)+'&kind=device'));
 el('librarySearch').value='new filter';el('libraryFilters').listeners.input();
 requests[0].resolve({ok:true,json:async()=>({items:[],total:100,next_cursor:'["old","cursor"]',scopes:[],device_coverage:'old'})});
 await new Promise(setImmediate);

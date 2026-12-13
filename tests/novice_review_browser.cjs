@@ -4,7 +4,8 @@ const { chromium }=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
-const pages={'/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
+const stateId='b'.repeat(32);
+const pages={'/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
 const candidate=(day,name,scope='lab')=>({selection_run_id:name,display_name:name,completed_at:'2026-01-0'+day+'T01:00:00Z',scope:{fingerprint:scope,targets:[scope]},network_scope:{scope_id:scope,scope_label:scope}});
@@ -25,12 +26,13 @@ function reportFixture(summary){
 const browser=await chromium.launch({headless:true});
 try{
 for (const [width,guide,preset] of [[1920,true,'graphite_soc'],[1920,false,'amber_crt'],[1024,true,'amber_crt'],[1440,false,'graphite_soc']]){
-const page=await browser.newPage({viewport:{width,height:width===1920?1024:900},timezoneId:'Asia/Seoul'});
+const page=await browser.newPage({viewport:{width,height:width===1920?903:900},timezoneId:'Asia/Seoul'});
 page.setDefaultTimeout(4200);
-const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
+const errors=[],analysisRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
+ if(path.startsWith('/api/device-analysis/'))analysisRequests.push(url.href);
  const report=reports.find(r=>path==='/api/reachability/exposure-reports/'+r.saved_network_id);
  if(report)return route.fulfill({json:reportFixture(report)});
  const data={
@@ -46,7 +48,15 @@ await page.route('**/*',async route=>{
    connector_contract:'contract'.repeat(10),export_completeness:'complete',operator_export_assessment:'complete',
    capture_coverage:'unknown',returned_count:8,continuity:'not_comparable',gap_seconds:null,raw_url:'/saved'
  }]},
- '/api/device-configs':[{...run,device_address:'192.0.2.1'},{...run,run_id:'recent',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
+ '/api/evidence-library':{total:1,items:[{kind:'device',id:'device:'+stateId,source_id:stateId,detail_url:'/api/device-configs/'+stateId,status:'Retained pfSense state file'}]},
+ ['/api/device-configs/'+stateId]:{artifacts:[{name:'state.txt',url:'/api/device-configs/'+stateId+'/files/state.txt'}]},
+ '/api/device-configs':[
+ {...run,run_id:stateId,operation:'pfsense_state_upload',status:'retained',completed_at:'2026-01-01T02:00:00Z',device_address:'192.0.2.1'},
+ {...run,run_id:'state-earliest',operation:'pfsense_state_upload',status:'retained',completed_at:'2025-12-01T02:00:00Z',device_address:'192.0.2.1'},
+ {...run,run_id:'unverified',operation:'configuration_pull',summary_processing_state:'historical',completed_at:'2026-01-01T03:00:00Z',device_address:'192.0.2.1'},
+ {...run,run_id:'waiting',summary_processing_state:'waiting',completed_at:'2026-01-01T03:00:00Z',device_address:'192.0.2.1'},
+ {...run,operation:'manual_upload',status:'uploaded',summary_processing_state:'historical',device_address:'192.0.2.1'},
+ {...run,run_id:'recent',operation:'configuration_pull',summary_verification_status:'verified',summary_processing_state:'completed',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
  '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'}]},
  '/api/auth/me':{authentication_enabled:false},
  '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset}}}},
@@ -165,7 +175,21 @@ await row('stale').click();
 await waitText('#reportFreshness','out of date');
 await waitText('#reportStatus','Exposure is unknown');
 assert.match(await row('stale').innerText(),/No paths evaluated/);
+await go('/device-analysis?run='+stateId+'#deviceEvidencePicker');
+await waitText('#eligibilityHint','pfSense state file');
+assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
+assert.equal(await page.locator('#baselineRun option').count(),1);
+await page.click('#originalRecord');
+await page.locator('[data-library-record]').first().click();
+assert.equal(await page.inputValue('#librarySearch'),stateId);
+assert.equal(await page.locator('.library-files a').first().getAttribute('href'),'/api/device-configs/'+stateId+'/files/state.txt');
+assert.deepEqual(analysisRequests,[]);
 await go('/device-analysis#deviceEvidencePicker');
+await page.selectOption('#currentRun','unverified');
+await waitText('#eligibilityHint','no verified configuration');
+assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
+await page.selectOption('#currentRun','waiting');
+assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
 await page.selectOption('#currentRun','saved');
 assert.equal(await page.locator('#baselineRun option').count(),1);
 await page.click('#analyze');
@@ -176,7 +200,7 @@ for(const task of ['routingEvidenceSection','policyEvidenceSection','comparisonP
  assert.equal(await page.inputValue('#currentRun'),'saved');
  await waitText('#status','One collection open. No comparison has run.');
 }
-assert.match(await page.innerText('#baselineHint'),/No earlier record/);
+assert.match(await page.innerText('#baselineHint'),/pfSense state files only/);
 assert.ok(await page.locator('#compare').isDisabled());
 await page.selectOption('#currentRun','recent');
 assert.equal(await page.locator('#baselineRun option').count(),2);
@@ -194,6 +218,12 @@ assert.equal(await page.textContent('#comparison'),'');
 await page.click('#compare');
 await waitText('#comparison','interfaces added');
 assert.equal(new URL(page.url()).hash,'#comparisonPanel');
+const count=analysisRequests.length;
+await page.selectOption('#currentRun',stateId);
+assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
+assert.equal(await page.inputValue('#baselineRun'),'');
+assert.equal(await page.textContent('#comparison'),'');
+assert.equal(analysisRequests.length,count);
 await go('/settings/mission-environment#missionScopePanel');
 await page.getByText('See coverage gaps',{exact:true}).click();
 const review=page.locator('#observedRows a').first();

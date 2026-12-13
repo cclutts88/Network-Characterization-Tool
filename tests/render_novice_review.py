@@ -9,6 +9,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.evidence_retirement_ui import retirement_script
+from app.evidence_library_ui import evidence_library_page
+from app.update_ui import console_page
 from app.analysis_ui import analysis_page
 from app.arkime_ui import arkime_page
 from app.device_analysis_ui import device_analysis_page
@@ -23,6 +26,9 @@ from app.ui import operator_page
 def render(root: Path) -> None:
     root.mkdir(exist_ok=True)
     for name, view in {
+        "recovery": console_page,
+        "retirement": retirement_script,
+        "library": evidence_library_page,
         "analysis": analysis_page,
         "scans": operator_page,
         "session": session_script,

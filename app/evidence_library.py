@@ -254,6 +254,37 @@ def _hostname_catalog(root: Path | None, db) -> list[tuple[str, str, str, str, s
     return items
 
 
+def _scan_network(selection):
+    """Combine recorded labels for one encounter without merging overlapping ranges."""
+    saved, targets = json.loads(selection)
+    names_by_cidr = {}
+    labels = []
+    for network in saved:
+        if not isinstance(network, dict):
+            continue
+        name, cidr = network.get("name"), network.get("cidr")
+        name = name.strip() if isinstance(name, str) else ""
+        cidr = cidr.strip() if isinstance(cidr, str) else ""
+        if cidr:
+            names_by_cidr.setdefault(cidr, {})[name] = None
+        elif name:
+            labels.append(name)
+    for cidr, names in names_by_cidr.items():
+        prefix = " / ".join(name for name in names if name)
+        labels.append(f"{prefix} {cidr}" if prefix else cidr)
+    seen = set(names_by_cidr)
+    for target in targets:
+        if not isinstance(target, str) or not target.strip():
+            continue
+        target = target.strip()
+        if target in seen:
+            continue
+        if "/" in target:
+            seen.add(target)
+        labels.append(target)
+    return " · ".join(labels)
+
+
 def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="", analyst="", start="", end="", limit=25, offset=0, after=""):
     from datetime import date
     for value in (start,end):
@@ -290,13 +321,12 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
             )
             parts.append(f"""SELECT 'scan:'||r.run_id id,'scan' kind,r.run_id source_id,r.created_at saved_at,
             COALESCE(json_extract(m,'$.display_name'),json_extract(m,'$.name'),r.run_id) title,r.operator_name actor,
-            COALESCE((SELECT group_concat(COALESCE(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{{}}' END,'$.name'),'')||' '||COALESCE(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{{}}' END,'$.cidr'),''),' · ')
-                FROM json_each(CASE WHEN json_type(m,'$.saved_networks')='array' THEN json_extract(m,'$.saved_networks')
-                WHEN json_type(m,'$.target_selection.saved_networks')='array' THEN json_extract(m,'$.target_selection.saved_networks') ELSE '[]' END) j),'')
-                ||' '||COALESCE((SELECT group_concat(j.value,' · ') FROM json_each(CASE
-                WHEN json_type(m,'$.targets')='array' THEN json_extract(m,'$.targets')
-                WHEN json_type(m,'$.target_selection.manual_targets')='array' THEN json_extract(m,'$.target_selection.manual_targets') ELSE '[]' END) j
-                WHERE j.type='text'),'') network,
+            json_array(
+                json(CASE WHEN json_type(m,'$.saved_networks')='array' THEN json_extract(m,'$.saved_networks')
+                WHEN json_type(m,'$.target_selection.saved_networks')='array' THEN json_extract(m,'$.target_selection.saved_networks') ELSE '[]' END),
+                json(CASE WHEN json_type(m,'$.targets')='array' THEN json_extract(m,'$.targets')
+                WHEN json_type(m,'$.target_selection.manual_targets')='array' THEN json_extract(m,'$.target_selection.manual_targets') ELSE '[]' END)
+            ) network,
             COALESCE({scope_sql},'') scope_id,CASE WHEN json_valid(manifest_json) AND json_type(m)='object' THEN r.status ELSE 'Unreadable scan metadata' END status,'' observation_id
             FROM (SELECT *,CASE WHEN json_valid(manifest_json) THEN manifest_json ELSE '{{}}' END m FROM scan_runs) r
             WHERE {scan_active}""")
@@ -382,7 +412,16 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
             if value:
                 clauses.append(clause); args.append(value)
         if q:
-            clauses.append("instr(lower(title||' '||network||' '||source_id),lower(?))>0"); args.append(q)
+            # Keep literal searches on the original saved-name/CIDR and target
+            # text. Only the returned page gets the condensed display labels.
+            clauses.append("""instr(lower(title||' '||CASE WHEN kind='scan' THEN
+                COALESCE((SELECT group_concat(COALESCE(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.name'),'')
+                    ||' '||COALESCE(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.cidr'),''),' · ')
+                    FROM json_each(catalog.network,'$[0]') j),'')
+                ||' '||COALESCE((SELECT group_concat(j.value,' · ') FROM json_each(catalog.network,'$[1]') j
+                    WHERE j.type='text'),'')
+                ELSE network END||' '||source_id),lower(?))>0""")
+            args.append(q)
         cte = f"WITH sources AS ({union}), catalog AS (SELECT e.id,e.kind,e.source_id,e.saved_at,e.title,e.actor,e.network,COALESCE({assignment},e.scope_id) scope_id,e.status,e.observation_id FROM sources e)"
         conditions = " WHERE "+' AND '.join(clauses) if clauses else ""
         retirement_args = [
@@ -435,6 +474,8 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
         row['scope_name'] = scopes.get(row['scope_id'],row['scope_id']) or 'Unknown / unassigned'
         row['actor'] = row['actor'] or 'Unknown'
         row['saved_at'] = row['saved_at'] or 'Unknown'
+        if row['kind'] == 'scan':
+            row['network'] = _scan_network(row['network'])
         row['network'] = row['network'][:2500] or 'Unknown / not recorded'
         sid = quote(row['source_id'], safe='')
         if row['kind']=='device':
@@ -448,7 +489,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
                 row['detail_url'] = row['analysis_url'] = row['download_url'] = ''
                 coverage = 'Device metadata changed outside the catalog. Results may be incomplete; restart NCT to rebuild.'
                 continue
-            from app.device_collection_authority import require_available_collection
+            from app.device_collection_authority import PFSENSE_STATE_UPLOAD, require_available_collection
             try:
                 raw=read_manifest_bytes(Path(root)/row['source_id']/'manifest.json')
                 if hashlib.sha256(raw).hexdigest()!=cached[row['source_id']]['digest']:
@@ -473,6 +514,9 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", scope="",
                 continue
             row['detail_url'] = f'/api/device-configs/{sid}'
             row['analysis_url'] = f'/device-analysis?run={sid}#deviceEvidencePicker'
+            if manifest.get("operation") == PFSENSE_STATE_UPLOAD:
+                row['analysis_url'] = ''
+                row['status'] = 'Retained pfSense state file for Map NAT comparison'
             row['download_url'] = ''  # Detail lists protected, allowlisted original files.
         elif row['kind']=='scan':
             if row['status'] != 'Unreadable scan metadata':

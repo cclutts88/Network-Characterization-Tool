@@ -16380,6 +16380,33 @@ record of the installed build. This work does not change Range acceptance.
   The Guide setting was restored. No change to VM 111 or Map.
   Independent review cleared the scoped deployment and retest record.
 
+#### Evidence labels and configuration eligibility · foundation · 2026-12-13
+
+- Local corrections passed independent development review. Evidence
+  Library groups identical CIDRs on each displayed page. The original
+  saved name and CIDR pairs and target strings still drive literal search.
+  Cursor order, scope, encounter identity and manifests stay intact.
+- Device Overview and Device Configurations use existing history fields
+  for eligibility on both sides. State-only uploads point to the original
+  via Files and context. The picker excludes pending and unverified
+  collections and retains scope and identity warnings. No extra history
+  requests, new storage, collection, schema or architecture changes.
+- Independent novice and backend checks caught literal alias search,
+  misleading file-only guidance and unverified historical pulls. Rechecks
+  cleared the corrections. Linux passed 160 focused tests. The skipped
+  Evidence Library Node test and the device history Node test passed on
+  Windows. Synthetic Chromium passed at 1920 × 903 with Guide on and off,
+  1024 on and 1440 off in Graphite and Amber. No live backend observation.
+- VM 301 still needs the existing scan rows, incompatible pair and a valid
+  pair checked on an approved build. Only synthetic compatible pairs were
+  available. Range, full-suite and stable demo gates remain open.
+
+#### Second-priority novice workflows · foundation · 2026-12-13
+
+- In development. Start with Guide-open Mission and Arkime table widths,
+  then source context, exact search, saved scan entry and follow-up
+  guidance and checklist layout. Map stays last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

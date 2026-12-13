@@ -960,6 +960,8 @@ SHELL_SCRIPT = r"""
         cancelDeleteCollection:['Cancel collection deletion','Closes the confirmation without removing the collection.','No retained evidence is changed.']
       },
       '/device-analysis':{
+        currentRun:['Choose a configuration','Open one retained configuration or select a later configuration to compare. A pfSense state file is for Map NAT comparison.','Find the original under Files and context in Evidence Library.'],
+        baselineRun:['Choose an earlier configuration','Use the same device address and check device identity and Network Scope.','Only earlier compatible records from loaded history appear here.'],
         analyze:['Analyze selected collection','Parses the selected retained device collection and displays its identity, interfaces, routes, policy, and command evidence. It does not contact the device.','Analysis converts retained configuration data into reusable network context while preserving the source record.'],
         compare:['Compare retained collections','Compares the selected saved device collections to show changes between them. It does not perform a new collection.','The comparison can reveal configuration drift while keeping both source snapshots available.'],
         exportDeviceAnalysis:['Export device analysis','Downloads the current device-analysis result for reporting or offline review.','Exporting does not change retained evidence or contact the device.']

@@ -85,6 +85,53 @@ def test_scan_statuses_use_operator_language(store, stored, shown):
     assert stored not in row['status']
 
 
+@pytest.mark.parametrize(("saved", "targets", "label"), [
+    ([{"name": "Office", "cidr": "10.2.0.0/24"}], [], "Office 10.2.0.0/24"),
+    ([], ["10.2.0.0/24", "10.2.0.0/24", "gateway"], "10.2.0.0/24 · gateway"),
+    ([{"name": "Office", "cidr": "10.2.0.0/24"}], ["10.2.0.0/24"], "Office 10.2.0.0/24"),
+    ([{"name": "Office", "cidr": "10.2.0.0/24"}, {"name": "Lab", "cidr": "10.2.0.0/24"},
+      {"name": "Branch", "cidr": "10.2.0.0/25"}],
+     ["10.2.0.0/25", "10.2.0.0/24", "10.2.0.1", "2001:db8::/64", "gateway"],
+     "Office / Lab 10.2.0.0/24 · Branch 10.2.0.0/25 · 10.2.0.1 · 2001:db8::/64 · gateway"),
+])
+def test_scan_labels_preserve_sources_and_cursor(store, saved, targets, label):
+    p, root = store
+    scan(p, "a", saved_networks=saved, targets=targets)
+    scan(p, "b", saved_networks=None, targets=None,
+         target_selection={"saved_networks": saved, "manual_targets": targets})
+    with sqlite3.connect(p) as db:
+        db.executemany("INSERT INTO scan_run_scope_contexts VALUES (?, 'scope')", [("a",), ("b",)])
+        original = db.execute("SELECT * FROM scan_runs").fetchall()
+    cursor = ""
+    for run in ("a", "b"):
+        page = lib.list_evidence(p, root, kind="scan", analyst="bob", scope="scope",
+                                 q="10.2.0.0/24", limit=1, after=cursor)
+        assert page["total"] == 2
+        row, = page["items"]
+        assert row["network"] == label
+        assert (row["encounter_id"], row["scope_name"], row["actor"]) == (run, "Office", "Bob")
+        cursor = page["next_cursor"]
+    assert not cursor
+    for network in saved:
+        phrase = f"{network['name']} {network['cidr']}"
+        assert lib.list_evidence(p, root, q=phrase)["total"] == 2
+    with sqlite3.connect(p) as db:
+        assert db.execute("SELECT * FROM scan_runs").fetchall() == original
+
+
+def test_state_upload_keeps_original_without_configuration_analysis(store):
+    p, root = store
+    path = device(root)
+    manifest = json.loads(path.read_text())
+    manifest.update(operation="pfsense_state_upload", status="retained")
+    path.write_text(json.dumps(manifest))
+    lib.rebuild_device_index(p, root)
+    row, = lib.list_evidence(p, root, kind="device", q=manifest["run_id"])["items"]
+    assert "pfSense state file" in row["status"]
+    assert row["detail_url"] == "/api/device-configs/" + manifest["run_id"]
+    assert not row["analysis_url"]
+
+
 def test_uploaded_device_search_retains_filename_and_device_name(store):
     p,root=store
     device(root,source_filename='uploaded-config.txt')

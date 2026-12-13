@@ -6,7 +6,7 @@ const source = fs.readFileSync(new URL("../app/device_analysis_ui.py", import.me
 function handler(name) {
   const match = source.match(new RegExp(`^(?:async )?function ${name}\\(.*$`, "m"));
   assert.ok(match, `Could not find ${name} in app/device_analysis_ui.py`);
-  return match[0];
+  return match[0].endsWith('{') ? source.slice(match.index,source.indexOf('\n}',match.index)+2) : match[0];
 }
 
 await eval(`(async () => {
@@ -21,6 +21,9 @@ await eval(`(async () => {
   const analyze=()=>opened.push($('currentRun').value);
   const when=value=>value;
   const esc=value=>String(value??'');
+  ${handler("stateOnly")}
+  ${handler("unavailable")}
+  ${handler("earlier")}
   ${handler("optionLabel")}
   ${handler("refreshBaselines")}
   ${handler("collectionOptions")}
@@ -52,6 +55,9 @@ await eval(`(async () => {
   const analyze=()=>{currentEvidence=$('currentRun').value;opened.push(currentEvidence)};
   const when=value=>value;
   const esc=value=>String(value??'');
+  ${handler("stateOnly")}
+  ${handler("unavailable")}
+  ${handler("earlier")}
   ${handler("optionLabel")}
   ${handler("refreshBaselines")}
   ${handler("collectionOptions")}
