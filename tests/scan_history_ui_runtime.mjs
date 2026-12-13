@@ -42,6 +42,10 @@ await eval(`(() => {
   assert.match(saved,/not proof that the network is empty/);
   const prepared=analysisJobStatusMarkup({...failed,analysis_job_status:{eligible:true,current_job:{source_status:'failed',latest_attempt:{state:'completed'}}}});
   assert.match(prepared,/Source scan: failed/);
+  for(const [state,marker] of Object.entries({queued:'wait',running:'active',completed:'done',failed:'issue',interrupted:'issue'})){
+    const html=analysisJobStatusMarkup({...failed,analysis_job_status:{eligible:true,current_job:{latest_attempt:{state}}}});
+    assert.ok(html.includes('flow-'+marker), state);
+  }
   assert.match(prepared,/does not repair accountability or make this scan successful/);
   assert.match(prepared,/no hosts reported in this retained XML/);
   const unavailable=analysisJobStatusMarkup({...failed,analysis_job_status:{eligible:false,eligibility_reason:'The retained run-local scan.xml is unavailable.'}});
@@ -280,7 +284,11 @@ await eval(`(async () => {
   const controls=new Map();
   const $=id=>{if(!controls.has(id))controls.set(id,{innerHTML:'',textContent:'',className:'',classList:{toggle:()=>{}}});return controls.get(id)};
   const esc=value=>String(value??'');
-  const assignmentState=()=>['Automatic processing retrying','pending'];
+  ${analysisSource.match(/function assignmentState\(item\)\{[\s\S]*?\n  \}/)[0]}
+  assert.equal(assignmentState({processing_state:'running'})[2],'active');
+  assert.equal(assignmentState({processing_state:'failed'})[2],'issue');
+  assert.equal(assignmentState({processing_state:'queued'})[2],'wait');
+  assert.equal(assignmentState({})[2],'input');
   const assignmentWhen=value=>String(value||'now');
   const assignmentForm=()=>'';
   const assignmentHistory=()=>'';
@@ -301,7 +309,9 @@ await eval(`(async () => {
     processing_state:null,admission_intent:{state:'pending',activity_state:'retrying',last_error:'temporary queue error'}
   }],'o');
   assert.equal(scheduled,1);
+  assert.match($('nmapAssignmentList').innerHTML,/flow-wait/);
   scheduledCallback();
+  assert.match($('nmapAssignmentList').innerHTML,/flow-done/);
   assert.equal(loads,1);
   assert.equal(scheduled,1);
   renderNmapAssignments([{

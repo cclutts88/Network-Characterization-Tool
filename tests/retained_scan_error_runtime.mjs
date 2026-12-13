@@ -49,17 +49,25 @@ for(const ok of [true,false]){
 }
 const uploadSource=fs.readFileSync('app/analysis_ui.py','utf8').split('\n').find(line=>line.includes("$('xmlForm').onsubmit="));
 context.uploadRevision=0;
+context.xmlProgress={busy:false,async send(url,form){
+  this.busy=true;
+  const response=await context.fetch(url,{method:'POST',body:form});
+  return {ok:response.ok,data:await response.json()};
+},finish(){this.busy=false}};
 context.FormData=class { append(){} };
 el('xmlFile').files=[{name:'example.xml'}];
 vm.runInContext(uploadSource,context);
 const submit=()=>el('xmlForm').onsubmit({preventDefault(){}});
 const upload=submit();
 context.sourceRevision++;
-resolve({ok:true,json:async()=>({analysis:{hosts:[]}})});
+resolve({ok:true,json:async()=>({analysis:{hosts:[]},sha256:'example'})});
 await upload;
 assert.match(el('xmlStatus').textContent,/Import complete for example.xml/);
 assert.equal(el('results').innerHTML,'selected');
 const staleUpload=submit(),oldUpload=resolve;
+await submit();
+assert.equal(resolve,oldUpload,'a second click cannot create a second import');
+context.xmlProgress.busy=false; // simulate a superseded request resolving late
 const newestUpload=submit();
 resolve({ok:false,json:async()=>({detail:'Current upload error'})});
 await newestUpload;

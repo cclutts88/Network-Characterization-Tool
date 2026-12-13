@@ -16157,6 +16157,28 @@ record of the installed build. This work does not change Range acceptance.
   warning. Independent review cleared development. Exact-build local
   Range verification remains open. Map stays last.
 
+#### Evidence uploads and processing cues · foundation · 2026-12-13
+
+- XML imports and saved configuration uploads show three steps. The
+  highlight points to the required field or submission button. Percent
+  measures uploaded bytes only when the browser reports a valid total.
+  After transfer the checklist waits for NCT to confirm the saved result.
+  Only a confirmed response triggers the existing achievement event.
+- Saved analysis, assignment and device collection use their reported
+  states for working, waiting, input and attention markers. The password
+  prompt identifies when the operator needs to act. No changes to file
+  retention, device contact, permissions, backend processing or schema.
+- Offline Chromium exercised both forms at 1920 × 1024 with Guide on
+  and off and 1024 × 900 with Guide on. All 24 synthetic attempts behaved
+  as expected across disconnects, rejection, incomplete success responses
+  and successful retries. Simulated transfer events covered 37%, invalid
+  counts, completion and late updates. Reduced motion and disabled
+  controls passed. Coverage and comparison passed again at all four sizes
+  and Guide combinations. Six Node checks and 162 Linux tests passed with
+  one Starlette dependency warning. Independent review cleared both fixes
+  for retry controls and premature achievement events. Exact-build Range
+  checks remain open. No live device collection was run.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
