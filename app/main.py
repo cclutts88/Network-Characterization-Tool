@@ -3171,6 +3171,8 @@ def arkime_service_utilization(import_id: str, limit: int = Query(default=25, ge
 @app.get("/api/arkime/traffic-analysis")
 def arkime_retained_traffic_analysis(
     import_id: str,
+    passive_scope: str | None = Query(default=None, min_length=1, max_length=100),
+    passive_ip: str | None = Query(default=None, min_length=1, max_length=64),
     limit: int = Query(default=25, ge=1, le=100),
     path_limit: int = Query(default=25, ge=1, le=100),
     path_offset: int = Query(default=0, ge=0),
@@ -3187,7 +3189,12 @@ def arkime_retained_traffic_analysis(
         return analyze_arkime_import(
             DB_PATH, import_id, limit=limit, filters=decoded_filters,
             match_mode=match_mode, path_limit=path_limit, path_offset=path_offset,
+            passive_scope=passive_scope, passive_ip=passive_ip,
         )
+    except RetiredEvidenceDependency as exc:
+        raise _arkime_error(exc) from exc
+    except EvidenceRetirementError as exc:
+        raise HTTPException(status_code=503, detail="Evidence retirement authority is unavailable") from exc
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=422, detail="filters must be valid JSON") from exc
     except (KeyError, ArkimeAnalyticsError) as exc:
@@ -5935,6 +5942,8 @@ def export_hunting_network_json(
 @app.get("/api/hunting/passive-context")
 def analyze_hunting_passive_context(
     import_id: str = Query(min_length=1, max_length=200),
+    passive_scope: str | None = Query(default=None, min_length=1, max_length=100),
+    passive_ip: str | None = Query(default=None, min_length=1, max_length=64),
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> dict:
@@ -5942,6 +5951,7 @@ def analyze_hunting_passive_context(
     try:
         return build_hunt_arkime_context(
             DB_PATH, import_id, limit=limit, offset=offset,
+            passive_scope=passive_scope, passive_ip=passive_ip,
         )
     except RetiredEvidenceDependency as exc:
         raise HTTPException(
@@ -5979,6 +5989,11 @@ def _current_network_revision_conflict(
 def passive_inventory_page(
     scope_id: str = Query(default="", max_length=200),
     address: str = Query(default="", max_length=64),
+    view: Literal["inventory", "ports", "groups", "peers"] = "inventory",
+    direction: Literal["", "to", "from", "both"] = "",
+    transport: str = Query(default="", max_length=32),
+    port: int | None = Query(default=None, ge=0, le=65535),
+    group: str = Query(default="", max_length=12),
     search: str = Query(default="", max_length=64),
     revision: str = Query(default="", max_length=64),
     limit: int = Query(default=25, ge=1, le=100),
@@ -5986,6 +6001,7 @@ def passive_inventory_page(
 ) -> dict:
     try:
         return passive_inventory(DB_PATH, scope_id=scope_id, address=address, search=search,
+                                 view=view, direction=direction, transport=transport, port=port, group=group,
                                  revision=revision, limit=limit, offset=offset)
     except (KeyError, ArkimeEvidenceError) as exc:
         raise _arkime_error(exc) from exc

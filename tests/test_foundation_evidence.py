@@ -123,6 +123,8 @@ def large_assessment_xml(host_count=1000):
 
 
 def scope(db, label):
+    from app.evidence_retirement import init_evidence_retirement_storage
+    init_evidence_retirement_storage(db)
     return create_network_scope(db, label=label, created_by="admin")
 
 

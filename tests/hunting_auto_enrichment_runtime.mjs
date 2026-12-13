@@ -107,6 +107,7 @@ await eval(`(() => {
 
 await eval(`(async () => {
   let passiveContext=null,passiveRevision=0,passiveRequestController=null;
+  const huntQuery=()=>new URLSearchParams();
   const requests=[];
   const state={hidden:true};
   const sourceLink={href:'/arkime?analyze=source-A#arkimeTrafficAnalysis',hidden:false,removeAttribute(name){if(name==='href')delete this.href},classList:{add(name){if(name==='hidden')sourceLink.hidden=true},remove(name){if(name==='hidden')sourceLink.hidden=false}}};

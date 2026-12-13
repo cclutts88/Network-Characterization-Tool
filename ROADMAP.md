@@ -16697,6 +16697,65 @@ record of the installed build. This work does not change Range acceptance.
   present in every record. Independent review cleared local development.
   Concurrent load and live Range remain untested.
 
+#### Passive communication review and manual Map cards · foundation · 2026-12-13
+
+- The operator requested a compact address summary, optional logical
+  communication view, reverse peer review, partial mission-partner
+  configuration support and out-of-band device and subnet information.
+  This brings those specific Map actions forward. Broader Map usability
+  and subsequent scope review remain open.
+- Under Analyze → Current Network → Passive Inventory, choose
+  Communications, or select an endpoint on Map, open full details
+  and choose Expand communications. Both open the same temporary
+  diagram with six entries per page. Map requires an unambiguous
+  scope and IP. Analyze works with saved Arkime Sessions alone.
+  No default changes to topology, collection or Hunt findings.
+- Start with reported destination ports, then group peers by range
+  and open addresses. All peers by range includes both directions.
+  Explore peer follows the selected address to its other contacts in
+  the original scope. Back retraces the review. Grouping uses current
+  active Saved Network assignments in the relevant address family.
+  Outside those ranges can still be internal. Unknown coverage and
+  same-address observations remain separate. Arrows cannot establish
+  physical adjacency, routing hops or successful connections.
+- Review windows retains links to boundary records. Traffic Patterns
+  and Hunt now open the selected IP on either side in that exact
+  Sessions window. The entire source remains available separately.
+  Host Inventory offers the reverse check in Evidence and history.
+  Same-scope exact Nmap context adds reported state to inbound ports.
+  Current and exact service selections exclude retired reports before
+  ordering candidates. An endpoint with only retired or superseded
+  reports no longer supplies a processed endpoint link in Arkime or Hunt.
+- Configuration context uses processed, assigned, active interface
+  receipts only. Show up to five matches with source lines, distinguishing
+  exact interface IP from membership in a configured prefix. A matching
+  prefix cannot prove transit. Unknown text, unsupported formats and
+  orphaned address lines cannot establish an interface. Original device
+  intake requirements and routing-context checks remain in force.
+- In Map edit mode use + Device to record a scoped analyst card with
+  source, analyst or callsign, time, device details, notes and separate
+  Confirmed or Theorized choices for each existing subnet link. Cards
+  participate in layout undo, redo, saves and sharing. Sharing a layout
+  exposes its notes. Manual-only scopes remain selectable.
+- Phase 4 deviation. These are labeled layout records. They do not
+  publish authoritative device evidence, change computed routing or
+  populate Hunt, Reach, targets or service assessments. The wider Phase 4
+  manual evidence model and universal file parsing remain outside this work.
+- Isolated Linux passed 332 checks across eight suites with one
+  existing dependency warning. Five Node runtime checks passed.
+  Four intercepted Chromium layouts passed in Graphite and Amber.
+  These covered address handoffs, peer review and Back, manual cards,
+  confidence choices, undo, restore from a named browser layout and
+  scope filtering. The full-width Guide-on run also checked five
+  distinct placements and a scope with only a manual device.
+- A synthetic in-memory filesystem SQLite run used 1,000 windows,
+  1,000,000 records and 10,000 peers for one address. Grouping before
+  range classification reduced the first six-peer page from 9.13 s to
+  2.43 s. The ports page took 2.11 s and peer groups took 2.53 s.
+  Each page recalculates on demand. Timings exclude real storage and
+  concurrent load. Independent review cleared local development only.
+  No deployment, live Range acceptance or production data changes.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,

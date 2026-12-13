@@ -14,7 +14,7 @@ from app.evidence_retirement import require_active_encounter
 from app.evidence_retirement_sources import (
     ARKIME_SESSIONS_IMPORT, ARKIME_SUMMARY_IMPORT,
 )
-from app.foundation_evidence import get_foundation_exact_service_states_snapshot
+from app.foundation_evidence import active_endpoint_rows, get_foundation_exact_service_states_snapshot
 
 
 MAX_RESULTS = 100
@@ -681,16 +681,12 @@ def _attach_active_context(
     })
     if not addresses:
         return
-    marks = ",".join("?" for _ in addresses)
     endpoint_table = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='endpoint_entities'"
     ).fetchone()
-    endpoint_rows = [] if endpoint_table is None else db.execute(
-        f"""SELECT entity_id, address FROM endpoint_entities
-             WHERE scope_id = ? AND address IN ({marks})
-             ORDER BY address, entity_id""",
-        [record["scope_id"], *addresses],
-    ).fetchall()
+    endpoint_rows = [] if endpoint_table is None else active_endpoint_rows(
+        db, record["scope_id"], addresses,
+    )
     endpoints = {str(row["address"]): row for row in endpoint_rows}
     grouped: dict[str, set[tuple[str, int]]] = {}
     for path in paths:
@@ -1015,7 +1011,8 @@ def _summary_analysis(record: sqlite3.Row, rows: list[sqlite3.Row], limit: int) 
 def analyze_arkime_import(
     db_path: Path, import_id: str, *, limit: int = 25,
     filters=None, match_mode: str = "all", path_limit: int | None = None,
-    path_offset: int = 0,
+    path_offset: int = 0, passive_scope: str | None = None,
+    passive_ip: str | None = None,
 ) -> dict:
     if not isinstance(import_id, str) or not import_id.strip():
         raise ArkimeAnalyticsError("import_id is required")
@@ -1030,6 +1027,20 @@ def analyze_arkime_import(
     normalized_filters = _normalize_filters(filters)
     if not isinstance(match_mode, str) or match_mode not in {"all", "any"}:
         raise ArkimeAnalyticsError("match_mode must be all or any")
+    if passive_ip is not None or passive_scope is not None:
+        if not passive_scope or not passive_ip or normalized_filters:
+            raise ArkimeAnalyticsError("Select one scope and IP together without other filters.")
+        try:
+            passive_ip = str(ipaddress.ip_address(passive_ip))
+        except ValueError as exc:
+            raise ArkimeAnalyticsError("Select a valid observed IP address.") from exc
+        # Preserve the recorded direction. Only the destination gets service context.
+        normalized_filters = _normalize_filters([{
+            "match_mode": "any",
+            "clauses": [{"field": field, "operator": "==", "value": passive_ip}
+                        for field in ("ip.src", "ip.dst")],
+        }])
+        match_mode = "all"
     try:
         with connect_database(Path(db_path), read_only=True) as db:
             db.row_factory = sqlite3.Row
@@ -1051,6 +1062,8 @@ def analyze_arkime_import(
                 ).fetchone()
             if session is None and summary is None:
                 raise KeyError("Arkime import not found")
+            if passive_scope and (session is None or session["scope_id"] != passive_scope):
+                raise ArkimeAnalyticsError("The selected Sessions window does not belong to this scope.")
             if session is not None:
                 require_active_encounter(
                     db, source_family=ARKIME_SESSIONS_IMPORT,
@@ -1062,6 +1075,8 @@ def analyze_arkime_import(
                 ).fetchall()
                 unfiltered_row_count = len(rows)
                 rows = _apply_filters(rows, "sessions_json", normalized_filters, match_mode)
+                if passive_ip and not rows:
+                    raise ArkimeAnalyticsError("This address was not observed in the selected window.")
                 analysis = _session_analysis(
                     session, rows, limit, path_limit, path_offset,
                 )
@@ -1126,6 +1141,7 @@ def analyze_arkime_import(
         "read_only": True,
         "unfiltered_row_count": unfiltered_row_count,
         "filtered_row_count": len(rows),
+        "passive_ip": passive_ip,
         "active_filters": normalized_filters,
         "filter_match_mode": match_mode,
         "filter_expression": _filter_expression(normalized_filters, match_mode),
@@ -1139,10 +1155,12 @@ def analyze_arkime_import(
 
 def build_hunt_arkime_context(
     db_path: Path, import_id: str, *, limit: int = 25, offset: int = 0,
+    passive_scope: str | None = None, passive_ip: str | None = None,
 ) -> dict:
     """Return one exact retained Sessions source for the separate Hunt context panel."""
     analysis = analyze_arkime_import(
         db_path, import_id, limit=limit, path_limit=limit, path_offset=offset,
+        passive_scope=passive_scope, passive_ip=passive_ip,
     )
     if analysis["source_kind"] != "sessions_json":
         raise ArkimeAnalyticsError(
@@ -1156,6 +1174,7 @@ def build_hunt_arkime_context(
         "source_kind": analysis["source_kind"],
         "source_revision": analysis["source_revision"],
         "scope": analysis["scope"],
+        "passive_ip": analysis["passive_ip"],
         "operator_sensor": analysis["operator_sensor"],
         "query_start": analysis["query_start"],
         "query_end": analysis["query_end"],

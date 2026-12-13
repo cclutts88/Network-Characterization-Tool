@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi.responses import HTMLResponse
 
 from .workflow_progress import INTAKE_CSS, INTAKE_PANEL, INTAKE_SCRIPT
+from .passive_communications_ui import COMMUNICATIONS
 
 
 def analysis_page() -> HTMLResponse:
@@ -47,7 +48,7 @@ def analysis_page() -> HTMLResponse:
     <section id="pageLoading" class="panel" role="status"><strong>Loading retained Analyze workspace…</strong><p class="meta">Reading completed scans and any requested evidence.</p></section>
     <section id="passiveInventory" class="panel network-overview hidden" data-workspace-card="passive-inventory">
       <div class="network-overview-head"><div><h2 id="passiveTitle" tabindex="-1">Passively observed addresses</h2>
-        <p class="meta">One row per address across saved Arkime Sessions windows in one scope. No scan is required. An address can represent different devices over time.</p></div>
+        <p class="meta">One row per IP in saved Arkime Sessions. An observation alone cannot confirm a device or an open port.</p></div>
         <a href="#networkOverview">Host Inventory</a></div>
       <div class="network-overview-body">
         <div class="network-table-controls">
@@ -56,11 +57,14 @@ def analysis_page() -> HTMLResponse:
           <a href="/arkime#arkimeCoverageWindows">Coverage windows</a>
         </div>
         <div id="passiveTotals" hidden><strong id="passiveTotalLabel"></strong><div id="passiveCounts" class="cards"></div></div>
-        <p class="meta">Passively observed · Not actively validated here. Overlapping windows may repeat records. Totals include retained Sessions JSON and API results, excluding summary CSVs. Times describe saved observations within this scope.</p>
+        <details id="passiveCounting"><summary>How are observations counted?</summary>
+          <p class="meta">Totals cover saved Sessions JSON and API results in one scope. Summary CSVs are excluded. Overlapping windows can repeat records. The same IP can belong to different devices over time.</p>
+        </details>
         <div class="network-table-controls" id="passiveControls" hidden>
           <div class="network-filter-field" id="passiveFilter"><label for="passiveSearch">Filter by IP address</label>
             <input id="passiveSearch" type="search" maxlength="64" placeholder="Partial match or =address for an exact IP"></div>
           <button id="passiveBack" type="button" class="secondary" hidden>Back to addresses</button>
+          <a id="passiveCheckHost" hidden>Check this IP in Host Inventory</a>
           <div><label for="passiveSize">Rows per page</label><select id="passiveSize"><option>25</option><option>50</option><option>100</option></select></div>
           <span id="passivePage" class="meta" aria-live="polite"></span>
           <button id="passivePrev" type="button" class="secondary">Previous</button><button id="passiveNext" type="button" class="secondary">Next</button>
@@ -117,7 +121,7 @@ function networkSearchText(host){return[host.ip,host.hostname,host.analyst_hostn
 function networkEvidenceActions(host){const seen=new Set(),links=[];for(const source of host.source_refs||[]){const url=source.analysis_url||source.url;if(!url||seen.has(url))continue;seen.add(url);const label=source.analysis_url?'Open source analysis':'View retained evidence';links.push(`<a href="${esc(url)}"${source.analysis_url?' data-inventory-source':' target="_blank" rel="noopener"'} title="${esc(source.analysis_url?'Open this retained scan in Analyze':'Open the retained source file')}">${esc(label)}${source.analysis_url&&source.run_id?' · '+esc(String(source.run_id).slice(0,12)):''}</a>`);if(links.length===2)break}return links.length?`<div class="evidence-links">${links.join('')}</div>`:'<span class="meta">No direct link</span>'}
 function networkOrigin(host){if(host.evidence_origin==='configuration_only')return'<span class="origin-chip">configuration only</span>';if(host.evidence_origin==='nmap_and_configuration')return'<span class="origin-chip">Nmap + configuration</span>';return'<span class="origin-chip">Nmap</span>'}
 function hostnameEvidence(host){const imported=host.analyst_hostname;if(!imported)return'';if(imported.review_url)return `<a href="${esc(imported.review_url)}">Scoped hostname review</a>`;if(host.hostname_conflict)return`<span class="hostname-origin conflict" title="Scanner hostname retained">Imported alias: ${esc(imported.hostname)} · ${esc(imported.source_filename)}</span>`;return`<span class="hostname-origin">Analyst hostname · ${esc(imported.source_filename)}</span>`}
-function networkEvidenceDetails(host){const findings=(currentNetwork?.findings||[]).filter(item=>String(item.host_key||'')===String(host.host_key||'')),findingCards=findings.map(item=>`<div class="identity-evidence-card"><strong>${esc(item.category||'Capability evidence')}</strong><p>${item.port?`<code>${esc(item.port)}/${esc(item.protocol||'?')}</code> · `:''}${esc(item.service||item.evidence_kind||'Retained evidence')}${item.product?` · ${esc(item.product)}`:''}${item.version?` ${esc(item.version)}`:''}</p><p>${esc((item.match_basis||[]).join(' · ')||item.capability_state||'Evidence retained')}</p></div>`).join(''),sourceCards=(host.source_refs||[]).map(source=>`<div class="identity-evidence-card"><strong>${esc((humanNetworkLabel(source.label)||'Retained source')+(source.run_id?' XML':''))}</strong><p>${esc(networkWhen(source.timestamp||host.last_observed))}</p>${source.analysis_url||source.url?`<a href="${esc(source.analysis_url||source.url)}"${source.analysis_url?' data-inventory-source':' target="_blank" rel="noopener"'}>${esc(source.analysis_url?'Open in Analyze':'Open source')}</a>`:''}</div>`).join(''),coverageCards=(host.scan_coverages||[]).map(coverage=>`<div class="identity-evidence-card"><strong>Scan coverage</strong><p>${esc((coverage.protocols||[]).join(' + ')||'Protocol not recorded')}${coverage.observed_at?` · ${esc(networkWhen(coverage.observed_at))}`:''}</p><p>${esc((coverage.targets||[]).join(', ')||'Target scope retained with the source scan')}</p></div>`).join('');return`<tr class="network-evidence-row"><td colspan="6"><details class="identity-evidence"><summary>Evidence and history · ${findings.length} capability finding${findings.length===1?'':'s'} · ${(host.source_refs||[]).length} retained source${(host.source_refs||[]).length===1?'':'s'}</summary><div class="identity-evidence-body"><div class="identity-evidence-grid">${findingCards||'<div class="identity-evidence-card"><strong>No matched capability evidence</strong><p>The identity is retained from current scan or configuration evidence.</p></div>'}${sourceCards}${coverageCards}</div></div></details></td></tr>`}
+function networkEvidenceDetails(host){const findings=(currentNetwork?.findings||[]).filter(item=>String(item.host_key||'')===String(host.host_key||'')),findingCards=findings.map(item=>`<div class="identity-evidence-card"><strong>${esc(item.category||'Capability evidence')}</strong><p>${item.port?`<code>${esc(item.port)}/${esc(item.protocol||'?')}</code> · `:''}${esc(item.service||item.evidence_kind||'Retained evidence')}${item.product?` · ${esc(item.product)}`:''}${item.version?` ${esc(item.version)}`:''}</p><p>${esc((item.match_basis||[]).join(' · ')||item.capability_state||'Evidence retained')}</p></div>`).join(''),sourceCards=(host.source_refs||[]).map(source=>`<div class="identity-evidence-card"><strong>${esc((humanNetworkLabel(source.label)||'Retained source')+(source.run_id?' XML':''))}</strong><p>${esc(networkWhen(source.timestamp||host.last_observed))}</p>${source.analysis_url||source.url?`<a href="${esc(source.analysis_url||source.url)}"${source.analysis_url?' data-inventory-source':' target="_blank" rel="noopener"'}>${esc(source.analysis_url?'Open in Analyze':'Open source')}</a>`:''}</div>`).join(''),coverageCards=(host.scan_coverages||[]).map(coverage=>`<div class="identity-evidence-card"><strong>Scan coverage</strong><p>${esc((coverage.protocols||[]).join(' + ')||'Protocol not recorded')}${coverage.observed_at?` · ${esc(networkWhen(coverage.observed_at))}`:''}</p><p>${esc((coverage.targets||[]).join(', ')||'Target scope retained with the source scan')}</p></div>`).join('');return`<tr class="network-evidence-row"><td colspan="6"><details class="identity-evidence"><summary>Evidence and history · ${findings.length} capability finding${findings.length===1?'':'s'} · ${(host.source_refs||[]).length} retained source${(host.source_refs||[]).length===1?'':'s'}</summary><div class="identity-evidence-body">${host.ip&&host.scope_id&&host.scope_id!=='unresolved'?`<a href="/analysis?passiveScope=${encodeURIComponent(host.scope_id)}&amp;passiveIP=${encodeURIComponent(host.ip)}#passiveInventory">Check passive records for this IP in the same scope</a>`:''}<div class="identity-evidence-grid">${findingCards||'<div class="identity-evidence-card"><strong>No matched capability evidence</strong><p>The identity is retained from current scan or configuration evidence.</p></div>'}${sourceCards}${coverageCards}</div></div></details></td></tr>`}
 function networkOsGroup(host){return String(host.os_display||host.effective_os||host.os||host.os_group||'Unclassified').replace(/\s+\(inferred\)$/i,'').trim()||'Unclassified'}
 function lfaAffectedHosts(item){const hosts=item.affected_hosts||[];if(!hosts.length)return '—';if(hosts.length<=8)return hosts.map(esc).join('<br>');const label=`Affected addresses for ${item.port||'unknown'}/${item.protocol||'unknown'}`;return`<details class="lfa-host-list"><summary>${hosts.length} addresses · <span class="lfa-list-closed">show list</span><span class="lfa-list-open">hide list</span></summary><div class="lfa-host-list-body" role="region" tabindex="0" aria-label="${esc(label)}">${hosts.map(host=>`<div>${esc(host)}</div>`).join('')}</div></details>`;}function renderNetworkOutliers(data){if(!data)return;const threshold=Number(data.threshold||20),scope=$('networkSubnet').selectedOptions[0]?.textContent||'All subnets';$('lfaThresholdValue').textContent=`${threshold}%`;$('lfaThreshold').setAttribute('aria-valuetext',`${threshold}% maximum peer-group frequency`);const sections=(data.groups||[]).map(group=>`<section class="outlier-group"><h3>${esc(group.name)} · ${Number(group.member_count||0)} Nmap-observed host${Number(group.member_count||0)===1?'':'s'}</h3>${(group.unusual||[]).length?`<div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Uncommon port</th><th>Service</th><th>Prevalence</th><th>Observed on</th></tr></thead><tbody>${group.unusual.map(item=>`<tr><td><code>${esc(item.port)}/${esc(item.protocol)}</code></td><td>${esc(item.service||'unknown')}${item.product?` · ${esc(item.product)}`:''}</td><td>${Number(item.affected_count||0)} of ${Number(group.member_count||0)} (${Math.round(Number(item.affected_count||0)/Math.max(1,Number(group.member_count||0))*1000)/10}%)</td><td>${lfaAffectedHosts(item)}</td></tr>`).join('')}</tbody></table></div>`:`<p class="empty">No ports fall at or below this group’s ${threshold}% frequency threshold.</p>`}</section>`).join('');$('networkOutliersSummary').textContent=`${Number(data.outlier_total||0)} uncommon port${Number(data.outlier_total||0)===1?'':'s'} · threshold ≤ ${threshold}% · ${Number(data.eligible_group_count||0)} eligible OS peer group${Number(data.eligible_group_count||0)===1?'':'s'} · ${scope}`;$('networkOutliersResult').innerHTML=sections||'<p class="empty">This scope does not yet have an OS peer group with at least two Nmap-observed hosts.</p>'}
 async function loadNetworkOutliers(retry=true){if(!$('networkOutliersPanel').open||!currentNetwork)return;const revision=++networkLfaRequest,params=new URLSearchParams({threshold:String(Math.min(50,Math.max(1,Number($('lfaThreshold').value)||20))),subnet:$('networkSubnet').value,scope:$('networkScopeFilter').value});if(currentNetwork.source_revision)params.set('revision',currentNetwork.source_revision);$('networkOutliersResult').innerHTML='<p class="meta">Calculating LFA across the complete filtered network…</p>';try{const response=await fetch(`/api/analysis/network/outliers?${params}`),data=await response.json();if(revision!==networkLfaRequest)return;if(response.status===409&&retry){currentNetwork=null;await loadNetworkPage(1,false,false);if(!currentNetwork)throw new Error('Current Network evidence changed and could not be refreshed');return loadNetworkOutliers(false)}if(!response.ok)throw new Error(data.detail||'Least Frequency Analysis could not be loaded');renderNetworkOutliers(data)}catch(error){if(revision===networkLfaRequest)$('networkOutliersResult').innerHTML=`<p class="status bad">${esc(error.message)}</p>`}}
@@ -131,6 +135,9 @@ async function loadNetworkOverview(){
     const value=params.get(param);
     if(value&&value.length<=100&&!$(field).value)$(field).add(new Option(value,value,true,true));
   }
+  const ip=params.get('inventoryIP');
+  if(ip&&ip.length<=64&&params.get('inventoryScope')&&params.get('inventoryScope')===$('networkScopeFilter').value)
+    $('networkSearch').value='='+ip;
   return loadNetworkPage(1,false)
 }
 const passiveView=(()=>{
@@ -162,13 +169,16 @@ const passiveView=(()=>{
  }
  function windowRow(item){
   const id=encodeURIComponent(item.import_id),receipt=key=>'/arkime?sessions='+id+'&receipt='+encodeURIComponent(key)+'#arkimeConnector';
+  const focus='&amp;passiveScope='+encodeURIComponent(scope.value)+'&amp;passiveIP='+encodeURIComponent(address);
   const first=receipt(item.first_receipt),last=receipt(item.last_receipt);
   return '<tr><td><strong>'+esc(item.operator_sensor)+'</strong><small>'+esc(item.scope_label)+' · v'+esc(item.scope_version)+'</small>'+
    '<small>Capture '+esc(item.capture_coverage)+' · Export '+esc(item.calculated_export_completeness)+'</small></td>'+
    '<td>'+utc(item.query_start)+'<br>to '+utc(item.query_end)+'</td>'+
-   '<td>'+esc(item.records)+' records<a href="'+first+'">First · '+utc(item.first_packet)+'</a><a href="'+last+'">Last · '+utc(item.last_packet)+'</a></td>'+
-   '<td><a href="/arkime?analyze='+id+'#arkimeTrafficAnalysis">Traffic Patterns</a>'+
-   '<a href="/hunting?arkime='+id+'#huntOverview">Open in Hunt</a><small>'+esc(item.import_id)+'</small></td></tr>';
+   '<td><details><summary>'+esc(item.records)+(item.records===1?' record':' records')+' · view evidence</summary>'+
+   '<a href="'+first+'">First · '+utc(item.first_packet)+'</a><a href="'+last+'">Last · '+utc(item.last_packet)+'</a>'+
+   '<small>Source '+esc(item.import_id)+'</small></details></td>'+
+   '<td><a href="/arkime?analyze='+id+focus+'#arkimeTrafficAnalysis">Traffic Patterns</a>'+
+   '<a href="/hunting?arkime='+id+focus+'#huntOverview">Open in Hunt</a></td></tr>';
  }
  function render(data){
   if(data.scope.scope_id!==scope.value||data.address!==address||(revision&&data.revision!==revision))
@@ -184,24 +194,28 @@ const passiveView=(()=>{
   $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+p.total+(address?' windows':' addresses');
   $('passivePrev').disabled=!offset;$('passiveNext').disabled=!p.has_more;
   message(!data.items.length?(search.value?'No matching address in this scope.':'No session addresses in these saved windows.'):
-   address?'Each row covers one saved window. First and last open the exact records for this address. Traffic Patterns and Hunt open the entire window.':
+   address?'Choose a window to see paths involving this IP. Expand its record count for the first and last observations.':
    'Most recently observed first. Counts above cover the entire selected scope.');
   if(!data.items.length)return;
-  const headers=address?['Sensor and scope','Query window (UTC)','Records for this IP (UTC)','Full source']:['IP address','First observed (UTC)','Last observed (UTC)','Evidence'];
+  const headers=address?['Sensor and scope','Query window (UTC)','Records for this IP (UTC)','Paths for this IP']:['IP address','First observed (UTC)','Last observed (UTC)','Evidence'];
   $('passiveHead').innerHTML='<tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr>';
   $('passiveRows').innerHTML=data.items.map(item=>address?windowRow(item):
    '<tr><td><code>'+esc(item.address)+'</code></td><td>'+utc(item.first_packet)+'</td><td>'+utc(item.last_packet)+'</td>'+
-   '<td><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+item.windows+' window'+(item.windows===1?'':'s')+'</button></td></tr>').join('');
+   '<td><button type="button" class="secondary" data-communications="'+esc(item.address)+'">Communications</button>'+
+   '<br><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+item.windows+' window'+(item.windows===1?'':'s')+'</button></td></tr>').join('');
   for(const row of $('passiveRows').rows)Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index]);
   $('passiveTable').hidden=false;
  }
  function page(next){
   $('passiveBack').hidden=!address;$('passiveFilter').hidden=!!address;
+  $('passiveCheckHost').hidden=!address;
+  if(address)$('passiveCheckHost').href='/analysis?'+new URLSearchParams({inventoryScope:scope.value,inventoryIP:address})+'#networkOverview';
   $('passiveTitle').textContent=address?'Saved windows for '+address:'Passively observed addresses';
   return request({scope_id:scope.value,limit:size.value,offset:next,address,revision,search:address?'':search.value.trim()},render);
  }
- function select(){
+ function select(ip=''){
   stop();clear();address=revision=search.value='';listOffset=offset=0;
+  if(ip)search.value='='+ip;
   $('passiveTitle').textContent='Passively observed addresses';
   addressCount=undefined;$('passiveTotals').hidden=true;$('passiveControls').hidden=!scope.value;
   if(!scope.value){message('Choose a Network Scope to review its saved windows.');return}
@@ -209,7 +223,7 @@ const passiveView=(()=>{
  }
  async function load(){
   $('passiveInventory').classList.remove('hidden');
-  const previous=scope.value||new URLSearchParams(location.search).get('passiveScope');
+  const params=new URLSearchParams(location.search),previous=scope.value||params.get('passiveScope');
   scope.replaceChildren(new Option('Choose a scope',''));scope.disabled=true;select();
   await request({},data=>{
    for(const s of data.scopes)scope.add(new Option(s.label+(s.active?'':' (archived)')+' · '+s.windows+' windows',s.scope_id));
@@ -217,22 +231,29 @@ const passiveView=(()=>{
    if(!data.scopes.length){message('No retained Arkime Sessions windows. Summary CSVs cannot supply individual session records.');return}
    if(previous&&!data.scopes.some(s=>s.scope_id===previous)){message('The previous scope has no available windows. Choose a different scope.');return}
    if(previous||data.scopes.length===1)scope.value=previous||data.scopes[0].scope_id;
-   select();
+   select(previous&&previous===params.get('passiveScope')?params.get('passiveIP'):'');
   });
  }
  scope.onchange=()=>{
   const url=new URL(location.href);
+  url.searchParams.delete('passiveIP');
   if(scope.value)url.searchParams.set('passiveScope',scope.value);
   else url.searchParams.delete('passiveScope');
   history.replaceState(history.state,'',url);
   select();
  };
  $('passiveRefresh').onclick=load;
- search.oninput=()=>{stop();clear();message('Filtering addresses…');timer=setTimeout(()=>page(0),300)};
+ search.oninput=()=>{
+  const url=new URL(location.href);
+  if(url.searchParams.has('passiveIP')){url.searchParams.delete('passiveIP');history.replaceState(history.state,'',url)}
+  stop();clear();message('Filtering addresses…');timer=setTimeout(()=>page(0),300)
+ };
  $('passivePrev').onclick=()=>page(Math.max(0,offset-Number(size.value)));
  $('passiveNext').onclick=()=>page(offset+Number(size.value));
  size.onchange=()=>{listOffset=0;page(0)};
  $('passiveRows').onclick=event=>{
+  const map=event.target.closest('[data-communications]');
+  if(map){openCommunications(scope.value,map.dataset.communications,revision);return}
   const button=event.target.closest('[data-passive-address]');if(!button)return;
   address=button.dataset.passiveAddress;listOffset=offset;page(0);$('passiveTitle').focus();
  };
@@ -503,5 +524,6 @@ function prepareRunComparison(runId){const selected=comparisonForRun(runId);if(c
   async function initializeAnalysisPage(){document.querySelector('main').setAttribute('aria-busy','true');try{await loadAuthenticatedAnalyst();const params=new URLSearchParams(location.search);if(params.get('compare')&&(!location.hash||location.hash==='#networkOverview')){history.replaceState(null,'',location.pathname+location.search+'#networkChangesPanel');window.dispatchEvent(new HashChangeEvent('hashchange'))}else if(params.get('run')&&(!location.hash||location.hash==='#networkOverview')){history.replaceState(null,'',location.pathname+location.search+'#xmlImport');window.dispatchEvent(new HashChangeEvent('hashchange'))}analysisWorkspaceReady=true;window.addEventListener('nct:taskchange',requestAnalysisTaskActivation);await requestAnalysisTaskActivation()}finally{$('pageLoading').classList.add('hidden');document.querySelector('main').setAttribute('aria-busy','false')}}
 initializeAnalysisPage();
 </script>
-</body></html>'''.replace('{INTAKE_CSS}', INTAKE_CSS).replace('{INTAKE_PANEL}', INTAKE_PANEL).replace('{INTAKE_SCRIPT}', INTAKE_SCRIPT)
+{COMMUNICATIONS}
+</body></html>'''.replace('{INTAKE_CSS}', INTAKE_CSS).replace('{INTAKE_PANEL}', INTAKE_PANEL).replace('{INTAKE_SCRIPT}', INTAKE_SCRIPT).replace('{COMMUNICATIONS}', COMMUNICATIONS)
     )

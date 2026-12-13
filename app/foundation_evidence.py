@@ -778,7 +778,7 @@ def get_foundation_receipt_services(
     }
 
 
-_LATEST_OBSERVATION_CANDIDATES_SQL = """
+_OBSERVATION_CANDIDATES_BASE = """
 WITH current_assignments AS (
     SELECT assignment.*
     FROM artifact_scope_assignments assignment
@@ -823,9 +823,50 @@ JOIN endpoint_receipts receipt
 JOIN artifact_observations observation
   ON observation.observation_id = assessment.artifact_observation_id
 WHERE assessment.parser_version = ?
+"""
+_OBSERVATION_CANDIDATES_ORDER = """
 ORDER BY assessment.assessment_id, assignment.assignment_id
 LIMIT ?
 """
+_LATEST_OBSERVATION_CANDIDATES_SQL = _OBSERVATION_CANDIDATES_BASE + _OBSERVATION_CANDIDATES_ORDER
+
+
+def _active_observation_filter(db):
+    from app.evidence_retirement import active_encounter_sql, require_retirement_authority
+    from app.evidence_retirement_sources import NMAP_IMPORT, NMAP_SCAN_RUN
+
+    require_retirement_authority(db)
+    imports, import_params = active_encounter_sql(NMAP_IMPORT, "observation.observation_id")
+    runs, run_params = active_encounter_sql(NMAP_SCAN_RUN, "observation.source_ref")
+    return f"""
+        AND (observation.source_kind <> 'nmap_import' OR {imports})
+        AND (observation.source_kind NOT IN ('nmap_scan','nmap_run') OR {runs})
+        """, (*import_params, *run_params)
+
+
+def active_endpoint_rows(db, scope_id, addresses):
+    """Only offer endpoint pivots backed by retained, current scope assignments."""
+    active, params = _active_observation_filter(db)
+    marks = ",".join("?" for _ in addresses)
+    return db.execute(_PRIMARY_CTE + f"""
+        SELECT DISTINCT endpoint.entity_id,endpoint.address FROM endpoint_entities endpoint
+        JOIN endpoint_receipts receipt ON receipt.host_id=endpoint.entity_id
+        JOIN primary_links link ON link.assessment_id=receipt.assessment_id
+        JOIN entity_assessments assessment ON assessment.assessment_id=link.assessment_id
+        JOIN artifact_observations observation ON observation.observation_id=assessment.artifact_observation_id
+        WHERE endpoint.scope_id=? AND endpoint.address IN ({marks}) {active}
+        ORDER BY endpoint.address,endpoint.entity_id
+    """, (scope_id, NMAP_ENDPOINT_PARSER, scope_id, *addresses, *params)).fetchall()
+
+
+def _active_service_candidates(db, scope_id, entity_id):
+    """Apply retirement in the caller's snapshot, before ordering or bounding candidates."""
+    active, params = _active_observation_filter(db)
+    return db.execute(
+        _OBSERVATION_CANDIDATES_BASE + active + _OBSERVATION_CANDIDATES_ORDER,
+        (scope_id, entity_id, NMAP_ENDPOINT_PARSER, *params,
+         MAX_CURRENT_SERVICE_CANDIDATES + 1),
+    ).fetchall()
 
 
 def _supported_observation_candidate(row: sqlite3.Row) -> tuple[dict, tuple[Decimal, Decimal] | None, bool]:
@@ -1038,17 +1079,9 @@ def get_foundation_latest_observations(
     }
 
 
-_CURRENT_SERVICE_KEYS_SQL = _PRIMARY_CTE + """
-, successful AS (
-    SELECT DISTINCT primary_links.assessment_id
-    FROM primary_links
-    JOIN entity_assessments assessment
-      ON assessment.assessment_id = primary_links.assessment_id
-    WHERE json_valid(assessment.payload_json)
-      AND json_type(
-          assessment.payload_json,
-          '$.facts.coverage.completion.successful'
-      ) = 'true'
+_CURRENT_SERVICE_KEYS_SQL = """
+WITH successful AS (
+    SELECT DISTINCT value AS assessment_id FROM json_each(?)
 ), service_keys AS (
     SELECT DISTINCT entity.protocol, entity.port
     FROM successful
@@ -1144,11 +1177,7 @@ def get_foundation_current_service_states(
         ).fetchone()
         if scope_row is None or endpoint is None:
             raise KeyError("Processed endpoint not found in this Network Scope")
-        rows = db.execute(
-            _LATEST_OBSERVATION_CANDIDATES_SQL,
-            (scope_id, entity_id, NMAP_ENDPOINT_PARSER,
-             MAX_CURRENT_SERVICE_CANDIDATES + 1),
-        ).fetchall()
+        rows = _active_service_candidates(db, scope_id, entity_id)
         if len(rows) > MAX_CURRENT_SERVICE_CANDIDATES:
             raise ValueError(
                 "Current service-state selection exceeds the reviewed per-address "
@@ -1203,7 +1232,7 @@ def get_foundation_current_service_states(
 
         keys = db.execute(
             _CURRENT_SERVICE_KEYS_SQL,
-            (scope_id, NMAP_ENDPOINT_PARSER, entity_id,
+            (json.dumps([row["assessment_id"] for row in rows if row["completion_successful"] == 1]), entity_id,
              MAX_CURRENT_SERVICE_KEYS + 1),
         ).fetchall()
         if len(keys) > MAX_CURRENT_SERVICE_KEYS:
@@ -1350,11 +1379,7 @@ def get_foundation_exact_service_states_snapshot(
     ).fetchone()
     if scope_row is None or endpoint is None:
         raise KeyError("Processed endpoint not found in this Network Scope")
-    rows = db.execute(
-        _LATEST_OBSERVATION_CANDIDATES_SQL,
-        (scope_id, entity_id, NMAP_ENDPOINT_PARSER,
-         MAX_CURRENT_SERVICE_CANDIDATES + 1),
-    ).fetchall()
+    rows = _active_service_candidates(db, scope_id, entity_id)
     if len(rows) > MAX_CURRENT_SERVICE_CANDIDATES:
         raise ValueError(
             "Current service-state selection exceeds the reviewed per-address "

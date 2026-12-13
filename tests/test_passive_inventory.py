@@ -17,7 +17,7 @@ def _window(db, scope, sensor, pairs):
     rows = [{
         "id": "repeated-id", "node": sensor,
         "firstPacket": 1893456000 + index, "lastPacket": 1893456030 + index,
-        "source.ip": src, "destination.ip": dst,
+        "source.ip": src, "destination.ip": dst, "destination.port": 443, "ipProtocol": 6,
     } for index, (src, dst) in enumerate(pairs)]
     return import_arkime_sessions_json(
         db, content=json.dumps({"data": rows}).encode(),
@@ -69,6 +69,98 @@ def test_combined_addresses_and_window_evidence(saved):
     assert "services" not in item and "host_key" not in item
 
 
+def test_path_focus_matches_either_endpoint_once_and_preserves_direction(saved, monkeypatch):
+    import app.main as main
+    db, lab, other, first = saved
+    monkeypatch.setattr(main, "DB_PATH", db)
+    with TestClient(main.app) as client:
+        for url in ("/api/hunting/passive-context", "/api/arkime/traffic-analysis"):
+            params = dict(import_id=first, passive_scope=lab, passive_ip="2001:0DB8::1")
+            result = client.get(url, params=params).json()
+            assert result["passive_ip"] == "2001:db8::1"
+            path, = result["correlated_paths"]
+            assert path["source_ip"] == "192.0.2.1" and path["destination_ip"] == "2001:db8::1"
+            assert path["active_context"]["scope_id"] == lab
+            assert not path["active_context"]["claims"]["listener_open"]
+            params["passive_ip"] = "192.0.2.1"
+            assert client.get(url, params=params).json()["correlated_path_count"] == 2
+            for changes in (dict(passive_scope=other), dict(passive_ip="invalid"),
+                            dict(passive_ip="192.0.2.10"), dict(passive_scope="")):
+                assert client.get(url, params={**params, **changes}).status_code == 422
+        retire_evidence(db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=first, actor="admin",
+                        reason="Training", adapter=adapter_for_source(ARKIME_SESSIONS_IMPORT))
+        assert client.get(url, params=params).status_code == 404
+        assert client.get("/api/hunting/passive-context", params=params).status_code == 409
+
+
+def test_communication_review_and_reverse_pivot_stay_scoped(saved, monkeypatch):
+    import app.main as main
+    from app.saved_networks import SavedNetworkCreate, create_saved_network
+    from app.saved_network_scope_associations import change_saved_network_scope_association
+
+    db, lab, other, _ = saved
+    monkeypatch.setattr(main, "DB_PATH", db)
+    address, peer, second = "192.0.2.1", "198.51.100.4", "192.0.2.12"
+    saved_peer = _window(db, lab, "D", [(address, peer), (peer, address), (second, peer)])
+    _window(db, other, "E", [("192.0.2.99", peer)])
+    net = create_saved_network(SavedNetworkCreate(name="Local", cidr="192.0.2.0/24",
+                                                created_by="admin"), db)
+    key = net["saved_network_id"]
+    link = change_saved_network_scope_association(db, key, scope_id=lab, expected_revision=None,
+        expected_association_id=None, actor="admin", reason="Example")
+    url = "/api/analysis/passive-inventory"
+    with TestClient(main.app) as client, connect_database(db, read_only=True) as reader:
+        version = reader.execute("PRAGMA data_version").fetchone()[0]
+        params = dict(scope_id=lab, address=address)
+        ports = client.get(url, params={**params, "view": "ports"}).json()
+        assert [(p["direction"], p["transport"], p["port"], p["records"]) for p in ports["items"]] == [
+            ("to", "tcp", 443, 3), ("from", "tcp", 443, 2)]
+        params.update(revision=ports["revision"], view="groups", direction="both")
+        groups = client.get(url, params=params).json()
+        assert {g["category"]: g["records"] for g in groups["items"]} == {
+            "outside": 2, "same": 1, "unknown": 2}
+        peers = client.get(url, params={**params, "view": "peers", "group": "outside"}).json()
+        item, = peers["items"]
+        assert (item["peer"], item["incoming"], item["outgoing"]) == (peer, 1, 1)
+        assert item["import_id"] == saved_peer["import_id"]
+        assert item["receipt_id"] == get_arkime_import(db, item["import_id"])["sessions"][1]["receipt_id"]
+        params.update(address=peer, direction="to", port=443, transport="tcp")
+        assert client.get(url, params=params).json()["items"][0]["peers"] == 2
+        params.update(view="peers", group="inside", limit=1)
+        pages = [client.get(url, params={**params, "offset": offset}).json() for offset in (0, 1)]
+        assert [p["items"][0]["peer"] for p in pages] == [address, second]
+        assert pages[0]["pagination"]["total"] == 2
+        assert client.get(url, params={**params, "scope_id": other}).status_code == 409
+        assert reader.execute("PRAGMA data_version").fetchone()[0] == version
+        change_saved_network_scope_association(db, key, scope_id=None, expected_revision=1,
+            expected_association_id=link["association_id"], actor="admin", reason="Correction")
+        assert client.get(url, params=params).status_code == 409
+
+
+def test_peer_category_lookup_scales_with_peers_not_record_count(saved, monkeypatch):
+    from app import passive_inventory as inventory
+    db, lab, _, _ = saved
+    address, other = "198.51.100.3", "192.0.2.1"
+    _window(db, lab, "Many", [(address, other)] * 100)
+    calls = []
+    original = inventory._peer_classifier
+
+    def classifier(ranges, ip):
+        classify = original(ranges, ip)
+
+        def counted(peer):
+            calls.append(peer)
+            return classify(peer)
+        return counted
+
+    monkeypatch.setattr(inventory, "_peer_classifier", classifier)
+    args = dict(scope_id=lab, address=address, direction="both")
+    revision = passive_inventory(db, **args, view="ports")["revision"]
+    peer, = passive_inventory(db, **args, view="peers", revision=revision, group="unknown")["items"]
+    assert peer["records"] == 100 and peer["peer"] == other
+    assert 1 <= len(calls) <= 2
+
+
 def test_retirement_and_new_import_invalidate_only_the_affected_scope(saved):
     db, lab, other, first = saved
     rev = passive_inventory(db, scope_id=lab)["revision"]
@@ -95,6 +187,95 @@ def test_limits_never_return_a_partial_scope(saved, monkeypatch):
     monkeypatch.setattr("app.passive_inventory.MAX_HISTORY_RECEIPTS", 2)
     with pytest.raises(ArkimeEvidenceError, match="limit"):
         passive_inventory(db, scope_id=lab)
+
+
+@pytest.mark.parametrize("parts", [
+    ["notes from partner", "interface Ethernet0\n ip address 192.0.2.254 255.255.255.0", "end"],
+    ["interface Ethernet0\n ip address 192.0.2.254 255.255.255.0", "end", "notes from partner"],
+    ["notes from partner", "unrecognized format 192.0.2.254/24"],
+    ["notes from partner", " ip address 192.0.2.254 255.255.255.0"],
+])
+def test_partial_partner_upload_is_evidence_only_with_explicit_context(tmp_path, monkeypatch, parts):
+    from test_device_observations import _assign_and_process, _complete_summary, _scope
+    from app.device_observations import correct_device_scope
+    from app.evidence_retirement_sources import DEVICE_COLLECTION
+
+    db, run = _complete_summary(tmp_path, monkeypatch, "\n".join(parts) + "\n")
+    lab, other = _scope(db, "Lab"), _scope(db, "Other")
+    assignment = _assign_and_process(db, tmp_path, run, lab)
+    for scope in (lab, other):
+        _window(db, scope["scope_id"], "A", [("198.51.100.4", "192.0.2.1")])
+
+    def matches(scope):
+        return passive_inventory(db, scope_id=scope["scope_id"], address="192.0.2.1",
+                                 view="ports")["configuration"]["interfaces"]
+
+    assert matches(other) == []
+    if not any(p.startswith("interface ") for p in parts):
+        assert matches(lab) == []
+        return
+    match, = matches(lab)
+    assert match["run_id"] == run and match["network"] == "192.0.2.0/24" and not match["exact"]
+    assert match["source_line_number"] == (3 if parts[0].startswith("notes") else 2)
+    if parts[0].startswith("notes"):
+        correct_device_scope(db, expected_assignment_id=assignment["assignment_id"],
+            destination_scope_id=other["scope_id"], actor="analyst",
+            reason="Correction", whole_collection_confirmed=True)
+    else:
+        retire_evidence(db, source_family=DEVICE_COLLECTION, encounter_id=run, actor="analyst",
+                        reason="Training", adapter=adapter_for_source(DEVICE_COLLECTION))
+    assert matches(lab) == []
+
+
+def test_only_the_observed_destination_gets_exact_scan_context(saved):
+    from test_arkime_analytics import _process_nmap, _nmap_xml
+    db, lab, other, _ = saved
+    args = dict(scope_id=lab, address="192.0.2.1", view="ports")
+    for scope, state in [(other, "closed"), (lab, "open")]:
+        _process_nmap(db, {"scope_id": scope}, _nmap_xml([443], [("tcp", 443, state)],
+                      address="192.0.2.1"), state)
+        incoming, outgoing = passive_inventory(db, **args)["items"]
+        assert "scan" not in outgoing
+        if scope == other:
+            assert "scan" not in incoming
+        else:
+            assert incoming["scan"]["reported"] == "open" and incoming["scan"]["sources"]
+
+    from app.evidence_retirement_sources import NMAP_IMPORT
+    newer, _ = _process_nmap(db, {"scope_id": lab}, _nmap_xml(
+        [443], [("tcp", 443, "closed")], address="192.0.2.1", start=1893451000), "later")
+    assert passive_inventory(db, **args)["items"][0]["scan"]["reported"] == "closed"
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=newer["observation_id"],
+                    actor="analyst", reason="Correction", adapter=adapter_for_source(NMAP_IMPORT))
+    fallback = passive_inventory(db, **args)["items"][0]["scan"]
+    assert fallback["reported"] == "open"
+    assert fallback["sources"] == incoming["scan"]["sources"]
+
+
+def test_retired_sole_scan_cannot_supply_either_endpoint_link(saved):
+    from test_arkime_analytics import _process_nmap, _nmap_xml
+    from app.arkime_analytics import analyze_arkime_import, build_hunt_arkime_context
+    from app.evidence_retirement_sources import NMAP_IMPORT
+    from app.foundation_evidence import get_foundation_current_service_states
+    db, lab, _, first = saved
+    ip = "192.0.2.1"
+    origin, _ = _process_nmap(db, {"scope_id": lab}, _nmap_xml(
+        [443], [("tcp", 443, "open")], address=ip), "only")
+
+    def same_address(function):
+        data = function(db, first, passive_scope=lab, passive_ip=ip)
+        return next(p["active_context"] for p in data["correlated_paths"] if p["destination_ip"] == ip)
+
+    context = same_address(analyze_arkime_import)
+    assert context["source_endpoint"] and context["destination_endpoint"]
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=origin["observation_id"],
+                    actor="analyst", reason="Correction", adapter=adapter_for_source(NMAP_IMPORT))
+    for fn in (analyze_arkime_import, build_hunt_arkime_context):
+        result = same_address(fn)
+        assert result["source_endpoint"] is None and result["destination_endpoint"] is None
+        assert not result["active_sources"]
+    assert get_foundation_current_service_states(
+        db, lab, context["source_endpoint"]["entity_id"])["services"] == []
 
 
 def test_api_never_builds_active_inventory_or_writes_rows(saved, monkeypatch):

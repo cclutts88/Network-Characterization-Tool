@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
 const stateId='b'.repeat(32);
 const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
+pages['/network-map']='map';pages['/hunting']='hunting';
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
 const retained={import_id:'a'.repeat(64),scope:{scope_id:'lab',label:'Lab',version:1},scope_label:'Lab',operator_sensor:'Observation point',
@@ -44,6 +45,17 @@ await page.route('**/*',async route=>{
  if(path==='/api/analysis/passive-inventory'){
    const id=url.searchParams.get('scope_id'),address=url.searchParams.get('address')||'';
    passiveRequests.push([id,address]);
+   const view=url.searchParams.get('view');
+   if(view){
+    const peer=address==='192.0.2.10'?'198.51.100.4':'192.0.2.12';
+    const category=address==='192.0.2.10'?'outside':'inside';
+    const items=view==='ports'?[{direction:'to',transport:'tcp',port:443,peers:1,records:2,scan:{reported:'open',sources:['/saved']}}]:
+     view==='groups'?[{category,peers:1,outgoing:2,records:2}]:
+     [{peer,outgoing:2,records:2,import_id:'saved-1',receipt_id:'first-1',last_packet:run.completed_at}];
+    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items,view,revision:'review',source_revision:'b'.repeat(64),
+     configuration:view==='ports'?{matches:1,interfaces:[{configuration_filename:'partner.txt',interface_name:'LAN',address:'192.0.2.254',prefix_length:24,network:'192.0.2.0/24',source_line_number:7,run_id:'saved'}]}:{},
+     window_count:2,pagination:{offset:0,total:items.length,limit:6,has_more:false}}});
+   }
    if(!id)return route.fulfill({json:{scopes:['lab','other'].map(scope_id=>({scope_id,label:scope_id,active:true,windows:2}))}});
    if(hold&&id==='lab')await pending;
    const rows=address?(address.startsWith('2001:')?[1]:[1,2]).map(index=>({...retained,import_id:'saved-'+index,scope_version:1,
@@ -80,12 +92,27 @@ await page.route('**/*',async route=>{
    }],pagination:{candidate_total:1,has_more:false},checked_candidates:1}});
  }
  const expression=url.searchParams.get('expression');
- const hosts=url.searchParams.get('search')==='=192.0.2.1'?[host]:[host,{...host,host_key:'other',ip:'192.0.2.10'}];
+ const hosts=[host,{...host,host_key:'other',ip:'192.0.2.10'}].filter(h=>!url.searchParams.get('search')?.startsWith('=')||url.searchParams.get('search')==='='+h.ip);
+ const focus=url.searchParams.get('passive_ip');
+ if(focus&&['/api/hunting/passive-context','/api/arkime/traffic-analysis'].includes(path)){
+  if(url.searchParams.get('passive_scope')!=='lab')return route.fulfill({status:422,json:{detail:'Scope mismatch'}});
+  return route.fulfill({json:{...retained,import_id:url.searchParams.get('import_id'),passive_ip:focus,source_kind:'sessions_json',
+   active_filters:[{field:'ip.dst',operator:'==',value:focus}],filter_expression:'ip.dst == '+focus,
+   filtered_row_count:1,unfiltered_row_count:2,correlated_path_count:1,correlated_paths:[{
+    source_ip:'198.51.100.4',destination_ip:focus,destination_port:443,transport:'tcp',first_packet:run.created_at,last_packet:run.completed_at,
+    retained_session_rows:1,receipt_ordinals:[0],known_packet_total:2,known_byte_total:40
+   }]}})
+ }
  if(path==='/api/arkime/traffic-analysis'&&url.searchParams.get('import_id')==='c'.repeat(64))
    return route.fulfill({json:{...retained,import_id:'c'.repeat(64),source_kind:'summary_csv',analysis_mode:'reported_summary_groups',
      operator_sensor:'Other observation point',reported_groups:[],active_filters:[],unfiltered_row_count:0,filtered_row_count:0}});
 
  const data={
+ '/api/network-map':{generated_at:run.created_at,summary:{devices:0,gateways:0,hosts:1,interfaces:0,relationships:0,subnets:0},edges:[],warnings:[],nodes:[
+  {id:'subnet:lab:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Branch LAN',scope_id:'lab',scope_label:'Lab',sources:[],host_count:0},
+  {id:'subnet:other:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Other LAN',scope_id:'other',scope_label:'Other',sources:[],host_count:0},
+  {id:'ip:lab:192.0.2.10',kind:'host',label:'192.0.2.10',ip:'192.0.2.10',addresses:['192.0.2.10'],scope_id:'lab',scope_label:'Lab',
+   services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
  '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
  '/api/arkime/traffic-analysis':{...retained,source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
@@ -96,7 +123,7 @@ await page.route('**/*',async route=>{
  '/api/device-analysis/saved':{run_id:'saved',interfaces:[],device:{name:'Earlier example'}},
  '/api/device-analysis/recent':{run_id:'recent',interfaces:[],device:{name:'Later example'}},
  '/api/device-analysis/compare':{summary:{interfaces_added:1}},
- '/api/nmap-assignment-scopes':[{scope_id:'lab',label:'Lab'}],
+ '/api/nmap-assignment-scopes':[{scope_id:'lab',label:'Lab'},{scope_id:'other',label:'Other'},{scope_id:'empty',label:'Empty'}],
  '/api/arkime/coverage-windows':{pagination:{total:1,offset:0,has_more:false},items:[{
    import_id:'a'.repeat(64),source_method:'api_pull',provenance_state:'exact_api_run',pull_state:'complete',
    dataset_identity:'saved',scope:{label:'Lab',version:1},operator_sensor:'Observation point',
@@ -470,11 +497,35 @@ await go('/analysis?passiveScope=lab#passiveInventory');
 await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 assert.equal(await page.locator('#networkOverview').isVisible(),false);
 await checkLayout('passiveRows');
-await page.locator('#passiveRows button').first().click();
+assert.ok(!await page.locator('#passiveCounting').evaluate(e=>e.open));
+await page.locator('#passiveRows [data-communications]').first().click();
+await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
+await page.locator('#cmBody').getByText('1 configuration match').click();
+assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
+await page.locator('#cmBody').getByText('Group peers').click();
+await page.locator('#cmBody').getByText('Outside saved ranges').waitFor();
+await page.locator('#cmBody').getByText('Show addresses').click();
+await page.locator('#cmBody').getByText('198.51.100.4').waitFor();
+await page.locator('#cmBody').getByText('Explore peer').click();
+await page.locator('#cmBody').getByText('Inside saved ranges').waitFor();
+await page.locator('#cmBody').getByText('Show addresses').click();
+await page.locator('#cmBody').getByText('192.0.2.12').waitFor();
+assert.ok(await page.locator('#communicationMap').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+await page.click('#cmBack');await page.click('#cmBack');
+await page.locator('#cmBody').getByText('198.51.100.4').waitFor();
+assert.match(await page.innerText('#cmTitle'),/192\.0\.2\.10/);
+await page.click('#cmClose');
+await page.locator('#passiveRows [data-passive-address]').first().click();
 await page.locator('#passiveRows').getByText('Open in Hunt').first().waitFor();
 await checkLayout('passiveRows');
 assert.equal(await page.locator('#passiveRows a').first().getAttribute('href'),'/arkime?sessions=saved-1&receipt=first-1#arkimeConnector');
-assert.equal(await page.locator('#passiveRows').getByText('Open in Hunt').first().getAttribute('href'),'/hunting?arkime=saved-1#huntOverview');
+const huntAddress='/hunting?arkime=saved-1&passiveScope=lab&passiveIP=192.0.2.10#huntOverview';
+assert.equal(await page.locator('#passiveRows').getByText('Open in Hunt').first().getAttribute('href'),huntAddress);
+assert.ok(!await page.locator('#passiveRows a').first().isVisible());
+await page.locator('#passiveRows summary').first().click();
+await page.locator('#passiveRows a').first().waitFor();
+const checkHost=await page.getAttribute('#passiveCheckHost','href');
+const checkTraffic=await page.locator('#passiveRows').getByText('Traffic Patterns').first().getAttribute('href');
 await page.click('#passiveBack');
 await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 await page.locator('#passiveRows button').last().click();
@@ -499,6 +550,89 @@ assert.equal(await page.locator('#passiveInventory').isVisible(),false);
 await page.click('#openPassiveInventory');
 await page.locator('#passiveRows').getByText('192.0.2.99').waitFor();
 console.log('Passive scope, layout, evidence links and stale response passed',width,guide);
+await go(checkHost);
+await page.locator('.network-host-row').first().waitFor();
+assert.equal(await page.inputValue('#networkSearch'),'=192.0.2.10');
+assert.equal(await page.inputValue('#networkScopeFilter'),'lab');
+await page.locator('.identity-evidence summary').first().click();
+await page.getByText('Check passive records for this IP in the same scope').click();
+await page.locator('#passiveRows button').first().waitFor();
+assert.equal(await page.inputValue('#passiveSearch'),'=192.0.2.10');
+await go(checkTraffic);
+await page.locator('#trafficAnalysisResult').getByText('198.51.100.4').first().waitFor();
+assert.equal(await page.locator('#serviceComparisonResult').count(),0);
+await page.locator('#trafficAnalysisResult .hunt-handoff').click();
+await page.locator('#passiveContextResult').getByText('198.51.100.4').first().waitFor();
+assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
+await page.click('#removePassiveContext');
+assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
+await go('/network-map');
+await page.locator('[aria-label$="to individual endpoint view"]').first().click();
+await page.locator('[aria-label^="Expand endpoints for"]').first().click();
+await page.locator('[data-node="ip:lab:192.0.2.10"]').first().click();
+await page.getByText('Open full details',{exact:true}).click();
+await page.click('#expandCommunications');
+await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
+await page.click('#cmGroups');
+await page.locator('#cmBody').getByText('Outside saved ranges').waitFor();
+await page.keyboard.press('Escape');
+await page.locator('#communicationMap').waitFor({state:'hidden'});
+await page.locator('#expandCommunications').waitFor();
+console.log('Map, peer pivot, Host Inventory, Arkime and Hunt passed',width,guide);
+await page.click('#toggleWorkspace');
+await page.click('#toggleEditMode');
+await page.click('#addManualDevice');
+const manual=page.locator('#manualDeviceDialog');
+await manual.locator('[name=scope]').selectOption('empty');
+assert.match(await manual.innerText(),/No mapped subnets/);
+await manual.locator('[name=scope]').selectOption('lab');
+await manual.locator('[name=device]').fill('Partner router');
+await manual.locator('[name=analyst]').fill('Analyst');
+await manual.locator('[name=source]').fill('Partner diagram');
+await manual.locator('[name=confidence]').selectOption('Confirmed');
+assert.equal(await manual.locator('#manualSubnets select').count(),1);
+await manual.locator('#manualSubnets select').selectOption('Theorized');
+await page.click('#manualApply');
+const card=page.locator('g.manual-device');
+await card.waitFor();
+assert.match(await card.textContent(),/Manual · Confirmed/);
+assert.equal(await page.locator('[data-manual-link="Theorized"]').count(),1);
+await page.click('#undoLayout');
+assert.equal(await card.count(),0);
+await page.click('#redoLayout');
+await card.waitFor();
+await page.fill('#layoutName','Partner review');
+await page.click('#saveLayout');
+await page.locator('#layoutDirtyBar').waitFor({state:'hidden'});
+await page.reload();
+await page.locator('#savedLayouts option').filter({hasText:'Partner review'}).waitFor({state:'attached'});
+await page.selectOption('#savedLayouts',{index:1});
+await page.click('#loadLayout');
+await card.waitFor();
+await card.focus();await page.keyboard.press('Enter');
+assert.equal(await manual.locator('[name=source]').inputValue(),'Partner diagram');
+assert.equal(await manual.locator('#manualSubnets select').inputValue(),'Theorized');
+await page.click('#manualCancel');
+if(width===1920&&guide){
+ await page.click('#toggleEditMode');
+ for(let i=2;i<=5;i++){
+  await page.click('#addManualDevice');
+  await manual.locator('[name=scope]').selectOption(i===5?'empty':'lab');
+  await manual.locator('[name=device]').fill('Partner '+i);
+  await manual.locator('[name=analyst]').fill('Example');
+  await manual.locator('[name=source]').fill('Call');
+  await page.click('#manualApply');
+ }
+ assert.equal(await card.count(),5);
+ assert.equal(await card.evaluateAll(rows=>new Set(rows.map(row=>row.getAttribute('transform'))).size),5);
+ await page.click('#toggleMapControls');
+ await page.selectOption('#mapScopeFilter','empty');
+ assert.equal(await card.count(),1);assert.match(await card.textContent(),/Partner 5/);
+ await page.click('#closeMapControls');
+}
+await page.click('#toggleMapControls');await page.selectOption('#mapScopeFilter','other');
+assert.equal(await card.count(),0);
+console.log('Manual card, separate link confidence, undo, layout reload and isolation passed',width,guide);
 await go('/scans#scanHistory');
 await page.locator('#history summary').first().click();
 await page.locator('[data-analyze]').first().waitFor();

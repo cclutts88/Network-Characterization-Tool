@@ -781,9 +781,11 @@ def test_arkime_and_nmap_context_share_one_read_snapshot(tmp_path, monkeypatch):
         "reported_open_and_observed"
     )
     refreshed = analyze_arkime_import(db, imported["import_id"])
-    assert refreshed["correlated_paths"][0]["active_context"]["status"] == (
-        "not_actively_assessed"
-    )
+    # The only assessment moved to another scope. A historical entity
+    # without a current assignment cannot support an endpoint pivot.
+    context = refreshed["correlated_paths"][0]["active_context"]
+    assert context["status"] == "passive_only_in_scope"
+    assert context["destination_endpoint"] is None and not context["active_sources"]
 
 
 def test_typed_expression_parses_exact_fields_groups_quotes_and_unknown():
