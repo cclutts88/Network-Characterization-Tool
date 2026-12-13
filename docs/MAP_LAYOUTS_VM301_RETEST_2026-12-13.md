@@ -89,6 +89,22 @@ account verification.
   differed from the fresh load for those four subnets. Test changes
   were discarded and the original layout was never overwritten.
 
+## Three-preset check at 1920 × 903
+
+- On a fresh working copy, Grid kept the same 13 cards and moved
+  all 13 from their Hierarchy positions. Compact Grid offset some
+  cards to prevent overlap. Expanded Grid displayed six columns
+  across three rows. Expansion initially clipped the board at 100%.
+  Fit devices showed all cards at 53% without changing their board
+  coordinates. Reselecting Grid after other presets changed row
+  spacing slightly while retaining the same six-column arrangement.
+- In expanded mode, switching through Hierarchy, Spider web and Grid
+  preserved the same objects with no intersecting card bounds. A
+  second cycle with a temporary gateway lock kept that gateway at
+  the exact same coordinates in all three presets, again with no
+  overlaps. The test changes were discarded. Chrome was left on
+  fresh Hierarchy with Fit devices applied.
+
 ## Follow-up before acceptance
 
 1. Expanding the fresh Hierarchy initially left cards outside the

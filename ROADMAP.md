@@ -16974,18 +16974,18 @@ record of the installed build. This work does not change Range acceptance.
   running build `0c8e25a`, existing account and final restart. Recovery
   reported Update complete at 21:45:02 KST. All ten steps were recorded.
   This was an isolated administrator test. Main is unchanged.
-- Both presets showed all 13 objects with zero intersecting card
-  bounds. A temporary gateway lock held through both layout choices,
-  a manual move, panning and Arrange unlocked. The original saved
-  board was left untouched. The library comparison and work counters
-  matched the pre-update baseline.
+- Hierarchy, Spider web and Grid showed all 13 objects with zero
+  intersecting card bounds. A temporary gateway lock held through
+  all three presets, a manual move, panning and Arrange unlocked.
+  The original saved board was left untouched. The library comparison
+  and work counters matched the pre-update baseline.
 - [ ] Check why four subnet positions changed when expanding and
   fitting the saved board. Fresh loads matched at both screen heights.
   Both builds marked the board changed on load. Separate saved
   positions from automatically added objects.
 - [ ] Correct expanded Map opening at 100% with off-screen cards.
   Fit devices brought the full board into view. Verify expansion
-  and exit with both presets and with existing locks.
+  and exit with all three presets and with existing locks.
 
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
