@@ -16565,6 +16565,23 @@ record of the installed build. This work does not change Range acceptance.
   tests with 25 skips before the helper change. Qualify the new helper
   separately with the recovered source and unchanged application archive.
 
+#### Evidence Library file format filter · VM 301 verified · 2026-12-13
+
+- [Live results and recovery record](docs/EVIDENCE_FORMAT_RETEST_2026-12-13.md).
+  The exact helper repair passed isolated crash recovery and restore,
+  then the live preview and protected upgrade. A fresh cold backup
+  passed independent comparison after about 104 seconds. VM 301 now
+  runs the `120b117` app and console with the `f15a15d` Recovery helper
+  at schema 16. Use this mixed source for the next qualification.
+  All ten times, the existing account, retained evidence and both
+  pages of saved work verified. No data swap or deletion.
+- The 22 original encounters yielded 11 PCAP, nine Nmap XML, nine
+  JSON, one configuration, one state, zero CSV and one Other match.
+  Counts overlap. All 37 scan links matched Scan History. The run
+  that finished without Nmap no longer offers a misleading XML link.
+  All 19 non-scan links matched. Live files were not downloaded.
+  Keep Phase 3 local until its own qualification. Map stays last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
