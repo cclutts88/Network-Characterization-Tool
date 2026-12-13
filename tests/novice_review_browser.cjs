@@ -4,10 +4,23 @@ const { chromium }=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
-const pages={'/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device'};
+const pages={'/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
 const candidate=(day,name,scope='lab')=>({selection_run_id:name,display_name:name,completed_at:'2026-01-0'+day+'T01:00:00Z',scope:{fingerprint:scope,targets:[scope]},network_scope:{scope_id:scope,scope_label:scope}});
+const reports=['empty','ordinary','stale','missing'].map((name,index)=>({
+  name,saved_network_id:name,cidr:'192.0.2.0/24',has_report:name!=='missing',
+  freshness:name==='stale'?'out_of_date':'current',generated_at:run.completed_at,
+  service_count:index===1?1:0,evaluated_path_count:index===1?1:0,source_count:1
+}));
+function reportFixture(summary){
+  const empty=summary.service_count===0;
+  const services=empty?[]:[{service_key:'example',ip:'192.0.2.5',port:443,protocol:'tcp',service:'https'}];
+  return {summary,report:{...summary,target:summary,services,disclaimer:'Saved evidence only.',
+    searchsploit:{warnings:empty?['One query reached the 25-candidate limit.']:[]},
+    sources:[{source_id:'source',name:'Example source',results:services.map(({service_key})=>({service_key,outcome:'Unknown'}))}]
+  }};
+}
 (async()=>{
 const browser=await chromium.launch({headless:true});
 try{
@@ -18,7 +31,13 @@ const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.log('
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
+ const report=reports.find(r=>path==='/api/reachability/exposure-reports/'+r.saved_network_id);
+ if(report)return route.fulfill({json:reportFixture(report)});
  const data={
+ '/api/reachability/exposure-reports':{reports},
+ '/api/device-analysis/saved':{run_id:'saved',interfaces:[],device:{name:'Earlier example'}},
+ '/api/device-analysis/recent':{run_id:'recent',interfaces:[],device:{name:'Later example'}},
+ '/api/device-analysis/compare':{summary:{interfaces_added:1}},
  '/api/nmap-assignment-scopes':[{scope_id:'lab',label:'Lab'}],
  '/api/arkime/coverage-windows':{pagination:{total:1,offset:0,has_more:false},items:[{
    import_id:'a'.repeat(64),source_method:'api_pull',provenance_state:'exact_api_run',pull_state:'complete',
@@ -61,7 +80,7 @@ await page.locator('#networkSearch').fill('192');await loaded;
 await page.locator('.identity-evidence summary').first().click();
 await page.getByText('Open source analysis',{exact:true}).first().click();
 await page.locator('#analysisTitle').waitFor();
-if(guide)assert.match(await page.innerText('#nct-guide-description'),/selected name|saved scan|retained result|source|saved result/i);
+if(guide)await page.locator('#nct-guide-description').filter({hasText:/selected name|saved scan|retained result|source|saved result/i}).waitFor();
 await page.waitForFunction(()=>document.querySelector('#analysisStatus')?.textContent.startsWith('Prepared saved analysis opened'));
 await page.goBack();
 await page.locator('.network-host-row').waitFor();
@@ -121,13 +140,60 @@ console.log({width,guide,windows});
 assert.ok(windows.content<=windows.available+1&&!windows.clipped);
 assert.equal(windows.buttons,2);
 if(windows.available<=1200)assert.equal(windows.labels,7);
-await go('/device-analysis#comparisonPanel');
+await go('/reachability#exposureReportPanel');
+const row=id=>page.locator('.exposure-network[data-network-id="'+id+'"] > summary');
+const waitText=async(selector,text)=>page.locator(selector).filter({hasText:text}).first().waitFor();
+await row('empty').waitFor();
+assert.match(await row('empty').innerText(),/No paths evaluated/);
+assert.match(await row('empty').innerText(),/Current/);
+assert.doesNotMatch(await row('missing').innerText(),/No paths evaluated/);
+assert.doesNotMatch(await row('ordinary').innerText(),/No paths evaluated/);
+await row('empty').click();
+await waitText('#reportStatus','Exposure is unknown');
+assert.match(await page.innerText('#reportStatus'),/no observed services.*Saved evidence only.*wider inventory.*25-candidate limit/);
+assert.ok(await page.locator('#reportFilters').isHidden());
+assert.ok(await page.locator('#exportReport').isEnabled());
+await row('ordinary').click();
+await waitText('#reportFilterCount','1 of 1 evaluated paths shown.');
+assert.doesNotMatch(await page.innerText('#reportStatus'),/wider inventory|Exposure is unknown/);
+await page.check('#reportCandidates');
+await waitText('#reportFilterCount','No paths match these filters');
+assert.match(await page.innerText('#reportFilterCount'),/0 of 1.*uncheck/);
+await page.uncheck('#reportCandidates');
+await waitText('#reportFilterCount','1 of 1');
+await row('stale').click();
+await waitText('#reportFreshness','out of date');
+await waitText('#reportStatus','Exposure is unknown');
+assert.match(await row('stale').innerText(),/No paths evaluated/);
+await go('/device-analysis#deviceEvidencePicker');
 await page.selectOption('#currentRun','saved');
 assert.equal(await page.locator('#baselineRun option').count(),1);
+await page.click('#analyze');
+await waitText('#status','One collection open. No comparison has run.');
+for(const task of ['routingEvidenceSection','policyEvidenceSection','comparisonPanel']){
+ await go('/device-analysis#'+task);
+ await page.locator('body[data-nct-task="'+task+'"]').waitFor();
+ assert.equal(await page.inputValue('#currentRun'),'saved');
+ await waitText('#status','One collection open. No comparison has run.');
+}
+assert.match(await page.innerText('#baselineHint'),/No earlier record/);
+assert.ok(await page.locator('#compare').isDisabled());
 await page.selectOption('#currentRun','recent');
 assert.equal(await page.locator('#baselineRun option').count(),2);
 await page.selectOption('#baselineRun','saved');
 assert.ok(await page.locator('#compare').isEnabled());
+await waitText('#status','Two collections selected');
+await page.click('#compare');
+await waitText('#status','Collection comparison complete.');
+await waitText('#comparison','interfaces added');
+await go('/device-analysis#deviceEvidencePicker');
+await page.click('#analyze');
+await waitText('#status','One collection open. No comparison has run. Choose Compare collections');
+assert.ok(await page.locator('#comparisonPanel').isHidden());
+assert.equal(await page.textContent('#comparison'),'');
+await page.click('#compare');
+await waitText('#comparison','interfaces added');
+assert.equal(new URL(page.url()).hash,'#comparisonPanel');
 await go('/settings/mission-environment#missionScopePanel');
 await page.getByText('See coverage gaps',{exact:true}).click();
 const review=page.locator('#observedRows a').first();
@@ -154,7 +220,7 @@ const result=await page.locator('.history-table').first().evaluate(t=>[t.parentE
 console.log({width,guide,preset,result});assert.ok(result[1]<=result[0]+1);
 assert.ok(result[2] < result[3]);
 assert.deepEqual(errors,[]);
-} catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
+} catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
 await page.close();
 }
 }finally{await browser.close()}

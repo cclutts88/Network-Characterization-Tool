@@ -14,6 +14,7 @@ from app.arkime_ui import arkime_page
 from app.device_analysis_ui import device_analysis_page
 from app.device_ui import device_config_page
 from app.mission_environment_ui import mission_environment_page
+from app.reachability_ui import reachability_page
 from app.scan_references_ui import scan_references_script
 from app.session_ui import session_script
 from app.ui import operator_page
@@ -29,6 +30,7 @@ def render(root: Path) -> None:
         "arkime": arkime_page,
         "mission": mission_environment_page,
         "device": device_analysis_page,
+        "reachability": reachability_page,
         "configuration": device_config_page,
     }.items():
         (root / name).write_bytes(view().body)

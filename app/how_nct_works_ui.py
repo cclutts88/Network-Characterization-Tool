@@ -17,7 +17,20 @@ def how_nct_works_page(*, app_version: str = "development",
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
 <section><h2>Review an existing network</h2>
 <p>Start with <a href="/settings/mission-environment#observedCoveragePanel">Networks, Devices and Visibility</a>. Check scope, observation dates and gaps. Open <a href="/analysis#networkOverview">Host Inventory</a> and expand Evidence and history on a host. Use the <a href="/evidence-library">Evidence Library</a> to trace a source.</p>
-<p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p></section>
+<p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p>
+<details><summary>Why the totals differ across views</summary><div>
+<p>One device can appear in several scans, have two addresses and generate many saved records. Compare the scope, dates and unit before treating a difference as missing evidence.</p>
+<ul>
+<li><a href="/analysis#networkOverview">Host Inventory</a> combines the latest complete, comparable scan groups and device evidence across scopes. The cards show totals before filtering. The same host can contribute to both source counts.</li>
+<li><a href="/hostnames#hostnameReview">Review Hostnames</a> counts each IP once in the selected scope. Older observations and session endpoints can appear even without a name. Choose Evidence for the address to check its history.</li>
+<li><a href="/scans#scanHistory">Scan History</a> groups retained runs by subnet or target. Expand a group to see individual runs and dates.</li>
+<li><a href="/evidence-library">Evidence Library</a> counts active encounters matching the filters. Repeated imports can count separately. Saved dates use UTC.</li>
+<li>In System Health, Evidence intake status tracks only records entered into supported Nmap and device processing. Earlier records can remain in history outside this count.</li>
+</ul></div></details>
+<details><summary>What did NCT actually evaluate?</summary><div>
+<p>In <a href="/reachability#exposureReportPanel">Exposure Reports</a>, Current means the retained port list still matches the report. <strong>No paths evaluated</strong> leaves exposure unknown. Check the report date, target services and source count. If filters hide every path, clear the filters to see the saved results. SearchSploit warnings can cover other networks in the wider inventory.</p>
+<p>In <a href="/device-analysis#deviceEvidencePicker">Device Overview</a>, Open evidence displays one collection. To compare, choose the later collection and an earlier record for the same address. Check the device identity and Network Scope, then choose <strong>Compare collections</strong>. If no earlier record appears, try Load older collections when available.</p>
+</div></details></section>
 <p class="lead">NCT brings network evidence and source context into one workspace so it can build a defensible network picture. Exact-file retention is active for registered Nmap and device artifacts; other evidence paths have different current limits described below. This guide explains what happens from collection through analysis, what is available today, and which foundation capabilities are still being connected.</p>
 <details class="build-details"><summary>Build details · version __APP_VERSION__</summary><div><p class="footer-note">Build <code>__BUILD_ID__</code> · commit <code>__BUILD_COMMIT__</code></p></div></details>
 <p class="callout">If a saved scan has no prepared analysis, Open analysis shows an explanation and an Open Scan History link for preparation or conversion. Opening the link does not compute analysis or launch a scan; original evidence remains available separately.</p>

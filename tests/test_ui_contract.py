@@ -7,6 +7,7 @@ from app.analysis_ui import analysis_page
 from app.arkime_ui import arkime_page
 from app.device_analysis_ui import device_analysis_page
 from app.device_ui import device_config_page
+from app.evidence_library_ui import evidence_library_page
 from app.exploit_references_ui import exploit_references_page
 from app.hunting_ui import hunting_page
 from app.hostname_ui import hostname_page
@@ -102,6 +103,32 @@ def test_device_collection_start_requires_a_real_preview_and_explains_refusal():
     assert "Generate and review a valid command set before starting SSH." in html
     assert "Resolve the Mission Environment scope and No-Strike checks shown in the preview" in html
     assert "Open NCT at its approved HTTPS address before entering a device password." in html
+
+
+def test_guide_distinguishes_count_units_report_coverage_and_device_comparisons():
+    guide = how_nct_works_page().body.decode()
+    assert "Why the totals differ across views" in guide
+    assert "active encounters matching the filters" in guide
+    assert "No paths evaluated</strong> leaves exposure unknown" in guide
+    assert "SearchSploit warnings can cover other networks" in guide
+    assert "Open evidence displays one collection" in guide and "Compare collections" in guide
+
+
+def test_retained_totals_explain_which_records_are_counted():
+    inventory = analysis_page().body.decode().split('id="networkSummaryCards"', 1)[1].split("</p>", 1)[0]
+    assert "all scopes before filtering" in inventory and "both source counts" in inventory
+    assert 'href="/scans#scanHistory"' in inventory
+    history = operator_page().body.decode().split("subnet or target groups loaded", 1)[1].split("</div>", 1)[0]
+    assert "retained runs" in history and "latest complete, comparable scan groups" in history
+    assert 'href="/analysis#networkOverview"' in history
+    names = hostname_page().body.decode().split('id="hostnameReview"', 1)[1].split('id="hostnameInventoryStatus"', 1)[0]
+    assert "Each IP counts once in the selected scope" in names and "even without a name" in names
+    assert all(source in names for source in ("Older scans", "Arkime sessions", "device interfaces", "DNS answers"))
+    library = evidence_library_page().body.decode().split('data-library-help="meaning"', 1)[1].split("</p>", 1)[0]
+    assert "one retained encounter" in library and "save time in UTC" in library
+    health = storage_page().body.decode().split('id="ingestionStatusPanel"', 1)[1].split('id="ingestionStatus"', 1)[0]
+    assert "one supported Nmap file" in health and "Older records outside intake" in health
+    assert 'href="/evidence-library"' in health
 
 
 def test_scan_history_retains_evidence_without_delete_controls():

@@ -16283,6 +16283,33 @@ record of the installed build. This work does not change Range acceptance.
   collection. Independent novice acceptance, overlapping-address tests
   and stable demo qualification remain open. Keep Map last.
 
+#### Novice walkthrough follow-up · Phase 1 · foundation · 2026-12-13
+
+- Findings 1–3 now have local UI changes. Exposure Reports separates port
+  freshness from path coverage in the collapsed row and the open report.
+  An empty assessment leaves exposure unknown. Filters that hide paths
+  explain how to restore them. SearchSploit warnings come from the wider
+  retained inventory, while the service and candidate totals concern the
+  selected network. No changes to calculations, stored evidence or exports.
+- Host Inventory, Review Hostnames, Scan History, Evidence Library and
+  System Health intake explain which observations, groups or encounters
+  they count. How NCT Works also explains the differences. The historical
+  VM totals alone cannot establish which individual addresses overlap.
+- Opening a single collection clears the previous comparison and says
+  no comparison ran. The picker explains missing earlier records. A
+  comparison launched from Overview opens its results in Device
+  Configurations. Late single-record responses cannot replace a newer
+  comparison status.
+- Offline Chromium exercised saved, missing, empty, filtered and stale
+  reports and the single-record and paired device paths at 1920 with
+  Guide on and off, 1024 with Guide on and 1440 with Guide off. Fixtures
+  were synthetic. Eight Node scripts passed locally. Linux passed 176
+  tests in the initial targeted run and 112 in the overlapping final UI
+  and guide run. The Evidence Library Node skip ran separately on Windows.
+  Independent review cleared the local changes.
+- Pending exact-build Range checks and a novice retest of the count
+  explanations. Neither VM was changed. Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

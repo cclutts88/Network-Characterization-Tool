@@ -22,7 +22,7 @@ def evidence_library_page():
 <label>Analyst<input id="libraryAnalyst" type="search" maxlength="100" placeholder="Recorded analyst name"></label>
 <label>Saved from (UTC)<input id="libraryFrom" type="date"></label><label>Saved through (UTC)<input id="libraryThrough" type="date"></label>
 <div class="library-actions"><button type="submit">Apply filters</button><button id="libraryReset" type="button">Clear filters</button></div></form>
-<p class="hint" data-library-help="meaning">Each entry is a retained encounter, not a newly discovered host. The recorded state does not prove file integrity, current device health, or complete network coverage. Unknown means no usable value was recorded.</p>
+<p class="hint" data-library-help="meaning">Each matching scan, import, upload or collection counts as one retained encounter. The same device can appear many times. Dates filter by save time in UTC. Open Files and context for the source. The recorded state does not prove file integrity, current device health, or complete network coverage. Unknown means no usable value was recorded.</p>
 <div id="libraryLoading" class="library-loading" role="progressbar" aria-label="Loading evidence" hidden></div>
 <p id="libraryStatus" role="status" aria-live="polite" class="library-message">Loading retained evidence…</p>
 <p id="libraryCoverage" class="hint" data-library-help="coverage"></p>

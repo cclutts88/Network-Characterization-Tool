@@ -84,7 +84,7 @@ def storage_page() -> HTMLResponse:
 <div class="metric"><span>Potentially reclaimable</span><strong id="reclaimable">—</strong><small>Verified canonical copies only</small></div>
 </div>
 <section class="panel" id="ingestionStatusPanel" data-guide-context tabindex="0"><h2>Evidence intake status</h2>
-<p>Follow each supported Nmap file, completed scan, device upload, or device collection from receipt to its saved outputs. Processing is local and never starts a scan or contacts a device. A ready result describes saved evidence; it does not confirm what is true on the live network.</p>
+<p>Each row counts one supported Nmap file, completed scan, device upload or device collection tracked since receipt. Older records outside intake and other evidence types can still appear in the <a href="/evidence-library">Evidence Library</a>. Processing is local and never starts a scan or contacts a device. Ready describes saved outputs only.</p>
 <p id="ingestionStatus" role="status" aria-live="polite">Loading evidence intake status.</p>
 <button id="ingestionRetry" type="button" hidden>Retry status check</button>
 <div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Received evidence</th><th>Overall status</th><th>Processing stages</th><th>Next step</th></tr></thead><tbody id="ingestionRows"></tbody></table></div>

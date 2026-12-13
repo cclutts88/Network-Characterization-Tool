@@ -310,6 +310,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
         <div><label for="hostnameInventorySearch">Find an IP or hostname</label><input id="hostnameInventorySearch" type="search" maxlength="200"></div>
         <div><label for="hostnameInventoryFilter">Show</label><select id="hostnameInventoryFilter"><option value="all">All observed IPs</option><option value="unnamed">No name observed</option><option value="conflict">Conflicting names</option></select></div>
       </div>
+      <p class="hint">Each IP counts once in the selected scope, even without a name. Older scans, Arkime sessions, device interfaces and DNS answers can add addresses absent from Host Inventory. Choose Evidence on a row to check its sources and dates.</p>
       <div id="hostnameInventoryStatus" class="status" role="status"></div>
       <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Scoped hostname table">
         <table id="hostnameInventoryTable"><thead><tr><th scope="col">IP address</th><th scope="col">Selected hostname</th><th scope="col">Name evidence</th><th scope="col">Actions</th></tr></thead><tbody id="hostnameInventoryRows"></tbody></table>
