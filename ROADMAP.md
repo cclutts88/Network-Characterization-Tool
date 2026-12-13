@@ -16967,6 +16967,25 @@ record of the installed build. This work does not change Range acceptance.
   from center. Spider web respects that lock. The Network Scopes
   review follows Map.
 
+#### Map layouts on VM 301 · verification in progress · 2026-12-13
+
+- [Live checks and remaining steps](docs/MAP_LAYOUTS_VM301_RETEST_2026-12-13.md).
+  Recovery operation `bfc259da` verified its cold backup, running
+  build `0c8e25a` and retained evidence. The existing-account check,
+  final restart and repeat validation remain open. Collection and
+  processing remain paused pending completion. Main is unchanged.
+- Both presets showed all 13 objects with zero intersecting card
+  bounds. A temporary gateway lock held through both layout choices,
+  a manual move, panning and Arrange unlocked. The original saved
+  board was left untouched. The library comparison and work counters
+  matched the pre-update baseline.
+- [ ] Check why four subnet positions differed between builds on
+  the same saved board. Both builds marked it changed on load.
+  Separate saved positions from automatically added objects.
+- [ ] Correct expanded Map opening at 100% with off-screen cards.
+  Fit devices brought the full board into view. Verify expansion
+  and exit with both presets and with existing locks.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
@@ -16982,6 +17001,27 @@ record of the installed build. This work does not change Range acceptance.
   remain traceable and that switching views cannot reassign evidence.
   Use the findings to recommend consistent controls across NCT.
 
+### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
+
+- [ ] Hold the secondary mouse button over an IP to open a radial
+  menu. Point and release to choose. Release in the center or press
+  Escape to cancel. Preserve the existing quick right-click menu,
+  Map drag and pan. Provide keyboard and visible button access.
+- [ ] Offer Map, Hunt, CVEs, Latest Nmap, Analyze and Communications.
+  Center and highlight the endpoint on Map. Filter the other views
+  to the same IP within the originating Network Scope. Keep the
+  sensor, window or source selection visible when applicable.
+  Preserve a way back to the original view and filters.
+- [ ] Reuse the scoped inventory and evidence links. Resolve the
+  latest retained scan that contains the IP in that scope, identify
+  its date and link the exact host result. Keep saved CVE candidates
+  distinct from verified findings. Show unavailable evidence clearly.
+  Opening a shortcut must never start a scan, collect new data,
+  change the active collection scope or assign evidence.
+- [ ] Exercise duplicate IPs in different scopes, missing scope,
+  passive-only hosts, missing evidence and restricted access.
+  Ask for the scope when ambiguous. Never silently open an
+  unfiltered page or fall back to another scope.
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
