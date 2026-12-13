@@ -1,6 +1,86 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkMapMovement(page,width,guide){
+ const nodes=[],edges=[];
+ for(let i=0;i<24;i++){
+  const base={label:'Branch '+i,scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]};
+  nodes.push({...base,id:'lan'+i,kind:'subnet',network:'192.0.2.'+8*i+'/29',host_count:0});
+  nodes.push({...base,id:'gw'+i,kind:'gateway',ip:'192.0.2.'+(8*i+1)});
+  edges.push({id:'e'+i,source:'gw'+i,target:'lan'+i,relation:'subnet_membership',label:'Member'});
+ }
+ await page.route('**/api/network-map',route=>route.fulfill({json:{
+  generated_at:run.created_at,nodes,edges,summary:{gateways:24,subnets:24,relationships:24},warnings:[]
+ }}));
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map .node').first().waitFor();
+ const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))));
+ await settle();
+ const collisions=await page.locator('#map .node').evaluateAll(items=>{
+  const boxes=items.map(n=>n.querySelector('rect').getBoundingClientRect());
+  return boxes.reduce((count,a,i)=>count+boxes.slice(i+1).filter(b=>a.x<b.right-1&&a.right>b.x+1&&a.y<b.bottom-1&&a.bottom>b.y+1).length,0);
+ });
+ assert.equal(await page.locator('#map .node').count(),48);
+ assert.equal(collisions,0);
+ await page.click('#toggleWorkspace');await settle();
+ await page.click('#toggleEditMode');await settle();
+ const hit=await page.evaluate(()=>{
+  const box=document.getElementById('mapCanvas').getBoundingClientRect(),result=[];
+  for(const n of document.querySelectorAll('#map .node')){
+   const r=n.querySelector('rect').getBoundingClientRect(),x=r.left+45,y=r.top+24;
+   if(x<box.x+150||x>box.right-260||y<box.y+150||y>box.bottom-120||document.elementFromPoint(x,y)?.closest('.node')!==n)continue;
+   result.push({x,y,id:n.dataset.node,delta:Math.abs(x-box.x-box.width/2)+Math.abs(y-box.y-box.height/2)});
+  }
+  return result.sort((a,b)=>a.delta-b.delta)[0];
+ });
+ assert.ok(hit,'expected a visible node in the expanded workspace');
+ const node=page.locator('#map [data-node="'+hit.id+'"]');
+ const where=()=>node.evaluate(el=>{const m=el.transform.baseVal.getItem(0).matrix;return [m.e,m.f]});
+ const from=await where();
+ await page.mouse.move(hit.x,hit.y);await page.mouse.down();await settle();
+ await page.mouse.move(hit.x+95,hit.y+60,{steps:10});await page.mouse.up();await settle();
+ const dropped=await where();
+ assert.ok(Math.abs(dropped[0]-from[0]-95)<1&&Math.abs(dropped[1]-from[1]-60)<1,'first drag must follow the pointer');
+ const pan=async delta=>{
+  const point=await page.evaluate(()=>{
+   const box=document.querySelector('#mapCanvas').getBoundingClientRect();
+   for(let y=box.top+105;y<box.bottom-75;y+=15)for(let x=box.left+160;x<box.right-160;x+=15)
+    if(document.elementFromPoint(x,y)?.id==='map')return {x,y};
+  });
+  assert.ok(point,'expected space to pan the canvas');
+  const scroll=()=>page.locator('#mapCanvas').evaluate(el=>el.scrollLeft);
+  const before=await scroll();
+  await page.mouse.move(point.x,point.y);await page.mouse.down();
+  await page.mouse.move(point.x+delta,point.y+34,{steps:6});await page.mouse.up();await settle();
+  assert.ok(Math.abs((await scroll())-before+delta)<2,'the viewport should pan by the drag distance');
+  assert.deepEqual(await where(),dropped,'panning must leave the dropped coordinates unchanged');
+ };
+ await pan(-110);
+ await page.keyboard.press('l');await settle();
+ assert.ok(await node.evaluate(el=>el.classList.contains('locked')));
+ await pan(110);
+ await page.click('#zoomOut');await settle();
+ assert.deepEqual(await where(),dropped);
+ await page.click('#toggleWorkspace');await settle();
+ assert.deepEqual(await where(),dropped);
+ const arranged=page.locator('#arrangeUnlocked');
+ if(!await arranged.isVisible())await page.click('#toggleMapControls');
+ await arranged.click();await settle();
+ assert.deepEqual(await where(),dropped,'arranging unlocked objects must preserve the locked position');
+ await page.click('#undoLayout');await settle();
+ assert.deepEqual(await where(),dropped);
+ await page.fill('#layoutName','Position check');
+ await page.click('#saveLayout');await page.locator('#layoutDirtyBar').waitFor({state:'hidden'});
+ await page.reload();
+ const entry=page.locator('#savedLayouts option').filter({hasText:'Position check'});
+ await entry.waitFor({state:'attached'});
+ await page.selectOption('#savedLayouts',await entry.getAttribute('value'));
+ await page.click('#loadLayout');await settle();
+ assert.deepEqual(await where(),dropped);
+ assert.ok(await node.evaluate(el=>el.classList.contains('locked')));
+ console.log('No initial overlap, first drag, pan, lock, zoom and saved layout passed',width,guide);
+}
+
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
@@ -712,6 +792,30 @@ assert.equal(await page.locator('[data-manual-link="Confirmed"]').count(),1);
 await page.click('#undoLayout');
 assert.match(await card.textContent(),/Manual · Confirmed/);
 assert.equal(await page.locator('[data-manual-link="Theorized"]').count(),1);
+await page.click('#arrangeUnlocked');
+assert.match(await card.textContent(),/Manual · Confirmed/);
+assert.equal(await page.locator('[data-manual-link="Theorized"]').count(),1);
+const linkedSubnet=page.locator('#map [data-node="subnet:lab:203.0.113.0/24"]');
+const validateLink=()=>linkedSubnet.evaluate(node=>{
+ const p=node.transform.baseVal.getItem(0).matrix,rect=node.querySelector('rect');
+ const line=document.querySelector('#map [data-manual-link]'),caption=document.querySelector('#map [data-manual-caption]');
+ const x=p.e+rect.width.baseVal.value/2,y=p.f+rect.height.baseVal.value/2;
+ const errors=[x-line.x2.baseVal.value,y-line.y2.baseVal.value,
+  (x+line.x1.baseVal.value)/2-Number(caption.getAttribute('x')),(y+line.y1.baseVal.value)/2-Number(caption.getAttribute('y'))];
+ return {x,y,error:Math.max(...errors.map(Math.abs))};
+});
+await linkedSubnet.scrollIntoViewIfNeeded();
+const originLink=await validateLink(),box=await linkedSubnet.locator(':scope > rect').first().boundingBox();
+await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+await page.mouse.down();await page.mouse.move(box.x+box.width/2+42,box.y+box.height/2+37,{steps:6});
+assert.ok((await validateLink()).error<0.1,'manual link and caption must follow the drag');
+await page.mouse.up();
+const movedLink=await validateLink();
+assert.ok(Math.hypot(movedLink.x-originLink.x,movedLink.y-originLink.y)>5,'linked subnet moved');
+assert.ok(movedLink.error<0.1,'line must end at subnet center and caption must be at midpoint after drop');
+await page.click('#undoLayout');
+assert.ok((await validateLink()).error<0.1);
+console.log('Manual line and caption track subnet movement',width,guide);
 console.log('Map multi-role details, compact communication pivot, keyboard return and independent confidence edits passed',width,guide);
 if(width===1920&&guide){
  for(let i=2;i<=5;i++){
@@ -756,6 +860,7 @@ if(guide){
  await page.focus('#role');
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
+await checkMapMovement(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
 await page.close();

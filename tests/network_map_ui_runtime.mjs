@@ -641,4 +641,103 @@ await eval(`(async () => {
   assert.deepEqual(mapCaptureLayer.placements,[],'a removed placement stays off the reopened overlay');
 })()`);
 
-console.log("Network Map expanded spacing runtime regression passed");
+
+// Exercise the same layout functions as the rendered Map with measured card sizes.
+await eval(`(() => {
+  const mapTopInset=28,wanGatewayPresentation='portal',manualPositions=new Map(),lockedNodeIds=new Set(),externalWanGatewayIds=new Set();
+  let gatewayCompanions=new Map(),gatewayGrouping='joined',layoutMode='web';
+  const nodeDimensions=node=>({w:node.w||250,h:node.h||68}),wanGatewayIdsForView=()=>[];
+  ${['layoutGraph','gridLayout','hierarchyLayout','webLayout','layoutForView','applyManualLayoutPositions',
+     'applyGatewayCompoundLayout','arrangeMapBoxes'].map(name=>handler(name,false,true)).join('\n')}
+  const cards=[{x:460,y:310,w:236,h:88}];
+  const nodes=[{kind:'device',id:'core',label:'Core'}],edges=[];
+  for(let i=0;i<12;i++){
+    const id='s'+i,gateway='g'+i;
+    nodes.push({kind:'subnet',id,label:'LAN '+i,w:i%3===0?590:304,h:i%3===0?302:86},
+      {kind:'gateway',id:gateway,label:'Gateway '+i});
+    edges.push({source:gateway,target:id,relation:'subnet_membership'},
+      {source:'core',target:gateway,relation:'topology_neighbor'});
+  }
+  nodes.push({kind:'gateway',id:'other',label:'Second gateway'});
+  edges.push({source:'other',target:'s0',relation:'subnet_membership'});
+  const view={nodes,edges};
+  const layout=()=>{
+    const positions=layoutForView(view,1120,720);
+    const pairs=applyGatewayCompoundLayout(view,positions);
+    const size=arrangeMapBoxes(view,positions,pairs,1120,720,cards);
+    return {positions,pairs,size};
+  };
+  const check=({positions,pairs,size})=>{
+    assert.equal(positions.size,nodes.length);
+    assert.equal(pairs.length,12,'a shared subnet has only one joined gateway frame');
+    assert.equal(gatewayCompanions.size,24);
+    const placed=[...cards];
+    for(const [id,a] of positions){
+      assert.ok(a.x>=10&&a.y>=28&&a.x+a.w<=size.width&&a.y+a.h<=size.height,'in bounds '+id);
+      for(const b of placed)assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,'overlap '+id);
+      placed.push(a);
+    }
+  };
+  for(layoutMode of ['web','hierarchy','grid']){
+    const first=layout();check(first);
+    assert.deepEqual(layout(),first,'same input must produce the same layout');
+    lockedNodeIds.add('g0');manualPositions.set('g0',{x:1810,y:600});
+    const second=layout();check(second);
+    assert.equal(second.positions.get('g0').x,1810);
+    assert.equal(second.positions.get('g0').y,600);
+    manualPositions.clear();lockedNodeIds.clear();
+  }
+  ${['expandGatewayCompanions','snapCoordinate','snapUnlockedPositions','parkMapObjects','placeMapObjects','lockedMovement','positionLocked','parkAllUnlockedObjects']
+      .map(name=>handler(name,false,true)).join('\n')}
+  const parkingView=view;let protectLockedLayout=true;
+  const parkedNodeIds=new Set(),viewNodes=new Map(nodes.map(n=>[n.id,n])),selectedNodeIds=new Set();
+  const notice={},canvas={scrollLeft:1000,scrollTop:500,clientWidth:850,clientHeight:600};
+  const $=id=>id==='notice'?notice:canvas;
+  const capturePresentation=()=>({}),commitHistorySnapshot=()=>{},selectMapNode=()=>{},isParkingUnit=()=>true;
+  let parkingFocusId=null,selectedId=null,zoomLevel=1,gridSize=0,currentPositions=new Map();
+  const renderMap=()=>{
+    currentPositions=layoutForView(view,1120,720);
+    for(const id of parkedNodeIds)currentPositions.delete(id);
+    applyGatewayCompoundLayout(view,currentPositions);
+  };
+  for(const reversed of [false,true]){
+    if(reversed)edges.reverse();
+    lockedNodeIds.add('g0');manualPositions.set('g0',{x:1810,y:600});
+    renderMap();
+    parkMapObjects(['other']);
+    assert.deepEqual([...parkedNodeIds],['other']);
+    placeMapObjects(['other']);
+    assert.equal(parkedNodeIds.size,0);
+    parkMapObjects(['s0']);
+    assert.equal(parkedNodeIds.size,0,'parking the joined half must respect the lock');
+    assert.match(notice.textContent,/Unlock Gateway 0/);
+    parkAllUnlockedObjects();
+    assert.ok(!parkedNodeIds.has('g0')&&!parkedNodeIds.has('s0'));
+    assert.ok(parkedNodeIds.has('other'));
+    parkedNodeIds.clear();
+    parkedNodeIds.add('g0');parkedNodeIds.add('s0');renderMap();
+    placeMapObjects(['s0']);
+    assert.equal(parkedNodeIds.size,0);
+    assert.deepEqual(manualPositions.get('g0'),{x:1810,y:600});
+    manualPositions.clear();lockedNodeIds.clear();
+  }
+  currentPositions=new Map([['first',{x:10,y:28}],['far',{x:1800,y:1400}]]);
+  for(gridSize of [20,40]){
+    snapUnlockedPositions();
+    assert.ok(manualPositions.get('first').x>=10&&manualPositions.get('first').y>=28);
+    assert.deepEqual(manualPositions.get('far'),{x:1800,y:1400});
+  }
+  manualPositions.clear();
+  lockedNodeIds.add('g0');manualPositions.set('g0',{x:10,y:28});
+  const edge=layout();
+  assert.equal(edge.positions.get('g0').x,10);
+  assert.equal(edge.positions.get('g0').y,28);
+  assert.equal(gatewayCompanions.has('g0'),false,'do not shift a lock to make room for a frame');
+  lockedNodeIds.add('s1');manualPositions.set('s1',{x:240,y:170});
+  lockedNodeIds.add('g1');manualPositions.set('g1',{x:320,y:360});
+  const saved=layout();
+  assert.equal(gatewayCompanions.has('g1'),false,'incompatible locks retain their individual coordinates');
+  assert.equal(saved.positions.get('g1').y,360);
+  assert.equal(saved.positions.get('s1').y,170);
+})()`);
+console.log("Network Map layout, movement and expanded spacing runtime regressions passed");

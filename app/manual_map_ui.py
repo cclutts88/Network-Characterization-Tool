@@ -137,7 +137,16 @@ const manualCards=(()=>{
   if(!editMode||!selected||!confirm('Remove this manual card and its links from the layout?'))return;
   const before=capturePresentation();manualDevices.delete(selected);apply('remove manual device',before);
  };
+ const renderedLinks=new Map();
+ function updateLinks(id,x,y){
+  for(const {line,caption,source} of renderedLinks.get(id)||[]){
+   line.setAttribute(source?'x1':'x2',x);line.setAttribute(source?'y1':'y2',y);
+   caption.setAttribute('x',(line.x1.baseVal.value+line.x2.baseVal.value)/2);
+   caption.setAttribute('y',(line.y1.baseVal.value+line.y2.baseVal.value)/2);
+  }
+ }
  function render(svg){
+  renderedLinks.clear();
   const filter=get('mapScopeFilter').value;
   for(const [id,card] of manualDevices){
    if(!card?.scope||!Array.isArray(card.links)||(filter&&card.scope!==filter))continue;
@@ -146,11 +155,15 @@ const manualCards=(()=>{
    for(const link of card.links){
     const target=currentPositions.get(link.id);
     if(!target||!valid.some(n=>n.id===link.id&&n.network===link.network))continue;
-    const confirmed=link.confidence==='Confirmed',tx=target.x+target.w/2,ty=target.y+target.h/2;
-    const line=svgEl('line',{x1:x+118,y1:y+44,x2:tx,y2:ty,stroke:'#f4c95d','stroke-width':2,
+    const confirmed=link.confidence==='Confirmed';
+    const line=svgEl('line',{x1:x+118,y1:y+44,stroke:'#f4c95d','stroke-width':2,
      'stroke-dasharray':confirmed?'none':'7 5','data-manual-link':link.confidence,'pointer-events':'none'});
-    const caption=svgEl('text',{x:(x+118+tx)/2,y:(y+44+ty)/2,fill:'#f4c95d','text-anchor':'middle',
+    const caption=svgEl('text',{'data-manual-caption':link.id,fill:'#f4c95d','text-anchor':'middle',
      'font-size':12,'paint-order':'stroke',stroke:'#08141d','stroke-width':4,'pointer-events':'none'});
+    for(const key of [id,link.id]){
+     if(!renderedLinks.has(key))renderedLinks.set(key,[]);
+     renderedLinks.get(key).push({line,caption,source:key===id});
+    }
     caption.textContent='Manual · '+link.confidence;svg.prepend(line);svg.append(caption);
    }
    const g=svgEl('g',{class:'manual-device',tabindex:0,role:'button',transform:'translate('+x+' '+y+')',
@@ -171,6 +184,7 @@ const manualCards=(()=>{
     if(Math.hypot(dx,dy)<4&&!next)return;
     next={...card,x:Math.min(mapSize.width-244,Math.max(8,x+dx)),y:Math.min(mapSize.height-96,Math.max(mapTopInset,y+dy))};
     g.setAttribute('transform','translate('+next.x+' '+next.y+')');
+    updateLinks(id,next.x+118,next.y+44);
    };
    g.onpointercancel=()=>{origin=null;renderMap()};
    g.onpointerup=e=>{
@@ -180,8 +194,12 @@ const manualCards=(()=>{
    };
    g.onclick=e=>e.stopPropagation();svg.append(g);
   }
+  for(const key of renderedLinks.keys()){
+   const target=currentPositions.get(key);
+   if(target)updateLinks(key,target.x+target.w/2,target.y+target.h/2);
+  }
  }
- return {open,render};
+ return {open,render,updateLinks};
 })();
 </script>
 '''

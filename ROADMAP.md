@@ -16882,6 +16882,55 @@ record of the installed build. This work does not change Range acceptance.
   subnets, navigation and control placement on larger saved maps.
   Network Scopes remains queued after the Map review.
 
+#### Map usability · movement, locks and automatic placement · foundation · 2026-12-13
+
+- Reproduced a first drag losing its target when opening the selection
+  pane replaced the SVG under the pointer. In all four layouts a
+  synthetic board of 24 gateway/subnet pairs had 17 overlapping pairs
+  of boxes before the change. The exact reported snap on a mission
+  layout still needs live confirmation.
+- Drag an unlocked object in edit mode. Pan by dragging empty space.
+  A background click still clears selection. Panning keeps the selected
+  object and its coordinates. The details pane no longer regenerates
+  topology geometry on selection. Edge scrolling starts after movement
+  and stops on release, cancellation or lost capture. Joined frames,
+  manual links and their captions follow the drag.
+  The board grows to include distant saved positions.
+- The first pass covers Spider web, Hierarchy and Grid.
+  A shared final pass uses actual object sizes, joined gateway frames,
+  manually positioned objects and manual device cards. It separates
+  automatically placed boxes and gives independent groups distinct
+  starting positions. Existing locked or manually overlapping objects
+  can still overlap. This does not optimize all line crossings or labels.
+- For an existing layout, enter Edit mode and choose Map Controls →
+  Arrange unlocked. This reapplies the selected layout to unlocked
+  objects in view, preserves cards, notes and locks, and uses existing
+  Undo and Save actions. Reset layout clears working layout edits.
+  No background save, schema change or new evidence processing.
+- A shared subnet joins at most one eligible gateway for presentation.
+  Park, Place and dragging reuse the same pair. Bulk parking skips a
+  locked pair. Other gateways keep their membership edges.
+  Incompatible locks keep their own positions.
+  This display rule makes no claims about primary or backup roles.
+- Graphite and Amber offline Chromium runs at 1920 with Guide on and
+  off, 1024 and 1440 showed zero initial box overlaps in that fixture.
+  Verified first drag, pan before and after locking, zoom, workspace
+  change, arrangement, undo and saved layout reload. Node covered both
+  edge orders, 20 and 40 pixel grids, three presets, multi-size groups,
+  edge locks and manual card clearance. All 26 Node scripts and the
+  benchmark self-test passed. Operator, backend and independent review
+  cleared local development. No new architectural deviation.
+- The previously noted intermittent HTTP 409 recurred once in the
+  initial scoped placement read at tests/test_map_capture_evidence.py
+  line 213. The unchanged candidate passed all 279 checks on rerun
+  and 60 checks across three more capture suite runs. The final link
+  and parking corrections passed all 279 checks again. Cause remains
+  open. Neither the route nor the evidence guards changed.
+- VM 301 and main remain unchanged. Retest a larger real saved layout
+  with locks and mixed gateway connections before operational acceptance.
+  Next apply the requested top-down hierarchy to fresh maps. The
+  Network Scopes review remains queued after Map.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,

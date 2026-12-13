@@ -3046,7 +3046,9 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "renderedWidth<=canvas.clientWidth" in html
     assert "renderedHeight<=canvas.clientHeight" in html
     assert "svgRect.left-canvasRect.left" in html
-    assert "renderMap();setZoom(zoomLevel);" in html
+    selection = html.split("function syncDetailsVisibility", 1)[1].split("function toggleDetails", 1)[0].split("function toggleWorkspace", 1)[0]
+    assert "syncExpandedDetailsBounds()" in selection
+    assert "renderMap();" not in selection and "setZoom(" not in selection
     assert "Show details" in html
     assert "Hide details" in html
     assert "Exit expanded workspace" in html
