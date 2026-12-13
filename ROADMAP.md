@@ -16209,6 +16209,46 @@ record of the installed build. This work does not change Range acceptance.
   upload prompts without adding evidence to the existing dataset. Keep Map
   last. This package does not establish fresh-install or release readiness.
 
+#### VM 301 deployment and full-screen checks for `8a1e6c5` · 2026-12-13
+
+- Proxmox verified the ISO checksum. VM 301 verified the manifest and
+  all three files on read-only media. The Recovery preview passed.
+  Upgrading the helper and console preserved the running `b1db346`
+  application start time, zero restart count and previous receipt.
+  Reopening Recovery from NCT established a fresh session.
+- Recovery validated the exact source and target, automatically archived
+  one previous completed upload and installed the application once.
+  Operation `0436e03b9cfbb7f0df6df8ee039648af` completed after independent
+  cold backup restore and comparison, retained evidence verification,
+  existing-account sign-in and a final restart. Chrome returned to NCT.
+  Guest checks confirmed HTTPS health and readiness, the application
+  archive SHA-256 recorded above and both running commits at
+  `8a1e6c5f90cae0c526772d74f1faaa6da871de0c`. The ISO was unmounted
+  and the virtual drive restored to empty. VM 111 was untouched.
+- The processing and scan queues were clear. Before and after, System
+  Health showed 12 supported evidence encounters including two device
+  records, 28 saved analysis requests and 28 results. Visible rows matched
+  across all 12 encounters, the first 25 requests and results and four
+  saved-version groups. Mission coverage and inventory totals matched
+  across five scan groups, one named scope, 23 hosts and 89 findings.
+- In Chrome at 1920 × 903 with Guide off and on, clicking the center of
+  the wrapped Range inventory link opened the correct eight records.
+  All seven Coverage Windows rows fit with both actions at 1467 and
+  1103 px respectively. The comparison preview matched local selector
+  times. Choosing the oldest later scan disabled Compare and explained
+  the missing earlier baseline.
+- Selecting local samples highlighted XML import and the missing device
+  address. Entering a sample address moved the cue to Upload result.
+  Cleared both forms without submitting and restored the original Guide
+  preference. Live file processing and the full novice walkthrough remain
+  open. Independent review cleared this scoped deployment record.
+- **Open Recovery display issue.** During transfer the checklist briefly
+  showed the previous “Update complete” while the review area correctly
+  identified the incoming file. The checklist returned to measured upload
+  progress and both areas showed validation. Apply stayed unavailable
+  until validation passed. Reproduce with a delayed status refresh during
+  transfer and check both areas throughout. Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
