@@ -59,7 +59,11 @@ await page.route('**/*',async route=>{
  if(path==='/api/arkime/service-utilization'){
    utilizationRequests.push(url.searchParams.get('import_id'));
    await utilizationGate;
-   return route.fulfill({json:{...retained,rows:[],pagination:{candidate_total:0,has_more:false},checked_candidates:0}});
+   return route.fulfill({json:{...retained,rows:[{
+     address:'192.0.2.10',port:1234,protocol:'tcp',label:'No traffic recorded in this selected source',
+     traffic_status:'not_recorded',retained_session_rows:0,active_label:'Nmap reported open',
+     role_review:{status:'review_port',roles:['DNS server','Training <archive>'],declared:[],typical:[]}
+   }],pagination:{candidate_total:1,has_more:false},checked_candidates:1}});
  }
  const expression=url.searchParams.get('expression');
  const hosts=url.searchParams.get('search')==='=192.0.2.1'?[host]:[host,{...host,host_key:'other',ip:'192.0.2.10'}];
@@ -95,7 +99,16 @@ await page.route('**/*',async route=>{
  {...run,run_id:'waiting',summary_processing_state:'waiting',completed_at:'2026-01-01T03:00:00Z',device_address:'192.0.2.1'},
  {...run,operation:'manual_upload',status:'uploaded',summary_processing_state:'historical',device_address:'192.0.2.1'},
  {...run,run_id:'recent',operation:'configuration_pull',summary_verification_status:'verified',summary_processing_state:'completed',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
- '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
+ '/api/mission-environment':{scopes:[{scope_id:'lab',scope_label:'Lab'},{scope_id:'other',scope_label:'Other'}],tools:[],
+ special_device_roles:['DNS server','Backup server','Archive'].map((role_label,index)=>({
+    scope_id:index===2?'other':'lab',scope_label:index===2?'Other':'Lab',address:'192.0.2.10',role_label,role_key:['dns_server','backup_server','other'][index],
+    version:1,actor:'Training',recorded_at:run.completed_at,assessment:{status_label:'Not assessed',explanation:'Training'}
+ })),
+ special_role_catalog:[{scope_id:'lab',label:'Web server',possible_matches:[{
+    address:'192.0.2.10',scope_id:'lab',scope_label:'Lab',status_label:'Some supporting evidence',
+    supporting_sources:[{source_kind:'Nmap',service_name:'https',port_protocol:'443/tcp',product:'Example',source_url:'/saved'}]
+ }]}],
+ observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
  '/api/auth/me':{authentication_enabled:false},
  '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset},guided_tutorials:{version:1,tracks:{mission_environment:{step_id:'scope-description',completed:false}}}}}},
  '/api/analysis/network/page':{hosts,host_count:hosts.length,nmap_host_count:hosts.length,source:{scope_summaries:[{display_name:'Example'}]},network_scopes:[{label:'Lab',scope_id:'lab'}],facets:{subnets:[{name:'192.0.2.0/24'}]},pagination:{total:hosts.length,limit:25,offset:0}},
@@ -242,6 +255,9 @@ assert.ok(await pendingUtilization.evaluate(node=>node===document.querySelector(
 releaseUtilization();
 const utilization=page.locator('#serviceComparisonResult').filter({hasText:'Exact Arkime source and receipts'});
 await utilization.waitFor();
+await utilization.getByText('Review port · 2 saved roles',{exact:true}).click();
+assert.match(await utilization.innerText(),/DNS server, Training <archive>/);
+assert.match(await utilization.innerText(),/Check any other functions with the service owner/);
 await page.click('#trafficClearFilters');
 await page.locator('#trafficAnalysisResult').filter({hasNotText:'Filtered 2 of 8'}).waitFor();
 await utilization.waitFor();
@@ -423,6 +439,16 @@ if(guide)assert.ok(point.lines>1,'exercise a real multiline link');
 await page.mouse.click(point.x,point.y);
 await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.inputValue('#networkScopeFilter'),'lab');
+await go('/settings/mission-environment#specialDeviceRolesPanel');
+const roleReview=page.locator('#roleReview');
+await roleReview.getByText('192.0.2.10 · Lab · 2 saved roles',{exact:true}).waitFor();
+assert.equal(await roleReview.locator('article').count(),2);
+assert.match(await roleReview.innerText(),/Possible match.*Web server.*443\/tcp · https · Example/s);
+await page.selectOption('#roleScope',{label:'Other'});
+assert.match(await roleReview.innerText(),/Archive/);
+assert.doesNotMatch(await roleReview.innerText(),/DNS server|Possible match/);
+assert.equal(await page.locator('#saveRole').isDisabled(),true);
+console.log('Scoped server roles and destination-port review passed',width,guide);
 await go('/scans#scanHistory');
 await page.locator('#history summary').first().click();
 await page.locator('[data-analyze]').first().waitFor();

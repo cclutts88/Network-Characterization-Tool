@@ -168,6 +168,70 @@ def comparison_ids(receipt):
     }
 
 
+def test_special_roles_follow_real_receipts_and_only_saved_roles_mark_the_map(tmp_path):
+    from app.mission_environment import (
+        create_special_device_roles, get_mission_environment,
+        retire_special_device_role, save_special_device_role,
+    )
+    from app.network_map import annotate_mission_partner_roles, ensure_ip_node
+
+    db = tmp_path / "roles.db"
+    first, second = scope(db, "Lab"), scope(db, "Other")
+    xml = XML.replace(b'name="domain"', b'name="domain" product="Example DNS"')
+    saved = observation(db, content=xml)
+    assignment = assign(db, saved, first)
+    process(db, assignment)
+    result = get_mission_environment(db)
+    dns = {row["scope_id"]: row for row in result["special_role_catalog"]
+           if row["role_key"] == "dns_server"}
+    assert not dns[second["scope_id"]]["possible_matches"]
+    lead, = dns[first["scope_id"]]["possible_matches"]
+    assert not any(row["possible_matches"] for row in result["special_role_catalog"]
+                   if row["role_key"] == "directory_controller")
+    assert lead["service_matches"] == ["53/tcp"]  # UDP was open|filtered.
+    source, = lead["supporting_sources"]
+    assert source["service_name"] == "domain"
+    assert source["product"] == "Example DNS"
+    assert source["assignment_id"] == assignment["assignment_id"]
+    assert source["artifact_observation_id"] == saved["observation_id"]
+    assert source["source_url"].endswith(f"/{source['assessment_id']}/services")
+
+    def markers():
+        nodes = {}
+        node = ensure_ip_node(nodes, "192.0.2.10")
+        node["scope_id"] = first["scope_id"]
+        annotate_mission_partner_roles(nodes, db)
+        return node.get("mission_special_roles", [])
+
+    assert not markers()
+    fields = dict(scope_id=first["scope_id"], role_key="dns_server", custom_role="",
+                  actor="admin", reason="Lab record", declared_services=["domain"])
+    role, = create_special_device_roles(
+        db, addresses=[lead["address"]], device_label="Test DNS", **fields,
+    )
+    declaration, = get_mission_environment(db)["special_device_roles"]
+    assert declaration["assessment"]["declared_service_matches"] == ["domain"]
+    assert declaration["assessment"]["supporting_sources"] == [source]
+    assert declaration["possible_matches"] == []
+    marker, = markers()
+    assert marker["role_id"] == role["role_id"] and marker["declared_services"] == ["domain"]
+    save_special_device_role(db, role_id=role["role_id"], address=lead["address"],
+                             expected_version=1, device_label="Updated DNS", **fields)
+    assert markers()[0]["device_label"] == "Updated DNS"
+    retire_special_device_role(db, role_id=role["role_id"], expected_version=2,
+                               actor="admin", reason="End of fixture")
+    assert not markers()
+    assert any(row["possible_matches"] for row in get_mission_environment(db)["special_role_catalog"]
+               if row["role_key"] == "dns_server")
+    from app.evidence_retirement import init_evidence_retirement_storage, retire_evidence
+    from app.evidence_retirement_sources import nmap_import_adapter
+
+    init_evidence_retirement_storage(db)
+    retire_evidence(db, source_family="nmap_import", encounter_id=saved["observation_id"],
+                    actor="admin", reason="End of test", adapter=nmap_import_adapter())
+    assert not any(row["possible_matches"] for row in get_mission_environment(db)["special_role_catalog"])
+
+
 def compare_records(db, scope_id, entity_id, record_a, record_b, **page):
     return compare_foundation_receipt_services(
         db, scope_id, entity_id,

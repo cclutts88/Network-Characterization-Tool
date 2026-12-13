@@ -13,6 +13,7 @@ from app.database import connect_database
 from app.evidence_retirement import RetiredEvidenceDependency, require_active_encounter
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT
 from app.foundation_evidence import get_foundation_exact_service_states_snapshot
+from app.mission_environment import SPECIAL_ROLE_PROTOCOL_PORTS, scoped_server_roles
 
 MAX_CANDIDATE_SERVICES = 10_000
 
@@ -26,6 +27,29 @@ NOTE = (
 
 class ArkimeComparisonChanged(ArkimeAnalyticsError):
     pass
+
+
+def _role_port_review(roles: list[dict], protocol, port, *, reported_open: bool) -> dict:
+    """Compare the port with all active roles. Traffic and business need stay separate."""
+    labels = [role["label"] for role in roles]
+    declared, typical = [], []
+    if protocol in {"tcp", "udp", "sctp"} and port is not None:
+        for role in roles:
+            if f"{port}/{protocol}" in role["ports"]:
+                declared.append(role["label"])
+            elif (protocol, port) in SPECIAL_ROLE_PROTOCOL_PORTS[role["role_key"]]:
+                typical.append(role["label"])
+    if declared:
+        status = "declared_port"
+    elif typical:
+        status = "typical_port"
+    elif not reported_open or not any(
+        role["ports"] or SPECIAL_ROLE_PROTOCOL_PORTS[role["role_key"]] for role in roles
+    ):
+        status = "unassessed"
+    else:
+        status = "review_port"
+    return {"status": status, "roles": labels, "declared": declared, "typical": typical}
 
 
 def compare_unobserved_services(db_path: Path, import_id: str, *, limit=25, offset=0, candidate_revision=None, include_traffic=False):
@@ -76,7 +100,8 @@ def compare_unobserved_services(db_path: Path, import_id: str, *, limit=25, offs
                 ordered = sorted(service_keys, key=lambda key: (ipaddress.ip_address(key[0]).version, int(ipaddress.ip_address(key[0])), key[1] or "", -1 if key[2] is None else key[2]))
                 membership = [{"entity_id": endpoints.get(address), "address": address, "protocol": protocol, "port": port} for address, protocol, port in ordered]
                 total = len(membership)
-            revision = hashlib.sha256(json.dumps([import_id, record["scope_id"], include_traffic, [list(row.values()) if isinstance(row, dict) else tuple(row) for row in membership]]).encode()).hexdigest()
+            roles = scoped_server_roles(db, record["scope_id"]) if include_traffic else {}
+            revision = hashlib.sha256(json.dumps([import_id, record["scope_id"], include_traffic, roles, [list(row.values()) if isinstance(row, dict) else tuple(row) for row in membership]]).encode()).hexdigest()
             if (offset and not candidate_revision) or (candidate_revision is not None and candidate_revision != revision):
                 raise ArkimeComparisonChanged("The candidate list changed or its page reference is missing. Choose Check saved services to start again")
             def address_key(value):
@@ -107,6 +132,12 @@ def compare_unobserved_services(db_path: Path, import_id: str, *, limit=25, offs
                     span = _parse_utc(last_packet) - _parse_utc(first_packet)
                     span_milliseconds = span.days * 86400000 + span.seconds * 1000 + span.microseconds // 1000
                     result.append({"address": key[0], "entity_id": row["entity_id"], "protocol": key[1], "port": key[2], "label": "Traffic recorded", "traffic_status": "observed", "retained_session_rows": len(traffic), "first_packet": first_packet, "last_packet": last_packet, "span_milliseconds": span_milliseconds, **metrics, "receipt_ordinals": [receipt["source_ordinal"] for receipt in traffic[:100]], "receipt_references_truncated": len(traffic) > 100, "active_source": evidence.get("source") if evidence else None, "active_label": ("Nmap reported " + str(service["reported_state"])) if evidence and service["status"] == "reported" else "No resolved Nmap service report", "evidence_windows": _window_context(record, evidence)})
+                    if roles.get(key[0]):
+                        result[-1]["role_review"] = _role_port_review(
+                            roles[key[0]], key[1], key[2],
+                            reported_open=bool(evidence and service["status"] == "reported"
+                                               and service["reported_state"] == "open"),
+                        )
                     continue
                 if selection is None:
                     continue
@@ -117,6 +148,10 @@ def compare_unobserved_services(db_path: Path, import_id: str, *, limit=25, offs
                     continue
                 evidence = service["evidence"][0]
                 result.append({"address": row["address"], "entity_id": row["entity_id"], "protocol": row["protocol"], "port": row["port"], "label": ("Traffic comparison unresolved: destination fields are missing in some receipts" if include_traffic and key[0] in uncertain_destinations else "No traffic recorded in this selected source" if include_traffic else "No destination traffic in this selected source"), "traffic_status": ("unresolved" if include_traffic and key[0] in uncertain_destinations else "not_recorded"), "retained_session_rows": None if include_traffic and key[0] in uncertain_destinations else 0, "first_packet": None, "last_packet": None, "span_milliseconds": None, "packet_count": {"total": None, "known_subtotal": None, "missing_rows": 0}, "byte_count": {"total": None, "known_subtotal": None, "missing_rows": 0}, "active_label": "Nmap reported open", "active_source": evidence["source"], "evidence_windows": _window_context(record, evidence), "selection_revision": selection["selection_revision"]})
+                if roles.get(key[0]):
+                    result[-1]["role_review"] = _role_port_review(
+                        roles[key[0]], key[1], key[2], reported_open=True,
+                    )
             return {"contract": "arkime-service-utilization:1" if include_traffic else "arkime-unobserved-services:1", "import_id": import_id, "candidate_revision": revision, "scope": {"scope_id": record["scope_id"], "label": record["scope_label"], "version": record["scope_version"]}, "operator_sensor": record["operator_sensor"], "query_start": record["query_start"], "query_end": record["query_end"], "export_completeness": record["calculated_export_completeness"], "capture_coverage": record["capture_coverage"], "raw_url": f"/api/arkime/imports/{import_id}/raw", "note": NOTE, "rows": result, "checked_candidates": len(candidates), "pagination": {"offset": offset, "limit": limit, "candidate_total": total, "has_more": offset + len(candidates) < total}, "read_only": True}
     except (sqlite3.Error, ValueError) as exc:
         if isinstance(exc, RetiredEvidenceDependency):

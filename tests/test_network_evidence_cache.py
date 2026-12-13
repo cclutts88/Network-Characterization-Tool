@@ -1292,6 +1292,44 @@ def test_real_empty_model_hits_then_exact_context_change_rebuilds(tmp_path, monk
     assert builds == ["topology", "topology"]
 
 
+def test_map_refreshes_saved_server_roles_without_changing_connections(tmp_path, monkeypatch):
+    import app.network_map as network_map
+    from app.mission_environment import (
+        create_special_device_roles, retire_special_device_role, save_special_device_role,
+    )
+    from app.network_scopes import create_network_scope
+
+    db = tmp_path / "analyzer.db"
+    _init_descriptor_database(db)
+    monkeypatch.setattr(network_map, "DB_PATH", db)
+    monkeypatch.setattr(network_map, "CONFIG_DIR", tmp_path / "configs")
+    monkeypatch.setattr(network_map, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(network_map, "_MAP_TOPOLOGY_CACHE", NetworkEvidenceCache())
+    scope = create_network_scope(db, label="Training", created_by="admin")
+    initial = network_map.build_topology()
+    assert initial["summary"]["mission_partner_identified_devices"] == 0
+    fields = dict(scope_id=scope["scope_id"], role_key="other", custom_role="Archive server",
+                  declared_services=["Document storage"], reason="Training", actor="admin")
+    role, = create_special_device_roles(
+        db, addresses=["192.0.2.10"], device_label="Archive", **fields,
+    )
+    saved = network_map.build_topology()
+    assert saved["summary"]["mission_partner_identified_devices"] == 1
+    server, = saved["nodes"]
+    assert server["declaration_only"] and server["mission_partner_identified"]
+    assert server["mission_special_roles"][0]["role_label"] == "Archive server"
+    assert saved["edges"] == initial["edges"]
+    save_special_device_role(db, role_id=role["role_id"], expected_version=1,
+                             address="192.0.2.10", device_label="Updated archive", **fields)
+    updated = network_map.build_topology()
+    marker, = updated["nodes"][0]["mission_special_roles"]
+    assert marker["device_label"] == "Updated archive" and marker["version"] == 2
+    retire_special_device_role(db, role_id=role["role_id"], expected_version=2,
+                               actor="admin", reason="Remove training label")
+    final = network_map.build_topology()
+    assert final["nodes"] == initial["nodes"] and final["edges"] == initial["edges"]
+
+
 def test_real_map_topology_excludes_retired_sources_and_keeps_active_sibling(
     tmp_path, monkeypatch,
 ):

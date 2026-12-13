@@ -1216,6 +1216,11 @@ def test_mission_environment_unifies_safety_tools_and_network_level_visibility()
     assert "Use this role" in html
     assert "Draft only — not saved" in html
     assert "Saved role declarations and evidence comparison" in html
+    assert (html.index('id="roleReview"') < html.index('id="roleComparison"')
+            < html.index('id="roleCatalog"') < html.index('id="roleForm"'))
+    assert "Recognized services and roles" in html and "Saved · MP ID" in html
+    assert "roleScope').disabled=!state.can_edit" not in html
+    assert "roleSignals(item.assessment)" in html and "s.service_name" in html
     assert "Possible matches in retained evidence" in html
     assert "supporting_sources" in html
     assert "Open exact retained source" in html

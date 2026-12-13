@@ -84,6 +84,62 @@ def test_unified_utilization_keeps_observed_and_nmap_only_services(tmp_path):
     assert unknown["span_milliseconds"] == 30000
 
 
+def test_port_review_uses_every_current_role_in_the_exact_scope(tmp_path):
+    from app.arkime_service_comparison import ArkimeComparisonChanged, compare_unobserved_services
+    from app.mission_environment import create_special_device_roles, retire_special_device_role
+
+    db = tmp_path / "roles.db"
+    scope = create_network_scope(db, label="One", created_by="admin")
+    other = create_network_scope(db, label="Two", created_by="admin")
+    imported = _import_sessions(db, scope)
+    address = "8.8.8.8"
+    _process_nmap(db, scope, _nmap_xml([22, 53], [("tcp", 22, "open"), ("tcp", 53, "open")],
+                                       address=address), "active")
+
+    def declare(scope, key, ports):
+        return create_special_device_roles(
+            db, scope_id=scope["scope_id"], addresses=[address], role_key=key, custom_role="",
+            device_label="Example", declared_ports=ports, actor="admin", reason="Fixture",
+        )[0]
+
+    def read(**kwargs):
+        return compare_unobserved_services(db, imported["import_id"], include_traffic=True, **kwargs)
+
+    def rows():
+        return {row["port"]: row for row in read()["rows"] if row["address"] == address}
+
+    declare(other, "file_server", ["22/tcp"])
+    assert "role_review" not in rows()[22]
+    declare(scope, "dns_server", [])
+    before = rows()
+    assert before[53]["role_review"]["status"] == "typical_port"
+    assert before[22]["role_review"]["status"] == "review_port"
+    revision = read(limit=1)["candidate_revision"]
+    extra = declare(scope, "backup_server", ["22/tcp"])
+    with pytest.raises(ArkimeComparisonChanged):
+        read(offset=1, limit=1, candidate_revision=revision)
+    both = rows()
+    assert both[22]["traffic_status"] == "not_recorded"
+    assert both[22]["role_review"]["status"] == "declared_port"
+    assert both[22]["role_review"]["declared"] == ["Backup server"]
+    assert set(both[53]["role_review"]["roles"]) == {"DNS server", "Backup server"}
+    assert both[53]["traffic_status"] == "observed"
+    retire_special_device_role(db, role_id=extra["role_id"], expected_version=1,
+                               actor="admin", reason="Fixture retired")
+    assert rows()[22]["role_review"]["status"] == "review_port"
+
+
+def test_port_review_never_uses_traffic_alone_or_an_unknown_role_to_flag_a_port():
+    from app.arkime_service_comparison import _role_port_review
+
+    backup = {"label": "Backup", "role_key": "backup_server", "ports": []}
+    assert _role_port_review([backup], "tcp", 22, reported_open=True)["status"] == "unassessed"
+    backup["ports"] = ["22/udp"]
+    assert _role_port_review([backup], "tcp", 22, reported_open=False)["status"] == "unassessed"
+    assert _role_port_review([backup], "tcp", 22, reported_open=True)["status"] == "review_port"
+    assert _role_port_review([backup], "udp", 22, reported_open=True)["status"] == "declared_port"
+
+
 def test_unified_utilization_works_without_processed_nmap_and_binds_import(tmp_path):
     from app.arkime_service_comparison import ArkimeComparisonChanged, compare_unobserved_services
     db = tmp_path / "unified.db"

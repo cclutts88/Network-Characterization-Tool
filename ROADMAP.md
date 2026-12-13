@@ -16623,6 +16623,43 @@ record of the installed build. This work does not change Range acceptance.
   independent analyst exercise with overlapping addresses
   in disposable scopes and record the handoff. Map stays last.
 
+#### Special Device Roles and Arkime port review · locally verified · 2026-12-13
+
+- Reproduced missing role matches with an assigned XML fixture. The
+  parser retained nested state and service fields. The old role view
+  expected strings. Assessment version 4 reads both shapes, keeps only
+  explicit open states and traces names and products to their own
+  receipts. Separate services on one assessment remain distinct.
+  Superseded scope assignments and retired sources stay out of the
+  role review. DNS alone no longer suggests a directory controller.
+- Mission Environment → Special Device Roles now starts with recognized
+  services grouped by scope and address. Saved roles and possible matches
+  are labeled separately. A shared IP does not establish device identity.
+  The saved comparison and catalog follow. Read-only users can filter
+  scopes. Editing locks the address and scope through refresh and the
+  server rejects attempts to change either. Repeat submission is guarded.
+- In Arkime, open a retained Sessions source and expand the role summary
+  under Destination IP in Port utilization by destination IP. Compare the
+  exact transport and port against all active declarations in that scope
+  at the last check. An explicitly open port outside the available lists
+  prompts review. Roles without port rules cannot establish a mismatch
+  on their own. Traffic counts and timing remain separate. Refresh to
+  recheck declarations. A role change invalidates previous page references.
+- A reviewer should check capture coverage, time windows, seasonal tasks,
+  failover and owner requirements before drawing a conclusion. This view
+  makes no decision about business need and changes no services, network
+  connections, collection settings, evidence or Map assignment rules.
+- Linux passed 293 tests across five suites and a final overlapping
+  111 checks. Offline Chromium passed four novice layouts and four
+  role and Map layouts with Graphite and Amber. A synthetic Lab address
+  showed DNS and Backup. A declaration without evidence at the same IP
+  in another scope showed Archive separately. The Map showed MP ID for
+  saved roles only. Edits refreshed details and retirement removed the
+  marker. Tests used disposable databases and rendered snapshots with
+  browser requests intercepted. The Map layout runtime passed in Node.
+  Independent review cleared local development. Live Range validation
+  and broader Map work remain separate.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

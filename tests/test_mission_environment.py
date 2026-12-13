@@ -865,6 +865,43 @@ def test_common_role_catalog_is_scope_bound_distinct_and_declaration_only_when_u
     assert snmp_agent["possible_matches"] == []
 
 
+def test_custom_role_keeps_only_matching_historical_names():
+    evidence = {"open_services": {("tcp", 1234): {
+        "protocol": "tcp", "port": 1234, "service": "later",
+        "observations": [
+            {"service": "later", "assessment_id": "new"},
+            {"service": "example", "assessment_id": "old"},
+        ],
+    }}}
+    draft = {"role_key": "other", "declared_services": ["Example"], "version": 1}
+    assessment = mission_environment._assess_special_role(draft, evidence)
+    assert assessment["declared_service_matches"] == ["example"]
+    sources, count = mission_environment._special_role_supporting_sources("other", assessment, evidence)
+    assert count == 1 and sources[0]["assessment_id"] == "old"
+
+
+def test_role_receipts_keep_names_and_distinct_services_from_one_assessment():
+    assert mission_environment._open_service_details('{"state":"open","service":"legacy"}') == ("legacy", "")
+    for invalid in ('null', '[]', '{}', '{"state":{"state":"closed"}}', '{"state":"open|filtered"}'):
+        assert mission_environment._open_service_details(invalid) is None
+    evidence = {"open_services": {
+        ("tcp", port): {
+            "protocol": "tcp", "port": port, "service": name,
+            "observations": [{"assessment_id": "same", "service_id": str(port),
+                              "service": name, "source_url": "/saved"}],
+        } for port, name in [(80, "http"), (443, "https")]
+    }}
+    draft = {"role_key": "web_application_server", "version": 0}
+    assessment = mission_environment._assess_special_role(draft, evidence)
+    sources, count = mission_environment._special_role_supporting_sources(
+        draft["role_key"], assessment, evidence,
+    )
+    assert count == 2
+    assert {(s["port_protocol"], s["service_name"]) for s in sources} == {
+        ("80/tcp", "http"), ("443/tcp", "https"),
+    }
+
+
 def test_role_supporting_sources_are_selected_before_display_limits():
     evidence = {
         "open_services": {},
@@ -969,6 +1006,14 @@ def test_map_marks_declared_roles_and_preserves_scope_when_address_is_reused(tmp
             role_key="dns_server", custom_role="", device_label=f"{scope['label']} DNS",
             actor="admin", reason="Scope-specific DNS declaration",
         )
+    original = list_active_special_device_roles(db_path)[0]
+    for new_scope, address in [(second, "10.0.0.53"), (first, "10.0.0.54")]:
+        with pytest.raises(MissionEnvironmentConflict, match="scope or address"):
+            save_special_device_role(
+                db_path, role_id=original["role_id"], expected_version=1,
+                scope_id=new_scope["scope_id"], address=address, role_key="dns_server",
+                custom_role="", device_label="DNS", actor="admin", reason="Wrong target",
+            )
     nodes = {}
     node = ensure_ip_node(nodes, "10.0.0.53")
     node["scope_id"] = first["scope_id"]

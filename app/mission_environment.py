@@ -47,7 +47,7 @@ SPECIAL_ROLE_BATCH_LIMIT = 50
 SPECIAL_ROLE_CATALOG_MATCH_LIMIT = 25
 SPECIAL_ROLE_SUPPORTING_SOURCE_LIMIT = 25
 SPECIAL_ROLE_KEY_PREFIX = "mission_special_role:"
-SPECIAL_ROLE_ASSESSMENT_VERSION = "special-device-role-assessment:3"
+SPECIAL_ROLE_ASSESSMENT_VERSION = "special-device-role-assessment:4"
 SPECIAL_ROLE_DEFINITIONS = (
     ("directory_controller", "Directory service / domain controller", {
         ("tcp", 53), ("udp", 53), ("tcp", 88), ("udp", 88),
@@ -782,6 +782,50 @@ def list_active_special_device_roles(db_path: Path) -> list[dict]:
     ))
 
 
+def scoped_server_roles(db: sqlite3.Connection, scope_id: str) -> dict[str, list[dict]]:
+    """Current role context for a single scope inside the caller's read snapshot."""
+    if not db.execute("SELECT 1 FROM network_scopes WHERE scope_id=? AND active=1",
+                      (scope_id,)).fetchone():
+        return {}
+    by_address: dict[str, list[dict]] = {}
+    for role in _latest_special_role_records(db):
+        key = role.get("role_key")
+        if (role.get("scope_id") != scope_id or not role.get("active", True)
+                or key not in SPECIAL_ROLE_KEYS):
+            continue
+        by_address.setdefault(role["address"], []).append({
+            "role_id": role["role_id"], "version": role["version"], "role_key": key,
+            "label": (role.get("custom_role") or SPECIAL_ROLE_LABELS[key])
+            if key == "other" else SPECIAL_ROLE_LABELS[key],
+            "ports": role.get("declared_ports") or [],
+        })
+    return by_address
+
+
+def _open_service_details(raw: str) -> tuple[str, str] | None:
+    """Read a retained Nmap port receipt, including older flat records."""
+    try:
+        facts = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(facts, dict):
+        return None
+    state = facts.get("state")
+    if isinstance(state, dict):
+        state = state.get("state")
+    if not isinstance(state, str) or state.casefold() != "open":
+        return None
+    service = facts.get("service")
+    if isinstance(service, dict):
+        name, product = service.get("name"), service.get("product")
+    else:
+        name, product = service or facts.get("name"), facts.get("product")
+    return (
+        name.strip() if isinstance(name, str) else "",
+        product.strip() if isinstance(product, str) else "",
+    )
+
+
 def _special_role_evidence(
     db: sqlite3.Connection, *, scope_ids: set[str], tables: set[str]
 ) -> tuple[dict[tuple[str, str], dict], list[dict], bool]:
@@ -806,6 +850,7 @@ def _special_role_evidence(
     if scope_ids:
         placeholders = ",".join("?" for _ in scope_ids)
         args = tuple(sorted(scope_ids))
+        retirement = "evidence_retirement_events" in tables
         if {"endpoint_entities", "service_entities", "service_receipts", "entity_assessments"} <= tables:
             assignment_joins = ""
             current_assignment_where = ""
@@ -817,13 +862,24 @@ def _special_role_evidence(
                     " JOIN assessment_scope_assignment_links asal"
                     " ON asal.assessment_id = a.assessment_id"
                     " JOIN artifact_scope_assignments asa"
-                    " ON asa.assignment_id = asal.assignment_id"
+                    " ON asa.assignment_id = asal.assignment_id AND asa.scope_id = e.scope_id"
+                    " AND asa.artifact_observation_id = a.artifact_observation_id"
                 )
                 current_assignment_where = (
                     " AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments successor"
                     " WHERE successor.supersedes_assignment_id = asa.assignment_id)"
                 )
                 assignment_select = "asal.assignment_id AS assignment_id,"
+            if retirement:
+                current_assignment_where += """
+                    AND NOT EXISTS (
+                        SELECT 1 FROM evidence_retirement_identities rid
+                        JOIN evidence_retirement_events ev ON ev.revision=rid.revision
+                        WHERE ev.sealed=1 AND rid.identity_value=a.artifact_observation_id
+                        AND ((rid.source_family='nmap_import' AND rid.identity_namespace='observation_id')
+                          OR (rid.source_family='nmap_scan_run' AND
+                              rid.identity_namespace='artifact_observation:' || a.artifact_observation_id))
+                    )"""
             rows = db.execute(
                 f"""SELECT e.scope_id, e.address, s.protocol, s.port,
                             r.facts_json, a.assessed_at, a.recorded_at,
@@ -835,27 +891,24 @@ def _special_role_evidence(
                        JOIN service_receipts r ON r.service_id = s.entity_id
                        JOIN entity_assessments a ON a.assessment_id = r.assessment_id
                        {assignment_joins}
-                      WHERE e.scope_id IN ({placeholders})
+                      WHERE e.scope_id IN ({placeholders}) AND a.scope_id=e.scope_id
                        {current_assignment_where}
-                      ORDER BY a.recorded_at DESC LIMIT ?""",
+                      ORDER BY a.recorded_at DESC, a.assessment_id, s.entity_id LIMIT ?""",
                 (*args, OBSERVATION_QUERY_LIMIT + 1),
             ).fetchall()
             if len(rows) > OBSERVATION_QUERY_LIMIT:
                 truncated = True
                 rows = rows[:OBSERVATION_QUERY_LIMIT]
             for row in rows:
-                try:
-                    facts = json.loads(row["facts_json"])
-                except (TypeError, json.JSONDecodeError):
+                details = _open_service_details(row["facts_json"])
+                if details is None:
                     continue
-                if str(facts.get("state") or "").lower() != "open":
-                    continue
+                name, product = details
                 target = item(str(row["scope_id"]), str(row["address"]))
                 key = (str(row["protocol"]).casefold(), int(row["port"]))
                 signal = target["open_services"].setdefault(key, {
                     "protocol": key[0], "port": key[1],
-                    "service": str(facts.get("service") or facts.get("name") or ""),
-                    "product": str(facts.get("product") or ""),
+                    "service": name, "product": product,
                     "source": "Nmap retained service receipt",
                     "source_url": "/analysis#networkChangesPanel",
                     "observed_at": row["assessed_at"] or row["recorded_at"],
@@ -872,6 +925,7 @@ def _special_role_evidence(
                 )
                 observation = {
                     "assessment_id": assessment_id,
+                    "service": name, "product": product,
                     "service_id": str(row["service_id"]),
                     "artifact_observation_id": str(row["artifact_observation_id"] or ""),
                     "assignment_id": assignment_id or None,
@@ -880,7 +934,8 @@ def _special_role_evidence(
                 }
                 if observation not in signal["observations"]:
                     signal["observations"].append(observation)
-                signal["source_url"] = source_url
+                if len(signal["observations"]) == 1:
+                    signal["source_url"] = source_url
                 latest(target, row["assessed_at"] or row["recorded_at"])
 
         arkime_columns = columns("arkime_session_receipts") if "arkime_session_receipts" in tables else set()
@@ -893,6 +948,11 @@ def _special_role_evidence(
         ):
             receipt_select = "r.receipt_id," if "receipt_id" in arkime_columns else "NULL AS receipt_id,"
             session_select = "r.session_id," if "session_id" in arkime_columns else "NULL AS session_id,"
+            active_import = (
+                " AND NOT EXISTS (SELECT 1 FROM evidence_retirement_events ev"
+                " WHERE ev.sealed=1 AND ev.source_family='arkime_sessions_import'"
+                " AND ev.encounter_id=i.import_id)" if retirement else ""
+            )
             rows = db.execute(
                 f"""SELECT i.scope_id, i.import_id, i.imported_at,
                             {receipt_select} {session_select}
@@ -901,7 +961,7 @@ def _special_role_evidence(
                             r.first_packet, r.last_packet
                        FROM arkime_imports i
                        JOIN arkime_session_receipts r ON r.import_id = i.import_id
-                      WHERE i.scope_id IN ({placeholders})
+                      WHERE i.scope_id IN ({placeholders}) {active_import}
                       ORDER BY i.imported_at DESC LIMIT ?""",
                 (*args, OBSERVATION_QUERY_LIMIT + 1),
             ).fetchall()
@@ -978,6 +1038,12 @@ def _special_role_evidence(
                 )
             else:
                 current = ""
+            if retirement:
+                current += (
+                    " AND NOT EXISTS (SELECT 1 FROM evidence_retirement_events ev"
+                    " WHERE ev.sealed=1 AND ev.source_family='device_collection'"
+                    " AND ev.encounter_id=a.run_id)"
+                )
             rows = db.execute(
                 f"""SELECT a.scope_id, a.run_id, a.recorded_at, r.address,
                             {label} AS device_label, {device_type} AS device_type
@@ -1042,14 +1108,9 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
         if (str(item.get("transport") or "").casefold(), int(item["port"])) in expected
     })
     declared_service_matches = sorted({
-        declared
-        for declared in declared_services
-        if any(
-            declared in " ".join((
-                str(item.get("service") or ""), str(item.get("product") or "")
-            )).casefold()
-            for item in services
-        )
+        declared for declared in declared_services
+        if any(declared in _service_description(item, observation)
+               for item in services for observation in item.get("observations") or [item])
     })
     declared_port_service_matches = sorted({
         f"{port}/{protocol}" for protocol, port in declared_port_pairs
@@ -1107,15 +1168,17 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
         strong = len(service_match_pairs) >= 2 and bool({
             port for _protocol, port in service_match_pairs
         } & directory_ports)
-        if strong and traffic_matches:
+        if not any(port != 53 for _, port in service_match_pairs | traffic_match_pairs):
+            status = "insufficient_evidence"
+            explanation = "DNS alone cannot establish a directory role. No directory-specific signal was retained."
+            if not service_matches and not traffic_matches:
+                explanation = "No retained directory-specific signal is available."
+        elif strong and traffic_matches:
             status = "evidence_consistent"
             explanation = "Several retained directory-related services and matching passive traffic are consistent with the declaration."
-        elif service_matches or traffic_matches:
+        else:
             status = "some_supporting_evidence"
             explanation = "Some directory-related ports or traffic were retained, but the evidence is not sufficient to establish a domain-controller role."
-        else:
-            status = "insufficient_evidence"
-            explanation = "No retained directory-specific signal is available; absence of evidence does not disprove the declaration."
     elif not expected:
         status = "not_assessed"
         explanation = "This role has no reliable generic port rule. Review the declaration and any operator-supplied ports or services directly."
@@ -1168,6 +1231,12 @@ def _assess_special_role(declaration: dict, evidence: dict) -> dict:
     }
 
 
+def _service_description(service: dict, observation: dict) -> str:
+    name = observation.get("service", service.get("service")) or ""
+    product = observation.get("product", service.get("product")) or ""
+    return f"{name} {product}".casefold()
+
+
 def _special_role_supporting_sources(
     role_key: str, assessment: dict, evidence: dict,
 ) -> tuple[list[dict], int]:
@@ -1189,17 +1258,16 @@ def _special_role_supporting_sources(
         protocol = str(service.get("protocol") or "").casefold()
         port = int(service.get("port") or 0)
         token = f"{port}/{protocol}"
-        fingerprint = " ".join((
-            str(service.get("service") or ""),
-            str(service.get("product") or ""),
-        )).casefold()
-        if token not in service_matches and not any(
-            value in fingerprint for value in declared_services
-        ):
-            continue
         for observation in service.get("observations") or []:
+            name = observation.get("service", service.get("service")) or ""
+            product = observation.get("product", service.get("product")) or ""
+            if token not in service_matches and not any(
+                value in _service_description(service, observation) for value in declared_services
+            ):
+                continue
             sources.append({
                 "source_kind": "Nmap",
+                "service_name": name, "product": product, "port_protocol": token,
                 "label": f"Retained {token} service receipt",
                 "source_url": str(
                     observation.get("source_url")
@@ -1255,7 +1323,7 @@ def _special_role_supporting_sources(
     for source in sources:
         key = (
             source.get("source_kind"), source.get("source_url"),
-            source.get("assessment_id"), source.get("receipt_id"),
+            source.get("assessment_id"), source.get("service_id"), source.get("receipt_id"),
             source.get("run_id"), source.get("observed_at"),
         )
         unique.setdefault(key, source)
@@ -1285,7 +1353,13 @@ def _special_roles_snapshot(
     results = []
     for declaration in declarations:
         key = (str(declaration["scope_id"]), str(declaration["address"]))
-        assessment = _assess_special_role(declaration, retained.get(key, {}))
+        evidence = retained.get(key, {})
+        assessment = _assess_special_role(declaration, evidence)
+        sources, count = _special_role_supporting_sources(
+            declaration["role_key"], assessment, evidence,
+        )
+        assessment.update(supporting_sources=sources, supporting_source_count=count,
+                          supporting_sources_truncated=count > len(sources))
         results.append({
             **declaration,
             "scope_label": str(scope_by_id[key[0]]["label"]),
@@ -1502,6 +1576,8 @@ def _insert_special_device_role_version(
     current_version = int(current.get("version") or 0) if current else 0
     if current_version != expected_version:
         raise MissionEnvironmentConflict("Special device role changed in another session")
+    if current and (current["scope_id"], current["address"]) != (fields["scope_id"], fields["address"]):
+        raise MissionEnvironmentConflict("A saved role cannot change scope or address. Record a separate declaration.")
     timestamp = _utc_now()
     record = {
         "role_id": role_id, "version": current_version + 1,
