@@ -16582,6 +16582,37 @@ record of the installed build. This work does not change Range acceptance.
   All 19 non-scan links matched. Live files were not downloaded.
   Keep Phase 3 local until its own qualification. Map stays last.
 
+#### Recovery staging and Phase 3 Range retest · in progress · 2026-12-13
+
+- VM 301 has four occupied slots including two reconciled attempts with
+  the same package hash as the successful update. Reuse the protected
+  receipts, maintenance lock and private archive for an explicit action.
+  Check bytes on demand. Keep automatic cleanup, deletion eligibility,
+  backups, evidence, validated uploads and the current operation unchanged.
+- Qualify the mixed source above, exercise the two duplicate uploads in
+  Recovery, then check Phase 3 at full width. Map stays last.
+- The new control is manual. It requires a successful current installer,
+  matching protected receipts, verified sign-in and evidence and explicit
+  proof that each recovered attempt resumed the original before the
+  candidate could write. Polls use metadata. The operator action rechecks
+  the file identities and verifies every checksum before the first move.
+  A partial move can be reviewed again with a new list of remaining files.
+- Offline Chromium at 1920 and 1024 exercised the four-slot case and
+  keyboard navigation. Novice review caught a missing completion checklist
+  when staging filled. The corrected view keeps ten timestamps and the
+  Return shortcut alongside separate archive guidance, including when
+  no copy qualifies. A held response showed elapsed time. Node exercised
+  refusal and retry. Phase 3 passed four offline layouts across two themes.
+- Independent review cleared local development. The backend observer
+  could not return a report. The primary operator checked the protected
+  storage tests and VM baseline directly. The focused Linux run passed
+  313 checks and the skipped runtime test passed separately. All 25 Node
+  scripts passed. The application container lacked host tools and a
+  small test filesystem failed the launcher's free-space gate. The Debian
+  acceptance image passed 3,063 tests with 25 skips. Node covered 24.
+  The historical sealed R4 fixture was unavailable. Live checks remain
+  pending the exact-package upgrade and rollback rehearsal.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

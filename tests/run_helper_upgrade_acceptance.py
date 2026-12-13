@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--exercise-crash-after-create',action='store_true')
     parser.add_argument('--with-arkime-mount',action='store_true')
     parser.add_argument('--expect-checklist-times',action='store_true')
+    parser.add_argument('--exercise-recovered-duplicates',action='store_true')
     args = parser.parse_args()
     root = args.root
     if root.name != '_data' or not root.parent.name.startswith('nct-helper-upgrade-') or root.parent.parent != Path('/var/lib/docker/volumes') or any(root.iterdir()):
@@ -266,6 +267,31 @@ def main():
             print('PASS: ten ordered completion times on the verified update receipt.')
         assert request('/health')['build_commit']==release['commit']
         verify_xml()
+        if args.exercise_recovered_duplicates:
+            current = host.read()
+            original_receipt = (state/'operation.json').read_bytes()
+            current_file = state/current['id']/'upload.tar.gz'
+            copies = {}
+            for identifier in ('c'*32, 'd'*32):
+                upload = state/identifier/'upload.tar.gz'
+                upload.parent.mkdir()
+                shutil.copyfile(current_file, upload)
+                saved = state/(identifier+'.json')
+                host_module.save(saved, dict(id=identifier, phase='restored', completion_kind='original_reconciliation',
+                    candidate_may_have_written=False, build_commit=current['build_commit'],
+                    package_sha256=current['package_sha256'], controller_sign_in_verified=True, evidence_verified=True))
+                copies[upload] = (saved, saved.read_bytes())
+            staging = request('/api/status',console=True)['staging']
+            assert staging['used'] == 4 and staging['recovered_candidates'] == 2 and not staging['can_archive']
+            assert request('/api/archive-recovered-uploads',{'plan_digest':staging['recovered_plan']},
+                           console=True) == {'archived_uploads':2}
+            assert request('/api/status',console=True)['staging']['used'] == 2
+            for upload, (saved, contents) in copies.items():
+                assert saved.read_bytes() == contents and not upload.exists()
+                assert host_module.digest_file(state/'archived-uploads'/upload.parent.name/upload.name) == current['package_sha256']
+            assert (state/'operation.json').read_bytes() == original_receipt
+            assert host_module.digest_file(current_file) == current['package_sha256']
+            print('PASS: two recovered copies archived over TLS, current upload and receipts intact.', flush=True)
         assert all(host_module.digest_file(data/p)==v for p,v in canonical_before.items())
         later=data/'later-evidence.txt';later.write_bytes(b'preserve after helper upgrade')
         request('/api/rollback',{'confirm':'RESTORE'},console=True)

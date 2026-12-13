@@ -292,8 +292,17 @@ to free staging slots before uploading. When staging reaches its limit, a
 new upload archives the oldest eligible completed uploads needed to make
 room. Both actions move only the uploaded package files to the helper's
 private `archived-uploads` folder. The current operation, backups, receipts
-and rollback material stay in place. Failed uploads and uploads without a
-matching completed receipt remain staged for host administrator review.
+and rollback material stay in place.
+
+After a successful retry, **Archive recovered duplicates** appears when
+older receipts match the current verified update. Only attempts that
+restarted the original installation before the candidate could write,
+with verified sign-in and evidence, qualify. Choose this action before
+starting another update. Recovery rechecks the selected set and the
+SHA-256 of the current installer and each copy under the maintenance
+lock. Only the extra installers move. Recovery never automatically moves
+recovered uploads. Other failed, restored, unverified or validated uploads
+remain staged for host administrator review.
 Archiving frees staging slots and quota, while available disk space on the
 same drive stays the same. To reclaim disk space, select **Delete archived
 uploads**, review the file count and size, and choose **Permanently delete**.

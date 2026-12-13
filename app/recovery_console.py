@@ -43,7 +43,7 @@ def health():
 @app.api_route("/api/{action}", methods=["GET", "POST"])
 async def proxy(action: str, request: Request):
     methods = {"status": "GET", "diagnose": "GET", "archived-uploads": "GET", **{name: "POST" for name in
-        ("exchange", "upload", "archive-completed-updates", "delete-archived-uploads", "apply", "rollback", "resume-compatible", "verify-sign-in", "verify-backup", "start", "stop", "restart", "close", "prepare-repair", "apply-repair", "cancel-repair")}}
+        ("exchange", "upload", "archive-completed-updates", "archive-recovered-uploads", "delete-archived-uploads", "apply", "rollback", "resume-compatible", "verify-sign-in", "verify-backup", "start", "stop", "restart", "close", "prepare-repair", "apply-repair", "cancel-repair")}}
     if methods.get(action) != request.method:
         return JSONResponse({"detail": "Unsupported recovery action"}, status_code=404)
     token = request.cookies.get(COOKIE, "")
@@ -58,6 +58,8 @@ async def proxy(action: str, request: Request):
             if length > state["upload_available_bytes"]:
                 raise ValueError("The recovery host does not have enough disk space for this upload.")
             if length > state.get("staging", {}).get("available_bytes", MAX_UPLOAD):
+                if state["staging"].get("recovered_candidates"):
+                    raise ValueError("Update staging is full. Try Archive recovered duplicates before uploading again.")
                 raise ValueError("Update staging is full. No older completed uploads can free enough staging space.")
             if upload_lock.locked():
                 raise ValueError("Another package upload is already running")

@@ -1022,39 +1022,73 @@ class Host:
         """Count every upload against quota, and match eligible uploads to saved receipts."""
         staged = {}
         completed = []
+        recovered = {}
+        current = state.get("id")
+        reference = None
         for archive in self.root.glob("*/upload.tar.gz"):
             try:
                 details = archive.lstat()
                 staged[archive] = details.st_size
                 identifier = archive.parent.name
-                if identifier == state.get("id") or not re.fullmatch("[0-9a-f]{32}", identifier):
+                if not re.fullmatch("[0-9a-f]{32}", identifier):
                     continue
                 destination = self.root / "archived-uploads" / identifier / archive.name
                 if os.path.lexists(destination):
                     continue
                 protected_root_file(archive, self.root, "Staged upload")
-                if self.has_upload_receipt(identifier):
+                saved = self.upload_receipt(identifier)
+                if not saved:
+                    continue
+                if identifier != current and saved.get("phase") == "complete":
                     completed.append((details.st_mtime_ns, archive))
+                    continue
+                if (state["phase"] != "complete" or state.get("completion_kind") != "update"
+                        or state.get("backup_verified") is not True or details.st_nlink != 1
+                        or not 0 < details.st_size <= MAX_UPLOAD
+                        or saved.get("controller_sign_in_verified") is not True
+                        or saved.get("evidence_verified") is not True
+                        or saved["package_sha256"] != state.get("package_sha256")
+                        or not state.get("build_commit") or saved.get("build_commit") != state["build_commit"]):
+                    continue
+                identity = (details.st_dev, details.st_ino, details.st_size, details.st_mtime_ns, details.st_ctime_ns)
+                if identifier == current and saved == state and state.get("running_build_commit") == state["build_commit"]:
+                    reference = identity
+                elif (identifier != current and saved.get("phase") == "restored"
+                      and saved.get("completion_kind") == "original_reconciliation"
+                      and saved.get("candidate_may_have_written") is False):
+                    recovered[archive] = identity
             except (OSError, ValueError):
                 # Unreadable or unprovable uploads remain staged for host review.
                 continue
-        return staged, [archive for _, archive in sorted(completed)]
+        # Polling reads receipts and file metadata only. Hash bytes under
+        # the maintenance lock after the operator requests this exact set.
+        matches = {p: info for p, info in recovered.items() if reference and info[2] == reference[2]}
+        plan = None
+        if matches:
+            plan = hashlib.sha256(canonical({
+                "current": current, "reference": reference, "sha256": state["package_sha256"],
+                "uploads": {p.parent.name: info for p, info in matches.items()},
+            })).hexdigest()
+        return staged, [archive for _, archive in sorted(completed)], matches, plan
 
-    def has_upload_receipt(self, identifier, phases=("complete",)):
+    def upload_receipt(self, identifier):
         receipt = protected_root_file(self.root / (identifier + ".json"), self.root, "Update receipt")
         saved = json.loads(receipt.read_text(encoding="utf-8"))
-        return (isinstance(saved, dict) and saved.get("id") == identifier
-                and saved.get("phase") in phases
-                and re.fullmatch("[0-9a-f]{64}", str(saved.get("package_sha256"))) is not None)
+        if (isinstance(saved, dict) and saved.get("id") == identifier
+                and isinstance(saved.get("package_sha256"), str)
+                and re.fullmatch("[0-9a-f]{64}", saved["package_sha256"])):
+            return saved
+        return {}
 
     def staging_status(self):
         state = self.read()
-        staged, completed = self.staged_uploads(state)
+        staged, completed, recovered, plan = self.staged_uploads(state)
         ready = state["phase"] in STAGING_READY_PHASES
         protected = staged.keys() - set(completed)
         available = (max(0, min(MAX_UPLOAD, STAGING_MAX_BYTES - sum(staged[path] for path in protected)))
                      if len(protected) < STAGING_MAX_UPLOADS else 0)
         return {"used": len(staged), "limit": STAGING_MAX_UPLOADS, "archivable": len(completed),
+                "recovered_candidates": len(recovered), "recovered_plan": plan,
                 "can_archive": ready and bool(completed), "available_bytes": available,
                 "can_review_archived_uploads": ready}
 
@@ -1082,8 +1116,22 @@ class Host:
             state = self.read()
             if state["phase"] not in STAGING_READY_PHASES:
                 raise ValueError("Wait for the current recovery operation before archiving completed updates.")
-            _, completed = self.staged_uploads(state)
+            _, completed, _, _ = self.staged_uploads(state)
             return {"archived_uploads": self.archive_uploads(completed, actor, "manual")}
+
+    def archive_recovered_uploads(self, actor, plan_digest):
+        with self.exclusive():
+            state = self.read()
+            _, _, recovered, plan = self.staged_uploads(state)
+            if not plan or plan != plan_digest:
+                raise ValueError("Recovery staging changed. Review the available uploads again.")
+            current = self.root / state["id"] / "upload.tar.gz"
+            for path in (current, *recovered):
+                if digest_file(path) != state["package_sha256"]:
+                    raise ValueError("Installer checksum mismatch. No files moved. Ask the host administrator to review staging.")
+            if self.staged_uploads(self.read())[3] != plan:
+                raise ValueError("Recovery staging changed during verification. No files moved.")
+            return {"archived_uploads": self.archive_uploads(recovered, actor, "recovered-duplicate")}
 
     def archived_uploads(self, current_id):
         root = self.root / "archived-uploads"
@@ -1098,7 +1146,7 @@ class Host:
             try:
                 protected_root_file(archive, self.root, "Archived upload")
                 details = archive.lstat()
-                if details.st_nlink == 1 and self.has_upload_receipt(identifier, ("complete", "restored")):
+                if details.st_nlink == 1 and self.upload_receipt(identifier).get("phase") in ("complete", "restored"):
                     uploads[identifier] = (details.st_dev, details.st_ino, details.st_size,
                                            details.st_mtime_ns, details.st_ctime_ns)
             except (OSError, ValueError):
@@ -1139,7 +1187,7 @@ class Host:
             return {"deleted_uploads": plan["count"], "deleted_bytes": plan["bytes"]}
 
     def make_staging_room(self, length, state, actor):
-        staged, completed = self.staged_uploads(state)
+        staged, completed, _, _ = self.staged_uploads(state)
         count, size = len(staged), sum(staged.values())
         uploads = []
         for archive in completed:
@@ -2422,6 +2470,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and self.path == "/archive-completed-updates":
             self.json_body()
             return host.archive_completed_updates(actor)
+        if self.command == "POST" and self.path == "/archive-recovered-uploads":
+            return host.archive_recovered_uploads(actor, self.json_body().get("plan_digest"))
         if self.command == "GET" and self.path == "/archived-uploads":
             return host.review_archived_uploads()
         if self.command == "POST" and self.path == "/delete-archived-uploads":

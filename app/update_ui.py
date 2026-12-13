@@ -53,6 +53,7 @@ main{max-width:1440px}
   </div>
   <small id="checkpoint"></small>
   <div class="flow-next"><strong>What to do next</strong><p id="nextAction"></p>
+    <button type="button" id="goToArchive" hidden>Go to Archive recovered duplicates</button>
     <button type="button" id="goToStep" hidden></button></div>
   <small id="trackTimeNote" hidden>Last completed · your local time</small>
   <ol id="trackList" aria-label="Steps"></ol>
@@ -60,13 +61,14 @@ main{max-width:1440px}
 <div class="recovery-body">
 <section class="journey" aria-label="Update progress"><h2>NCT observation</h2><p id="nctObservation"></p></section><fieldset id="workspaceControls"><section><h2>1. Upload and validate</h2><p>Choose a trusted NCT update <code>.tar.gz</code> package. Its image checksum is included. Validation checks the exact installed build, image identity, saved data compatibility and space. It loads the release image locally but does not replace or stop NCT. Original terminal deployment ZIP packages use the terminal installer.</p><form id="uploadForm"><label>Offline update package<input id="package" type="file" accept=".gz,.tgz" required></label><button id="upload" class="primary">Upload and validate package</button></form><p id="uploadStatus" role="status"></p>
 <div id="stagingControls" hidden>
-  <p id="stagingStatus"></p>
+  <p id="stagingStatus" tabindex="-1"></p>
   <div class="actions">
     <button id="archiveCompleted" type="button" aria-describedby="stagingStatus stagingHelp" disabled>Archive completed updates</button>
+    <button id="archiveRecovered" type="button" aria-describedby="stagingStatus stagingHelp" hidden disabled>Archive recovered duplicates</button>
     <button id="reviewArchivedUploads" type="button" aria-describedby="stagingHelp" hidden disabled>Delete archived uploads</button>
   </div>
-  <p id="stagingHelp">Frees upload slots by moving older completed upload files to a private archive. Backups, receipts, and the current update stay in place. If staging fills, a new upload archives the oldest eligible files first. <a id="cleanupGuideLink" href="#cleanupGuide">Staging cleanup guide</a></p>
-  <p id="archiveStatus" role="status"></p>
+  <p id="stagingHelp">Archiving moves installers to a private folder and frees upload slots. Backups, receipts, and the current update stay in place. Only older completed updates can move automatically. <a id="cleanupGuideLink" href="#cleanupGuide">Staging cleanup guide</a></p>
+  <p id="archiveStatus" tabindex="-1" role="status"></p>
   <p id="deleteStatus" role="status"></p>
 </div></section>
 <section><h2>2. Review and apply</h2>
@@ -79,6 +81,7 @@ main{max-width:1440px}
 <details id="operatorGuide"><summary>Operator Guide</summary><ol><li>Transfer the single NCT update .tar.gz file to the computer running this browser, then choose it here. The full deployment ZIP is for the host installer.</li><li>If staging is full, uploads archive older completed files automatically. Use Archive completed updates to make room ahead of time.</li><li>Wait for upload and package checks. NCT continues running during validation.</li><li>Compare the installed and proposed releases. Choose Apply validated update, then Install update to confirm. Watch for the request result and the current step below.</li><li>NCT stops while the helper checks saved data and unfinished work.</li><li>The helper creates a cold backup, checks its checksum, and extracts a separate verification copy.</li><li>Byte counts describe only the named step, not the entire update. Steps without a known total show an indeterminate bar.</li><li>The helper installs the release and checks readiness and retained evidence.</li><li>Enter an existing NCT account when prompted. Clearing the password field means it was submitted, not that it was rejected.</li><li>Wait for the final restart and an explicit completion result before returning to NCT.</li><li>After returning, sign in normally if prompted, check the installed release, open an older scan in Scan History and save its XML. Keep the original full deployment ZIP for host recovery.</li></ol><h3 id="cleanupGuide">Free staging slots or disk space</h3>
 <ol>
   <li>To make room for another upload, select <strong>Archive completed updates</strong>. Recovery also archives the oldest eligible uploads automatically when staging fills.</li>
+  <li>After a successful retry, choose <strong>Archive recovered duplicates</strong> if offered. Recovery checks the current installer and copies from earlier attempts that safely restarted the original version. Only identical copies move. If staging remains full, ask the host administrator to review the remaining files. Deleting archived files cannot free upload slots.</li>
   <li>To reclaim disk space, select <strong>Delete archived uploads</strong>. Read the number and size of the files in the confirmation.</li>
   <li>Select <strong>Permanently delete</strong> to remove these installer files, or <strong>Cancel</strong> to keep them. Recovery preserves backups, receipts, staged files, and the current update. Keep a separate installer copy if you may need that exact package again.</li>
 </ol><p>How to use this: follow Upload → Review → Apply → Verify. Keep this page open to see saved progress. If the connection drops, wait for automatic status retry or choose Retry connection. The last checked information remains visible with actions disabled until fresh status arrives. Retry only reads status; it never repeats an update or restore. Use a new NCT handoff or emergency host code only when access has expired. The helper retains the operation.</p><p>How NCT uses this: the verified backup protects the existing accounts and evidence before the new release writes to them. A saved receipt connects the operator, package, original installation and verification results. Recovery identifies whether it will restore a backup or reconcile the original installation. Only an actual backup restore returns evidence to the backup time; later data is preserved separately. Older records may need administrator review.</p><p>After a host interruption, the helper pauses for explicit recovery review. It never guesses that an incomplete update succeeded. If recovery cannot prove the required container identity or backup, it stops and explains the failure.</p></details><button id="return">Return to NCT and close recovery workspace</button></fieldset></div></div>
@@ -115,7 +118,8 @@ const installPhases={validated:2,fence_intent:3,backup_verified:6,replace_intent
 const workSteps={stop:3,saved_data:3,inventory:3,backup_create:4,backup_hash:5,backup_extract:5,
   backup_compare:5,install:6,start:6,evidence:7,account:8,final_restart:9};
 let refreshAfterTransfer=false,transfer=null,markedControl=null,lastList='',uploadNote='',errorStep='';
-let uploadFailure='',selection=null,previousReceipt=null;
+let uploadFailure='',selection=null,previousReceipt=null,recoveredPlan=null,stagingBlocked=false;
+let verifyingCopiesSince=null;
 function statusKey(op=current){return JSON.stringify([op.id,op.phase,op.plan_digest])}
 function pendingPackage(){
   if(selection?.key!==statusKey())return null;
@@ -226,6 +230,12 @@ function staleWork(){
 function updateTracker(){
   if($('workspace').hidden)return;
   const model=trackerModel();
+  const showStaging=stagingBlocked&&(model.kind==='done'||current.phase==='idle'&&model.kind==='input');
+  $('goToArchive').hidden=!showStaging||!recoveredPlan||!!verifyingCopiesSince;
+  if(showStaging)model.next=verifyingCopiesSince?'Checking installer checksums. Please wait.':
+    recoveredPlan?'Staging full. Choose Archive recovered duplicates before uploading again.':
+    'Staging full. Ask the host administrator to review the staged installers.';
+  if(verifyingCopiesSince||showStaging&&current.phase==='idle')model.target=null;
   if(model.kind==='active'&&!transfer&&staleWork()){
     model.label='Waiting for progress';
     model.kind='wait';
@@ -285,6 +295,7 @@ function updateTracker(){
   }
 }
 $('username').oninput=$('password').oninput=()=>{if(canVerify())updateTracker()};
+$('goToArchive').onclick=()=>$('archiveRecovered').focus();
 $('goToStep').onclick=()=>{
   if(!markedControl)return;
   const field=$(markedControl);
@@ -302,6 +313,10 @@ function renderSignIn(){
 function signInWaitText(){return 'Recovery is finishing its checks. Sign-in will appear when it’s ready.'}
 function recoveryText(){return current.recovery_guidance==='original_reconciliation'?'Resume the original NCT installation. No backup will be swapped.':current.recovery_guidance==='backup_restore'?'Restore the verified pre-update backup. Evidence collected after that backup will be preserved separately.':'The saved history does not establish whether the replacement wrote data. Ask the host administrator to review recovery before continuing.'}
 function updateActivityTimes(){
+  if(verifyingCopiesSince){
+    $('checkpoint').textContent=Math.floor((Date.now()-verifyingCopiesSince)/1000)+' s checking installers';
+    return;
+  }
   if(transfer){
     const elapsed=Math.floor((Date.now()-transfer.started)/1000);
     $('checkpoint').textContent=elapsed+' s in this step'+(transfer.sent?' · No validation total reported.':'');
@@ -343,12 +358,19 @@ function render(state){if(!state||typeof state!=='object'||Array.isArray(state)|
   $('savedReview').hidden=false;
   message(current.activity?.active||awaitingSignIn()?$('reviewActivity').textContent:operationStatusText('Recovery workspace ready.'))}
 function renderStaging(staging){
+  recoveredPlan=staging?.recovered_plan||null;
+  stagingBlocked=staging?.available_bytes===0;
   $('stagingControls').hidden=!staging;
   if(!staging)return;
-  const full=staging.available_bytes===0;
   $('stagingStatus').textContent=staging.used+' of '+staging.limit+' upload slots in use. '+(staging.archivable
     ? staging.archivable+' older completed '+(staging.archivable===1?'upload is':'uploads are')+' available to archive.'
-    : 'No older completed uploads are available.')+(full?' Another upload needs more staging space.':'');
+    : 'No older completed uploads are available.');
+  if(recoveredPlan){
+    $('stagingStatus').textContent+=' Recovered uploads to check for duplicates: '+staging.recovered_candidates+'. Select Archive recovered duplicates to verify and move exact matches.';
+  }else if(stagingBlocked){
+    $('stagingStatus').textContent+=' Another upload needs more staging space. Ask the host administrator to review staged files.';
+  }
+  $('archiveRecovered').hidden=$('archiveRecovered').disabled=!recoveredPlan;
   $('archiveCompleted').disabled=!staging.can_archive;
   $('reviewArchivedUploads').hidden=typeof staging.can_review_archived_uploads!=='boolean';
   $('reviewArchivedUploads').disabled=staging.can_review_archived_uploads!==true;
@@ -364,7 +386,7 @@ async function refresh(){if(refreshing)return;refreshing=true;const revision=sig
     message('Upload received. Waiting for current release details.');
     return;
   }
-  render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload;$('package').disabled=!canUpload;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){if(transfer||revision!==signInRevision)return;$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{
+  render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload||stagingBlocked;$('package').disabled=!canUpload||stagingBlocked;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){if(transfer||revision!==signInRevision)return;$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{
   refreshing=false;
   if(refreshAfterTransfer){refreshAfterTransfer=false;await refresh()}
   else{updateTracker();updateActivityTimes()}
@@ -440,20 +462,26 @@ $('uploadForm').onsubmit=event=>{
     }
   });
 };
-$('archiveCompleted').onclick=()=>action(async()=>{
-  $('archiveCompleted').disabled=true;
-  $('archiveStatus').textContent='Archiving completed uploads…';
+function archiveUploads(plan){return action(async()=>{
+  $(plan?'archiveRecovered':'archiveCompleted').disabled=true;
+  $('archiveStatus').textContent=plan?'Checking installer checksums before archiving…':'Archiving completed uploads…';
+  if(plan){verifyingCopiesSince=Date.now();updateTracker();updateActivityTimes()}
   try{
-    const {archived_uploads: count}=await api('/archive-completed-updates');
+    const {archived_uploads: count}=plan?await api('/archive-recovered-uploads',{plan_digest:plan}):await api('/archive-completed-updates');
     if(!Number.isSafeInteger(count)||count<0)throw Error('Recovery returned an invalid archive result.');
-    $('archiveStatus').textContent=count?archivedText(count):'No completed uploads were available to archive.';
+    $('archiveStatus').textContent=plan?'Verified and archived '+count+' recovered '+(count===1?'duplicate. Freed 1 slot.':'duplicates. Freed '+count+' slots.'):
+      count?archivedText(count):'No completed uploads were available to archive.';
   }catch(error){
     $('archiveStatus').textContent='Check the staging slots before retrying. '+error.message;
     throw error;
   }finally{
+    verifyingCopiesSince=null;
     await refresh();
+    if(plan)$('archiveStatus').focus();
   }
-});
+})}
+$('archiveCompleted').onclick=()=>archiveUploads(null);
+$('archiveRecovered').onclick=()=>recoveredPlan&&archiveUploads(recoveredPlan);
 function archiveSize(bytes){
   if(bytes<1024)return bytes.toLocaleString()+' bytes';
   const units=['KiB','MiB','GiB','TiB'];

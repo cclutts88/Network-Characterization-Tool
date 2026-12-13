@@ -8,12 +8,65 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
   const browser=await chromium.launch();
   try{
     for(const width of [1920,1024]){
-      const page=await browser.newPage({viewport:{width,height:903}});
-      page.setDefaultTimeout(12000);
+      const stagingPage=await browser.newPage({viewport:{width,height:903}});
       const keys=['upload','validate','apply','stop','backup','verify_backup','install','evidence','account','restart'];
       const times=Object.fromEntries(keys.map((key,i)=>[key,1797000000+i]));
       const old={checklist_completed_at:times,id:'old',phase:'complete',completion_kind:'update',detail:'Previous release verified.',
         backup_verified:true,evidence_verified:true,controller_sign_in_verified:true};
+      let moved=false,eligible=true,finish;
+      const checking=new Promise(resolve=>{finish=resolve});
+      const actions=[];
+      await stagingPage.route('**/*',async route=>{
+        const request=route.request(),path=new URL(request.url()).pathname;
+        if(path==='/')return route.fulfill({contentType:'text/html',body:html});
+        if(path==='/api/status')return route.fulfill({json:{actor:'fixture',application_url:'/nct',
+          operation:old,staging:{
+            used:moved?2:4,limit:4,archivable:0,can_archive:false,available_bytes:moved?1024:0,
+            recovered_candidates:moved||!eligible?0:2,recovered_plan:moved||!eligible?null:'test-set',can_review_archived_uploads:true}}});
+        actions.push([path,request.method(),request.postDataJSON()]);
+        await checking;
+        moved=true;
+        return route.fulfill({json:{archived_uploads:2}});
+      });
+      await stagingPage.goto('https://recovery.invalid/');
+      const archive=stagingPage.getByRole('button',{name:'Archive recovered duplicates',exact:true});
+      const receiptVisible=async()=>{
+        await stagingPage.locator('#phaseBadge').getByText('Update complete',{exact:true}).waitFor();
+        assert.equal(await stagingPage.locator('#trackList time').count(),10);
+        assert.match(await stagingPage.locator('#goToStep').innerText(),/Return to NCT/);
+      };
+      await archive.waitFor();
+      await receiptVisible();
+      assert.ok(await stagingPage.locator('#upload').isDisabled());
+      assert.match(await stagingPage.locator('#nextAction').innerText(),/Archive recovered duplicates/);
+      await stagingPage.locator('#goToArchive').click();
+      assert.ok(await archive.evaluate(button=>document.activeElement===button));
+      assert.ok(await stagingPage.locator('#archiveCompleted').isDisabled());
+      assert.match(await stagingPage.locator('#stagingStatus').innerText(),/4 of 4.*duplicates: 2/);
+      await archive.focus();
+      await archive.press('Enter');
+      await stagingPage.locator('#checkpoint').getByText(/checking installers/).waitFor();
+      assert.ok(await archive.isDisabled());
+      finish();
+      await archive.waitFor({state:'hidden'});
+      await receiptVisible();
+      assert.equal(await stagingPage.evaluate(()=>document.activeElement.id),'archiveStatus');
+      assert.ok(await stagingPage.locator('#upload').isEnabled());
+      assert.match(await stagingPage.locator('#stagingStatus').innerText(),/2 of 4/);
+      assert.match(await stagingPage.locator('#archiveStatus').innerText(),/Freed 2 slots/);
+      assert.deepEqual(actions,[['/api/archive-recovered-uploads','POST',{plan_digest:'test-set'}]]);
+      await stagingPage.locator('#cleanupGuideLink').click();
+      assert.ok(await stagingPage.locator('#cleanupGuide').isVisible());
+      assert.ok(await stagingPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      moved=false;eligible=false;
+      await stagingPage.reload();
+      await receiptVisible();
+      assert.match(await stagingPage.locator('#nextAction').innerText(),/host administrator/);
+      assert.ok(await archive.isHidden());
+      console.log({width,recovered:'4 to 2',actions});
+      await stagingPage.close();
+      const page=await browser.newPage({viewport:{width,height:903}});
+      page.setDefaultTimeout(12000);
       const next={checklist_completed_at:{upload:1797000810,validate:1797000811,restart:1797000812},id:'new',phase:'validated',plan_digest:'test-plan',build_id:'Candidate B'};
       const errors=[],posts=[];
       let reads=0,releasePoll,releaseUpload;

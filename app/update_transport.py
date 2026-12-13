@@ -26,7 +26,7 @@ class LocalConnection(http.client.HTTPConnection):
 
 
 def local_request(path: str, method: str, route: str, body=None, *, token="", stream=None, size=0):
-    connection = LocalConnection(path, timeout=1800 if route == "/upload" else 90)
+    connection = LocalConnection(path, timeout=1800 if route in ("/upload", "/archive-recovered-uploads") else 90)
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
     payload = json.dumps(body or {}).encode()
     if stream is not None:

@@ -225,6 +225,88 @@ def staged_upload(host, number, *, phase="complete", receipt=True, body=b"offlin
     return upload
 
 
+def recovered_staging(host):
+    uploads = [staged_upload(host, i, phase=phase) for i, phase in enumerate(
+        ("restored", "restored", "validated", "complete"), 1)]
+    for path in uploads:
+        saved = host.root / (path.parent.name + ".json")
+        receipt = json.loads(saved.read_text())
+        if receipt["phase"] == "validated":
+            continue
+        receipt.update(build_commit="a" * 40, evidence_verified=True, controller_sign_in_verified=True)
+        if receipt["phase"] == "complete":
+            receipt.update(completion_kind="update", backup_verified=True, running_build_commit="a" * 40)
+            host_module.save(host.current, receipt)
+        else:
+            receipt.update(completion_kind="original_reconciliation", candidate_may_have_written=False)
+        host_module.save(saved, receipt)
+    return uploads
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+def test_recovered_duplicates_require_manual_verification(tmp_path, monkeypatch):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    first, second, validated, current = recovered_staging(host)
+    backup = first.parent / "backup.tar"
+    backup.write_bytes(b"backup")
+    preserved = {p: p.read_bytes() for p in (*host.root.glob("*.json"), backup, validated, current)}
+    reads = []
+    digest = host_module.digest_file
+    monkeypatch.setattr(host_module, "digest_file", lambda p: reads.append(p) or digest(p))
+    status = host.staging_status()
+    assert status["recovered_candidates"] == 2 and status["available_bytes"] == 0
+    assert not status["can_archive"] and host.archive_completed_updates("admin")["archived_uploads"] == 0
+    with pytest.raises(ValueError, match="staging is full"):
+        host.make_staging_room(1, host.read(), "admin")
+    plan = status["recovered_plan"]
+    with host.exclusive(), pytest.raises(ValueError, match="already running"):
+        host.archive_recovered_uploads("admin", plan)
+    assert reads == []
+    assert host.archive_recovered_uploads("admin", plan) == {"archived_uploads": 2}
+    assert reads[0] == current and sorted(reads[1:]) == [first, second]
+    assert host.staging_status()["used"] == 2 and not host.staging_status()["recovered_plan"]
+    assert all(p.read_bytes() == content for p, content in preserved.items())
+    for p in (first, second):
+        assert not p.exists()
+        assert (host.root / "archived-uploads" / p.parent.name / p.name).read_bytes() == current.read_bytes()
+    with pytest.raises(ValueError, match="changed"):
+        host.archive_recovered_uploads("admin", plan)
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+@pytest.mark.parametrize("change", [
+    {"phase": "failed"}, {"completion_kind": "backup_restore"}, {"candidate_may_have_written": True},
+    {"evidence_verified": False}, {"controller_sign_in_verified": None}, {"id": "invalid"},
+    {"package_sha256": "b"*64}, {"build_commit": "c"*40},
+])
+def test_recovered_archive_excludes_unsafe_receipts_and_refuses_stale_plan(tmp_path, change):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    first, second, *rest = recovered_staging(host)
+    plan = host.staging_status()["recovered_plan"]
+    receipt = host.root / (first.parent.name + ".json")
+    host_module.save(receipt, {**json.loads(receipt.read_text()), **change})
+    assert host.staging_status()["recovered_candidates"] == 1
+    with pytest.raises(ValueError, match="changed"):
+        host.archive_recovered_uploads("admin", plan)
+    assert all(p.exists() for p in (first, second, *rest))
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
+@pytest.mark.parametrize("index", [1, 3])
+def test_recovered_archive_checks_current_and_copies_before_moving_any(tmp_path, index):
+    config = configuration(tmp_path)
+    host = host_module.Host(config, Engine(config))
+    files = recovered_staging(host)
+    files[index].write_bytes(b"X" * files[index].stat().st_size)
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        host.archive_recovered_uploads("admin", host.staging_status()["recovered_plan"])
+    assert all(p.exists() for p in files)
+    os.link(files[index], tmp_path / "linked")
+    assert host.staging_status()["recovered_candidates"] == (0 if index == 3 else 1)
+
+
 @pytest.mark.skipif(os.geteuid() != 0, reason="Run protected recovery storage checks as root in isolated Linux")
 def test_manual_staging_archive_moves_only_older_completed_uploads(tmp_path):
     config = configuration(tmp_path)
