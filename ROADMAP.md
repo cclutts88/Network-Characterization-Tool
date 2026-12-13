@@ -16179,6 +16179,36 @@ record of the installed build. This work does not change Range acceptance.
   for retry controls and premature achievement events. Exact-build Range
   checks remain open. No live device collection was run.
 
+#### Isolated Recovery rehearsal for `8a1e6c5` · 2026-12-13
+
+- Packaged the two usability passes as
+  `8a1e6c5f90cae0c526772d74f1faaa6da871de0c`. The local staging copy
+  lists only the VM 301 `b1db346` application and console on schema 16.
+  The general package registry and installer remain unchanged.
+  Upgrade the independent Recovery console first, then use the validated
+  application archive in Recovery.
+- Application archive SHA-256
+  `5dd6fe4f79692506b8b83690afadb7091b39dc0cfcc3b98f95afb1345c62ffba`.
+  Tested manifest SHA-256
+  `00d234c4fab822efa78c4c4cca951a8211b68d575c491c4a19db963c71032074`.
+  ISO SHA-256
+  `c9e113c5a889233334a376cd1cef28269c6a873243995e065ab6781eaa4bd7ca`.
+- All 149 tracked application files matched the image. Both Chromium
+  suites passed on views from the packaged image using synthetic data.
+  Only the two build footers differed from the development render.
+- Isolated Docker and TLS testing used a controlled helper process in
+  place of systemd. Recovery handled a simulated interruption after
+  console creation. The console upgrade left the app unchanged. Application
+  install, sign-in, original XML verification and backup restore to
+  `b1db346` passed. The existing receipt, prior helper journal, account,
+  subsequent evidence and Arkime configuration were preserved.
+- Independent review cleared this isolated rehearsal. VM 301 and VM 111
+  were untouched. Exact-build deployment and full-screen operator checks
+  remain open. Recheck the scoped inventory link, Coverage Windows and
+  comparison guidance with the Guide enabled and disabled, then check the
+  upload prompts without adding evidence to the existing dataset. Keep Map
+  last. This package does not establish fresh-install or release readiness.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
