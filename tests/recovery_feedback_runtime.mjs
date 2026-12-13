@@ -320,7 +320,6 @@ for(const response of [null,{}, {url:'/nct',operation:{phase:'release_intent',co
   assert.match(element('verifyFeedback').textContent,/could not be confirmed/);
 }
 assert.ok(!element('verifyFeedback').textContent.includes('synthetic-only'));
-console.log('Recovery feedback persists across polling; upload, restore, connection and account verification checks passed.');
 
 // Progress reports measured work only, and legacy recovery never implies a backup swap.
 for(const [activity,expected] of [[{active:true,label:'Saving backup',completed:5,total:10,unit:'bytes'},/5 of 10 bytes/],[{active:true,label:'Checking data'},/no measurable total/],[{active:true,completed:20,total:10,unit:'bytes'},/no measurable total/]]){
@@ -371,6 +370,31 @@ await vm.runInContext('refresh()',context);
 assert.match(JSON.stringify(element('checks').children),/Update complete/);
 assert.match(consoleSource, /id="savedReview">[\s\S]*?id="reviewActivity"[\s\S]*?id="checks"[\s\S]*?id="detail"[\s\S]*?id="applyFeedback"[\s\S]*?<\/div><\/section>/);
 assert.equal(element('savedReview').hidden,false);
+// A new file takes ownership before the first bytes move. A poll may still
+// carry the receipt from the previous installation.
+const assertNewUpload = (stage, label) => {
+  assert.equal(element('phaseBadge').textContent,label);
+  assert.match(element('currentStep').textContent,stage);
+  assert.match(element('pendingReview').textContent,stage);
+  assert.equal(element('savedReview').hidden,true);
+  assert.equal(element('pendingReview').hidden,false);
+  assert.equal(element('apply').disabled,true);
+  for(const id of ['status','currentStep','phaseBadge','pendingReview','nextAction'])
+    assert.doesNotMatch(element(id).textContent,/Previous update|Latest completed|Update complete/);
+};
+element('package').onchange();
+await vm.runInContext('refresh()',context);
+assertNewUpload(/example\.tar\.gz/,'Your turn');
+element('package').files=[];
+element('package').onchange();
+assert.equal(element('phaseBadge').textContent,'Update complete');
+assert.equal(element('savedReview').hidden,false);
+element('package').files=[{name:'example.tar.gz'}];
+element('package').onchange();
+const priorFetch=context.fetch;
+let finishPrior;
+context.fetch=()=>new Promise(resolve=>{finishPrior=resolve});
+const delayed=vm.runInContext('refresh()',context);
 const uploadRequest=element('uploadForm').onsubmit({preventDefault(){}});
 assert.equal(element('savedReview').hidden,true);
 assert.equal(element('pendingReview').hidden,false);
@@ -378,6 +402,13 @@ assert.match(element('pendingReview').textContent,/Uploading example\.tar\.gz/);
 assert.equal(element('package').disabled,true);
 assert.equal(element('workspaceControls').disabled,true);
 assert.match(element('currentStep').textContent,/example.tar.gz/);
+xhr.upload.onprogress({lengthComputable:true,loaded:32,total:100});
+finishPrior({ok:true,json:async()=>state});
+await delayed;
+context.fetch=priorFetch;
+poll();
+assertNewUpload(/Uploading example\.tar\.gz/,'Working');
+assert.equal(element('percentLabel').textContent,'32%');
 xhr.upload.onprogress({lengthComputable:true,loaded:999,total:1000});
 assert.equal(element('percentLabel').textContent,'99%');
 xhr.upload.onload();
@@ -386,6 +417,7 @@ assert.match(element('currentStep').textContent,/Validating/);
 await vm.runInContext('refresh()',context);
 assert.equal(element('savedReview').hidden,true);
 assert.match(element('pendingReview').textContent,/Validating example\.tar\.gz/);
+assertNewUpload(/Validating example\.tar\.gz/,'Working');
 xhr.onload();
 await uploadRequest;
 assert.equal(element('pendingReview').hidden,true);
@@ -436,3 +468,31 @@ for(const previous of [state.operation,{phase:'complete',completion_kind:'update
   assert.doesNotMatch(JSON.stringify(element('checks').children),/Update complete|Previous candidate/);
   assert.equal(element('apply').disabled,false);
 }
+
+for(const phase of ['idle','complete','restored','validated']){
+  state.operation={id:'old',phase,completion_kind:'update',detail:'Previous update verified.',
+    ...(phase==='validated'?{build_id:'Previous candidate',plan_digest:'old-plan'}:{})};
+  await vm.runInContext('refresh()',context);
+  element('package').onchange();
+  assertNewUpload(/example\.tar\.gz/,'Your turn');
+  const prior=xhr;
+  const pending=element('uploadForm').onsubmit({preventDefault(){}});
+  prior.upload.onload();
+  assertNewUpload(/Uploading example\.tar\.gz/,'Working');
+  xhr.upload.onload();
+  xhr.status=200;
+  xhr.responseText=JSON.stringify({id:'new',phase:'validated',plan_digest:'new'});
+  xhr.onload();
+  await pending;
+  await vm.runInContext('refresh()',context);
+  assertNewUpload(/Waiting for Recovery/,'Waiting for status');
+  assert.doesNotMatch(element('uploadStatus').textContent,/choose Apply/);
+  assert.equal(element('workspaceControls').disabled,true);
+  state.operation={id:'new',phase:'validated',build_id:'New candidate',plan_digest:'new'};
+  await vm.runInContext('refresh()',context);
+  assert.equal(element('savedReview').hidden,false);
+  assert.equal(element('apply').disabled,false);
+  assert.equal(element('workspaceControls').disabled,false);
+  assert.match(element('uploadStatus').textContent,/Package checked/);
+}
+console.log('Recovery feedback, delayed receipts, transfer ownership and account verification checks passed.');

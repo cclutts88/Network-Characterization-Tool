@@ -112,8 +112,33 @@ const installPhases={validated:2,fence_intent:3,backup_verified:6,replace_intent
 const workSteps={stop:3,saved_data:3,inventory:3,backup_create:4,backup_hash:5,backup_extract:5,
   backup_compare:5,install:6,start:6,evidence:7,account:8,final_restart:9};
 let refreshAfterTransfer=false,transfer=null,markedControl=null,lastList='',uploadNote='',errorStep='';
-let uploadFailure='';
-function statusKey(){return JSON.stringify([current.id,current.phase,current.plan_digest])}
+let uploadFailure='',selection=null,previousReceipt=null;
+function statusKey(op=current){return JSON.stringify([op.id,op.phase,op.plan_digest])}
+function pendingPackage(){
+  if(selection?.key!==statusKey())return null;
+  return selection.name;
+}
+function showSelection(){
+  const name=pendingPackage();
+  $('pendingReview').hidden=!name;
+  $('savedReview').hidden=!!name;
+  if(name){
+    $('pendingReview').textContent=name+' selected. Upload and validate it to review the release.';
+    $('apply').disabled=true;
+    message('Package selected. Validation has not started.');
+  }else{
+    $('apply').disabled=!canApply();
+    message(operationStatusText('Recovery workspace ready.'));
+  }
+}
+$('package').onchange=()=>{
+  if(working||transfer||previousReceipt||!['idle','complete','restored','validated'].includes(current.phase))return;
+  const file=$('package').files[0];
+  selection=file?{key:statusKey(),name:file.name}:null;
+  if(file)$('uploadStatus').textContent='';
+  showSelection();
+  updateTracker();
+};
 function measuredWork(value){
   return Number.isSafeInteger(value.completed)&&Number.isSafeInteger(value.total)&&
     value.completed>=0&&value.total>0&&value.completed<=value.total&&['bytes','files'].includes(value.unit);
@@ -135,6 +160,10 @@ function trackerModel(){
     text:(transfer.sent?'Validating ':'Uploading ')+transfer.name,
     next:transfer.sent?'Review the proposed release when validation finishes.':'Recovery will validate the package next.',
     measurement:transfer.sent?null:transfer};
+  const selectedName=pendingPackage();
+  if(selectedName)return {steps:installSteps,index:0,kind:'input',label:'Your turn',
+    text:selectedName+' selected.',next:'Choose Upload and validate package to continue.',
+    target:'upload',jump:'Go to upload'};
   if(!$('pendingReview').hidden)return {kind:'wait',label:'Waiting for status',
     text:$('pendingReview').textContent,next:'Wait for a fresh status before reviewing the release.'};
   if(uploadFailure&&phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview){
@@ -276,7 +305,11 @@ async function api(route,body,method='POST'){const response=await fetch('/api'+r
 function message(text){if($('status').textContent!==text)$('status').textContent=text}async function action(work){if(working)return;working=true;$('actionError').hidden=true;$('actionError').textContent='';$('busy').hidden=false;try{await work()}catch(error){errorStep=statusKey();$('actionError').textContent=error.message;$('actionError').hidden=false;message(error.message)}finally{working=false;$('busy').hidden=true;updateTracker();updateActivityTimes()}}
 function render(state){if(!state||typeof state!=='object'||Array.isArray(state)||!state.operation||typeof state.operation!=='object'||Array.isArray(state.operation)||typeof state.operation.phase!=='string'||typeof state.application_url!=='string'||typeof state.actor!=='string')throw Error('Recovery helper returned an invalid status.');const summary=state.operation.repair_summary;if(summary!==undefined&&summary!==null&&(typeof summary!=='object'||Array.isArray(summary)||!Number.isInteger(summary.affected_count)||summary.affected_count<0||!Number.isInteger(summary.preserved_scan_queue)||summary.preserved_scan_queue<0||typeof summary.safe_to_apply!=='boolean'||!Array.isArray(summary.categories)||!Array.isArray(summary.blockers)||!summary.blockers.every(item=>typeof item==='string')||!summary.categories.every(group=>group&&typeof group.category==='string'&&Array.isArray(group.actions)&&group.actions.every(item=>item&&typeof item.action==='string'&&typeof item.record==='string'))))throw Error('Recovery helper returned an invalid repair summary.');const failure=state.operation.apply_failure;if(failure!==undefined&&(failure===null||typeof failure!=='object'||Array.isArray(failure)||typeof failure.phase!=='string'||typeof failure.detail!=='string'||!Number.isFinite(failure.recorded_at)))throw Error('Recovery helper returned an invalid saved update failure.');if(current.plan_digest!==state.operation.plan_digest){submittedApply=null;applyAttempt=null;shownRejection=null;applyFeedback('')}if(state.sign_in_ready!==undefined&&typeof state.sign_in_ready!=='boolean')throw Error('Recovery helper returned an invalid sign-in status.');
   if(current.id!==state.operation.id||current.phase!==state.operation.phase)$('password').value='';
+  if(previousReceipt&&state.operation.phase==='validated')
+    $('uploadStatus').textContent=uploadNote+' Package checked. Review the release and choose Apply to install it.';
+  previousReceipt=null;
   current=state.operation;
+  if(!pendingPackage())selection=null;
   legacySignIn=awaitingSignIn()&&state.sign_in_ready===undefined&&current.activity?.active!==true;
   signInReady=awaitingSignIn()&&(state.sign_in_ready===true||legacySignIn);
   showApplyRejection(current.apply_rejection);applicationUrl=state.application_url;$('workspace').hidden=false;$('access').hidden=true;const rows=[['Operator',state.actor],['Current saved step',awaitingSignIn()&&!signInReady&&!verifying?signInWaitText():current.activity&&current.activity.active&&typeof current.activity.label==='string'?current.activity.label:({idle:'Ready',validated:'Ready to apply',fence_intent:'Stopping NCT',backup_verified:'Backup verified',replace_intent:'Replacing NCT',candidate_created:'Starting the new version',awaiting_compatible_recovery:'Review checked recovery version',compatible_recovery_create_intent:'Creating checked recovery version',compatible_recovery_created:'Checked recovery version ready',compatible_recovery_start_intent:'Starting checked recovery version',awaiting_sign_in:'Verify your NCT sign-in',awaiting_restore_sign_in:'Verify sign-in after recovery',awaiting_repair_sign_in:'Verify NCT after repair',repair_review:'Review unfinished work',repair_intent:'Repairing unfinished work',repair_verified:'Repair verified',release_intent:'Finishing verification',complete:completedLabel(),failed:'Update failed — review recovery result',restored:({work_repair:'Unfinished-work repair complete',preview_cancel:'Preview closed without repair',backup_restore:'Saved backup restored',original_reconciliation:'Original installation resumed without a backup swap',original_restart_unknown_history:'Original installation resumed; earlier write history unknown'})[current.completion_kind]||'Recovery complete',interrupted:'Needs recovery review',restore_intent:'Recovering the original installation',restore_swap_intent:'Returning to the backup time'})[current.phase]||'Working'],['Installed to proposed release',(current.installed_build_id||'Installed release not reported')+' to '+(current.build_id||'No package validated')],['Commit',current.build_commit||'—'],['Last verified running build',current.running_build_id||'Not yet verified'],['Running build commit',current.running_build_commit||'Not yet verified'],...(failure?[['Update failure that started recovery',failure.detail+' · saved at '+new Date(failure.recorded_at*1000).toLocaleString()]]:[]),['Cold backup',current.backup_verified?'Verified · '+new Date(current.backup_at*1000).toLocaleString():current.activity&&current.activity.active&&current.activity.step==='backup_create'?'Creating — verification follows':current.backup_path||current.activity&&['backup_hash','backup_extract','backup_compare'].includes(current.activity.step)?'Awaiting independent verification':'No verified backup reported'],['Preserved post-backup data',current.quarantine_path||'No restore performed'],['Saved backup file',current.backup_path||'Not yet created'],['Retained evidence',current.evidence_verified?'Verified':'Not yet checked'],['Existing-account sign-in',current.controller_sign_in_verified?'Verified':'Not yet checked']];$('checks').replaceChildren();for(const [key,value] of rows){const row=document.createElement('tr');for(const text of [key,value]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}$('checks').append(row)}$('detail').textContent=operationStatusText('Upload a package to begin.');$('apply').disabled=!canApply();renderSignIn();$('busy').hidden=!working&&['idle','validated','complete','restored','failed','interrupted','awaiting_sign_in','awaiting_compatible_recovery','awaiting_restore_sign_in','awaiting_repair_sign_in'].includes(current.phase);showActivity(state);
@@ -285,6 +318,7 @@ function render(state){if(!state||typeof state!=='object'||Array.isArray(state)|
   if(uploadFailure&&current.phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview)
     applyFeedback('The upload did not confirm a new release. Apply currently targets '+current.build_id+'.');
   if(current.activity?.active||awaitingSignIn())$('detail').textContent=$('reviewActivity').textContent;
+  if(pendingPackage())return showSelection();
   $('pendingReview').hidden=true;
   $('savedReview').hidden=false;
   message(current.activity?.active||awaitingSignIn()?$('reviewActivity').textContent:operationStatusText('Recovery workspace ready.'))}
@@ -302,7 +336,15 @@ function renderStaging(staging){
 function archivedText(count){
   return count===1?'Archived 1 completed upload and freed 1 slot.':'Archived '+count+' completed uploads and freed '+count+' slots.';
 }
-async function refresh(){if(refreshing)return;refreshing=true;const revision=signInRevision;try{const state=await api('/status',null,'GET');if(revision!==signInRevision||transfer)return;render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload;$('package').disabled=!canUpload;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){if(transfer)return;$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{
+async function refresh(){if(refreshing)return;refreshing=true;const revision=signInRevision;try{const state=await api('/status',null,'GET');if(revision!==signInRevision||transfer)return;
+  // A status response can still refer to the prior receipt after the POST.
+  // Keep the review closed and retry status only, without another upload.
+  if(previousReceipt&&state?.operation&&statusKey(state.operation)===previousReceipt){
+    $('pendingReview').textContent='Waiting for Recovery to report the new release. The last response was for the previous operation.';
+    message('Upload received. Waiting for current release details.');
+    return;
+  }
+  render(state);renderStaging(state.staging);reconnecting=false;renderSignIn();$('workspaceControls').disabled=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;const canUpload=['idle','validated','complete','restored','failed'].includes(current.phase);$('upload').disabled=!canUpload;$('package').disabled=!canUpload;$('repairSection').hidden=current.phase!=='repair_review';$('compatibleRecoverySection').hidden=!['awaiting_compatible_recovery','compatible_recovery_create_intent','compatible_recovery_created','compatible_recovery_start_intent'].includes(current.phase);if(current.repair_summary){const summary=current.repair_summary,lines=[`Work records needing repair: ${summary.affected_count}`,`Valid waiting scans preserved: ${summary.preserved_scan_queue}`,`Can apply: ${summary.safe_to_apply?'Yes':'Blocked'}`,...(summary.blockers||[])];for(const group of summary.categories||[]){lines.push('',group.category.replaceAll('_',' ')+':');for(const item of group.actions)lines.push('  '+item.record+' · '+item.action.replaceAll('_',' '))}$('repairSummary').textContent=lines.join('\n');$('applyRepair').disabled=!summary.safe_to_apply||!summary.affected_count}if(current.phase==='repair_review'){$('busy').hidden=true;message('Review the unfinished-work plan. NCT remains stopped.')}}catch(error){if(transfer||revision!==signInRevision)return;$('workspaceControls').disabled=true;$('busy').hidden=true;if(error.accessRequired){reconnecting=false;$('workspace').hidden=true;$('access').hidden=false;$('connectionStatus').hidden=true;$('retryStatus').hidden=true;message('Recovery access has expired or is missing. Reopen from NCT, or use a fresh host recovery code.')}else{reconnecting=true;$('access').hidden=true;$('connectionStatus').hidden=false;$('retryStatus').hidden=false;$('connectionStatus').textContent='Recovery status is unavailable. Last checked information is shown with actions disabled. Retrying does not repeat an update or recovery action. '+error.message;message('Waiting for a fresh recovery status.')}renderSignIn();}finally{
   refreshing=false;
   if(refreshAfterTransfer){refreshAfterTransfer=false;await refresh()}
   else{updateTracker();updateActivityTimes()}
@@ -318,6 +360,7 @@ $('uploadForm').onsubmit=event=>{
     signInRevision++;
     uploadNote='';
     uploadFailure='';
+    selection=null;
     transfer={started:Date.now(),sent:false,name:file.name||'the selected package'};
     $('workspaceControls').disabled=true;
     $('package').disabled=$('upload').disabled=$('apply').disabled=true;
@@ -331,18 +374,19 @@ $('uploadForm').onsubmit=event=>{
     try{
       const result=await new Promise((resolve,reject)=>{
         const request=new XMLHttpRequest();
+        const attempt=transfer;
         request.open('POST','/api/upload');
         request.setRequestHeader('X-NCT-Recovery','1');
         request.upload.onload=()=>{
-          if(!transfer||transfer.sent)return;
-          transfer={started:Date.now(),sent:true,name:transfer.name};
+          if(transfer!==attempt||attempt.sent)return;
+          transfer={started:Date.now(),sent:true,name:attempt.name};
           $('uploadStatus').textContent='Upload sent — checking the package';
           $('pendingReview').textContent='Validating '+transfer.name+'. The release details will appear here.';
           message('Checking the uploaded package');
           updateTracker();updateActivityTimes();
         };
         request.upload.onprogress=event=>{
-          if(!transfer||transfer.sent||!event.lengthComputable)return;
+          if(transfer!==attempt||attempt.sent||!event.lengthComputable)return;
           Object.assign(transfer,{completed:event.loaded,total:event.total,unit:'bytes'});
           if(!measuredWork(transfer))return updateTracker();
           if(event.loaded===event.total)return request.upload.onload();
@@ -359,8 +403,9 @@ $('uploadForm').onsubmit=event=>{
         request.onerror=()=>reject(Error('Upload interrupted. Reopen recovery workspace to inspect status.'));
         request.send(file);
       });
+      previousReceipt=statusKey();
       uploadNote=result.archived_uploads?archivedText(result.archived_uploads):'';
-      $('uploadStatus').textContent=uploadNote+' Package checked. Review the release and choose Apply to install it.';
+      $('uploadStatus').textContent=uploadNote+' Waiting for a matching release before review.';
     }catch(error){
       uploadFailure='Upload or validation failed: '+error.message;
       $('uploadStatus').textContent=uploadFailure;
@@ -368,6 +413,7 @@ $('uploadForm').onsubmit=event=>{
       throw Error('Could not confirm the new upload. '+error.message);
     }finally{
       transfer=null;
+      if(!uploadFailure)message('Upload received. Waiting for current release details.');
       $('pendingReview').textContent='Waiting for Recovery to confirm the saved release.';
       if(refreshing)refreshAfterTransfer=true;
       else await refresh();

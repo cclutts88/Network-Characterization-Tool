@@ -16242,12 +16242,46 @@ record of the installed build. This work does not change Range acceptance.
   Cleared both forms without submitting and restored the original Guide
   preference. Live file processing and the full novice walkthrough remain
   open. Independent review cleared this scoped deployment record.
-- **Open Recovery display issue.** During transfer the checklist briefly
-  showed the previous “Update complete” while the review area correctly
-  identified the incoming file. The checklist returned to measured upload
-  progress and both areas showed validation. Apply stayed unavailable
-  until validation passed. Reproduce with a delayed status refresh during
-  transfer and check both areas throughout. Keep Map last.
+- **Correction to the live observation.** The earlier report of a brief
+  “Update complete” message during transfer combined a check bound to
+  the prior Recovery tab with the review area of the new tab. Those
+  samples cannot establish a simultaneous mismatch. The new session
+  showed measured upload progress, validation and a matching release
+  before Apply. Keep live confirmation of the follow-up below separate.
+
+#### Recovery receipt visibility · foundation · 2026-12-13
+
+- Choosing a new package after a completed update or restore now hides
+  the old receipt and directs the operator to Upload and validate.
+  Replacing a validated candidate also hides the previous Apply action.
+  Late events from another transfer cannot advance the current one.
+  After a successful upload, a status response for the previous operation
+  keeps review closed until the helper reports a changed operation.
+  A failed replacement still identifies the saved candidate. No changes
+  to the helper, package format, retention, schema or installation checks.
+- Offline Chromium at 1920 × 903 and 1024 × 903 delayed an earlier poll
+  and returned an old receipt after validation. Each run observed one
+  upload, no stale completion text in visible DOM changes and no Apply
+  before a fresh review. Node covered idle, complete, restored and
+  validated starting states, late callbacks and failed replacement.
+  Linux passed 263 tests with one Node skip and one dependency warning.
+  The Node check passed separately. Independent review cleared the local
+  change. Package and verify it in one fresh Recovery tab before claiming
+  a live pass. VM 301 remains on `8a1e6c5`.
+
+#### Full-screen novice walkthrough · VM 301 · 2026-12-13
+
+- [Walkthrough, ten findings and retest instructions](docs/NOVICE_OPERATOR_REVIEW_2026-12-13.md)
+  cover 46 non-Map destinations on `8a1e6c5` in 1920 × 903 Chrome.
+  Followed saved evidence into scoped inventory, exact search, source
+  analysis and Back. Checked device selection across workspaces, a saved
+  traffic window, report freshness, tutorials and handoff instructions.
+- Prioritize empty exposure results, differences between counts and the
+  distinction between opening one device record and comparing two.
+  Mission coverage and three Arkime tables still scroll with Guide on.
+  The original Guide setting was restored. No new evidence or network
+  collection. Independent novice acceptance, overlapping-address tests
+  and stable demo qualification remain open. Keep Map last.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
