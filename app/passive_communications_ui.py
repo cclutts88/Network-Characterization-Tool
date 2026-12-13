@@ -9,19 +9,33 @@ COMMUNICATIONS = r'''
 #communicationMap :is(button[hidden],div[hidden]){display:none!important}
 #communicationMap .cm-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 #communicationMap h2{font-size:1.25rem;margin:0 auto 0 0}
-#communicationMap .cm-graph{display:grid;grid-template-columns:minmax(120px,1fr) 3fr;align-items:center;margin:18px 0}
+#communicationMap .cm-graph{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);align-items:center;margin:18px 0}
 #communicationMap .cm-root,#communicationMap .cm-node{padding:12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);min-width:0}
 #communicationMap .cm-root{text-align:center;border:2px solid var(--accent);overflow-wrap:anywhere}
-#communicationMap .cm-row{display:grid;grid-template-columns:1fr 2fr;align-items:center;margin:7px 0}
-#communicationMap .cm-line{text-align:center;font-size:13px;color:var(--accent);border-bottom:2px dashed currentColor;padding:5px;position:relative}
-#communicationMap .cm-left:before,#communicationMap .cm-right:after{content:'';position:absolute;bottom:-6px;border:5px solid transparent}
-#communicationMap .cm-left:before{left:-4px;border-right-color:currentColor}
-#communicationMap .cm-right:after{right:-4px;border-left-color:currentColor}
+#communicationMap .cm-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;margin:7px 0}
+#communicationMap .cm-node{position:relative;grid-column:2;overflow-wrap:anywhere}
+#communicationMap .cm-info{min-width:0}
+@media(min-width:861px){
+ #communicationMap .cm-node{display:flex;align-items:center;justify-content:space-between;gap:10px}
+ #communicationMap .cm-node button{flex:none;max-width:42%}
+ #communicationMap .cm-info small:last-child{margin-bottom:0}
+}
+#communicationMap .cm-direction{position:absolute;right:100%;top:50%;transform:translate(-14px,calc(-100% - 4px));white-space:nowrap;font-size:13px;color:var(--accent)}
+#communicationMap .cm-links{position:absolute;inset:0;width:100%;height:100%;color:var(--accent);pointer-events:none}
+#communicationMap .cm-link{fill:none;stroke:currentColor;stroke-width:2;stroke-dasharray:6 4}
 #communicationMap small{display:block;margin:6px 0;color:var(--muted);font-size:13px}
 #communicationMap details{padding:8px 0}
-#communicationMap .cm-node button{max-width:100%;padding:7px 11px}
+#communicationMap .cm-node button{padding:7px 11px}
 #communicationMap [aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
-@media(max-width:620px){#communicationMap .cm-graph{display:block}#communicationMap .cm-row{grid-template-columns:1fr 2fr}}
+@media(max-width:860px){
+ #communicationMap .cm-node button{max-width:100%}
+ #communicationMap .cm-direction{position:static;display:block;transform:none;margin-bottom:5px}
+}
+@media(max-width:620px){
+ #communicationMap .cm-graph{grid-template-columns:30% minmax(0,1fr)}
+ #communicationMap .cm-row{grid-template-columns:23% minmax(0,1fr)}
+ #communicationMap .cm-root,#communicationMap .cm-node{padding:8px}
+}
 </style>
 <dialog id="communicationMap" aria-labelledby="cmTitle">
   <div class="cm-bar"><h2 id="cmTitle">Observed communications</h2>
@@ -40,8 +54,9 @@ COMMUNICATIONS = r'''
 <script>
 const openCommunications=(()=>{
  const el=id=>document.getElementById(id),dialog=el('communicationMap'),body=el('cmBody');
- const categories={inside:'Inside saved ranges',outside:'Outside saved ranges',unknown:'No saved ranges for this IP family',same:'Same address on both sides'};
- const label=p=>(p.direction==='to'?'To this IP':'From this IP')+' · '+(p.transport||'Unknown transport')+' / '+(p.port??'port unknown');
+ const categories={inside:'Internal',outside:'External',unknown:'Unknown',same:'Same address on both sides'};
+ const directionLabel=incoming=>incoming?'To selected IP':'From selected IP';
+ const label=p=>directionLabel(p.direction==='to')+' · '+(p.transport||'Unknown transport')+' / '+(p.port??'port unknown');
  const count=(n,word)=>Number(n).toLocaleString()+' '+word+(n===1?'':word==='address'?'es':'s');
  let scope,revision,source,current,controller,historyStack=[];
  function context(config){
@@ -54,10 +69,44 @@ const openCommunications=(()=>{
     '<br>'+esc(r.exact?'Same interface IP':'IP falls in '+r.network)+' · <a href="/device-analysis?run='+encodeURIComponent(r.run_id)+
     '">Device evidence</a> · line '+r.source_line_number+'</p>').join('')+'</details>';
  }
+ // The two ends of every path are card borders, in the overlay's own coordinates.
+ // Spread arrowheads along the host so several incoming records remain legible.
+ function connectCards(){
+  const links=body.querySelector('.cm-links');
+  if(!links)return;
+  const box=links.getBoundingClientRect(),host=body.querySelector('.cm-root').getBoundingClientRect();
+  const paths=links.querySelectorAll('.cm-link');
+  const spacing=Math.min(14,(host.height-24)/Math.max(1,paths.length-1));
+  const x=host.right-box.left,mid=host.top-box.top+host.height/2;
+  const cards=body.querySelectorAll('.cm-node');
+  paths.forEach((path,i)=>{
+   const card=cards[i].getBoundingClientRect();
+   const y=mid+(i-(paths.length-1)/2)*spacing;
+   const end=card.left-box.left,target=card.top-box.top+card.height/2;
+   // Leave room for the direction label on wide screens and an arrowhead at each end.
+   const gap=end-x,bend=gap>160?gap-130:gap-12;
+   path.setAttribute('d',`M ${x} ${y} h 10 C ${x+bend*.6} ${y}, ${x+bend*.5} ${target}, ${x+bend} ${target} H ${end}`);
+  });
+ }
+ const observer=new ResizeObserver(connectCards);
+ function drawLinks(){
+  const links=body.querySelector('.cm-links');
+  if(!links)return;
+  observer.observe(body.querySelector('.cm-root'));
+  for(const card of body.querySelectorAll('.cm-node')){
+   observer.observe(card);
+   const path=document.createElementNS(links.namespaceURI,'path');
+   path.setAttribute('class','cm-link');
+   if(card.classList.contains('cm-left'))path.setAttribute('marker-start','url(#cmArrow)');
+   if(card.classList.contains('cm-right'))path.setAttribute('marker-end','url(#cmArrow)');
+   links.append(path);
+  }
+  connectCards();
+ }
  function node(item,index){
   const port=current.view==='ports',group=current.view==='groups',same=item.category==='same'||item.peer===current.address;
   const incoming=port?item.direction==='to':item.incoming>0,outgoing=port?!incoming:item.outgoing>0;
-  const arrow=same?'Same IP':incoming&&outgoing?'Both ways':incoming?'To this IP':'From this IP';
+  const arrow=same?'Same IP':incoming&&outgoing?'Both ways':directionLabel(incoming);
   const title=port?(item.transport||'Unknown transport')+' / '+(item.port??'port unknown'):group?categories[item.category]:item.peer;
   let extras='';
   if(port&&incoming){
@@ -70,9 +119,9 @@ const openCommunications=(()=>{
   if(item.peer)extras+='<a href="/arkime?sessions='+encodeURIComponent(item.import_id)+'&amp;receipt='+encodeURIComponent(item.receipt_id)+
     '#arkimeConnector">Latest record</a><small>'+esc(item.last_packet)+'</small>';
   const action=port?'Group peers':group?'Show addresses':'Explore peer';
-  return '<div class="cm-row"><span class="cm-line '+(incoming&&!same?'cm-left ':'')+(outgoing&&!same?'cm-right':'')+'">'+arrow+'</span>'+
-    '<div class="cm-node"><strong>'+esc(title)+'</strong><small>'+(item.peers?count(item.peers,'address')+' · ':'')+
-    count(item.records,'record')+'</small>'+extras+(same&&item.peer?'':'<button type="button" class="secondary" data-cm="'+index+'">'+action+'</button>')+'</div></div>';
+  return '<div class="cm-row"><div class="cm-node '+(incoming&&!same?'cm-left ':'')+(outgoing&&!same?'cm-right':'')+'">'+
+    '<span class="cm-direction">'+arrow+'</span><div class="cm-info"><strong>'+esc(title)+'</strong><small>'+(item.peers?count(item.peers,'address')+' · ':'')+
+    count(item.records,'record')+'</small>'+extras+'</div>'+(same&&item.peer?'':'<button type="button" class="secondary" data-cm="'+index+'">'+action+'</button>')+'</div></div>';
  }
  function render(data){
   const p=data.pagination,ports=current.view==='ports';
@@ -81,9 +130,15 @@ const openCommunications=(()=>{
    'Reported destination ports. For traffic from this IP the port belongs to the peer.':
    (current.direction==='both'?'All recorded ports':label(current))+(current.group?' · '+categories[current.group]:'');
   body.innerHTML=!p.total?'':context(data.configuration)+
-   (ports?'':'<small>Compared with current saved ranges in this scope. Outside can include other internal networks.</small>')+
+   (ports?'':'<small>Internal means the address matches an active saved range in this scope. External means it falls outside those ranges and may still belong to your organization.</small>')+
+   (current.group==='unknown'||data.items.some(item=>item.category==='unknown')?
+    '<small>Unknown means this scope has no active saved ranges for the peer’s IP version.</small>':'')+
    '<div class="cm-graph"><div class="cm-root"><small>Selected IP</small><strong>'+esc(current.address)+'</strong></div><div>'+
-   data.items.map(node).join('')+'</div></div>';
+   data.items.map(node).join('')+'</div>'+
+   '<svg class="cm-links" aria-hidden="true" focusable="false"><defs>'+
+   '<marker id="cmArrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto-start-reverse">'+
+   '<path fill="currentColor" d="M0 0 L9 4.5 L0 9 Z"/></marker></defs></svg></div>';
+  drawLinks();
   body.onclick=event=>{
    const button=event.target.closest('[data-cm]');if(!button)return;
    const item=data.items[Number(button.dataset.cm)];
@@ -103,7 +158,7 @@ const openCommunications=(()=>{
  }
  async function load(next){
   controller?.abort();const active=new AbortController();controller=active;current=next;
-  body.replaceChildren();body.onclick=null;el('cmPager').hidden=true;dialog.scrollTop=0;
+  observer.disconnect();body.replaceChildren();body.onclick=null;el('cmPager').hidden=true;dialog.scrollTop=0;
   el('cmBack').disabled=!historyStack.length;
   el('cmPorts').setAttribute('aria-pressed',String(next.view==='ports'));
   el('cmGroups').setAttribute('aria-pressed',String(next.view==='groups'&&next.direction==='both'));
@@ -126,7 +181,7 @@ const openCommunications=(()=>{
  el('cmGroups').onclick=()=>{if(current.view!=='groups'||current.direction!=='both')navigate({address:current.address,view:'groups',direction:'both'})};
  el('cmBack').onclick=()=>{if(historyStack.length)load(historyStack.pop())};
  el('cmClose').onclick=()=>dialog.close();
- dialog.onclose=()=>{controller?.abort();controller=null;body.replaceChildren();body.onclick=null};
+ dialog.onclose=()=>{controller?.abort();controller=null;observer.disconnect();body.replaceChildren();body.onclick=null};
  return (scopeId,address,sourceRevision='')=>{
   scope=scopeId;revision='';source=sourceRevision;historyStack=[];el('cmScope').textContent='';
   dialog.showModal();load({address,view:'ports'});

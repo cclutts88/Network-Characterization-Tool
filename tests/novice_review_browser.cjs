@@ -1,6 +1,32 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkCommunicationLinks(page,directions){
+ const diagram=page.locator('#cmBody .cm-graph');
+ await diagram.waitFor();
+ const result=await diagram.evaluate(async graph=>{
+  // ResizeObserver runs after layout. Check geometry in visible screen coordinates.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const host=graph.querySelector('.cm-root').getBoundingClientRect();
+  const paths=graph.querySelectorAll('.cm-link');
+  const cards=[...graph.querySelectorAll('.cm-node')];
+  return {count:paths.length,rows:cards.map((card,i)=>{
+   const box=card.getBoundingClientRect(),p=paths[i],matrix=p.getScreenCTM();
+   const start=p.getPointAtLength(0).matrixTransform(matrix),end=p.getPointAtLength(p.getTotalLength()).matrixTransform(matrix);
+   const atHost=Math.abs(start.x-host.right)<1&&start.y>host.top+4&&start.y<host.bottom-4;
+   const atCard=Math.abs(end.x-box.left)<1&&Math.abs(end.y-box.top-box.height/2)<1;
+   const direction=(p.hasAttribute('marker-start')?'in':'')+(p.hasAttribute('marker-end')?'out':'');
+   return {atHost,atCard,direction,y:start.y,label:card.querySelector('.cm-direction').textContent};
+  })};
+ });
+ assert.equal(result.count,directions.length);
+ assert.deepEqual(result.rows.map(r=>r.direction),directions);
+ const labels={in:'To selected IP',out:'From selected IP',inout:'Both ways','':'Same IP'};
+ assert.deepEqual(result.rows.map(r=>r.label),directions.map(d=>labels[d]));
+ assert.ok(result.rows.every(r=>r.atHost&&r.atCard),JSON.stringify(result));
+ assert.equal(new Set(result.rows.map(r=>r.y)).size,directions.length);
+ assert.ok(await page.locator('#communicationMap').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+}
 async function checkMapModes(page,width,guide){
  const base={scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
  const nodes=[{...base,id:'border',label:'Border',kind:'gateway'}],edges=[];
@@ -201,9 +227,18 @@ await page.route('**/*',async route=>{
    if(view){
     const peer=address==='192.0.2.10'?'198.51.100.4':'192.0.2.12';
     const category=address==='192.0.2.10'?'outside':'inside';
+    const allPeers=address==='192.0.2.10'&&url.searchParams.get('direction')==='both';
+    const directions=[{incoming:3,outgoing:0},{incoming:1,outgoing:1},{incoming:0,outgoing:1},{incoming:1,outgoing:0}];
     const items=view==='ports'?[{direction:'to',transport:'tcp',port:443,peers:1,records:2,scan:{reported:'open',sources:['/saved']}}]:
-     view==='groups'?[{category,peers:1,outgoing:2,records:2}]:
-     [{peer,outgoing:2,records:2,import_id:'saved-1',receipt_id:'first-1',last_packet:run.completed_at}];
+     view==='groups'?allPeers?[
+      {category:'outside',peers:4,incoming:5,outgoing:2,records:7},
+      {category:'inside',peers:1,incoming:0,outgoing:1,records:1},
+      {category:'unknown',peers:1,incoming:1,outgoing:0,records:1},
+      {category:'same',peers:1,incoming:1,outgoing:0,records:1},
+     ]:[{category,peers:1,incoming:2,outgoing:0,records:2}]:
+     (allPeers?directions:[{incoming:2,outgoing:0}]).map(({incoming,outgoing},i)=>({
+      peer:i?'198.51.100.'+(4+i):peer,incoming,outgoing,records:incoming+outgoing,
+      import_id:'saved-1',receipt_id:'first-1',last_packet:run.completed_at}));
     return route.fulfill({json:{scope:{scope_id:id,label:id},address,items,view,revision:'review',source_revision:'b'.repeat(64),
      configuration:view==='ports'?{matches:1,interfaces:[{configuration_filename:'partner.txt',interface_name:'LAN',address:'192.0.2.254',prefix_length:24,network:'192.0.2.0/24',source_line_number:7,run_id:'saved'}]}:{},
      window_count:2,pagination:{offset:0,total:items.length,limit:6,has_more:false}}});
@@ -676,12 +711,13 @@ await page.locator('#passiveRows [data-communications]').first().click();
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
 await page.locator('#cmBody').getByText('1 configuration match').click();
 assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
+await checkCommunicationLinks(page,['in']);
 await page.locator('#cmBody').getByText('Group peers').click();
-await page.locator('#cmBody').getByText('Outside saved ranges').waitFor();
+await page.locator('#cmBody').getByText('External',{exact:true}).waitFor();
 await page.locator('#cmBody').getByText('Show addresses').click();
 await page.locator('#cmBody').getByText('198.51.100.4').waitFor();
 await page.locator('#cmBody').getByText('Explore peer').click();
-await page.locator('#cmBody').getByText('Inside saved ranges').waitFor();
+await page.locator('#cmBody').getByText('Internal',{exact:true}).waitFor();
 await page.locator('#cmBody').getByText('Show addresses').click();
 await page.locator('#cmBody').getByText('192.0.2.12').waitFor();
 assert.ok(await page.locator('#communicationMap').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
@@ -784,8 +820,24 @@ assert.deepEqual(passiveRequests.slice(beforePivot),[['lab','192.0.2.10']]);
 await page.locator('#cmBody').getByText('1 configuration match').click();
 assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
 await page.click('#cmGroups');
-await page.locator('#cmBody').getByText('Show addresses').click();
-await page.locator('#cmBody').getByText('Explore peer').click();
+const comm=page.locator('#cmBody');
+for(const name of ['External','Internal','Unknown','Same address on both sides'])await comm.getByText(name,{exact:true}).waitFor();
+assert.match(await comm.innerText(),/active saved range in this scope/);
+assert.match(await comm.innerText(),/no active saved ranges for the peer/);
+await checkCommunicationLinks(page,['inout','out','in','']);
+await comm.locator('.cm-node').filter({hasText:'External'}).getByText('Show addresses').click();
+await comm.getByText('198.51.100.4').waitFor();
+assert.match(await page.innerText('#cmStatus'),/External/);
+await checkCommunicationLinks(page,['in','inout','out','in']);
+if(width===1920&&guide){
+ const original=page.viewportSize();
+ await page.setViewportSize({width:390,height:844});
+ await checkCommunicationLinks(page,['in','inout','out','in']);
+ await page.setViewportSize(original);
+ await checkCommunicationLinks(page,['in','inout','out','in']);
+}
+console.log('Communications card anchors, direction, scoped labels and resize passed',width,guide);
+await comm.locator('.cm-node').filter({hasText:'198.51.100.4'}).getByText('Explore peer').click();
 await page.locator('#cmBody').getByText('Show addresses').click();
 await page.locator('#cmBody').getByText('192.0.2.12').waitFor();
 await page.click('#cmBack');await page.click('#cmBack');
@@ -806,7 +858,7 @@ assert.equal(await roleDetails.locator('a').first().getAttribute('href'),'/setti
 await page.click('#expandCommunications');
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
 await page.click('#cmGroups');
-await page.locator('#cmBody').getByText('Outside saved ranges').waitFor();
+await page.locator('#cmBody').getByText('External',{exact:true}).waitFor();
 await page.keyboard.press('Escape');
 await page.locator('#communicationMap').waitFor({state:'hidden'});
 await page.locator('#expandCommunications').waitFor();

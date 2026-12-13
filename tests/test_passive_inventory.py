@@ -93,6 +93,22 @@ def test_path_focus_matches_either_endpoint_once_and_preserves_direction(saved, 
         assert client.get("/api/hunting/passive-context", params=params).status_code == 409
 
 
+def test_communication_groups_use_scope_ranges_and_ip_version():
+    from app.passive_inventory import _peer_classifier
+
+    address = "192.0.2.1"
+    classify = _peer_classifier([("192.0.2.0/24", "lab"), ("192.0.2.0/26", "nested")], address)
+    assert classify(address) == "same"
+    assert classify("192.0.2.254") == "inside"
+    assert classify("10.1.2.3") == "outside"  # A private IP can be external to this scope.
+    assert classify("2001:db8::1") == "unknown"
+    assert _peer_classifier([], address)("10.1.2.3") == "unknown"
+    ipv6 = _peer_classifier([("2001:db8::/64", "lab")], address)
+    assert ipv6("2001:db8::1") == "inside"
+    assert ipv6("2001:db8:1::1") == "outside"
+    assert ipv6("192.0.2.254") == "unknown"
+
+
 def test_communication_review_and_reverse_pivot_stay_scoped(saved, monkeypatch):
     import app.main as main
     from app.saved_networks import SavedNetworkCreate, create_saved_network

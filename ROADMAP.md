@@ -17059,6 +17059,30 @@ Manual device links use a separate renderer.
   compact and expanded Map. Verify that switching presets only changes
   presentation and that every combined line remains inspectable.
 
+#### Communications arrows and peer labels · foundation · 2026-12-13
+
+- Analyze and Map share the Communications dialog. Its arrows now
+  meet the selected IP and each card at their borders. Incoming
+  arrowheads have separate landing points. Both ways shows two
+  arrowheads. Same-address records have no directional arrow.
+  Direction describes the reported source and destination only.
+- Internal matches an active saved network in the selected scope.
+  External falls outside that scope's saved ranges for the IP version
+  and may still belong to the organization. Unknown means the scope
+  has no active saved ranges for that IP version. A private address
+  alone does not establish membership. The comparison uses today’s
+  ranges. Historical ownership remains unverified.
+- Reused the scoped classifier, response fields, pagination, history
+  and shared renderer. The SVG reads card bounds locally on resize.
+  No new data boundary, evidence requests or architectural deviation.
+- Offline Chromium checked both entry points, measured the ends of
+  each path and checked direction text and arrowheads across four
+  browser settings plus a 390 px resize. Focused Linux checks passed
+  280 tests including IPv4, IPv6, overlaps and missing ranges.
+  All 26 Node scripts and the benchmark self-test passed. Operator,
+  backend and independent review cleared local development.
+  VM 301 and main remain unchanged.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
