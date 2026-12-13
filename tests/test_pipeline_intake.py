@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -975,32 +976,37 @@ def test_transient_queue_error_is_visible_as_retrying_then_recovers(
     db_path, _, _, assignment = manual_assignment(tmp_path)
     original_dispatch = jobs.dispatch_next_pipeline_intake
     calls = 0
+    retry_started = threading.Event()
+    allow_retry = threading.Event()
 
     def unavailable_once(*args, **kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
             raise sqlite3.OperationalError("temporary queue storage failure")
+        if calls == 2:
+            # Observe the durable retry state before the next dispatch can clear it.
+            retry_started.set()
+            if not allow_retry.wait(timeout=10):
+                raise AssertionError("The test did not release the retry")
         return original_dispatch(*args, **kwargs)
 
     monkeypatch.setattr(jobs, "_INTAKE_RETRY_DELAYS", (0.1,))
     monkeypatch.setattr(jobs, "dispatch_next_pipeline_intake", unavailable_once)
     jobs.start_derived_job_worker(db_path, tmp_path)
 
-    deadline = time.monotonic() + 2
-    retrying = None
-    while time.monotonic() < deadline:
+    try:
+        assert retry_started.wait(timeout=5), "Worker did not retry admission"
         retrying = get_admission_intent(
             db_path,
             intent_kind=MANUAL_NMAP_INTENT,
             source_id=assignment["assignment_id"],
         )
-        if retrying["activity_state"] == "retrying":
-            break
-        time.sleep(0.005)
-    assert retrying["state"] == "pending"
-    assert retrying["activity_state"] == "retrying"
-    assert "delayed by a queue storage error" in retrying["last_error"]
+        assert retrying["state"] == "pending"
+        assert retrying["activity_state"] == "retrying"
+        assert "delayed by a queue storage error" in retrying["last_error"]
+    finally:
+        allow_retry.set()
 
     deadline = time.monotonic() + 3
     recovered = retrying

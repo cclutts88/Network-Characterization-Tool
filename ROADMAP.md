@@ -16441,6 +16441,42 @@ record of the installed build. This work does not change Range acceptance.
   placement and local/UTC handoff times queued. Keep Map last. Neither
   VM nor the sealed packages changed.
 
+#### Phase 2 retained-data validation · VM 301 · 2026-12-13
+
+- [Operator retest and limits](docs/PHASE2_OPERATOR_RETEST_2026-12-13.md)
+  records the scoped pass for `8a3917b` and `c3562af`. All 22 encounters
+  remained. The nine duplicate scan labels and incompatible state-file
+  selection passed on retained records. The five Guide-open table regions,
+  both saved scan entry points, exact search and Back, Traffic Patterns,
+  report guidance, Accounts and Recovery shortcuts passed. Compatible
+  device pairs and populated summaries remain synthetic-only.
+- Reused the existing schema 16 Recovery route with the exact `cb133a5`
+  source declared only in the VM-specific kit. No new worker, collection,
+  schema, registry update or parallel evidence path. All 149 application
+  files matched the commit. Isolated Docker/TLS rehearsal recovered an
+  interruption after console creation and restored the prior app with
+  accounts, XML, later evidence, journal and Arkime settings intact.
+  Proxmox and guest checked the ISO and the guest verified the kit.
+  VM 301 applied the application once. No changes to VM 111 or other VMs.
+- Build `c3562afcca888fa82f171d830da054b878590325`.
+  Manifest `3750887f36c2095108a7b91d9b184efa91f23fe04ccd34b1f07168ceab971b94`.
+  ISO `48e977fd6ba00b9d4aaf73eac71c7b9e1074e55c7d264bfea1d6cc57b6f87051`.
+  GUI `ab55c7af96c574cf009f887d975444145fc149299700fb5bcebaaa5ab8c7b4f9`.
+- Initial Linux runs exposed missing host tools, a 256 MiB workspace
+  below the launcher's 2 GiB requirement, and an intermittent test that
+  missed a 100 ms retry state. All 33 initial failures passed on focused
+  rerun. A 4 GiB full run again missed the retry state. A test-only change
+  now pauses the second dispatch until the persisted retry is observed,
+  releases in finally and still verifies admission. No package or runtime
+  change. The full host rerun passed 3,045 with 25 skips and four
+  deprecation warnings. All 49 intake tests passed. Covered 24 Node skips
+  separately with Windows scripts and the offline Playwright self-test.
+  The historical sealed R4 qualification package was unavailable.
+- Independent novice and backend reviews covered the packaged fixtures
+  and reported live observations. Stable demo qualification remains open.
+  Consider clearer filename guidance and a file-format filter alongside
+  encounter type. Keep Map last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy
