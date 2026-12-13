@@ -141,6 +141,7 @@ async function loadNetworkOverview(){
   return loadNetworkPage(1,false)
 }
 const passiveView=(()=>{
+ const windows=count=>count+' window'+(count===1?'':'s');
  const scope=$('passiveScope'),size=$('passiveSize'),search=$('passiveSearch');
  let controller,timer,revision='',address='',offset=0,listOffset=0,addressCount;
  const utc=value=>esc(value.replace('T',' ').replace('+00:00','').replace('.000',''));
@@ -186,12 +187,12 @@ const passiveView=(()=>{
   const p=data.pagination;
   revision=data.revision;offset=p.offset;
   if(!address&&!search.value.trim())addressCount=p.total;
-  const totals=[[data.window_count,'Saved windows'],[data.sensor_count,'Sensor labels'],[data.record_count,'Session records']];
-  if(addressCount!==undefined)totals.unshift([addressCount,'Observed addresses']);
+  const totals=[[data.window_count,data.window_count===1?'Saved window':'Saved windows'],[data.sensor_count,data.sensor_count===1?'Sensor label':'Sensor labels'],[data.record_count,data.record_count===1?'Session record':'Session records']];
+  if(addressCount!==undefined)totals.unshift([addressCount,addressCount===1?'Observed address':'Observed addresses']);
   $('passiveTotalLabel').textContent='Entire scope · '+data.scope.label;
   $('passiveTotals').hidden=false;
   $('passiveCounts').innerHTML=totals.map(([number,label])=>'<div class="card"><b>'+esc(number)+'</b>'+label+'</div>').join('');
-  $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+p.total+(address?' windows':' addresses');
+  $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+(address?windows(p.total):p.total+(p.total===1?' address':' addresses'));
   $('passivePrev').disabled=!offset;$('passiveNext').disabled=!p.has_more;
   message(!data.items.length?(search.value?'No matching address in this scope.':'No session addresses in these saved windows.'):
    address?'Choose a window to see paths involving this IP. Expand its record count for the first and last observations.':
@@ -202,7 +203,7 @@ const passiveView=(()=>{
   $('passiveRows').innerHTML=data.items.map(item=>address?windowRow(item):
    '<tr><td><code>'+esc(item.address)+'</code></td><td>'+utc(item.first_packet)+'</td><td>'+utc(item.last_packet)+'</td>'+
    '<td><button type="button" class="secondary" data-communications="'+esc(item.address)+'">Communications</button>'+
-   '<br><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+item.windows+' window'+(item.windows===1?'':'s')+'</button></td></tr>').join('');
+   '<br><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+windows(item.windows)+'</button></td></tr>').join('');
   for(const row of $('passiveRows').rows)Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index]);
   $('passiveTable').hidden=false;
  }
@@ -226,7 +227,7 @@ const passiveView=(()=>{
   const params=new URLSearchParams(location.search),previous=scope.value||params.get('passiveScope');
   scope.replaceChildren(new Option('Choose a scope',''));scope.disabled=true;select();
   await request({},data=>{
-   for(const s of data.scopes)scope.add(new Option(s.label+(s.active?'':' (archived)')+' · '+s.windows+' windows',s.scope_id));
+   for(const s of data.scopes)scope.add(new Option(s.label+(s.active?'':' (archived)')+' · '+windows(s.windows),s.scope_id));
    scope.disabled=!data.scopes.length;
    if(!data.scopes.length){message('No retained Arkime Sessions windows. Summary CSVs cannot supply individual session records.');return}
    if(previous&&!data.scopes.some(s=>s.scope_id===previous)){message('The previous scope has no available windows. Choose a different scope.');return}

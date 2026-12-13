@@ -312,7 +312,7 @@ for(const problem of ['refused','connection','close']){
     calls.push(url);
     if(url==='/api/status') return {ok:true,json:async()=>state};
     if(problem==='connection') throw Error('Connection lost');
-    if(problem==='refused') return {ok:false,json:async()=>({detail:'Account check refused'})};
+    if(problem==='refused') return {ok:false,status:403,json:async()=>({detail:'Account check refused'})};
     if(url==='/api/verify-sign-in') return {ok:true,json:async()=>({url:'/nct',operation:{phase:'complete',controller_sign_in_verified:true}})};
     throw Error('Close failed');
   };
@@ -329,8 +329,46 @@ for(const problem of ['refused','connection','close']){
   await vm.runInContext('refresh()',context);
   assert.equal(element('verifyFeedback').textContent,feedback,'polling must not erase nearby sign-in feedback');
   assert.equal(element('actionError').hidden,false);
+  const original=state.operation;
+  const complete={...original,phase:'complete',controller_sign_in_verified:true};
+  for(const change of [{phase:'release_intent'},{id:'other'},{phase:'restored'},{controller_sign_in_verified:false},{}]){
+    state.operation={...complete,...change};
+    await vm.runInContext('refresh()',context);
+    const resolved=problem==='connection'&&!Object.keys(change).length;
+    assert.equal(element('actionError').hidden,resolved);
+    assert.equal(element('actionError').textContent,resolved?'':feedback);
+    if(resolved) assert.match(element('verifyFeedback').textContent,/verified/i);
+  }
+  state.operation=original;
+  await vm.runInContext('refresh()',context);
   assert.equal(calls.filter(x=>x==='/api/verify-sign-in').length,1);
+  assert.equal(calls.filter(x=>x==='/api/close').length,problem==='close'?1:0);
 }
+// The polling receipt can also arrive before the sign-in connection drops.
+for(const phase of ['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repair_sign_in']){
+  let disconnect;
+  const calls=[];
+  state.operation={id:'poll-first',phase};
+  context.fetch=async url=>{
+    calls.push(url);
+    if(url==='/api/status')return {ok:true,json:async()=>state};
+    return new Promise((_,reject)=>{disconnect=reject});
+  };
+  await vm.runInContext('refresh()',context);
+  element('password').value='synthetic-only';
+  const waiting=element('verifyForm').onsubmit({preventDefault(){}});
+  state.operation={id:'poll-first',phase:phase==='awaiting_restore_sign_in'?'restored':'complete',
+    controller_sign_in_verified:true,detail:'Finished successfully.'};
+  await vm.runInContext('refresh()',context);
+  disconnect(Error('Connection lost'));await waiting;
+  assert.equal(element('password').value,'');
+  assert.equal(element('actionError').hidden,true);
+  assert.match(element('status').textContent,/Finished successfully/);
+  assert.deepEqual(calls,['/api/status','/api/verify-sign-in','/api/status']);
+}
+state.operation={id:'different-operation',phase:'awaiting_sign_in'};
+context.fetch=async()=>({ok:true,json:async()=>state});
+await vm.runInContext('refresh()',context);
 for(const response of [null,{}, {url:'/nct',operation:{phase:'release_intent',controller_sign_in_verified:true}}, {url:'/nct',operation:{phase:'complete',controller_sign_in_verified:false}}]){
   const calls=[];destination=undefined;
   context.fetch=async(url)=>{calls.push(url);return {ok:true,json:async()=>response};};

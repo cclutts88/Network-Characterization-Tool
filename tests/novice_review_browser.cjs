@@ -56,15 +56,15 @@ await page.route('**/*',async route=>{
      configuration:view==='ports'?{matches:1,interfaces:[{configuration_filename:'partner.txt',interface_name:'LAN',address:'192.0.2.254',prefix_length:24,network:'192.0.2.0/24',source_line_number:7,run_id:'saved'}]}:{},
      window_count:2,pagination:{offset:0,total:items.length,limit:6,has_more:false}}});
    }
-   if(!id)return route.fulfill({json:{scopes:['lab','other'].map(scope_id=>({scope_id,label:scope_id,active:true,windows:2}))}});
+   if(!id)return route.fulfill({json:{scopes:['lab','other'].map(scope_id=>({scope_id,label:scope_id,active:true,windows:scope_id==='other'?1:2}))}});
    if(hold&&id==='lab')await pending;
-   const rows=address?(address.startsWith('2001:')?[1]:[1,2]).map(index=>({...retained,import_id:'saved-'+index,scope_version:1,
+   const rows=address?(id==='other'||address.startsWith('2001:')?[1]:[1,2]).map(index=>({...retained,import_id:'saved-'+index,scope_version:1,
     calculated_export_completeness:'partial',records:2,first_packet:run.created_at,last_packet:run.completed_at,
     first_receipt:'first-'+index,last_receipt:'last-'+index})):
     [id==='lab'?'192.0.2.10':'192.0.2.99','2001:db8:1234:5678:abcd:1234:5678:9abc'].map(address=>({
-     address,windows:address.startsWith('2001:')?1:2,first_packet:run.created_at,last_packet:run.completed_at}));
+     address,windows:id==='other'||address.startsWith('2001:')?1:2,first_packet:run.created_at,last_packet:run.completed_at}));
    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items:rows,revision:'b'.repeat(64),
-    window_count:2,sensor_count:1,record_count:4,pagination:{offset:0,total:rows.length,has_more:false}}});
+    window_count:id==='other'?1:2,sensor_count:1,record_count:id==='other'?2:4,pagination:{offset:0,total:rows.length,has_more:false}}});
  }
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
  if(path.startsWith('/api/evidence-retirements')&&route.request().method()==='POST'){
@@ -93,7 +93,7 @@ await page.route('**/*',async route=>{
      traffic_status:'not_recorded',retained_session_rows:0,active_label:'Nmap reported open',
      role_review:i===0?{status:'review_port',roles:['DNS server','Training <archive>'],declared:[],typical:[]}:null
    })).slice(offset,offset+25);
-   return route.fulfill({json:{...retained,rows,candidate_revision:'d'.repeat(64),
+   return route.fulfill({json:{...retained,import_id:url.searchParams.get('import_id'),rows,candidate_revision:'d'.repeat(64),
      pagination:{candidate_total:26,has_more:offset===0},checked_candidates:rows.length}});
  }
  const expression=url.searchParams.get('expression');
@@ -120,7 +120,7 @@ await page.route('**/*',async route=>{
    services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
  '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
- '/api/arkime/traffic-analysis':{...retained,source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
+ '/api/arkime/traffic-analysis':{...retained,import_id:url.searchParams.get('import_id'),source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
    active_filters:expression?[{field:'ip.src',operator:'==',value:'192.0.2.1'}]:[],filter_expression:expression||'',
    metric_definition:'Saved rows',top_source_addresses:[],top_destination_addresses:[],public_destination_addresses:[],
    destination_port_activity:[],transport_activity:[],application_activity:[],vlan_activity:[],correlated_paths:[]},
@@ -550,7 +550,8 @@ await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 await page.locator('#passiveRows button').last().click();
 await page.locator('#passiveRows').getByText('Open in Hunt').waitFor();
 assert.match(await page.innerText('#passiveTotalLabel'),/Entire scope · lab/);
-assert.match(await page.innerText('#passivePage'),/of 1 window/);
+assert.equal(await page.innerText('#passivePage'),'1–1 of 1 window');
+assert.deepEqual(await page.locator('#passiveScope option[value]:not([value=""])').allTextContents(),['lab · 2 windows','other · 1 window']);
 await page.click('#passiveBack');
 await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 hold=true;
@@ -563,6 +564,7 @@ assert.equal(new URL(page.url()).searchParams.get('passiveScope'),'other');
 await page.reload();
 await page.locator('#passiveRows').getByText('192.0.2.99').waitFor();
 assert.equal(await page.inputValue('#passiveScope'),'other');
+assert.equal(await page.locator('#passiveCounts .card').filter({hasText:'Saved window'}).textContent(),'1Saved window');
 await page.locator('#passiveInventory').getByText('Host Inventory',{exact:true}).click();
 await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.locator('#passiveInventory').isVisible(),false);
@@ -577,6 +579,26 @@ await page.locator('.identity-evidence summary').first().click();
 await page.getByText('Check passive records for this IP in the same scope').click();
 await page.locator('#passiveRows button').first().waitFor();
 assert.equal(await page.inputValue('#passiveSearch'),'=192.0.2.10');
+// Open from a host and click Clear once as soon as it becomes available.
+const trafficReads=[];
+const watchTraffic=req=>{const u=new URL(req.url());if(u.pathname==='/api/arkime/traffic-analysis')trafficReads.push(u.searchParams)};
+page.on('request',watchTraffic);
+await go(checkTraffic);
+await page.click('#trafficClearFilters');
+await utilization.waitFor();
+page.off('request',watchTraffic);
+assert.equal(trafficReads.length,2);
+assert.equal(trafficReads[0].get('passive_ip'),'192.0.2.10');
+assert.equal(trafficReads[1].get('import_id'),'saved-1');
+assert.equal(trafficReads[1].get('filters'),'[]');
+for(const key of ['passive_ip','passive_scope'])assert.ok(!trafficReads[1].has(key));
+const cleared=new URL(page.url());
+assert.equal(cleared.searchParams.get('analyze'),'saved-1');
+assert.equal(cleared.hash,'#arkimeTrafficAnalysis');
+for(const key of ['passiveIP','passiveScope'])assert.ok(!cleared.searchParams.has(key));
+assert.equal(await page.inputValue('#trafficExpressionInput'),'');
+assert.equal(utilizationRequests.at(-1),'saved-1');
+console.log('Single Clear expression from Inventory passed',width,guide);
 await go(checkTraffic);
 await page.locator('#trafficAnalysisResult').getByText('198.51.100.4').first().waitFor();
 assert.equal(await page.locator('#serviceComparisonResult').count(),0);

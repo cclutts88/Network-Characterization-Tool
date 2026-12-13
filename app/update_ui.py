@@ -337,13 +337,43 @@ function operationStatusText(fallback){
 function showActivity(state){const activity=current.activity||{},wait=awaitingSignIn()&&!signInReady&&!verifying,measured=measuredWork(activity);const liveStep=wait?signInWaitText():activity.active&&typeof activity.label==='string'?activity.label:operationStatusText('Choose an update package to begin.');$('reviewActivity').textContent=liveStep;const runtime=state.runtime;$('nctObservation').textContent=runtime&&runtime.available===true&&typeof runtime.running==='boolean'?(runtime.running?'NCT container is running; application readiness is checked separately.':'NCT container is stopped.'):'NCT container state is unavailable. This does not establish application health.';$('nextAction').textContent=verifying?'Wait here for sign-in verification and the final restart.':wait?signInWaitText():legacySignIn?'This Recovery helper reports the saved step only. If it is still finishing, wait for status and try again.':current.phase==='validated'?'Review the installed and proposed release, then choose Apply.':current.phase==='awaiting_sign_in'?'Enter an existing NCT account below to finish the update.':current.phase==='awaiting_compatible_recovery'?'Review and start the exact checked recovery version below. The older version remains stopped.':current.phase==='awaiting_restore_sign_in'?'Verify your existing account after recovery. '+recoveryText():['failed','interrupted'].includes(current.phase)?'Review diagnostics before recovery. '+recoveryText():['complete','restored'].includes(current.phase)?'To start a new update, upload its package below. To review the latest result, return to NCT and check a retained evidence download.':current.phase==='repair_review'?'Review the affected records and blockers below. Apply only the reviewed repair, or resume without repair.':current.phase==='awaiting_repair_sign_in'?'Verify your existing NCT account to finish the reviewed repair.':current.phase==='idle'?'Choose the NCT update .tar.gz file.':'Keep this workspace open. Closing it does not cancel host work.';$('verifyHeading').textContent=current.phase==='awaiting_restore_sign_in'?(current.recovery_outcome&&current.recovery_outcome.backup_swapped===true?'3. Verify sign-in after backup restoration':current.recovery_outcome&&current.recovery_outcome.backup_swapped===false?'3. Verify sign-in after original installation recovery':'3. Verify sign-in after recovery'):'3. Verify sign-in and finish';const bar=$('activityProgress');bar.hidden=activity.active!==true;if(measured){bar.max=activity.total;bar.value=activity.completed}else bar.removeAttribute('value');$('activityMeasurement').textContent=activity.active?(measured?activity.completed.toLocaleString()+' of '+activity.total.toLocaleString()+' '+activity.unit+' processed for this step.':'This step has no measurable total; no percentage is estimated.'):current.backup_verified===true&&['backup_verified','replace_intent'].includes(current.phase)?'Backup verified. Waiting for the next installation update.':'No active work step reported.';$('activityAge').textContent=Number.isFinite(activity.updated_at)?'Last work update: '+new Date(activity.updated_at*1000).toLocaleString()+'. A connected helper does not prove work is advancing.':'No work-update time reported by this helper.';$('rollback').textContent=current.recovery_guidance==='original_reconciliation'?'Resume original NCT':'Review recovery / restore';$('connectionAge').textContent='Last helper response: '+new Date().toLocaleTimeString();activityClock={activity,server:Number.isFinite(state.observed_at)?state.observed_at:Date.now()/1000,client:Date.now()};updateActivityTimes()}
 const fragment=new URLSearchParams(location.hash.slice(1)),handoff=fragment.get('handoff');history.replaceState(null,'',location.pathname);try{const serialized=fragment.get('palette')||sessionStorage.getItem('nct-recovery-palette')||'{}',palette=JSON.parse(serialized);for(const key of ['--bg','--panel','--line','--text','--muted','--blue'])if(typeof palette[key]==='string'&&palette[key].length<100&&CSS.supports('color',palette[key]))document.documentElement.style.setProperty(key,palette[key]);sessionStorage.setItem('nct-recovery-palette',serialized)}catch(_){}
 async function api(route,body,method='POST'){const response=await fetch('/api'+route,{method,headers:{'Content-Type':'application/json','X-NCT-Recovery':'1'},...(method==='GET'?{}:{body:JSON.stringify(body||{})})});const value=await response.json();if(!response.ok){const error=Error(value.detail||'Recovery action failed');error.signInBusy=route==='/verify-sign-in'&&response.status===409&&value.detail==='Another recovery operation is already running';error.recoveryRejected=response.status>=400&&response.status<500&&typeof value?.detail==='string';error.accessRequired=route==='/status'&&value.access_required===true&&response.status===403;throw error}return value}
-function message(text){if($('status').textContent!==text)$('status').textContent=text}async function action(work){if(working)return;working=true;$('actionError').hidden=true;$('actionError').textContent='';$('busy').hidden=false;try{await work()}catch(error){errorStep=statusKey();$('actionError').textContent=error.message;$('actionError').hidden=false;message(error.message)}finally{working=false;$('busy').hidden=true;updateTracker();updateActivityTimes()}}
+// A final restart may interrupt the sign-in response. Only a verified
+// receipt for the same operation can resolve that particular warning.
+let pendingSignInReceipt=null;
+function reconcileSignIn(){
+  const pending=pendingSignInReceipt;
+  if(!pending||current.id!==pending.id||current.phase!==pending.phase||current.controller_sign_in_verified!==true)return;
+  pendingSignInReceipt=null;
+  errorStep='';
+  $('actionError').textContent='';
+  $('actionError').hidden=true;
+  $('verifyFeedback').textContent='Recovery verified sign-in and completed the restart. Return to NCT to review the result.';
+  return true;
+}
+function message(text){if($('status').textContent!==text)$('status').textContent=text}
+async function action(work){
+  if(working)return;
+  working=true;
+  pendingSignInReceipt=null;
+  $('actionError').hidden=true;
+  $('actionError').textContent='';
+  $('busy').hidden=false;
+  try{await work()}catch(error){
+    pendingSignInReceipt=error.pendingSignInReceipt||null;
+    if(reconcileSignIn())return;
+    errorStep=statusKey();
+    $('actionError').textContent=error.message;
+    $('actionError').hidden=false;
+    message(error.message);
+  }finally{working=false;$('busy').hidden=true;updateTracker();updateActivityTimes()}
+}
 function render(state){if(!state||typeof state!=='object'||Array.isArray(state)||!state.operation||typeof state.operation!=='object'||Array.isArray(state.operation)||typeof state.operation.phase!=='string'||typeof state.application_url!=='string'||typeof state.actor!=='string')throw Error('Recovery helper returned an invalid status.');const summary=state.operation.repair_summary;if(summary!==undefined&&summary!==null&&(typeof summary!=='object'||Array.isArray(summary)||!Number.isInteger(summary.affected_count)||summary.affected_count<0||!Number.isInteger(summary.preserved_scan_queue)||summary.preserved_scan_queue<0||typeof summary.safe_to_apply!=='boolean'||!Array.isArray(summary.categories)||!Array.isArray(summary.blockers)||!summary.blockers.every(item=>typeof item==='string')||!summary.categories.every(group=>group&&typeof group.category==='string'&&Array.isArray(group.actions)&&group.actions.every(item=>item&&typeof item.action==='string'&&typeof item.record==='string'))))throw Error('Recovery helper returned an invalid repair summary.');const failure=state.operation.apply_failure;if(failure!==undefined&&(failure===null||typeof failure!=='object'||Array.isArray(failure)||typeof failure.phase!=='string'||typeof failure.detail!=='string'||!Number.isFinite(failure.recorded_at)))throw Error('Recovery helper returned an invalid saved update failure.');if(current.plan_digest!==state.operation.plan_digest){submittedApply=null;applyAttempt=null;shownRejection=null;applyFeedback('')}if(state.sign_in_ready!==undefined&&typeof state.sign_in_ready!=='boolean')throw Error('Recovery helper returned an invalid sign-in status.');
   if(current.id!==state.operation.id||current.phase!==state.operation.phase)$('password').value='';
   if(previousReceipt&&state.operation.phase==='validated')
     $('uploadStatus').textContent=uploadNote+' Package checked. Review the release and choose Apply to install it.';
   previousReceipt=null;
   current=state.operation;
+  reconcileSignIn();
   if(!pendingPackage())selection=null;
   legacySignIn=awaitingSignIn()&&state.sign_in_ready===undefined&&current.activity?.active!==true;
   signInReady=awaitingSignIn()&&(state.sign_in_ready===true||legacySignIn);
@@ -628,7 +658,11 @@ $('verifyForm').onsubmit=event=>{
         return;
       }
       $('verifyFeedback').textContent=(confirmed?'Sign-in and final restart passed, but returning to NCT could not be completed. Reopen NCT to check the result; do not apply the update again. ':'Sign-in completion could not be confirmed. Check the current recovery status before trying again. ')+error.message;
-      throw Error($('verifyFeedback').textContent);
+      const warning=Error($('verifyFeedback').textContent);
+      if(operationId&&!confirmed&&!error.recoveryRejected){
+        warning.pendingSignInReceipt={id:operationId,phase:phase==='awaiting_restore_sign_in'?'restored':'complete'};
+      }
+      throw warning;
     }finally{
       verifying=false;
       $('verifyProgress').hidden=true;

@@ -16828,6 +16828,29 @@ record of the installed build. This work does not change Range acceptance.
   Recovery alert cleanup, singular window wording and the wider Map
   review remain open.
 
+#### Passive Inventory, Traffic Patterns and Recovery follow-up · foundation · 2026-12-13
+
+- Opening Traffic Patterns from Passive Inventory now leaves scrolling
+  to the active workspace. Removed a redundant animated repositioning
+  after the focused records loaded. Clear expression opens the entire
+  same window and removes the IP and scope focus from the URL. Verified
+  one focused read and one unfiltered read in four Chromium layouts.
+  A delayed response and a mouse press on the first visible frame passed
+  24 of 24 times. The intermittent VM cause still needs a live retest.
+- Passive Inventory uses singular and plural counts for the scope picker,
+  summary and page range. Arkime uses the same window wording for
+  recommended streams.
+- Recovery reconciles an unconfirmed sign-in response with a verified
+  final receipt for the same operation and expected completion phase,
+  whichever arrives first. A refusal or failed return to NCT stays
+  visible. No extra polling, credential replay or automatic retry.
+- Local checks passed with 3,085 Linux tests, 26 Node scripts and the
+  benchmark self-test. Of 25 Linux skips, 24 were covered by Node
+  separately. The sealed R4 fixture was unavailable. Independent
+  operator, backend and quality reviews cleared foundation development.
+  No architectural deviation. VM 301 is unchanged. The Recovery UI
+  requires separate helper packaging and qualification before rollout.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] After the Map usability work, walk through how operators create,
