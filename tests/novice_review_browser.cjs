@@ -12,13 +12,21 @@ const candidate=(day,name,scope='lab')=>({selection_run_id:name,display_name:nam
 const browser=await chromium.launch({headless:true});
 try{
 for (const [width,guide,preset] of [[1920,true,'graphite_soc'],[1920,false,'amber_crt'],[1024,true,'amber_crt'],[1440,false,'graphite_soc']]){
-const page=await browser.newPage({viewport:{width,height:width===1920?1024:900}});
+const page=await browser.newPage({viewport:{width,height:width===1920?1024:900},timezoneId:'Asia/Seoul'});
 page.setDefaultTimeout(4200);
 const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
  if(pages[path])return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/html',body:fs.readFileSync(root+pages[path])});
  const data={
+ '/api/nmap-assignment-scopes':[{scope_id:'lab',label:'Lab'}],
+ '/api/arkime/coverage-windows':{pagination:{total:1,offset:0,has_more:false},items:[{
+   import_id:'a'.repeat(64),source_method:'api_pull',provenance_state:'exact_api_run',pull_state:'complete',
+   dataset_identity:'saved',scope:{label:'Lab',version:1},operator_sensor:'Observation point',
+   query_start:run.created_at,query_end:run.completed_at,bounding_mode:'both',stream_basis:'Retained',
+   connector_contract:'contract'.repeat(10),export_completeness:'complete',operator_export_assessment:'complete',
+   capture_coverage:'unknown',returned_count:8,continuity:'not_comparable',gap_seconds:null,raw_url:'/saved'
+ }]},
  '/api/device-configs':[{...run,device_address:'192.0.2.1'},{...run,run_id:'recent',device_address:'192.0.2.1',completed_at:'2026-01-02T00:00:00Z'}],
  '/api/mission-environment':{scopes:[],tools:[],observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'}]},
  '/api/auth/me':{authentication_enabled:false},
@@ -65,9 +73,21 @@ await page.locator('.network-host-row').waitFor();
 assert.equal(await page.inputValue('#networkSearch'),'192');
 await go('/analysis#networkChangesPanel');
 await page.waitForFunction(()=>document.querySelector('#comparisonBaseline')?.value==='same');
+const checkPair=async()=>{
+ const preview=await page.innerText('#comparisonPreview');
+ assert.doesNotMatch(preview,/T01:00:00Z/);
+ for(const id of ['comparisonBaseline','comparisonCurrent']){
+  const selected=await page.innerText('#'+id+' option:checked');
+  const time=selected.split(' — ').at(-1).replace(/ · Latest$/,'');
+  assert.ok(time.includes('10:00')&&preview.includes(time),JSON.stringify({preview,selected}));
+ }
+ assert.match(await page.innerText('#comparisonStatus'),/selected a matching earlier baseline/);
+};
+await checkPair();
 await page.selectOption('#comparisonBaseline','different');
 assert.match(await page.innerText('#comparisonPreview'),/same Network Scope/);
 assert.ok(await page.locator('#compareRuns').isDisabled());
+assert.doesNotMatch(await page.innerText('#comparisonStatus'),/choose Compare scans/i);
 await page.selectOption('#comparisonBaseline','legacy');
 assert.ok(await page.locator('#compareRuns').isDisabled());
 await page.selectOption('#comparisonBaseline','same');
@@ -76,6 +96,11 @@ await page.selectOption('#comparisonCurrent','future');
 assert.equal(await page.inputValue('#comparisonBaseline'),'same');
 await go('/analysis?compare=latest#networkChangesPanel');
 await page.waitForFunction(()=>document.activeElement?.id==='specificComparison');
+await checkPair();
+await go('/analysis?compare=same#networkChangesPanel');
+await page.waitForFunction(()=>document.activeElement?.id==='specificComparison');
+assert.equal(await page.inputValue('#comparisonBaseline'),'');
+assert.match(await page.innerText('#comparisonStatus'),/Choose an earlier baseline/);
 await go('/analysis?compare=child#networkChangesPanel');
 await page.locator('#loadMoreComparisonScans').waitFor();
 assert.equal(await page.inputValue('#comparisonCurrent'),'');
@@ -86,6 +111,16 @@ assert.equal(await page.inputValue('#comparisonBaseline'),'future');
 await go('/arkime#arkimeTrafficAnalysis');
 await page.locator('#trafficAnalysisStatus a').click();
 await page.locator('#arkimeCoverageWindows').waitFor();
+await page.locator('#coverageRows button').first().waitFor();
+const windows=await page.locator('#coverageRows').evaluate(body=>{
+ const wrap=body.closest('.table-wrap'),cells=Array.from(body.rows[0].cells);
+ return {available:wrap.clientWidth,content:wrap.scrollWidth,labels:cells.filter(c=>getComputedStyle(c,'::before').content.includes(c.dataset.label)).length,
+  clipped:cells.some(c=>c.scrollWidth>c.clientWidth+1),buttons:body.querySelectorAll('button').length};
+});
+console.log({width,guide,windows});
+assert.ok(windows.content<=windows.available+1&&!windows.clipped);
+assert.equal(windows.buttons,2);
+if(windows.available<=1200)assert.equal(windows.labels,7);
 await go('/device-analysis#comparisonPanel');
 await page.selectOption('#currentRun','saved');
 assert.equal(await page.locator('#baselineRun option').count(),1);
@@ -95,7 +130,21 @@ await page.selectOption('#baselineRun','saved');
 assert.ok(await page.locator('#compare').isEnabled());
 await go('/settings/mission-environment#missionScopePanel');
 await page.getByText('See coverage gaps',{exact:true}).click();
-await page.locator('#observedRows a').first().click();
+const review=page.locator('#observedRows a').first();
+// Reproduce the narrower network-name column seen with the Guide docked.
+if(guide)await review.evaluate(a=>a.parentElement.style.width='125px');
+await review.scrollIntoViewIfNeeded();
+const point=await review.evaluate(a=>{
+ const box=a.getBoundingClientRect(),text=document.createRange();
+ text.selectNodeContents(a);
+ const lines=text.getClientRects();
+ const x=box.x+box.width/2,y=lines.length>1?(lines[0].bottom+lines[1].top)/2:box.y+box.height/2;
+ return {x,y,lines:lines.length,hit:document.elementFromPoint(x,y)?.closest('a')===a};
+});
+console.log({width,guide,coverageLink:point});
+assert.ok(point.hit,JSON.stringify(point));
+if(guide)assert.ok(point.lines>1,'exercise a real multiline link');
+await page.mouse.click(point.x,point.y);
 await page.locator('.network-host-row').waitFor();
 assert.equal(await page.inputValue('#networkScopeFilter'),'lab');
 await go('/scans#scanHistory');

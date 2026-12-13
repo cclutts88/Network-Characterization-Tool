@@ -16137,6 +16137,26 @@ record of the installed build. This work does not change Range acceptance.
   Independent review confirmed all three file sizes and hashes and cleared
   both fixes on VM 301. Broader release qualification remains open.
 
+#### Coverage and comparison usability · foundation · 2026-12-13
+
+- The wrapped Mission Environment inventory link now has one continuous
+  click target. Coverage Windows uses the Scan History responsive layout
+  pattern when space is tight. Each field reuses its table heading and
+  both source actions stay on the same row as the saved window.
+- Comparison previews use the selectors' local time formatter. Guidance
+  distinguishes a suggested baseline, a missing earlier result and an
+  incompatible selection. Existing scope checks, address matching,
+  chronology, evidence links and collection behavior are unchanged.
+- In offline Chromium, clicks between lines on two-, three- and four-line
+  links opened the matching scoped inventory. Tested 1920 × 1024 with
+  Guide on and off, 1024 × 900 on and 1440 × 900 off. Coverage content
+  fit 1136, 1482, 586 and 1002 px respectively with both actions present.
+  Seoul-time preview checks covered suggested and missing baselines,
+  direct links, paging and incompatible scopes. Both Node checks and
+  162 Linux UI, inventory and route tests passed with one dependency
+  warning. Independent review cleared development. Exact-build local
+  Range verification remains open. Map stays last.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

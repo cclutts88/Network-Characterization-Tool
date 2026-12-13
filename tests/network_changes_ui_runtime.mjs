@@ -29,7 +29,7 @@ const renderNetworkChangeScope = Function(
   const items=[current,example('newer',7),example('other-scope',5,'beta'),example('other-target',4,'alpha','two'),older,matching];
   const controls={comparisonBaseline:{value:'other-target'},comparisonCurrent:{value:'latest'}};
   let message;
-  const {pick,preview}=Function('automatedItems','$','setStatus',pairing+';return {pick:comparisonBaselineFor,preview:updateComparisonPreview}')(items,id=>controls[id],(_,text)=>message=text);
+  const {pick,preview}=Function('automatedItems','$','setStatus','scanRef',pairing+';return {pick:comparisonBaselineFor,preview:updateComparisonPreview}')(items,id=>controls[id],(_,text)=>message=text,item=>({time:'Local '+item.selection_run_id}));
   assert.equal(pick(current),'match');
   assert.equal(pick(older),'');
   assert.equal(pick({...current,network_scope:null}),'');
@@ -76,7 +76,7 @@ await eval([
   "(async () => {",
   "let analysisWorkspaceReady=true,analysisActivationRevision=0,analysisActivationPromise=null,analysisActivationTask='',preparedComparisonDeepLink='';",
   "const analysisLoadedTasks=new Set(),automatedItems=[{selection_run_id:'run-a'},{selection_run_id:'run-b'}];",
-  "const nodes={comparisonBaseline:{value:''},comparisonCurrent:{value:''},networkChangesPanel:{open:false,scrollIntoView(){this.scrolled=true}}};",
+  "const comparisonHasMore=false;const nodes={comparisonBaseline:{value:''},comparisonCurrent:{value:''},networkChangesPanel:{open:false,scrollIntoView(){this.scrolled=true}}};",
   "const $=id=>nodes[id],location={hash:'#networkChangesPanel',search:'?run=run-b&compare=run-b'};",
   "let candidateLoads=0,processedLoads=0,openTaskCalls=0,statusCalls=0;",
   "const loadComparisonCandidates=async()=>{candidateLoads+=1;return true},loadProcessedEvidenceScopes=async()=>{processedLoads+=1;return true};",
@@ -116,12 +116,13 @@ await eval([
   "const statuses=[],renders=[],setStatus=(id,message,kind='')=>statuses.push({id,message,kind}),esc=value=>String(value),responseError=()=>'',renderComparisonDetails=result=>renders.push(result.name);",
   "const syncComparisonButton=()=>{nodes.compareRuns.disabled=false};let resolveFirst;",
   "const fetch=()=>new Promise(resolve=>{resolveFirst=()=>resolve({ok:true,json:async()=>({name:'old result'})})});",
+  source.slice(source.indexOf("function comparisonGuidance("),source.indexOf("function updateComparisonPreview(")),
   sourceFunction("comparisonSelectionChanged"),
   sourceFunction("compareRuns", true),
   "const pending=compareRuns();assert.equal(nodes.compareRuns.disabled,true,'duplicate compare is disabled while pending');",
   "nodes.comparisonCurrent.value='third';comparisonSelectionChanged();",
   "assert.equal(nodes.comparisonResult.innerHTML,'','changing a selection clears the stale Comparing result');",
-  "assert.match(statuses.at(-1).message,/Selections changed/);",
+  "assert.match(statuses.at(-1).message,/Check both results, then choose Compare scans/);",
   "resolveFirst();await pending;",
   "assert.deepEqual(renders,[],'an older comparison cannot replace a newer selection');",
   "assert.equal(statuses.some(item=>/Comparison complete/.test(item.message)),false);",
