@@ -4,6 +4,16 @@ This feature uses an independent, temporary recovery page. The NCT application
 cannot control Docker. A trusted helper installed on the host performs a fixed
 set of update and recovery operations. The console normally remains stopped.
 
+## Retained evidence verification
+
+The updated host helper allows up to 15 minutes per immutable snapshot of
+stopped data, including the independent restore comparison. Each snapshot
+still checks file hashes and database integrity. The helper keeps its combined
+64 MiB output limit. A limit failure reports seconds or bytes in the saved
+failure detail. Recovery still stops the worker and requires verification
+before processing can resume. An application-only upload cannot upgrade
+the installed host helper.
+
 ## Normal operator workflow
 
 ### Guided progress in the newer helper and console

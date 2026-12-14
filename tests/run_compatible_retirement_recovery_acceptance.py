@@ -47,9 +47,9 @@ def main() -> None:
     own = Path("/etc/hostname").read_text().strip()
 
     class Engine(module.Docker):
-        def command(self, *args, max_output_bytes=8 * 1024**2):
+        def command(self, *args, max_output_bytes=8 * 1024**2, timeout=180):
             result = subprocess.run(
-                ["docker", *args], capture_output=True, text=True, timeout=180,
+                ["docker", *args], capture_output=True, text=True, timeout=timeout,
             )
             if result.returncode:
                 detail = (result.stderr or result.stdout).strip()

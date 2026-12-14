@@ -17114,6 +17114,23 @@ Manual device links use a separate renderer.
 - [ ] Measure response size for large role groups. Check a shared
   match list against clients that expect per-declaration evidence.
 
+### Recovery verification on VM 301 · 2026-12-14
+
+- [x] Local helper fix and independent review. Attempt 5e113d21 rolled
+  back to 0c8e25a and verified the restored backup, evidence and account.
+  Its combined error could not distinguish time from output. Only immutable
+  evidence snapshots now get 900 seconds each. Errors identify the limit.
+  Combined output stays capped at 64 MiB and all comparisons remain required.
+  The old helper failed the simulated four-minute inventory. The fix passed
+  that case, deadline and output failures, cleanup and evidence drift tests.
+  Linux passed 3,099 with 25 skips. All 26 Node scripts, benchmark self-test,
+  four offline browser journeys and the Docker/TLS helper interruption,
+  separate b646b70 install and backup restore rehearsal passed.
+- [ ] Verify the separately installed helper on VM 301 before a new roles
+  update. Check the same receipt and running application across the repair,
+  then verify retained evidence, account, pauses, roles and Communications.
+  Local checks do not establish Range acceptance or change main.
+
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
 - [ ] Use Mission Environment → Networks, Devices and Visibility for

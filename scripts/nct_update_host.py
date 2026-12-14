@@ -251,17 +251,21 @@ def run(args, *, timeout=120, input_file=None, max_output_bytes=8 * 1024**2):
     if not 0 < max_output_bytes <= 64 * 1024**2:
         raise ValueError("Invalid bounded host output limit")
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        def check_output_size():
+            if os.fstat(output.fileno()).st_size + os.fstat(errors.fileno()).st_size > max_output_bytes:
+                raise ValueError(f"Host operation exceeded the combined output limit of {max_output_bytes} bytes")
+
         process = subprocess.Popen(args, stdin=input_file, stdout=output, stderr=errors)
         deadline = time.monotonic() + timeout
         try:
             while process.poll() is None:
-                if time.monotonic() > deadline or os.fstat(output.fileno()).st_size + os.fstat(errors.fileno()).st_size > max_output_bytes:
-                    raise ValueError("Host operation exceeded its time or output limit")
+                check_output_size()
+                if time.monotonic() >= deadline:
+                    raise ValueError(f"Host operation timed out at the {timeout:g}-second limit")
                 time.sleep(.05)
+            check_output_size()
             if process.returncode:
                 raise ValueError("Trusted host operation failed: " + args[0] + " " + args[1])
-            if os.fstat(output.fileno()).st_size + os.fstat(errors.fileno()).st_size > max_output_bytes:
-                raise ValueError("Host operation output exceeds its limit")
             output.seek(0)
             return output.read(max_output_bytes).decode()
         finally:
@@ -280,8 +284,8 @@ class Docker:
                 return self.inspect(item["Id"])
         return None
 
-    def command(self, *args, max_output_bytes=8 * 1024**2):
-        return run(["docker", *args], timeout=180, max_output_bytes=max_output_bytes)
+    def command(self, *args, max_output_bytes=8 * 1024**2, timeout=180):
+        return run(["docker", *args], timeout=timeout, max_output_bytes=max_output_bytes)
 
     def create(self, name, config):
         # Docker can take longer than a status request to allocate a helper
@@ -695,10 +699,10 @@ class Host:
             "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
             "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
             ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
-            **({"receipt_dir": receipt_dir} if receipt_dir is not None else {}))
+            receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot")
         return json.loads(raw or "[]")
 
-    def run_helper(self, image, options, command, *, receipt_dir=None):
+    def run_helper(self, image, options, command, *, receipt_dir=None, immutable_snapshot=False):
         inspected = json.loads(self.engine.command("image", "inspect", image))
         image = inspected[0]["Id"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
@@ -740,7 +744,15 @@ class Host:
             helper = self.engine.inspect(identity)
             if helper["Image"] != image or helper["State"]["Running"]:
                 raise ValueError("Created maintenance helper identity/state mismatch")
-            output = self.engine.command("start", "--attach", identity, max_output_bytes=64 * 1024**2)
+            # Only the stopped, read-only inventory hashes the entire evidence
+            # tree and checks the database. Creation and cleanup keep their limits.
+            try:
+                output = self.engine.command("start", "--attach", identity, max_output_bytes=64 * 1024**2,
+                                             **({"timeout": 900} if immutable_snapshot else {}))
+            except ValueError as exc:
+                if immutable_snapshot:
+                    raise ValueError(f"Retained evidence snapshot failed. {exc}") from exc
+                raise
             completed = self.engine.inspect(identity)
             if completed["State"]["Running"] or completed["State"].get("ExitCode") != 0:
                 raise ValueError("Maintenance helper did not complete successfully")

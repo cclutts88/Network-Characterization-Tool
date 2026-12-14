@@ -149,6 +149,84 @@ def test_unreviewed_helper_options_refused_before_create(tmp_path, options):
     assert engine.created is None
 
 
+@pytest.mark.parametrize("mode,immutable,elapsed,error", [
+    ("snapshot", True, 240, None),
+    ("snapshot", True, 901, "snapshot.*timed out.*900"),
+    ("snapshot", False, 240, "timed out.*180"),
+    ("active", True, 240, "timed out.*180"),
+])
+def test_only_immutable_inventory_gets_extra_time(tmp_path, monkeypatch, mode, immutable, elapsed, error):
+    engine = Engine()
+    original = engine.command
+    calls = []
+
+    def command(*args, **kwargs):
+        if args[0] != "start":
+            return original(*args, **kwargs)
+        calls.append(args)
+        assert kwargs["max_output_bytes"] == 64 * 1024**2
+        engine.item["State"] = {"Running": False, "ExitCode": 0}
+        return module.Docker().command(*args, **kwargs)
+
+    class Process:
+        returncode = None
+
+        def __init__(self, args, *, stdout, **kwargs):
+            stdout.write(b'["complete"]')
+            stdout.flush()
+            self.started = clock[0]
+
+        def poll(self):
+            if clock[0] - self.started >= elapsed:
+                self.returncode = 0
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self):
+            assert self.returncode is not None
+
+    clock = [0]
+
+    def tick(seconds):
+        clock[0] += 0.5  # Advance simulated time without a real maintenance wait.
+
+    monkeypatch.setattr(engine, "command", command)
+    monkeypatch.setattr(module.subprocess, "Popen", Process)
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(module.time, "sleep", tick)
+    worker = host(tmp_path, engine)
+    if error:
+        with pytest.raises(ValueError, match=error):
+            worker.helper(IMAGE, mode, root=tmp_path, immutable=immutable)
+    else:
+        assert worker.helper(IMAGE, mode, root=tmp_path, immutable=immutable) == ["complete"]
+    assert calls == [("start", "--attach", "helper-id")]
+    assert engine.item is None and engine.calls[-1] == ("rm", "helper-id")
+    receipt, = tmp_path.glob("nct-maintenance-helper-*.json")
+    assert json.loads(receipt.read_text())["phase"] == "stopped"
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"files": {"capture": "modified"}}, "retained evidence file changed"),
+    ({"artifact_registry": []}, "Registered evidence identities changed"),
+    ({"database": {"tables": {"scan_runs": 1}}}, "record count decreased"),
+])
+def test_snapshot_differences_never_pass_verification(tmp_path, monkeypatch, change, error):
+    worker = host(tmp_path, Engine())
+    state = {"id": "operation", "candidate_image_id": IMAGE}
+    folder = tmp_path / state["id"]
+    folder.mkdir()
+    before = {"files": {"capture": "original"}, "artifact_registry": ["id"],
+              "database": {"tables": {"scan_runs": 2}}}
+    (folder / "before.json").write_text(json.dumps(before))
+    monkeypatch.setattr(worker, "helper", lambda image, mode: {**before, **change})
+    with pytest.raises(ValueError, match=error):
+        worker.verify_evidence(state)
+    assert not state.get("evidence_verified") and not (folder / "after.json").exists()
+
+
 def test_large_inventory_is_complete_with_helper_bound_but_generic_limit_stays_small():
     command = [sys.executable, "-c", "import sys;sys.stdout.write('x'*(9*1024**2))"]
     with pytest.raises(ValueError, match="limit"):
@@ -158,9 +236,9 @@ def test_large_inventory_is_complete_with_helper_bound_but_generic_limit_stays_s
 
 
 def test_inventory_output_remains_bounded_and_timeout_is_enforced():
-    with pytest.raises(ValueError, match="limit"):
+    with pytest.raises(ValueError, match="output limit.*67108864"):
         module.run([sys.executable, "-c", "import sys;sys.stdout.write('x'*(65*1024**2))"], timeout=10, max_output_bytes=64 * 1024**2)
-    with pytest.raises(ValueError, match="limit"):
+    with pytest.raises(ValueError, match="timed out.*0.1"):
         module.run([sys.executable, "-c", "import time;time.sleep(10)"], timeout=0.1, max_output_bytes=64 * 1024**2)
     with pytest.raises(ValueError, match="Invalid"):
         module.run([sys.executable, "-c", "pass"], max_output_bytes=65 * 1024**2)
