@@ -17032,25 +17032,27 @@ preferences.
   preserves deliberate zoom. Linux passed 3,100 tests with 25 skips.
   All 26 Node scripts, the benchmark self-test and four browser journeys
   passed. Both saved boards and the analyst's defaults are unchanged.
-- Resume by packaging the local history correction for VM 301 from
-  `dd3a6a4`. Apply Briefing on the expanded locked copy, return to compact
-  mode, enter edit mode and Undo. Check all 13 cards fit, the same lock
-  holds and the board is clean. Verify manual zoom separately. Leave
-  the original boards unsaved. Shared line controls are next.
+- On December 15 operation `dd8cdea6` installed `ffcda40` on VM 301.
+  Undo in compact view restored Spider web at 64% with all 13 cards
+  visible, no movement and the same lock. Redo restored all 13 curves.
+  Deliberate zoom stayed at 74% through Undo. Both layouts, analyst
+  defaults and evidence identifiers matched their pre-update state.
+  See [Map presets and history verification](docs/MAP_PRESETS_VM301_2026-12-15.md).
+  Personal saves and multiple users were tested on isolated fixtures.
 
-- [ ] Let each analyst save, duplicate, preview, apply and reset
+- [x] Let each analyst save, duplicate, preview, apply and reset
   personal presets, with a preferred preset for each layout type.
   Start fresh maps in Hierarchy unless the analyst chooses otherwise.
   Offer starter presets for overview, traffic investigation,
   infrastructure review and briefings. Keep advanced options collapsed.
-- [ ] Reuse analyst workspace preferences and saved layout controls.
+- [x] Reuse analyst workspace preferences and saved layout controls.
   Store reusable display choices separately from board content. Never
   copy scopes, evidence, object IDs, positions, locks, hidden or parked
   lists, annotations or manual devices into a reusable preset. Opening
   a saved board restores its settings. Applying preferences to it
   requires an explicit action with Undo. Preserve old layouts, shared
   boards and other analysts' defaults.
-- [ ] Give each layout independent line settings. Suggest right angles
+- [x] Give each layout independent line settings. Suggest right angles
   for Hierarchy, direct lines for Spider web and Hybrid for Grid.
   Keep existing saved choices. Include curved lines as a display option.
   When Hybrid is selected, show an editable breakdown by connection
@@ -17070,7 +17072,7 @@ preferences.
 | Manual device to subnet | Right-angle |
 | Other or new relationship | Right-angle |
 
-- [ ] Let analysts adjust individual relationship types within a row.
+- [x] Let analysts adjust individual relationship types within a row.
   A manual line override wins, followed by the board's selected style
   and Hybrid rules, then the personal preset and built-in fallback.
   Show why a selected line uses its style and allow clearing an override.
@@ -17097,6 +17099,15 @@ preferences.
   collapse thresholds, sorting, expansion direction, group movement,
   lock inheritance, position memory and group boundary connections.
   Expanding a group must preserve unrelated objects and explicit locks.
+- [ ] Keep expanding subnet boxes clear of other visible objects. Offer
+  two choices in Map presets. **Nudge** moves only the unlocked subnet
+  a short distance into nearby free space. **Fit and scroll** keeps its
+  anchor, caps the list at the available space and grows it as room
+  becomes available. Fall back to Fit and scroll when locked or boxed
+  in. Keep the full list accessible in Details if no row fits.
+  Scrolling the list must not zoom the canvas. Preserve saved anchors
+  on collapse, Undo, Redo and reload. Check crowded and joined gateways,
+  manual cards, multiple expanded subnets and all three layouts.
 - [ ] Test different analysts and scopes, old and shared boards, preview,
   reset, Undo, reload, unavailable relations, and all three layouts in
   compact and expanded Map. Verify that switching presets only changes
