@@ -66,6 +66,8 @@ await eval(`(() => {
   const undoStack=[],redoStack=[];
   ${handler("presentationFingerprint")}
   ${handler("activeNamedLayout")}
+  const topology={nodes:[]};
+  ${handler("canLoadLayout")}
   ${handler("syncLayoutDirtyState")}
   ${handler("markLayoutClean")}
   ${handler("commitHistorySnapshot")}
@@ -101,6 +103,8 @@ await eval(`(async () => {
   ${handler("presentationFingerprint")}
   ${handler("activeNamedLayout")}
   ${handler("layoutSaveBlocks")}
+  const topology={nodes:[]};
+  ${handler("canLoadLayout")}
   ${handler("syncLayoutDirtyState")}
   ${handler("loadNamedLayout")}
   ${handler("discardLayoutChanges")}
@@ -161,6 +165,8 @@ await eval(`(async () => {
   ${handler("presentationFingerprint")}
   ${handler("activeNamedLayout")}
   ${handler("layoutSaveBlocks")}
+  const topology={nodes:[]};
+  ${handler("canLoadLayout")}
   ${handler("syncLayoutDirtyState")}
   ${handler("markLayoutClean")}
   ${handler("deleteNamedLayout", true, true)}

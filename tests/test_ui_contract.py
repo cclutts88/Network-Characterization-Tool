@@ -635,8 +635,9 @@ def test_expanded_map_reserves_the_measured_side_guide_width():
     html = network_map_page().body.decode()
     rule = html.split("body.nct-guide-open.map-expanded #mapWorkspace{", 1)[1].split("}", 1)[0]
     assert "right:calc(var(--nct-guide-reserve,350px) + 28px)" in rule
-    observer = html.rsplit("new ResizeObserver(()=>{", 1)[1].split("}).observe($('mapCanvas'));", 1)[0]
-    assert "if(!document.body.classList.contains('map-expanded'))return;" in observer
+    observer = html.rsplit("new ResizeObserver(([entry])=>{", 1)[1].split("}).observe($('mapCanvas'));", 1)[0]
+    assert "if(!canvas.clientWidth||!canvas.clientHeight)return;" in observer
+    assert "if(expanded)syncExpandedDetailsBounds();" in observer
     assert "updateMapControlsCanvasBounds();" in observer
 
 
@@ -2795,8 +2796,8 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "function setSelectedLayoutDefault" in html
     assert "defaultLayoutStorageKey='nct-map-default-layout-v1'" in html
     assert "if(editMode)for(const [id,box] of currentPositions)" in html
-    assert "manual.x+size.w+30" in html
-    assert "manual.y+size.h+30" in html
+    assert "manual.x+sizes[index].w+30" in html
+    assert "manual.y+sizes[index].h+30" in html
     assert "'/api/workspaces/layouts'" in html
     assert "serverWorkspaceAnalyst" in html
     assert "expected_version" in html
@@ -3040,7 +3041,10 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "function fitWorkspace" in html
     assert "function preserveLockedNodePositions" in html
     assert "if(!expanded){preserveLockedNodePositions();expandedMapExtent={...mapSize};}" in html
-    assert "if(expanded){setZoom(1);centerMap();}else fitMap()" in html
+    assert "renderMap();updateMapControlsCanvasBounds();fitMap();" in html
+    assert "if(mapSnapshotReady&&autoFitMap)fitBounds(currentContentBounds(),fitCeiling);" in html
+    render = html.split("function renderMap() {", 1)[1]
+    assert render.index("arrangeMapBoxes(") < render.index("dimensionScale=Math.sqrt(workspaceAreaScale)")
     assert ".canvas.map-centered-x { justify-content:center; }" in html
     assert ".canvas.map-centered-y { align-items:center; }" in html
     assert "renderedWidth<=canvas.clientWidth" in html

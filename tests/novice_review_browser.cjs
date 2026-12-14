@@ -85,6 +85,131 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkLegacyDefault(page,width,guide){
+ const node={id:'ip:lab:192.0.2.10',scope_id:'lab',scope_label:'Lab',ip:'192.0.2.10',label:'Legacy switch',kind:'device',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const old='ip:192.0.2.10',layout={layout_id:'legacy',name:'Legacy',owner:'tester',is_default:true,
+  snapshot:{manualPositions:[[old,{x:1860,y:520}]],lockedNodeIds:[old],knownNodeIds:[old]}};
+ const map='**/api/network-map',saved='**/api/workspaces/layouts';
+ for(const first of ['layout','topology']){
+  let release;
+  const ready=new Promise(resolve=>{release=resolve});
+  const serveMap=async r=>{
+   if(first==='layout')await ready;
+   await r.fulfill({json:{generated_at:run.created_at,nodes:[node],edges:[],summary:{devices:1},warnings:[]}});
+  };
+  const serveSaved=async r=>{
+   if(first==='topology')await ready;
+   await r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[layout]}});
+  };
+  await page.route(map,serveMap);
+  await page.route(saved,serveSaved);
+  await page.reload();
+  try{
+   await page.locator(first==='layout'?'#savedLayouts option[value="legacy"]':'#map .node').waitFor({state:'attached'});
+   if(first==='layout')assert.ok(await page.isDisabled('#loadLayout'),'Load must wait for device IDs');
+  }finally{release()}
+  await page.locator('#map .node').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#layoutName').value==='Legacy');
+  assert.ok(await page.isEnabled('#loadLayout'),'Load should unlock after device IDs arrive');
+  const readState=()=>page.locator('#map .node').evaluate(n=>{
+   const m=n.transform.baseVal.getItem(0).matrix;
+   return [m.e,m.f,n.classList.contains('locked'),document.querySelector('#layoutDirtyBar').hidden];
+  });
+  assert.deepEqual(await readState(),[1860,520,true,true],first+' arrived first');
+  await page.click('#loadLayout');
+  assert.deepEqual(await readState(),[1860,520,true,true],'explicit reload after '+first+' arrived first');
+  await page.unroute(map,serveMap);await page.unroute(saved,serveSaved);
+ }
+ console.log('Scoped legacy lock and position restored in both response orders',width,guide);
+}
+async function checkPartialLayouts(page,width,guide){
+ // The retained board has positions for the equipment but none for four subnets.
+ const positions=[['border',{x:1240,y:65}],...[0,1,2,3].map(i=>['switch'+i,{x:80+i*770,y:480}])];
+ const knownNodeIds=[...positions.map(([id])=>id),'net0','net1','net2','net3'];
+ const layouts=['web','hierarchy','grid'].map(layoutMode=>({
+  layout_id:layoutMode,name:'Partial '+layoutMode,owner:'tester',is_default:layoutMode==='web',
+  snapshot:{layoutMode,manualPositions:positions,knownNodeIds,lockedNodeIds:['border'],zoomLevel:1}
+ }));
+ const route='**/api/workspaces/layouts';
+ const requests=[];
+ await page.route(route,r=>{
+  requests.push(r.request().method());
+  return r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts}});
+ });
+ const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))));
+ const read=async()=>{
+  await settle();
+  return page.evaluate(()=>{
+   const canvas=document.querySelector('#mapCanvas').getBoundingClientRect();
+   const nodes=[...document.querySelectorAll('#map .node')],coords={},clipped=[];
+   for(const n of nodes){
+    const m=n.transform.baseVal.getItem(0).matrix,r=n.querySelector('rect').getBoundingClientRect();
+    coords[n.dataset.node]=[m.e,m.f];
+    if(r.left<canvas.left-1||r.top<canvas.top-1||r.bottom>canvas.bottom+1||r.right>canvas.right+1)clipped.push(n.dataset.node);
+   }
+   return {coords,clipped,dirty:!document.querySelector('#layoutDirtyBar').hidden,locked:document.querySelector('#map [data-node="border"]').classList.contains('locked')};
+  });
+ };
+ const original=page.viewportSize();
+ await page.reload();
+ await page.locator('#map [data-node="border"].locked').waitFor();
+ for(const layout of layouts){
+  const mode=layout.layout_id;
+  if(!layout.is_default){
+   await page.selectOption('#savedLayouts',mode);
+   await page.click('#loadLayout');
+  }
+  const initial=await read();
+  assert.equal(await page.inputValue('#layoutPreset'),mode);
+  assert.equal(Object.keys(initial.coords).length,9);
+  for(const [id,pos] of positions)assert.deepEqual(initial.coords[id],[pos.x,pos.y]);
+  const stable=async step=>{
+   const current=await read(),key=mode+' '+step;
+   assert.deepEqual(current.coords,initial.coords,key+' moved an object');
+   assert.deepEqual(current.clipped,[],key+' clipped '+current.clipped);
+   assert.ok(current.locked&&!current.dirty,key+' should retain the lock and remain clean');
+  };
+  await page.click('#toggleWorkspace');await stable('expand');
+  assert.deepEqual(initial.clipped,[],mode+' load should fit');
+  assert.equal(initial.dirty,false,mode+' load should start clean');
+  await page.setViewportSize({width:width-116,height:original.height-110});await stable('resize');
+  await page.click('#zoomIn');await settle();
+  const customZoom=await page.innerText('#zoomValue');
+  await page.setViewportSize({width:width-85,height:original.height-90});
+  const zoomed=await read();
+  assert.deepEqual(zoomed.coords,initial.coords);
+  assert.equal(await page.innerText('#zoomValue'),customZoom,'resizing must respect deliberate zoom');
+  assert.equal(zoomed.dirty,false);
+  await page.click('#zoomFit');await stable('fit');
+  await page.click('#toggleWorkspace');await stable('exit');
+  await page.setViewportSize(original);await stable('restore size');
+  if(layout.is_default){
+   await page.locator('a[href="/network-map#mapFilesPanel"]:visible').first().click();
+   await page.locator('#mapCanvas').waitFor({state:'hidden'});
+   const hiddenZoom=await page.textContent('#zoomValue');
+   await page.setViewportSize({width:width-90,height:original.height-100});await settle();
+   assert.equal(await page.textContent('#zoomValue'),hiddenZoom,'hidden board must not refit to zero');
+   await page.locator('a[href="/network-map#mapWorkspace"]:visible').first().click();
+   await page.locator('#mapCanvas').waitFor();await stable('return from Files');
+   await page.setViewportSize(original);await stable('restore after Files');
+   if(guide){
+    await page.click('#nct-guide-toggle');await stable('Guide toggle');
+    await page.click('#nct-guide-toggle');await stable('Guide restore');
+   }
+  }
+ }
+ await page.selectOption('#layoutPreset','web');await settle();
+ assert.ok((await read()).dirty,'an actual layout change must still prompt to save');
+ await page.click('#toggleWorkspace');await settle();
+ assert.ok((await read()).dirty,'expansion must retain unsaved edits');
+ await page.click('#toggleWorkspace');await settle();
+ await page.click('#toggleEditMode');await settle();
+ await page.click('#undoLayout');await settle();
+ assert.equal((await read()).dirty,false,'undo should return to the loaded baseline');
+ assert.deepEqual(requests,['GET']);
+ await page.unroute(route);
+ console.log('Partial saved boards stay clean, fixed and visible for all three layouts',width,guide);
+}
 async function checkMapMovement(page,width,guide){
  const nodes=[],edges=[];
  for(let i=0;i<24;i++){
@@ -111,6 +236,8 @@ async function checkMapMovement(page,width,guide){
  await page.selectOption('#gatewayGrouping','joined');await settle();
  await page.click('#closeMapControls');await settle();
  assert.equal(await page.locator('.gateway-compound-hull').count(),24);
+ // This exercise checks pixel-for-pixel drag and scroll at actual size.
+ await page.click('#zoomReset');await settle();
  await page.click('#toggleEditMode');await settle();
  const hit=await page.evaluate(()=>{
   const box=document.getElementById('mapCanvas').getBoundingClientRect(),result=[];
@@ -1147,6 +1274,8 @@ if(guide){
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
 await checkMapModes(page,width,guide);
+await checkLegacyDefault(page,width,guide);
+await checkPartialLayouts(page,width,guide);
 await checkMapMovement(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}

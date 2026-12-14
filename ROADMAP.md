@@ -16987,6 +16987,22 @@ record of the installed build. This work does not change Range acceptance.
   Fit devices brought the full board into view. Verify expansion
   and exit with all three presets and with existing locks.
 
+#### Map placement and fit · local verification · 2026-12-14
+
+- Calculate positions from board content before adding expanded workspace
+  space. Fit the visible cards on entry and exit. Resize follows automatic
+  fit while respecting deliberate zoom. Ignore zero-size hidden canvases.
+- Compare edits against the restored board. Zoom alone no longer prompts
+  a save. Default and explicit loads wait for device IDs so older saved
+  positions and locks can be matched within scope.
+- Four offline Chromium configurations passed the full analyst journey.
+  Partial boards in all three layouts held their coordinates on expansion,
+  resize, fit and exit. The Guide, Files & export, both startup orders,
+  real edits and Undo passed. Linux passed 3,099 tests with 25 skips.
+  All 26 Node scripts and the benchmark self-test passed separately.
+- Both items remain open pending the application update and retained
+  layout checks on the isolated VM 301. No preference migration is needed.
+
 #### Map personalization · planned after the two Map fixes · 2026-12-13
 
 Keep Hierarchy, Spider web and Grid as the built-in choices. Today a
