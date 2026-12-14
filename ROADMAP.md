@@ -17099,7 +17099,7 @@ preferences.
   collapse thresholds, sorting, expansion direction, group movement,
   lock inheritance, position memory and group boundary connections.
   Expanding a group must preserve unrelated objects and explicit locks.
-- [ ] Keep expanding subnet boxes clear of other visible objects. Offer
+- [x] Keep expanding subnet boxes clear of other visible objects. Offer
   two choices in Map presets. **Nudge** moves only the unlocked subnet
   a short distance into nearby free space. **Fit and scroll** keeps its
   anchor, caps the list at the available space and grows it as room
@@ -17108,7 +17108,7 @@ preferences.
   Scrolling the list must not zoom the canvas. Preserve saved anchors
   on collapse, Undo, Redo and reload. Check crowded and joined gateways,
   manual cards, multiple expanded subnets and all three layouts.
-  - December 15 candidate under verification. Map presets now includes
+  - December 15. The Map presets dialog includes
     **Subnet expansion, grid and labels**. Fit and scroll is the default
     for new and existing boards. Nudge searches within half a subnet
     card width, and falls back to scrolling. When no additional row
@@ -17126,7 +17126,14 @@ preferences.
     manual devices and joined gateways. Four full browser journeys,
     26 Node scripts and the benchmark self-test passed. Linux passed
     3,100 tests with 25 skips including 24 Node dependencies and the
-    sealed release bridge. Awaiting the isolated VM 301 check.
+    sealed release bridge.
+  - [VM 301 validation](docs/MAP_SUBNETS_VM301_2026-12-15.md) passed
+    on `72b1de8`, operation `9e9306ac`. Fit and scroll showed five
+    of seven hosts. Nudge exposed all seven and moved just one box.
+    All five groups fit together without overlaps in Fit and scroll.
+    The saved layouts, preferences and evidence checks matched.
+    Shared line display controls remain next. Reuse the existing
+    line geometry and per-connection inspection controls.
 - [ ] Test different analysts and scopes, old and shared boards, preview,
   reset, Undo, reload, unavailable relations, and all three layouts in
   compact and expanded Map. Verify that switching presets only changes
