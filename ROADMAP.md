@@ -17024,9 +17024,19 @@ preferences.
   The dialog also includes grid snapping, magnets, transit labels and
   minimap settings. Card density, grouped and unmapped host behavior
   and shared trunk controls remain separate work.
-- Local verification passed the full Linux suite, Node runtime checks
-  and four offline Chromium journeys. The isolated VM 301 check is
-  pending before closing the first items.
+- Operation `12bdfb66` installed `dd3a6a4` on VM 301. Hybrid controls,
+  override precedence and Undo worked, but Undo after an expanded
+  Briefing preset restored the larger zoom in compact mode. One of
+  13 cards was clipped. Fit devices restored visibility.
+- Local history now uses the current canvas for automatic fit and
+  preserves deliberate zoom. Linux passed 3,100 tests with 25 skips.
+  All 26 Node scripts, the benchmark self-test and four browser journeys
+  passed. Both saved boards and the analyst's defaults are unchanged.
+- Resume by packaging the local history correction for VM 301 from
+  `dd3a6a4`. Apply Briefing on the expanded locked copy, return to compact
+  mode, enter edit mode and Undo. Check all 13 cards fit, the same lock
+  holds and the board is clean. Verify manual zoom separately. Leave
+  the original boards unsaved. Shared line controls are next.
 
 - [ ] Let each analyst save, duplicate, preview, apply and reset
   personal presets, with a preferred preset for each layout type.

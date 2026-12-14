@@ -180,9 +180,34 @@ async function checkMapPresets(page,width,guide){
  assert.deepEqual(await coords(),locked);
  assert.ok(await page.locator('#map [data-node="border"].locked').count());
  await page.click('#closeMapControls');await page.click('#toggleWorkspace');
- await page.click('#toggleEditMode');await page.click('#undoLayout');
+ await page.click('#toggleEditMode');
+ const viewport=page.viewportSize();
+ await page.setViewportSize({width:viewport.width-130,height:viewport.height-180});
+ const assertFit=async label=>{
+  const clipped=await page.evaluate(async()=>{
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const b=document.querySelector('#mapCanvas').getBoundingClientRect();
+   return [...document.querySelectorAll('#map .node')].filter(n=>{
+    const r=n.querySelector('rect').getBoundingClientRect();
+    return r.left<b.left-1||r.right>b.right+1||r.top<b.top-1||r.bottom>b.bottom+1;
+   }).map(n=>n.dataset.node);
+  });
+  assert.deepEqual(clipped,[],label+' must use current canvas bounds');
+  assert.deepEqual(await coords(),locked);
+ };
+ await assertFit('compact');
+ await page.click('#undoLayout');await assertFit('undo expanded preset');
  assert.ok(await unchanged());
  assert.equal(await shape('up1'),'orthogonal');
+ await page.click('#redoLayout');await assertFit('redo preset');
+ await page.click('#zoomIn');
+ const manualZoom=await page.innerText('#zoomValue');
+ await page.click('#undoLayout');
+ assert.equal(await page.innerText('#zoomValue'),manualZoom,'Undo must respect manual zoom');
+ await page.click('#zoomFit');
+ await page.setViewportSize(viewport);
+ await assertFit('restored viewport');
+ assert.ok(await unchanged());
  await open();await page.selectOption('#mpSource','personal1');await page.click('#mpReset');
  assert.equal(await page.inputValue('#mpShape'),'direct');
  conflict=true;
