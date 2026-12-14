@@ -17108,6 +17108,25 @@ preferences.
   Scrolling the list must not zoom the canvas. Preserve saved anchors
   on collapse, Undo, Redo and reload. Check crowded and joined gateways,
   manual cards, multiple expanded subnets and all three layouts.
+  - December 15 candidate under verification. Map presets now includes
+    **Subnet expansion, grid and labels**. Fit and scroll is the default
+    for new and existing boards. Nudge searches within half a subnet
+    card width, and falls back to scrolling. When no additional row
+    fits, the subtitle becomes a single host row with paging controls.
+    Zoom to 70% for inline hosts or use the full list in Details.
+  - Reuse the existing scoped host grouping, sort, card bounds, manual
+    devices, lock state and analyst preferences. Expansion runs after
+    placement and before edges and the minimap are drawn. Save the
+    original board anchor. Keep scroll offsets in memory. No evidence
+    query, collection, schema change or new API is needed.
+  - Before the fix, six hosts covered 54 units of a locked device.
+    The same offline board now shows four rows in place or nudges up
+    64 units for all six. Reviewed Summary zoom, wheel and keyboard
+    scrolling, locking while nudged, collapse, Undo, Redo, reload,
+    manual devices and joined gateways. Four full browser journeys,
+    26 Node scripts and the benchmark self-test passed. Linux passed
+    3,100 tests with 25 skips including 24 Node dependencies and the
+    sealed release bridge. Awaiting the isolated VM 301 check.
 - [ ] Test different analysts and scopes, old and shared boards, preview,
   reset, Undo, reload, unavailable relations, and all three layouts in
   compact and expanded Map. Verify that switching presets only changes

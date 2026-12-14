@@ -37,6 +37,7 @@ class MapPreset(BaseModel):
     magnet: bool = True
     minimap: Literal["off", "small", "medium", "large"] = "medium"
     transit: bool = False
+    expansion: Literal["fit", "nudge"] = "fit"
 
     @model_validator(mode="after")
     def validate_rules(self):

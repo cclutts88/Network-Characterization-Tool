@@ -227,12 +227,16 @@ def test_map_preferences_are_private_versioned_and_independent_of_saved_boards(t
     db = tmp_path / "map.sqlite"
     board = save_layout(db, owner="alice", name="Board", snapshot={"lockedNodeIds": ["a"]})
     set_default_layout(db, owner="alice", layout_id=board["layout_id"])
-    original = MapPreferences(version=0, startup="web")
+    original = MapPreferences(version=0, startup="web", presets=[
+        {"name": "Crowded", "mode": "web", "style": "direct", "expansion": "nudge"},
+    ])
     assert save_map_preferences(db, "alice", original)["version"] == 1
     assert save_map_preferences(db, "bob", MapPreferences(version=0, startup="grid"))["version"] == 1
     assert list_layouts(db, "alice")[0]["is_default"]
     set_default_layout(db, owner="alice", layout_id=None)
     assert map_preferences(db, "alice")["startup"] == "web"
+    assert map_preferences(db, "alice")["presets"][0]["expansion"] == "nudge"
+    assert map_preferences(db, "bob")["presets"] == []
     for version in (0, 3):
         with pytest.raises(ViewPreferenceConflict):
             save_map_preferences(db, "alice", MapPreferences(version=version))
@@ -666,6 +670,7 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
         stored = admin.post(endpoint, json=choices)
         assert stored.status_code == 200
         assert stored.json()["version"] == 1
+        assert stored.json()["presets"][0]["expansion"] == "fit"
         assert admin.post(endpoint, json=choices).status_code == 409
         for invalid in (
             {"owner": "observer"}, {"presets": [dict(preset, manualPositions=[])]},
@@ -673,6 +678,7 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
             {"presets": [dict(preset, scope_id="lab")]}, {"preferred": {"grid": "Briefing"}},
             {"presets": [preset, dict(preset, name="briefing")]},
             {"presets": [dict(preset, style="unexpected")]},
+            {"presets": [dict(preset, expansion="move-locked")]},
         ):
             payload = dict(choices, version=1, **invalid)
             assert admin.post(endpoint, json=payload).status_code == 422

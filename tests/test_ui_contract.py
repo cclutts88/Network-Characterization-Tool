@@ -3075,7 +3075,9 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "const showHeadings=sort!=='ip'&&grouped.size>1" in html
     assert "showHeading:showHeadings" in html
     assert "'text-anchor':'middle'" in html
-    assert "Math.floor(index/section.rows)" in html
+    assert "rows[start+i%count].hosts.push(host)" in html
+    assert "function expandSubnetBoxes" in html
+    assert "Fit and scroll" in html and "Nudge" in html
     assert "(continued)" not in html
     assert "group-host-row" in html
     assert "function appendEndpointNodeControls" in html

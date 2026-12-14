@@ -56,7 +56,12 @@ PRESET_DIALOG = r'''
    <p>Choose a shape for each type. Individual line overrides take priority.</p>
    <div id="mpRules"></div>
   </details>
-  <details id="mpAdvanced"><summary>Grid, alignment and labels</summary>
+  <details id="mpAdvanced"><summary>Subnet expansion, grid and labels</summary>
+   <label>Expanded subnets<select id="mpExpansion">
+    <option value="fit">Fit and scroll</option>
+    <option value="nudge">Nudge</option>
+   </select></label>
+   <p class="meta" id="mpExpansionHint"></p>
    <div class="mp-fields">
     <label>Grid snapping<select id="mpGrid"><option value="0">Off</option><option value="20">20 px</option><option value="40">40 px</option></select></label>
     <label>Minimap<select id="mpMini"><option value="off">Off</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
@@ -96,12 +101,13 @@ const starters=[
  {name:'Infrastructure review',mode:'grid',style:'hybrid',grid:20,transit:true},
  {name:'Briefing',mode:'hierarchy',style:'curved',minimap:'off'}
 ];
+let subnetExpansion='fit';
 function defaultDisplay(mode){
-  return {mode,style:standardLines[mode],rules:{},grid:0,magnet:true,minimap:'medium',transit:false};
+  return {mode,style:standardLines[mode],rules:{},grid:0,magnet:true,minimap:'medium',transit:false,expansion:'fit'};
 }
 function currentDisplay(){
   return {mode:layoutMode,style:edgeStyle,rules:{...hybridRules},grid:gridSize,magnet:lineMagnet,
-    minimap:minimapVisible?$('minimapSize').value:'off',transit:showPointToPointTransit};
+    minimap:minimapVisible?$('minimapSize').value:'off',transit:showPointToPointTransit,expansion:subnetExpansion};
 }
 function preferredDisplay(mode){
   return preferences.presets.find(p=>p.mode===mode&&p.name===preferences.preferred[mode]);
@@ -152,6 +158,7 @@ function restoreLineSettings(snapshot){
   if(legacyLines&&edgeStyle==='hybrid')hybridRules=legacyHybridRules();
 }
 function setDisplay(p){
+  subnetExpansion=p.expansion==='nudge'?'nudge':'fit';
   layoutMode=$('layoutPreset').value=p.mode;
   edgeStyle=$('edgeStyle').value=p.style;
   legacyLines=false;
@@ -179,7 +186,8 @@ function validPreferences(value){
        ![0,20,40].includes(p.grid)||typeof p.magnet!=='boolean'||typeof p.transit!=='boolean'||
        !['off','small','medium','large'].includes(p.minimap)||!p.rules||typeof p.rules!=='object'||
        Array.isArray(p.rules)||Object.keys(validRules(p.rules)).length!==Object.keys(p.rules).length||
-       Object.keys(p).some(k=>!['name','mode','style','rules','grid','magnet','minimap','transit'].includes(k)))return false;
+       (p.expansion!==undefined&&!['fit','nudge'].includes(p.expansion))||
+       Object.keys(p).some(k=>!['name','mode','style','rules','grid','magnet','minimap','transit','expansion'].includes(k)))return false;
     names.add(p.name);
   }
   return Object.entries(value.preferred).every(([mode,name])=>value.presets.some(p=>p.mode===mode&&p.name===name))
@@ -221,6 +229,9 @@ function curvedPath(a,b){
 }
 function previewPreset(){
   const p=readDraft(),svg=$('mpPreview');
+  $('mpExpansionHint').textContent=p.expansion==='nudge'
+    ?'Move an unlocked subnet slightly while expanded. Locked or crowded boxes stay in place and scroll.'
+    :'Keep the subnet in place. Scroll through hosts when the list reaches another object.';
   const points={
     hierarchy:[[150,14],[76,62],[224,62],[28,112],[116,112],[184,112],[272,112]],
     web:[[150,64],[70,24],[225,24],[20,63],[85,108],[215,108],[280,63]],
@@ -252,7 +263,7 @@ function readDraft(){
   }
   return {mode:$('mpMode').value,style:$('mpShape').value,rules,
     grid:Number($('mpGrid').value),magnet:$('mpMagnet').checked,
-    minimap:$('mpMini').value,transit:$('mpTransit').checked};
+    minimap:$('mpMini').value,transit:$('mpTransit').checked,expansion:$('mpExpansion').value};
 }
 let draftMode,draftLines={};
 function showDraft(p){
@@ -263,6 +274,7 @@ function showDraft(p){
   $('mpMagnet').checked=p.magnet;
   $('mpMini').value=p.minimap;
   $('mpTransit').checked=p.transit;
+  $('mpExpansion').value=p.expansion==='nudge'?'nudge':'fit';
   for(const s of $('mpRules').querySelectorAll('select'))s.value=hybridShape(s.dataset.rule,p.rules);
   previewPreset();
 }

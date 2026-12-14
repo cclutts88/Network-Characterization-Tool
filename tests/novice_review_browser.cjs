@@ -85,6 +85,134 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkSubnetExpansion(page,width,guide){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const net={...base,id:'net',kind:'subnet',label:'Office',network:'192.0.2.0/24'};
+ const hosts=Array.from({length:6},(_,i)=>({...base,kind:'host',id:'host'+i,label:'Client '+i,ip:'192.0.2.'+(i+1)}));
+ const nodes=[net,...hosts,{...base,id:'below',label:'Below',kind:'device'},{...base,id:'right',label:'Right',kind:'device'}];
+ const edges=hosts.map(h=>({source:h.id,target:net.id,relation:'subnet_membership',id:'member'+h.id}));
+ const snapshot={layoutMode:'web',edgeStyle:'direct',manualPositions:[['net',{x:140,y:220}],['below',{x:140,y:402}],['right',{x:475,y:220}]],lockedNodeIds:['below']};
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
+  {layout_id:'office',name:'Office layout',owner:'tester',is_default:true,snapshot}
+ ]}});
+ const data=r=>r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{hosts:hosts.length,devices:2,subnets:1,relationships:edges.length},warnings:[]}});
+ await page.route(layouts,list);await page.route(api,data);
+ const boxes=()=>page.locator('#map .node').evaluateAll(items=>Object.fromEntries(items.map(n=>{
+  const {e:x,f:y}=n.transform.baseVal.getItem(0).matrix;
+  const {width:w,height:h}=n.querySelector('rect').getBBox();
+  return [n.dataset.node,{x,y,w,h}];
+ })));
+ const expand=()=>page.getByRole('button',{name:'Expand endpoints for Office',exact:true}).click();
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map [data-node="below"].locked').waitFor();
+ const before=await boxes();
+ const clear=async()=>{
+  const {net,below,right}=await boxes();
+  assert.deepEqual(below,before.below);assert.deepEqual(right,before.right);
+  for(const b of [below,right]){
+   assert.ok(net.x+net.w<=b.x||b.x+b.w<=net.x||net.y+net.h<=b.y||b.y+b.h<=net.y,
+    'expanded subnet covered a neighbor '+JSON.stringify({net,b}));
+  }
+  return net;
+ };
+ await expand();
+ const fit=await clear();
+ assert.equal(fit.x,before.net.x);assert.equal(fit.y,before.net.y);
+ assert.ok(fit.h>before.net.h);
+ const visible=()=>page.locator('#map .group-host-row').evaluateAll(items=>items.map(e=>e.dataset.groupHost));
+ const zoom=()=>page.innerText('#zoomValue');
+ const scale=await zoom();
+ assert.deepEqual(await visible(),['host0','host1','host2','host3']);
+ const hint=page.locator('#map .group-host-hint');
+ for(let step=0;step<5&&parseInt(await zoom())>=70;step++)await page.click('#zoomOut');
+ assert.ok(await hint.isVisible());
+ assert.equal(await hint.textContent(),'Zoom to 70% for hosts');
+ assert.ok(await page.locator('#map .group-host-summary').isHidden());
+ assert.ok(await page.locator('#map .group-host-row').first().isHidden());
+ for(let step=0;step<5&&parseInt(await zoom())<parseInt(scale);step++)await page.click('#zoomIn');
+ assert.ok(await hint.isHidden());
+ assert.ok(await page.locator('#map .group-host-summary').isVisible());
+ await page.locator('#map .group-host-row').first().hover();
+ await page.mouse.wheel(0,130);
+ await page.locator('[data-group-host="host5"]').waitFor({timeout:3000});
+ assert.equal(await zoom(),scale);
+ const previous=page.getByRole('button',{name:'Previous hosts for Office'});
+ await previous.click();
+ assert.equal((await visible())[0],'host0');
+ await previous.press('End');
+ assert.ok((await visible()).includes('host5'));
+ await previous.press('Home');
+ await page.click('#openPresets');
+ await page.click('#mpAdvanced summary');
+ assert.equal(await page.inputValue('#mpExpansion'),'fit');
+ await page.selectOption('#mpExpansion','nudge');
+ assert.deepEqual(await boxes(),{...before,net:fit},'preview does not move cards');
+ await page.click('#mpApply');
+ const nudged=await clear();
+ assert.ok(nudged.y<fit.y&&fit.y-nudged.y<=152);
+ assert.equal(nudged.x,fit.x);
+ assert.equal((await visible()).length,6);
+ await page.click('#toggleEditMode');
+ await page.click('#undoLayout');
+ assert.deepEqual(await clear(),fit);
+ await page.click('#redoLayout');
+ assert.deepEqual(await clear(),nudged);
+ await page.getByRole('button',{name:'Collapse endpoints for Office'}).click();
+ assert.deepEqual(await boxes(),before);
+ await page.click('#undoLayout');
+ assert.deepEqual(await clear(),nudged);
+ await page.locator('#map [data-node=net] .node-title').click();
+ await page.keyboard.press('l');
+ await page.locator('#map [data-node=net].locked').waitFor();
+ assert.deepEqual(await clear(),fit,'locking a temporary Nudge must retain the original anchor');
+ await page.getByRole('button',{name:'Collapse endpoints for Office'}).click();
+ assert.deepEqual(await boxes(),before);
+ snapshot.subnetExpansion='nudge';snapshot.lockedNodeIds.push('net');
+ snapshot.endpointModes=[['net','grouped']];
+ await page.reload();await page.locator('#map [data-node="net"].locked').waitFor();
+ assert.deepEqual(await clear(),fit);
+ assert.equal((await visible()).length,4);
+ snapshot.manualPositions[1][1].y=600;
+ await page.reload();await page.locator('#map [data-node="net"].locked').waitFor();
+ assert.equal((await visible()).length,6);
+ assert.equal((await boxes()).net.y,fit.y);
+ snapshot.knownNodeIds=['net','right','below','gw'];
+ nodes.push({...base,id:'gw',kind:'gateway',label:'Joined router'});
+ edges.push({id:'gateway',source:'gw',target:'net',relation:'subnet_membership'});
+ await page.reload();await page.locator('#map .gateway-compound-hull').waitFor();
+ const tight=await boxes();
+ assert.deepEqual(tight.net,before.net);
+ assert.ok(tight.gw.y>=tight.net.y+tight.net.h);
+ assert.deepEqual(await visible(),['host0']);
+ await previous.press('End');
+ assert.deepEqual(await visible(),['host5']);
+ await page.locator('[data-group-host="host5"]').click();
+ assert.deepEqual(await boxes(),tight);
+ // A manual card and a second open subnet also reserve their own space.
+ nodes.pop();edges.pop();
+ nodes.push({...net,id:'net2',label:'Lower office',network:'198.51.100.0/24'});
+ for(const h of hosts){
+  nodes.push({...h,id:'lower'+h.id,ip:h.ip.replace('192.0.2.','198.51.100.')});
+  edges.push({id:'lower'+h.id,source:'lower'+h.id,target:'net2',relation:'subnet_membership'});
+ }
+ snapshot.knownNodeIds.push('net2');
+ snapshot.endpointModes.push(['net2','grouped']);
+ snapshot.manualPositions.push(['net2',{x:140,y:364}]);
+ snapshot.lockedNodeIds.push('net2');
+ snapshot.manualDevices=[['m',{scope:'lab',scopeLabel:'Lab',device:'Router',kind:'Router',confidence:'Confirmed',x:140,y:502,links:[]}]];
+ for(const mode of ['hierarchy','grid','web']){
+  snapshot.layoutMode=mode;
+  await page.reload();await page.locator('#map [data-node="net2"].locked').waitFor();
+  const both=await boxes();
+  assert.ok(both.net.y+both.net.h<=both.net2.y);
+  assert.ok(both.net2.y+both.net2.h<=502);
+  assert.equal(both.net2.y,364);assert.equal(both.net.y,220);
+  assert.ok(await page.locator('#layoutDirtyBar').isHidden());
+ }
+ await page.unroute(layouts,list);await page.unroute(api,data);
+ console.log('Subnet Fit and scroll, Nudge, history, gateway, multiple groups and manual device passed',width,guide);
+}
 async function checkMapPresets(page,width,guide){
  const layouts='**/api/workspaces/layouts',settings='**/api/workspaces/map-preferences';
  const base={mode:'web',style:'hybrid',rules:{topology_neighbor:'direct'},name:'Spokes',grid:20,minimap:'small',magnet:false,transit:false};
@@ -131,6 +259,9 @@ async function checkMapPresets(page,width,guide){
  await page.selectOption('#mpSource','personal0');
  await page.click('#mpDuplicate');
  await page.fill('#mpName','Custom');
+ await page.click('#mpAdvanced summary');
+ await page.selectOption('#mpExpansion','nudge');
+ await page.click('#mpAdvanced summary');
  await page.click('#mpHybrid summary');
  await page.selectOption('#mpRules [data-rule="topology_neighbor"]','orthogonal');
  await page.selectOption('#mpRules [data-rule="directly_connected"]','direct');
@@ -140,7 +271,8 @@ async function checkMapPresets(page,width,guide){
  await page.locator('#mpNotice').filter({hasText:'Preset saved'}).waitFor();
  assert.equal(prefs.presets.length,2);
  assert.equal(prefs.presets[0].rules.topology_neighbor,'direct');
- assert.deepEqual(Object.keys(prefs.presets[1]).sort(),['grid','magnet','minimap','mode','name','rules','style','transit']);
+ assert.equal(prefs.presets[1].expansion,'nudge');
+ assert.deepEqual(Object.keys(prefs.presets[1]).sort(),['expansion','grid','magnet','minimap','mode','name','rules','style','transit']);
  await page.click('#mpDefaults summary');
  await page.selectOption('#mpDefault-web','Custom');
  await page.click('#mpSaveDefaults');
@@ -1475,6 +1607,7 @@ await checkLegacyLineRules(page,width,guide);
 await checkLegacyDefault(page,width,guide);
 await checkPartialLayouts(page,width,guide);
 await checkMapMovement(page,width,guide);
+await checkSubnetExpansion(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
 await page.close();
