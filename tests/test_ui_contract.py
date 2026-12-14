@@ -2624,7 +2624,8 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert 'id="edgeStyle"' in html
     assert "Lines: Right-angle trunks" in html
     assert "function selectedEdgeIsOrthogonal" in html
-    assert "edgeStyle=snapshot.edgeStyle||'direct'" in html
+    assert "restoreLineSettings(snapshot)" in html
+    assert "legacyLines&&layoutMode==='hierarchy'?'orthogonal'" in html
     assert "connection line style" in html
     assert "Lines: Hybrid backbone" in html
     assert 'id="edgeTools"' in html

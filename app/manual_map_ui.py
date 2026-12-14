@@ -139,10 +139,11 @@ const manualCards=(()=>{
  };
  const renderedLinks=new Map();
  function updateLinks(id,x,y){
-  for(const {line,caption,source} of renderedLinks.get(id)||[]){
-   line.setAttribute(source?'x1':'x2',x);line.setAttribute(source?'y1':'y2',y);
-   caption.setAttribute('x',(line.x1.baseVal.value+line.x2.baseVal.value)/2);
-   caption.setAttribute('y',(line.y1.baseVal.value+line.y2.baseVal.value)/2);
+  for(const {line,caption,source,ends,style} of renderedLinks.get(id)||[]){
+   ends[source?0:1]=[x,y];
+   line.setAttribute('d',samplePath(ends[0],ends[1],style));
+   caption.setAttribute('x',(ends[0][0]+ends[1][0])/2);
+   caption.setAttribute('y',(ends[0][1]+ends[1][1])/2);
   }
  }
  function render(svg){
@@ -156,13 +157,15 @@ const manualCards=(()=>{
     const target=currentPositions.get(link.id);
     if(!target||!valid.some(n=>n.id===link.id&&n.network===link.network))continue;
     const confirmed=link.confidence==='Confirmed';
-    const line=svgEl('line',{x1:x+118,y1:y+44,stroke:'#f4c95d','stroke-width':2,
+    const style=effectiveConnectionStyle({relation:'manual_subnet'},null);
+    const ends=[[x+118,y+44],[target.x+target.w/2,target.y+target.h/2]];
+    const line=svgEl('path',{'data-edge-style':style,fill:'none',stroke:'#f4c95d','stroke-width':2,
      'stroke-dasharray':confirmed?'none':'7 5','data-manual-link':link.confidence,'pointer-events':'none'});
     const caption=svgEl('text',{'data-manual-caption':link.id,fill:'#f4c95d','text-anchor':'middle',
      'font-size':12,'paint-order':'stroke',stroke:'#08141d','stroke-width':4,'pointer-events':'none'});
     for(const key of [id,link.id]){
      if(!renderedLinks.has(key))renderedLinks.set(key,[]);
-     renderedLinks.get(key).push({line,caption,source:key===id});
+     renderedLinks.get(key).push({line,caption,source:key===id,ends,style});
     }
     caption.textContent='Manual · '+link.confidence;svg.prepend(line);svg.append(caption);
    }

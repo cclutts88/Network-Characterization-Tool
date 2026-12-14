@@ -514,6 +514,7 @@ from app.auth import (
     verify_credentials,
 )
 from app.achievements import init_achievement_storage, list_achievements, unlock_achievement
+from app.map_presets import MapPreferences
 from app.workspaces import (
     WorkspaceConflict,
     delete_layout,
@@ -541,6 +542,8 @@ from app.investigation_notes import (
     share_note,
 )
 from app.view_preferences import (
+    map_preferences,
+    save_map_preferences,
     ViewPreferenceConflict,
     delete_filter_preset,
     get_view_workspace,
@@ -4363,7 +4366,20 @@ def workspace_layouts(request: Request) -> dict:
         "server_persistence": True,
         "analyst": analyst,
         "layouts": list_layouts(DB_PATH, analyst["username"]),
+        "map_preferences": map_preferences(DB_PATH, analyst["username"]),
     }
+
+
+@app.post("/api/workspaces/map-preferences")
+def store_map_preferences(request: Request, preferences: MapPreferences) -> dict:
+    if not auth_enabled() or request.state.analyst is None:
+        raise HTTPException(status_code=409, detail="Personal preferences require authenticated mode")
+    try:
+        return save_map_preferences(DB_PATH, request.state.analyst["username"], preferences)
+    except ViewPreferenceConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/workspaces/layouts")

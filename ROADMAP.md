@@ -17003,13 +17003,30 @@ record of the installed build. This work does not change Range acceptance.
   three layouts. Both saved boards and the evidence identifiers matched
   their pre-update checksums. This was an isolated administrator check.
 
-#### Map personalization · next · 2026-12-14
+#### Map personalization · in progress · 2026-12-14
 
-Keep Hierarchy, Spider web and Grid as the built-in choices. Today a
-named layout stores board contents and presentation together. Hybrid
-draws membership links directly and other standard links with right
-angles. Hierarchy forces right angles unless a link has an override.
-Manual device links use a separate renderer.
+Keep Hierarchy, Spider web and Grid as built-in layouts. The first
+increment adds a Map presets dialog beside the layout picker in compact
+mode and in expanded Map controls. Preview uses example devices. Apply
+changes the working board and supports Undo. Saving a preset does not
+save a board. An existing default board takes priority over startup
+preferences.
+
+- Each authenticated analyst can save and duplicate named presets and
+  set one default per layout. Viewer accounts can preview and apply
+  temporarily. With authentication disabled, presets use browser storage.
+  Reuse the existing versioned analyst view table with a separate Map
+  entry. Only display settings and preset names are accepted. No new
+  tables, migrations or collection requests are needed.
+- Choose direct, right-angle, curved or Hybrid lines. Set a separate
+  Hybrid rule for each of 14 relationship categories, including manual
+  links and a fallback. Older boards retain their prior line behavior.
+  The dialog also includes grid snapping, magnets, transit labels and
+  minimap settings. Card density, grouped and unmapped host behavior
+  and shared trunk controls remain separate work.
+- Local verification passed the full Linux suite, Node runtime checks
+  and four offline Chromium journeys. The isolated VM 301 check is
+  pending before closing the first items.
 
 - [ ] Let each analyst save, duplicate, preview, apply and reset
   personal presets, with a preferred preset for each layout type.

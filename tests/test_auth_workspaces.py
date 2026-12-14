@@ -220,6 +220,31 @@ def test_personal_layouts_enforce_owner_and_version_conflicts(tmp_path):
         raise AssertionError("Another analyst deleted a personal layout")
 
 
+def test_map_preferences_are_private_versioned_and_independent_of_saved_boards(tmp_path):
+    from app.map_presets import MapPreferences
+    from app.view_preferences import ViewPreferenceConflict, map_preferences, save_map_preferences
+
+    db = tmp_path / "map.sqlite"
+    board = save_layout(db, owner="alice", name="Board", snapshot={"lockedNodeIds": ["a"]})
+    set_default_layout(db, owner="alice", layout_id=board["layout_id"])
+    original = MapPreferences(version=0, startup="web")
+    assert save_map_preferences(db, "alice", original)["version"] == 1
+    assert save_map_preferences(db, "bob", MapPreferences(version=0, startup="grid"))["version"] == 1
+    assert list_layouts(db, "alice")[0]["is_default"]
+    set_default_layout(db, owner="alice", layout_id=None)
+    assert map_preferences(db, "alice")["startup"] == "web"
+    for version in (0, 3):
+        with pytest.raises(ViewPreferenceConflict):
+            save_map_preferences(db, "alice", MapPreferences(version=version))
+    assert save_map_preferences(db, "alice", MapPreferences(version=1))["version"] == 2
+    assert map_preferences(db, "bob")["startup"] == "grid"
+    with sqlite3.connect(db) as connection:
+        connection.execute("UPDATE analyst_view_preferences SET snapshot_json='broken' WHERE owner='alice' AND page='map'")
+    assert map_preferences(db, "alice") is None
+    assert map_preferences(db, "bob")["startup"] == "grid"
+    assert list_layouts(db, "alice")[0]["snapshot"] == board["snapshot"]
+
+
 def test_each_analyst_has_at_most_one_visible_default_layout(tmp_path):
     db_path = tmp_path / "analyzer.db"
     first = save_layout(db_path, owner="alpha", name="First", snapshot={"zoomLevel": 1})
@@ -630,6 +655,30 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
             json={"name": "Reviewed map", "snapshot": {"zoomLevel": 1.25}},
         ).json()
         assert saved["owner"] == "nctadmin"
+        preset = {
+            "name": "Briefing", "mode": "web", "style": "hybrid",
+            "rules": {"subnet_membership": "direct", "manual_subnet": "orthogonal"},
+        }
+        choices = {
+            "version": 0, "presets": [preset], "preferred": {"web": "Briefing"}, "startup": "web",
+        }
+        endpoint = "/api/workspaces/map-preferences"
+        stored = admin.post(endpoint, json=choices)
+        assert stored.status_code == 200
+        assert stored.json()["version"] == 1
+        assert admin.post(endpoint, json=choices).status_code == 409
+        for invalid in (
+            {"owner": "observer"}, {"presets": [dict(preset, manualPositions=[])]},
+            {"presets": [dict(preset, rules={"ip:lab:192.0.2.1": "direct"})]},
+            {"presets": [dict(preset, scope_id="lab")]}, {"preferred": {"grid": "Briefing"}},
+            {"presets": [preset, dict(preset, name="briefing")]},
+            {"presets": [dict(preset, style="unexpected")]},
+        ):
+            payload = dict(choices, version=1, **invalid)
+            assert admin.post(endpoint, json=payload).status_code == 422
+        listing = admin.get("/api/workspaces/layouts").json()
+        assert listing["map_preferences"] == stored.json()
+        assert listing["layouts"][0]["snapshot"] == saved["snapshot"]
         published = admin.post(
             f"/api/workspaces/layouts/{saved['layout_id']}/publish",
             json={"shared": True},
@@ -677,6 +726,8 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
         listing = viewer.get("/api/workspaces/layouts").json()
         assert listing["server_persistence"] is True
         assert listing["layouts"][0]["visibility"] == "shared"
+        assert listing["map_preferences"]["presets"] == []
+        assert viewer.post("/api/workspaces/map-preferences", json={"version": 0}).status_code == 403
         assert viewer.post(
             f"/api/workspaces/layouts/{saved['layout_id']}/default"
         ).status_code == 200

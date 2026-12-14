@@ -48,7 +48,7 @@ async function checkMapModes(page,width,guide){
  })));
  const topDown=async()=>{
   assert.equal(await page.inputValue('#edgeStyle'),'orthogonal');
-  assert.ok(await page.isDisabled('#edgeStyle'));
+  assert.ok(await page.isEnabled('#edgeStyle'));
   const b=await boxes();
   for(let i=0;i<4;i++){
    const d=b['switch'+i],s=b['net'+i];
@@ -84,6 +84,176 @@ async function checkMapModes(page,width,guide){
  assert.equal(await page.inputValue('#layoutPreset'),'web');await radial();
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
+}
+async function checkMapPresets(page,width,guide){
+ const layouts='**/api/workspaces/layouts',settings='**/api/workspaces/map-preferences';
+ const base={mode:'web',style:'hybrid',rules:{topology_neighbor:'direct'},name:'Spokes',grid:20,minimap:'small',magnet:false,transit:false};
+ let prefs={version:2,startup:'web',preferred:{web:'Spokes'},presets:[base]};
+ let writes=0,conflict=false,boardDefault=false,viewer=false,fail=false;
+ const saved={layout_id:'shared',name:'Shared plan',owner:'other',visibility:'shared',
+  snapshot:{layoutMode:'hierarchy',edgeStyle:'direct',manualPositions:[['border',{x:1200,y:88}]],
+    knownNodeIds:['border',...[0,1,2,3].flatMap(i=>['switch'+i,'net'+i])],lockedNodeIds:['border'],
+    edgeRoutes:[['up0',{style:'direct'}]]}};
+ const list=route=>{
+  assert.equal(route.request().method(),'GET');
+  return route.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:viewer?'viewer':'analyst'},
+    layouts:[{...saved,is_default:boardDefault}],map_preferences:prefs}});
+ };
+ const store=route=>{
+  writes++;
+  if(fail)return route.abort();
+  const data=route.request().postDataJSON();
+  assert.equal(data.version,prefs.version);
+  if(conflict)return route.fulfill({status:409,json:{detail:'Conflict'}});
+  prefs={...data,version:data.version+1};
+  return route.fulfill({json:prefs});
+ };
+ await page.route(layouts,list);await page.route(settings,store);
+ const open=async()=>{await page.click('#openPresets');await page.locator('#mapPresets').waitFor()};
+ const shape=id=>page.locator('#map .edge-hit[data-edge-id="'+id+'"]').getAttribute('data-edge-style');
+ const unchanged=()=>page.locator('#layoutDirtyBar').isHidden();
+ const coords=()=>page.locator('#map .node').evaluateAll(ns=>Object.fromEntries(ns.map(n=>[n.dataset.node,n.getAttribute('transform')])));
+ const ready=async()=>{await page.reload();await page.locator('#openPresets:enabled').waitFor()};
+ await ready();
+ assert.equal(await page.inputValue('#layoutPreset'),'web');
+ assert.equal(await shape('up1'),'direct');assert.equal(await shape('down1'),'orthogonal');
+ assert.ok(await unchanged());
+ await open();
+ assert.equal(await page.locator('#mpAdvanced').getAttribute('open'),null);
+ assert.equal(await page.locator('#mpRules select').count(),14);
+ assert.equal(await page.locator('#mpSource option').count(),6);
+ await page.click('#mpApply');
+ assert.ok(await unchanged(),'unchanged preferences must not dirty a board');
+ await open();
+ const fits=()=>page.locator('#mapPresets').evaluate(d=>d.scrollWidth<=d.clientWidth+1&&
+   [...d.querySelectorAll('button,select,input')].filter(e=>e.offsetWidth).every(e=>e.getBoundingClientRect().right<=d.getBoundingClientRect().right+1));
+ assert.ok(await fits());
+ await page.selectOption('#mpSource','personal0');
+ await page.click('#mpDuplicate');
+ await page.fill('#mpName','Custom');
+ await page.click('#mpHybrid summary');
+ await page.selectOption('#mpRules [data-rule="topology_neighbor"]','orthogonal');
+ await page.selectOption('#mpRules [data-rule="directly_connected"]','direct');
+ assert.ok(await fits());
+ assert.equal(await shape('up1'),'direct','preview cannot affect the board');
+ await page.click('#mpSave');
+ await page.locator('#mpNotice').filter({hasText:'Preset saved'}).waitFor();
+ assert.equal(prefs.presets.length,2);
+ assert.equal(prefs.presets[0].rules.topology_neighbor,'direct');
+ assert.deepEqual(Object.keys(prefs.presets[1]).sort(),['grid','magnet','minimap','mode','name','rules','style','transit']);
+ await page.click('#mpDefaults summary');
+ await page.selectOption('#mpDefault-web','Custom');
+ await page.click('#mpSaveDefaults');
+ await page.locator('#mpNotice').filter({hasText:'Defaults saved'}).waitFor();
+ assert.equal(await shape('up1'),'direct');
+ await page.click('#mpApply');
+ assert.equal(await shape('up1'),'orthogonal');assert.equal(await shape('down1'),'direct');
+ assert.ok(!await unchanged());
+ await page.click('#toggleEditMode');await page.click('#undoLayout');
+ assert.ok(await unchanged());assert.equal(await shape('up1'),'direct');
+ await ready();
+ assert.equal(await shape('down1'),'direct');
+ await page.selectOption('#layoutPreset','hierarchy');
+ assert.equal(await page.inputValue('#gridSnap'),'0');
+ assert.equal(await page.inputValue('#minimapSize'),'medium');
+ assert.equal(await page.inputValue('#lineMagnet'),'on');
+ await page.click('#toggleMapControls');
+ await page.selectOption('#edgeStyle','curved');
+ await page.click('#closeMapControls');
+ await page.selectOption('#layoutPreset','web');
+ assert.equal(await page.inputValue('#edgeStyle'),'hybrid');
+ assert.equal(await page.inputValue('#gridSnap'),'20');
+ await page.selectOption('#layoutPreset','hierarchy');
+ assert.equal(await page.inputValue('#edgeStyle'),'curved');
+ boardDefault=true;
+ await ready();
+ assert.equal(await page.inputValue('#layoutPreset'),'hierarchy');
+ assert.equal(await shape('up0'),'direct','line override takes priority');
+ assert.equal(await shape('up1'),'orthogonal','legacy Hierarchy ignores old dormant selector');
+ const locked=await coords();
+ assert.ok(await unchanged());
+ await page.click('#toggleWorkspace');await page.click('#toggleMapControls');await open();
+ await page.selectOption('#mpSource','starter3');
+ await page.click('#mpApply');
+ assert.equal(await shape('up1'),'curved');assert.equal(await shape('up0'),'direct');
+ assert.match(await page.locator('#map .edge-hit[data-edge-id="up1"]').getAttribute('d'),/ C /);
+ assert.deepEqual(await coords(),locked);
+ assert.ok(await page.locator('#map [data-node="border"].locked').count());
+ await page.click('#closeMapControls');await page.click('#toggleWorkspace');
+ await page.click('#toggleEditMode');await page.click('#undoLayout');
+ assert.ok(await unchanged());
+ assert.equal(await shape('up1'),'orthogonal');
+ await open();await page.selectOption('#mpSource','personal1');await page.click('#mpReset');
+ assert.equal(await page.inputValue('#mpShape'),'direct');
+ conflict=true;
+ await page.click('#mpSave');
+ await page.locator('#mpNotice').filter({hasText:'elsewhere'}).waitFor();
+ assert.equal(prefs.presets[1].style,'hybrid');
+ conflict=false;
+ await page.click('#mpDefaults summary');await page.click('#mpResetDefaults');
+ await page.locator('#mpNotice').filter({hasText:'Defaults saved'}).waitFor();
+ assert.deepEqual(prefs.preferred,{});assert.equal(prefs.startup,'hierarchy');assert.equal(prefs.presets.length,2);
+ await page.click('#mpClose');
+ assert.ok(await unchanged());
+ fail=true;await open();await page.selectOption('#mpSource','personal0');
+ await page.click('#mpSave');
+ await page.locator('#mpNotice').filter({hasText:'could not be confirmed'}).waitFor();
+ await page.keyboard.press('Escape');assert.ok(await page.isHidden('#mapPresets'));
+ assert.ok(await unchanged());fail=false;
+ viewer=true;await ready();await open();
+ assert.ok(await page.isHidden('#mpSave'));await page.keyboard.press('Escape');
+ assert.equal(writes,5);
+ prefs={...prefs,presets:[null]};viewer=false;await ready();await open();
+ assert.ok(await page.isHidden('#mpSave'));
+ assert.equal(await shape('up1'),'orthogonal');
+ await page.keyboard.press('Escape');
+ await page.unroute(layouts,list);await page.unroute(settings,store);
+ console.log('Map preset preview, scoped preferences, conflict, Hybrid, curves, locks, legacy board and Undo passed',width,guide);
+}
+async function checkLegacyLineRules(page,width,guide){
+ const path='**/api/workspaces/layouts';
+ const card={scope:'lab',scopeLabel:'Lab',device:'Router',kind:'Router',confidence:'Confirmed',x:80,y:80,
+  links:[{id:'net0',network:'192.0.2.0/27',confidence:'Theorized'}]};
+ let mode='grid';
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},
+  layouts:[{layout_id:'previous',name:'Previous',owner:'tester',is_default:true,
+    snapshot:{layoutMode:mode,edgeStyle:mode==='grid'?'hybrid':'direct',manualDevices:[['manual-router',card]]}}]}});
+ await page.route(path,list);
+ const line=page.locator('#map [data-manual-link="Theorized"]');
+ const manual=()=>line.getAttribute('data-edge-style');
+ for(mode of ['grid','hierarchy']){
+  await page.reload();await line.waitFor();
+  assert.equal(await manual(),'direct');
+  await page.click('#openPresets');
+  await page.selectOption('#mpMode','web');
+  await page.selectOption('#mpMode',mode);
+  if(mode==='grid'){
+   assert.equal(await page.inputValue('#mpRules [data-rule=arp_neighbor]'),'orthogonal');
+   assert.equal(await page.inputValue('#mpRules [data-rule=manual_subnet]'),'direct');
+  }
+  await page.click('#mpAdvanced summary');await page.selectOption('#mpMini','off');
+  await page.click('#mpApply');assert.equal(await manual(),'direct','minimap edit must retain original manual link shape');
+  await page.click('#toggleEditMode');await page.click('#undoLayout');
+  assert.ok(await page.isHidden('#layoutDirtyBar'));
+  if(mode==='grid'){
+   await page.click('#openPresets');
+   await page.click('#mpReset');
+   await page.click('#mpApply');
+   assert.equal(await manual(),'orthogonal','explicit modern Hybrid rules must take effect');
+   assert.equal(await line.getAttribute('stroke-dasharray'),'7 5');
+   await page.click('#undoLayout');
+   assert.equal(await manual(),'direct');
+   assert.ok(await page.isHidden('#layoutDirtyBar'));
+   await page.selectOption('#layoutPreset','web');
+   await page.selectOption('#layoutPreset','grid');
+   assert.equal(await page.inputValue('#edgeStyle'),'hybrid');
+   assert.equal(await manual(),'direct');
+   await page.click('#undoLayout');await page.click('#undoLayout');
+   assert.ok(await page.isHidden('#layoutDirtyBar'));
+  }
+ }
+ await page.unroute(path,list);
+ console.log('Legacy Hybrid preview, manual link shape, confidence and Undo passed',width,guide);
 }
 async function checkLegacyDefault(page,width,guide){
  const node={id:'ip:lab:192.0.2.10',scope_id:'lab',scope_label:'Lab',ip:'192.0.2.10',label:'Legacy switch',kind:'device',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -1213,8 +1383,9 @@ const validateLink=()=>linkedSubnet.evaluate(node=>{
  const p=node.transform.baseVal.getItem(0).matrix,rect=node.querySelector('rect');
  const line=document.querySelector('#map [data-manual-link]'),caption=document.querySelector('#map [data-manual-caption]');
  const x=p.e+rect.width.baseVal.value/2,y=p.f+rect.height.baseVal.value/2;
- const errors=[x-line.x2.baseVal.value,y-line.y2.baseVal.value,
-  (x+line.x1.baseVal.value)/2-Number(caption.getAttribute('x')),(y+line.y1.baseVal.value)/2-Number(caption.getAttribute('y'))];
+ const a=line.getPointAtLength(0),b=line.getPointAtLength(line.getTotalLength());
+ const errors=[x-b.x,y-b.y,
+  (x+a.x)/2-Number(caption.getAttribute('x')),(y+a.y)/2-Number(caption.getAttribute('y'))];
  return {x,y,error:Math.max(...errors.map(Math.abs))};
 });
 await linkedSubnet.scrollIntoViewIfNeeded();
@@ -1274,6 +1445,8 @@ if(guide){
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
 await checkMapModes(page,width,guide);
+await checkMapPresets(page,width,guide);
+await checkLegacyLineRules(page,width,guide);
 await checkLegacyDefault(page,width,guide);
 await checkPartialLayouts(page,width,guide);
 await checkMapMovement(page,width,guide);

@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 
 from app.database import connect_database, initialize_once_per_database
+from app.map_presets import MapPreferences
 
 
 VALID_PAGES = {"hunt", "analyze"}
@@ -107,7 +108,38 @@ def save_view_preference(
     snapshot: dict,
     expected_version: int | None,
 ) -> dict:
-    page = _page(page)
+    return _save_preference(db_path, owner, _page(page), snapshot, expected_version)
+
+
+def map_preferences(db_path: Path, owner: str) -> dict | None:
+    init_view_preference_storage(db_path)
+    with connect_database(db_path) as db:
+        row = db.execute(
+            "SELECT snapshot_json, version FROM analyst_view_preferences WHERE owner=? AND page='map'",
+            (owner,),
+        ).fetchone()
+    if row is None:
+        return MapPreferences(version=0).model_dump()
+    try:
+        data = json.loads(row[0])
+        if not isinstance(data, dict):
+            return None
+        return MapPreferences.model_validate({**data, "version": row[1]}).model_dump()
+    except ValueError:
+        # An unreadable preference must not prevent opening a saved board.
+        return None
+
+
+def save_map_preferences(db_path: Path, owner: str, preferences: MapPreferences) -> dict:
+    # The generic view and filter endpoints remain restricted to Hunt and Analyze.
+    snapshot = preferences.model_dump(exclude={"version"})
+    saved = _save_preference(db_path, owner, "map", snapshot, preferences.version)
+    return {**saved["snapshot"], "version": saved["version"]}
+
+
+def _save_preference(
+    db_path: Path, owner: str, page: str, snapshot: dict, expected_version: int | None
+) -> dict:
     _, encoded = _snapshot(snapshot)
     changed_at = utc_now()
     init_view_preference_storage(db_path)
