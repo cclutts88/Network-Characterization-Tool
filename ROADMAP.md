@@ -17109,8 +17109,9 @@ Manual device links use a separate renderer.
   or architectural deviation. Local development checks passed 411
   focused Linux tests, 26 Node scripts, benchmark self-test and offline
   Chromium at four Guide, theme and width settings. Operator, backend
-  and independent review cleared local development. Full regression
-  and VM 301 acceptance remain pending. Main remains unchanged.
+  and independent review cleared local development. See the December 14
+  retained-data validation below for the full regression and live checks.
+  Main remains unchanged.
 - [ ] Measure response size for large role groups. Check a shared
   match list against clients that expect per-declaration evidence.
 
@@ -17126,10 +17127,21 @@ Manual device links use a separate renderer.
   Linux passed 3,099 with 25 skips. All 26 Node scripts, benchmark self-test,
   four offline browser journeys and the Docker/TLS helper interruption,
   separate b646b70 install and backup restore rehearsal passed.
-- [ ] Verify the separately installed helper on VM 301 before a new roles
-  update. Check the same receipt and running application across the repair,
-  then verify retained evidence, account, pauses, roles and Communications.
-  Local checks do not establish Range acceptance or change main.
+- [x] [VM 301 verification](docs/RECOVERY_ROLES_VM301_2026-12-14.md).
+  Helper `75a7da7` preserved the running process and rollback receipt.
+  Operation `3a815f4a` installed application `b646b70`. Backup, evidence,
+  account and restart passed. Health, readiness, library identity,
+  retained counts and idle work matched with no pause. Confirmed live
+  review and scope selection, custom draft rows and Communications
+  endpoints. No live declarations were saved. Custom recognition was
+  tested on fixtures. Operator, backend and independent reviews cleared
+  this scoped validation. The original failure cause remains unproven.
+- [ ] Investigate HTTP 503 during final sign-in. Reconnecting showed
+  the same completed operation. Test slow restarts and lost responses
+  without repeating verification or Apply.
+- [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
+  nine of 13 cards were clipped on expansion. Fit restored visibility
+  but left the changed coordinates. Both saved layouts remain intact.
 
 ### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
 
