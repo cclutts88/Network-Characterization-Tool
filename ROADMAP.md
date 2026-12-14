@@ -16979,15 +16979,12 @@ record of the installed build. This work does not change Range acceptance.
   all three presets, a manual move, panning and Arrange unlocked.
   The original saved board was left untouched. The library comparison
   and work counters matched the pre-update baseline.
-- [ ] Check why four subnet positions changed when expanding and
-  fitting the saved board. Fresh loads matched at both screen heights.
-  Both builds marked the board changed on load. Separate saved
-  positions from automatically added objects.
-- [ ] Correct expanded Map opening at 100% with off-screen cards.
-  Fit devices brought the full board into view. Verify expansion
-  and exit with all three presets and with existing locks.
+- [x] Keep automatically positioned subnets fixed across workspace
+  changes and open partially saved layouts without a false edit prompt.
+- [x] Fit the expanded Map automatically and verify expansion, Fit
+  and exit across all three layouts with the existing lock.
 
-#### Map placement and fit · local verification · 2026-12-14
+#### Map placement and fit · verified on VM 301 · 2026-12-14
 
 - Calculate positions from board content before adding expanded workspace
   space. Fit the visible cards on entry and exit. Resize follows automatic
@@ -17000,10 +16997,13 @@ record of the installed build. This work does not change Range acceptance.
   resize, fit and exit. The Guide, Files & export, both startup orders,
   real edits and Undo passed. Linux passed 3,099 tests with 25 skips.
   All 26 Node scripts and the benchmark self-test passed separately.
-- Both items remain open pending the application update and retained
-  layout checks on the isolated VM 301. No preference migration is needed.
+- [VM 301 results and Recovery receipt](docs/MAP_FIT_VM301_2026-12-14.md)
+  for application `a47bed5` and operation `b66d8284`. All 13 cards stayed
+  visible without movement or overlap. The same lock held through all
+  three layouts. Both saved boards and the evidence identifiers matched
+  their pre-update checksums. This was an isolated administrator check.
 
-#### Map personalization · planned after the two Map fixes · 2026-12-13
+#### Map personalization · next · 2026-12-14
 
 Keep Hierarchy, Spider web and Grid as the built-in choices. Today a
 named layout stores board contents and presentation together. Hybrid
