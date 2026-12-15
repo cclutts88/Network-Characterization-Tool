@@ -17106,7 +17106,7 @@ preferences.
     Both boards, preferences and evidence matched after Chrome.
     Operator, backend and independent reviews cleared this isolated
     foundation build. Mission acceptance remains separate.
-- [ ] Add optional **Technical topology** to Map. Keep the analyst
+- [x] Add optional **Technical topology** to Map. Keep the analyst
   board intact and start the presentation with individual endpoints,
   generic labels and line jumps. Let analysts switch between Hierarchy
   and Spider web, group by subnet, inspect a device and review fields
@@ -17114,8 +17114,7 @@ preferences.
   Preserve distinctions between topology, inference, manual connections
   and address membership. Offer optional line jumps on the analyst board
   through Map presets. Keep older boards and their defaults unchanged.
-  - December 15 development verified. Pending isolated VM 301.
-    Reuse staged topology, existing
+  - December 15 development verified. Reuse staged topology, existing
     scope and membership data, the device classifier, Map details, line
     preferences and download helper. The white diagram has independent
     geometry. Only its visible diagram elements are exported.
@@ -17127,6 +17126,14 @@ preferences.
     passed. Linux passed 3,100 with 25 skips including Node dependencies
     and a sealed release fixture. The history timing test passed in
     isolation after one earlier miss with concurrent workloads.
+  - [VM 301 validation](docs/MAP_TECHNICAL_VM301_2026-12-15.md) passed
+    on `9fe8001`, operation `9be36298`. Both layouts placed 20 endpoints
+    inside five populated subnet boxes without overlapping icons.
+    Spider web showed five jumps with boxes and 13 with individual
+    membership lines. Both saved boards, preferences and evidence
+    identifiers matched after Chrome. Operator, backend and independent
+    reviews cleared this isolated foundation build. Mission acceptance
+    remains separate.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit
