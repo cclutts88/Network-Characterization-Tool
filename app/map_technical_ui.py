@@ -14,7 +14,20 @@ TECHNICAL_DIALOG = r'''
 #technicalMap summary{display:list-item}
 #technicalMap input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 #techScope{max-width:210px}
-#techCanvas{display:grid;place-items:safe center;flex:1 0 300px;position:relative;overflow:auto;background:#fff;border-radius:8px;overscroll-behavior:contain}
+#techStage{display:flex;gap:10px;flex:1 0 300px;min-height:0;position:relative}
+#techCanvas{min-width:0;flex:1;position:relative;overflow:hidden;background:#fff;border-radius:8px;touch-action:none;cursor:grab;overscroll-behavior:contain}
+#techCanvas svg{position:absolute;left:0;top:0}
+#techCanvas.dragging,#techCanvas.dragging *{cursor:grabbing!important}
+#techCanvas .tech-selected>rect:first-child{stroke:var(--accent);stroke-width:3}
+#techInspector{box-sizing:border-box;width:min(385px,40%);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:0 12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px}
+#techInspector[hidden]{display:none}
+#techInspector .tech-actions{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;background:var(--panel);padding:9px 0;border-bottom:1px solid var(--line);z-index:2}
+#techInspector .kv{display:grid;grid-template-columns:1fr 1.3fr;gap:7px 10px}
+#techInspector .table-wrap{overflow:auto;max-width:100%}
+#techInspector :is(.list,.source){overflow-wrap:anywhere}
+#techInspector button{white-space:normal;text-align:left}
+#techInspector h2{margin-top:8px}
+@media(max-width:850px){#techInspector{position:absolute;right:0;top:0;bottom:0;width:min(360px,90%);z-index:3}}
 #techCanvas svg{display:block;margin:auto;max-width:none;user-select:none}
 #techCanvas g[role=button]{cursor:pointer}
 #techCanvas g[role=button]:is(:focus-visible,:hover)>rect:first-child{stroke:#086ca5;stroke-width:3}
@@ -36,6 +49,9 @@ TECHNICAL_DIALOG = r'''
   <label>Endpoints<select id="techHosts"><option value="all">Individual</option><option value="group">Group by subnet</option><option value="mixed" disabled>Mixed</option></select></label>
   <label><input id="techBoxes" type="checkbox" checked>Subnet boxes</label>
   <label><input id="techJumps" type="checkbox" checked>Line jumps</label>
+  <button class="secondary" id="techUndo" disabled>Undo</button>
+  <button class="secondary" id="techRedo" disabled>Redo</button>
+  <button class="secondary" id="techReset" disabled>Reset positions</button>
   <button class="secondary tech-spacer" id="techMinus" aria-label="Zoom out of topology">−</button>
   <button class="secondary" id="techFit">Fit</button>
   <button class="secondary" id="techPlus" aria-label="Zoom in on topology">+</button>
@@ -45,14 +61,22 @@ TECHNICAL_DIALOG = r'''
    <label><input type="checkbox" id="techNames">Device names</label>
    <label><input type="checkbox" id="techEquipment">Make and model</label>
    <label><input type="checkbox" id="techAddresses">IPs and networks</label>
-   <label><input type="checkbox" id="techInterfaces">Interfaces and VLANs</label>
+   <label><input type="checkbox" id="techInterfaces">Interfaces</label>
+   <label><input type="checkbox" id="techVlanLabels">VLAN IDs and trunks</label>
    <label><input type="checkbox" id="techRoles">Declared roles</label>
    <label><input type="checkbox" id="techScopeName">Scope name</label>
   </div>
   <p>Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window.</p>
  </details>
- <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
- <footer><span id="techNote">Select a subnet to group endpoints. Select an icon for Map details. Search does not limit exports.</span>
+ <div id="techStage">
+  <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
+  <section id="techInspector" aria-label="Device details" hidden>
+   <div class="tech-actions"><button class="secondary" id="techFull">Open in Map</button><button class="secondary" id="techDismiss">Close details</button></div>
+   <div class="meta">Analyst details · excluded from the diagram</div>
+   <div id="techInfo" tabindex="-1"></div>
+  </section>
+ </div>
+ <footer><span id="techNote">Drag to pan or move icons. Scroll to zoom. Select an icon for details. Positions last on this page.</span>
   <span class="tech-spacer"></span>
   <button class="secondary" id="techPrint">Print / PDF</button>
   <button class="secondary" id="techPng">Download PNG</button>
@@ -153,7 +177,7 @@ function bridgePaths(paths,r=9){
 }
 function drawMapJumps(svg){
   if(!lineDisplay.jumps)return;
-  const paths=[...svg.querySelectorAll('path.edge,path[data-manual-link]')];
+  const paths=[...svg.querySelectorAll('path.edge,path[data-manual-link]')].filter(p=>p.style.display!=='none');
   const result=bridgePaths(paths.map(p=>p.getAttribute('d')));
   paths.forEach((p,i)=>{
     if(p.getAttribute('d')===result[i])return;
@@ -180,7 +204,7 @@ function mapEquipmentDetails(node){
 const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
-  const fields=['Names','Equipment','Addresses','Interfaces','Roles','ScopeName'];
+  const fields=['Names','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
   let scene,zoom=1,width,height,svg;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
@@ -286,11 +310,11 @@ const technicalMap=(()=>{
     function panel(g,x,y,index){
       const {cols,w,h}=measure(g);
       Object.assign(place(g,x,y,index),{w,h,panel:true});
-      const items=hosts(g);
+      const items=orderedHosts(g,hosts(g));
       items.forEach((n,j)=>{
         const row=Math.floor(j/cols),count=Math.min(cols,items.length-row*cols);
         const hx=x+(j%cols-(count-1)/2)*174,hy=y-h/2+140+row*133;
-        if(!boxes.has(n.id))place(n,hx,hy,index);
+        if(!boxes.has(n.id))place(n,hx,hy,index).parent=g.id;
       });
     }
     const positions=new Map();
@@ -379,15 +403,19 @@ const technicalMap=(()=>{
       });
     }
     const list=[...boxes.values()];
+    diagramBoxes=boxes;
     let left=0,top=0,right=0,bottom=0;
     for(const b of list){
+      const delta=editing.moves.get(b.parent||b.n.id);
+      if(delta){b.x+=delta.x;b.y+=delta.y}
       left=Math.min(left,b.x-b.w/2);right=Math.max(right,b.x+b.w/2);
       top=Math.min(top,b.y-b.h/2);bottom=Math.max(bottom,b.y+b.h/2);
     }
     width=Math.max(1140,right-left+100);
     height=Math.max(540,bottom-top+214);
+    origin={x:Math.round((width-right-left)/2),y:Math.round(110-top)};
     for(const b of list){
-      b.x=Math.round(b.x+(width-right-left)/2);b.y=Math.round(b.y+110-top);
+      b.x=Math.round(b.x+origin.x);b.y=Math.round(b.y+origin.y);
     }
     return {boxes,links:[...edges,...members]};
   }
@@ -530,13 +558,18 @@ const technicalMap=(()=>{
     g.setAttribute('tabindex',0);g.onclick=fn;
     g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}};
   }
-  function render(focus){
+  function render(focus,retain=false){
+    const prior=origin;
+    chooseEditing();
     const web=layout.value==='web',flags=Object.fromEntries(fields.map(k=>[k,$('tech'+k).checked]));
-    const {boxes,links}=arrange(web);
+    const {boxes,links:allLinks}=arrange(web);
+    const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges,scene.groups);
+    const links=lens.selected&&!lens.dim?allLinks.filter(e=>lens.styles.has(e)):allLinks;
+    const showing=id=>lens.dim||lens.visible(id);
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
-    const count=scene.devices.length+' network devices   ·   '+scene.groups.length+' groups   ·   '+scene.count+' endpoints';
+    const count=lens.selected?'VLAN '+lens.selected+' · '+lens.styles.size+' connections':scene.devices.length+' network devices   ·   '+scene.groups.length+' groups   ·   '+scene.count+' endpoints';
     const unresolved=scope.value==='unresolved';
     const title=flags.ScopeName&&scope.selectedOptions.length?scope.selectedOptions[0].textContent:'Technical topology';
     text(svg,36,37,title,23,700,'#183449',width-568,'start');
@@ -553,12 +586,27 @@ const technicalMap=(()=>{
       const a=boxes.get(e.source),b=boxes.get(e.target);
       const member=e.relation==='subnet_membership',manual=e.relation==='manual_subnet';
       const uncertain=unresolved||e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation);
-      const color=member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
-      const path=edge(draw[i],color,member?'5 6':uncertain?'11 6':'none');
+      const vlanStyle=lens.styles.get(e);
+      const color=vlanStyle?vlanStyle.stroke:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
+      const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:member?'5 6':uncertain?'11 6':'none');
+      if(vlanStyle){
+        path.setAttribute('stroke-width',vlanStyle.trunk?5:3);
+        path.setAttribute('stroke-linecap','butt');
+        const inspect=()=>{
+          const pane=vlanFocus.tech;
+          pane.panel.open=true;
+          pane.status.textContent=vlanStyle.title+' · '+vlanFocus.summary(vlanStyle.pair).replace('\n',' / ');
+        };
+        action(path,vlanStyle.title+' · inspect VLAN evidence',inspect);
+        path.style.cursor='pointer';
+      }else if(lens.active){
+        path.setAttribute('stroke','#94a3b0');path.setAttribute('stroke-dasharray','2 7');
+        path.setAttribute('opacity',lens.selected ? .12 : .55);return;
+      }
       if(member)return;
       const parts=[];
       if(manual)parts.push(uncertain?'Manual · Theorized':'Manual · Confirmed');
-      if(flags.Interfaces){
+      if(flags.Interfaces||flags.VlanLabels){
         const reports=e.connection_observations||[];
         const port=side=>{
           const confirmed=connectionPort(e,side,ports);
@@ -574,38 +622,51 @@ const technicalMap=(()=>{
         const vlans=new Set(reports.map(o=>String(o.vlan_id??'')));
         if(e.vlan_id!=null)vlans.add(String(e.vlan_id));
         const vlan=vlans.size===1?[...vlans][0]:null;
-        if(src||dst)parts.push([src,dst].filter(Boolean).join(' ↔ '));
-        if(vlan&&/^[0-9]{1,4}$/.test(vlan))parts.push('VLAN '+vlan);
+        const names=[src,dst].filter(n=>n&&(flags.VlanLabels||!/\b(?:vlan|vlanif|irb|bvi)\s*[.:\-]?\d/i.test(n)));
+        if(flags.Interfaces&&names.length)parts.push(names.join(' ↔ '));
+        if(flags.VlanLabels&&vlan&&/^[0-9]{1,4}$/.test(vlan))parts.push('VLAN '+vlan);
       }
-      if(parts.length)captions.push({path,label:parts.join(' · '),color});
+      if(vlanStyle)parts.splice(0,parts.length,lens.selected?vlanStyle.title.replace('VLAN '+lens.selected+' · ',''):vlanStyle.title);
+      if(parts.length)captions.push({path,label:parts.join(' · '),color,trunk:vlanStyle?.trunk});
     });
-    if(!boxes.size)text(svg,width/2,height/2,'No placed objects in this scope',19,600,'#51657b',620);
+    const emptyFocus=lens.selected&&!lens.included.size&&!lens.dim;
+    if(!boxes.size||emptyFocus)text(svg,width/2,height/2,emptyFocus?'No matching VLAN connections':'No placed objects in this scope',19,600,'#51657b',620);
     const occupied=[...boxes.values()];
     for(const d of draw)if(d.includes(' A ')){
       for(const m of d.matchAll(/L ([\d.e+-]+) ([\d.e+-]+) A [\d.e+-]+ [\d.e+-]+ 0 0 [01] ([\d.e+-]+) ([\d.e+-]+)/gi))
         occupied.push({x:(+m[1]+ +m[3])/2,y:(+m[2]+ +m[4])/2,w:42,h:42});
     }
-    for(const {path,label,color} of captions){
-      const length=path.getTotalLength(),w=Math.min(176,16+label.length*7.5);
-      for(const ratio of [.5,.33,.67,.16,.84]){
-        const p=path.getPointAtLength(length*ratio);
-        if(occupied.some(b=>Math.abs(b.x-p.x)<(b.w+w)/2+3&&Math.abs(b.y-p.y)<b.h/2+11))continue;
-        occupied.push({x:p.x,y:p.y,w,h:20});
-        svg.append(rect(p.x-w/2,p.y-10,w,20,'#fff',{rx:4}));
-        text(svg,p.x,p.y+5,label,14,600,color,w-6);break;
+    for(const {path,label,color,trunk} of captions){
+      const length=path.getTotalLength();
+      placement:for(const caption of trunk?[label,'TRUNK']:[label]){
+        const w=Math.min(176,16+caption.length*7.5);
+        for(const ratio of [.5,.33,.67,.16,.84,.25,.75,.41,.59]){
+          const p=path.getPointAtLength(length*ratio);
+          if(occupied.some(b=>Math.abs(b.x-p.x)<(b.w+w)/2+3&&Math.abs(b.y-p.y)<b.h/2+11))continue;
+          occupied.push({x:p.x,y:p.y,w,h:20});
+          svg.append(rect(p.x-w/2,p.y-10,w,20,'#fff',{rx:4}));
+          text(svg,p.x,p.y+5,caption,14,600,color,w-6);break placement;
+        }
       }
     }
     const serial=new Map();
     let target;
     for(const {n,x,y,w,h,index,panel} of boxes.values()){
+      if(!showing(n.id))continue;
       const g=svgEl('g',{transform:'translate('+x+' '+y+')'});
+      if(!lens.visible(n.id))g.setAttribute('opacity',.13);
+      const box=boxes.get(n.id);
+      box.element=g;elements.set(g,box);
+      if(current?.id===n.id)g.classList.add('tech-selected');
       svg.append(g);
       if(isNet(n)){
-        const [color,fill]=colors[index%colors.length],hidden=folded.has(n.id);
+        const tint=lens.tint(n.id);
+        const [color,fill]=tint?[tint,tint+'18']:lens.active?['#506476','#eef2f6']:colors[index%colors.length],hidden=folded.has(n.id);
         const name=n.kind==='subnet_group'?'Unmapped hosts':'Subnet '+(index+1);
         const frame=panel&&!hidden&&n.hosts.length>0;
         const title=flags.Addresses&&n.network?n.network:name;
-        const amount=n.hosts.length+' endpoint'+(n.hosts.length===1?'':'s')+(hidden?' · grouped':'');
+        const hostCount=lens.selected?n.hosts.filter(h=>lens.visible(h.id)).length:n.hosts.length;
+        const amount=(tint?'VLAN '+[...lens.markers.get(n.id)][0]+' · ':'')+hostCount+' endpoint'+(hostCount===1?'':'s')+(hidden?' · grouped':'');
         g.append(rect(-w/2,-h/2,w,h,fill,{rx:12,stroke:color,'stroke-width':1.6,
           'stroke-dasharray':n.kind==='subnet_group'?'6 6':'none'}));
         if(frame){
@@ -613,7 +674,7 @@ const technicalMap=(()=>{
           g.append(rect(-w/2+1,header+1,w-2,59,'#ffffff',{rx:11,'fill-opacity':.6}));
           g.append(svgEl('path',{d:'M '+(-w/2)+' '+(header+60)+' h '+w,stroke:color,'stroke-opacity':.42}));
           text(g,0,header+25,title,18,700,color,w-20);
-          text(g,0,header+46,amount,14,500,color,w-20);
+          text(g,0,header+46,amount,14,500,tint?'#27455d':color,w-20);
         }else{
           text(g,0,-5,title,17,700,color,w-14);
           text(g,0,18,amount,14,500,color);
@@ -641,6 +702,7 @@ const technicalMap=(()=>{
       g.append(rect(-w/2,-h/2,w,h,'transparent',{rx:10,stroke:'none'}));
       const icon=svgEl('g',{transform:'translate(0 -32)'});
       icon.innerHTML=shapes[kind];g.append(icon);
+      if(lens.tint(n.id))g.append(svgEl('circle',{cx:36,cy:-49,r:7,fill:lens.tint(n.id)}));
       const equipment=flags.Equipment&&(n.manual?n.model:mapEquipment(n)?.label);
       const second=address||provenance;
       const third=[address&&provenance,roles.join(' + ')].filter(Boolean).join(' · ');
@@ -655,15 +717,16 @@ const technicalMap=(()=>{
         label.setAttribute('stroke',n.kind==='host'&&$('techBoxes').checked?colors[index%colors.length][1]:'#fff');
         label.setAttribute('stroke-width','5');label.setAttribute('paint-order','stroke');
       }
-      if(!n.manual)action(g,'Inspect '+(name||alias)+' on Map',()=>{
-        dialog.close();selectMapNode(n.id,false,true);openSelectedObjectDetails();
-      });
+      action(g,'Inspect '+(name||alias)+' on Map',()=>inspect(n));
     }
     // Keep the key separate from the network drawing.
     const y=height-39;
     edge('M 35 '+(y-31)+' H '+(width-35),'#dce4eb');
-    for(const [x,color,dash,label] of [[36,'#425e75','none','Confirmed'],[212,'#875189','11 6','Inferred or logical'],
-      [456,'#137668','5 6','Subnet membership'],[717,'#95570a','none','Manual']]){
+    const keyItems=lens.active?[[36,'#177d7a','none','Verified'],[202,'#177d7a','11 8','Configured'],
+      [400,'#d74242','12 7 2 7','Blocked or mismatch'],[660,'#798697','3 7','Incomplete or learned']]:
+      [[36,'#425e75','none','Confirmed'],[212,'#875189','11 6','Inferred or logical'],
+      [456,'#137668','5 6','Subnet membership'],[717,'#95570a','none','Manual']];
+    for(const [x,color,dash,label] of keyItems){
       if(label==='Subnet membership'&&$('techBoxes').checked){
         svg.append(rect(x,y-9,36,18,'#e7f7f3',{rx:4,stroke:color,'stroke-width':1.5}));
         if(links.some(e=>e.relation==='subnet_membership'))edge('M '+(x+5)+' '+y+' h 26',color,'5 6');
@@ -674,30 +737,159 @@ const technicalMap=(()=>{
       edge('M 920 '+(y-20)+' v 7 M 920 '+(y-3)+' v 17 M 898 '+y+' h 14 a 8 8 0 0 1 16 0 h 14','#425e75');
       text(svg,953,y+5,'No connection',15,500,'#51657b',170,'start');
     }
-    canvas.replaceChildren(svg);fit();
+    canvas.replaceChildren(svg);
+    if(current&&!boxes.get(current.id)?.element)dismiss();
+    if(retain&&prior){xPan+=(prior.x-origin.x)*zoom;yPan+=(prior.y-origin.y)*zoom;paint()}
+    else fit();
     $('techStatus').textContent=count;
-    note.textContent=hint;
-    for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size;
+    note.textContent=lens.selected?vlanFocus.tech.status.textContent:hint;
+    for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size||!!emptyFocus;
     if(target)target.focus({preventScroll:true});
   }
 
-  function scale(z){
-    zoom=z;
-    svg.style.width=(width*z)+'px';svg.style.height=(height*z)+'px';
+  const inspector=$('techInspector'),info=$('techInfo'),elements=new WeakMap(),sessions=new Map();
+  let current,editing,diagramBoxes=new Map(),origin,gesture,autoFit=true,xPan=0,yPan=0,lastTopology;
+  function dismiss(){
+    if(current)diagramBoxes.get(current.id)?.element?.classList.remove('tech-selected');
+    inspector.hidden=true;info.replaceChildren();current=null;
+  }
+  function inspect(n){
+    dismiss();current=n;inspector.hidden=false;
+    diagramBoxes.get(n.id)?.element?.classList.add('tech-selected');
+    $('techFull').hidden=!!n.manual;
+    if(n.manual){
+      const card=manualDevices.get(n.id);
+      const heading=document.createElement('h2');heading.textContent=n.hostname||n.label||'Manual device';
+      info.append(heading);
+      for(const value of [n.model,card?.address,n.confidence,card?.source,card?.notes]){
+        if(!value)continue;
+        const row=document.createElement('p');row.textContent=value;info.append(row);
+      }
+    }else{
+      renderBaseDetails(n,info);
+      for(const button of info.querySelectorAll('[data-map-interface]')){
+        const iface=n.interfaces?.[Number(button.dataset.mapInterface)];
+        button.onclick=()=>{
+          const port=mapEvidenceIndex().devicePorts.get(n.id)?.get(iface.name);
+          info.innerHTML='<button class="secondary" type="button">Back to device</button><h2>'+esc(iface.name)+'</h2>'+interfaceFields(port,port?null:iface.name);
+          info.querySelector('button').onclick=()=>inspect(n);inspector.scrollTop=0;
+        };
+      }
+    }
+    info.focus({preventScroll:true});inspector.scrollTop=0;
+  }
+  $('techFull').onclick=()=>{
+    if(!current||current.manual)return;
+    const id=current.id;dialog.close();selectMapNode(id,false,true);openSelectedObjectDetails();
+  };
+  $('techDismiss').onclick=()=>{const el=diagramBoxes.get(current?.id)?.element;dismiss();el?.focus({preventScroll:true})};
+  dialog.oncancel=e=>{if(current){e.preventDefault();$('techDismiss').click()}};
+  function chooseEditing(){
+    if(lastTopology!==topology){sessions.clear();lastTopology=topology}
+    const id=JSON.stringify([activeLayoutKey,scope.value,layout.value,$('techBoxes').checked]);
+    if(!sessions.has(id))sessions.set(id,{moves:new Map(),orders:new Map(),undo:[],redo:[]});
+    editing=sessions.get(id);
+    $('techUndo').disabled=!editing.undo.length;
+    $('techRedo').disabled=!editing.redo.length;
+    $('techReset').disabled=!(editing.moves.size||editing.orders.size);
+  }
+  function orderedHosts(g,items){
+    const order=editing.orders.get(g.id);
+    if(!order||!items.length)return items;
+    const rank=new Map(order.map((id,index)=>[id,index]));
+    return [...items].sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
+  }
+  const snapshot=()=>({moves:new Map(editing.moves),orders:new Map(editing.orders)});
+  function remember(){
+    editing.undo.push(snapshot());if(editing.undo.length>50)editing.undo.shift();
+    editing.redo=[];
+  }
+  function restore(from,to){
+    if(!editing[from].length)return;
+    editing[to].push(snapshot());Object.assign(editing,editing[from].pop());render(null,true);
+  }
+  $('techUndo').onclick=()=>restore('undo','redo');
+  $('techRedo').onclick=()=>restore('redo','undo');
+  $('techReset').onclick=()=>{remember();editing.moves.clear();editing.orders.clear();render()};
+  function paint(){
+    const w=width*zoom,h=height*zoom;
+    xPan=Math.max(32-w,Math.min(canvas.clientWidth-32,xPan));
+    yPan=Math.max(32-h,Math.min(canvas.clientHeight-32,yPan));
+    Object.assign(svg.style,{width:w+'px',height:h+'px',transform:'translate('+xPan+'px,'+yPan+'px)'});
     $('techFit').textContent='Fit · '+Math.round(zoom*100)+'%';
   }
   function fit(){
-    scale(Math.min(canvas.clientWidth/width,canvas.clientHeight/height,1.8));
-    canvas.scrollTop=canvas.scrollLeft=0;
+    autoFit=true;
+    zoom=Math.min(canvas.clientWidth/width,canvas.clientHeight/height,1.8);
+    xPan=(canvas.clientWidth-width*zoom)/2;yPan=(canvas.clientHeight-height*zoom)/2;paint();
   }
-  function changeZoom(factor){
-    const x=canvas.scrollLeft+canvas.clientWidth/2,y=canvas.scrollTop+canvas.clientHeight/2,old=zoom;
-    scale(Math.max(Math.min(canvas.clientWidth/width,canvas.clientHeight/height),Math.min(4,zoom*factor)));
-    canvas.scrollLeft=x*zoom/old-canvas.clientWidth/2;canvas.scrollTop=y*zoom/old-canvas.clientHeight/2;
+  function changeZoom(factor,x=canvas.clientWidth/2,y=canvas.clientHeight/2){
+    const old=zoom;
+    autoFit=false;
+    zoom=Math.max(Math.min(canvas.clientWidth/width,canvas.clientHeight/height)*.45,Math.min(6,old*factor));
+    xPan=x-(x-xPan)*zoom/old;yPan=y-(y-yPan)*zoom/old;paint();
   }
+  canvas.addEventListener('wheel',e=>{
+    if(!svg||gesture||!e.deltaY)return;
+    e.preventDefault();
+    const rect=canvas.getBoundingClientRect();
+    changeZoom(e.deltaY<0?1.15:1/1.15,e.clientX-rect.left,e.clientY-rect.top);
+  },{passive:false});
+  canvas.onpointerdown=e=>{
+    if(gesture||!e.isPrimary||![0,1].includes(e.button))return;
+    let el=e.target;
+    while(el&&el!==canvas&&!elements.has(el))el=el.parentNode;
+    const box=e.button===0?elements.get(el):null;
+    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,box,startX:xPan,startY:yPan,drag:false};
+  };
+  canvas.onpointermove=e=>{
+    const g=gesture;
+    if(!g||g.id!==e.pointerId)return;
+    const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    if(!g.drag){
+      if(Math.hypot(dx,dy)<5)return;
+      g.drag=true;canvas.setPointerCapture(g.id);canvas.classList.add('dragging');
+      if(g.box)g.parts=[...diagramBoxes.values()].filter(b=>b.element&&(b===g.box||b.parent===g.box.n.id));
+    }
+    autoFit=false;
+    if(!g.box){xPan=g.startX+dx;yPan=g.startY+dy;paint();return}
+    for(const b of g.parts)b.element.setAttribute('transform','translate('+(b.x+dx/zoom)+' '+(b.y+dy/zoom)+')');
+    note.textContent=g.box.parent?'Drop on another endpoint in this subnet to swap positions.':'Release to place. Links will follow.';
+  };
+  function finish(e,cancel=false){
+    const g=gesture;
+    if(!g||g.id!==e.pointerId)return;
+    gesture=null;canvas.classList.remove('dragging');
+    if(!g.drag||!g.box)return;
+    const b=g.box,dx=Math.round((e.clientX-g.x)/zoom),dy=Math.round((e.clientY-g.y)/zoom);
+    let message='';
+    if(!cancel&&b.parent){
+      const peer=[...diagramBoxes.values()].find(p=>p!==b&&p.parent===b.parent&&p.element&&
+        Math.abs(b.x+dx-p.x)<p.w/2&&Math.abs(b.y+dy-p.y)<p.h/2);
+      if(peer){
+        const group=diagramBoxes.get(b.parent).n;
+        const order=orderedHosts(group,group.hosts).map(h=>h.id);
+        const i=order.indexOf(b.n.id),j=order.indexOf(peer.n.id);
+        remember();[order[i],order[j]]=[order[j],order[i]];editing.orders.set(b.parent,order);
+      }else message='Drop onto another endpoint in the same subnet to swap positions.';
+    }else if(!cancel){
+      const prior=editing.moves.get(b.n.id)||{x:0,y:0};
+      remember();editing.moves.set(b.n.id,{x:prior.x+dx,y:prior.y+dy});
+    }
+    render(null,true);if(message)note.textContent=message;
+  }
+  canvas.onpointerup=e=>finish(e);
+  canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
+  canvas.onpointerleave=e=>{if(gesture&&!gesture.drag)finish(e,true)};
+  dialog.addEventListener('keydown',e=>{
+    if(!dialog.open||!(e.ctrlKey||e.metaKey)||!['z','y'].includes(e.key.toLowerCase()))return;
+    e.preventDefault();e.stopPropagation();
+    $(e.shiftKey||e.key.toLowerCase()==='y'?'techRedo':'techUndo').click();
+  });
   function staticDiagram(){
     // No analyst SVG, titles, source identifiers, links or hidden labels.
     const copy=svg.cloneNode(true);
+    for(const selected of copy.querySelectorAll('.tech-selected'))selected.removeAttribute('class');
     for(const el of [copy,...copy.querySelectorAll('*')]){
       for(const key of ['tabindex','aria-label','aria-expanded','role','style'])el.removeAttribute(key);
     }
@@ -730,7 +922,7 @@ const technicalMap=(()=>{
     finally{URL.revokeObjectURL(url)}
   }
   function load(){
-    folded.clear();scene=project();mode.value='all';
+    dismiss();folded.clear();scene=project();mode.value='all';
     render();
   }
   $('openTechnical').onclick=()=>{
@@ -745,13 +937,17 @@ const technicalMap=(()=>{
     scope.replaceChildren(...Array.from(choices,([id,name])=>new Option(name,id)));
     if(choices.has(active))scope.value=active;
     else if(!active&&choices.size)scope.value=Array.from(choices.keys()).find(k=>k!=='unresolved')||'unresolved';
+    vlanFocus.tech.reset();vlanFocus.tech.panel.open=false;
     labels.value='basic';preset();$('techFields').open=false;
     layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=true;
     dialog.showModal();load();
   };
-  scope.onchange=()=>{labels.value='basic';preset();load()};
-  labels.onchange=()=>{preset();render()};
-  for(const key of fields)$('tech'+key).onchange=()=>{labels.value='custom';render()};
+  scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
+  labels.onchange=()=>{if(labels.value==='basic')vlanFocus.tech.reset();preset();render()};
+  for(const key of fields)$('tech'+key).onchange=()=>{
+    if(key==='VlanLabels'&&!$('techVlanLabels').checked)vlanFocus.tech.reset();
+    labels.value='custom';render();
+  };
   layout.onchange=$('techBoxes').onchange=$('techJumps').onchange=()=>render();
   mode.onchange=()=>{
     folded.clear();
@@ -765,8 +961,15 @@ const technicalMap=(()=>{
   $('techSvg').onclick=()=>NCTExport.download('NCT-Technical','svg',serialize(),'image/svg+xml;charset=utf-8');
   $('techPng').onclick=png;
   $('techPrint').onclick=printDiagram;
-  dialog.onclose=()=>{canvas.replaceChildren();scene=svg=null;folded.clear()};
-  const resize=new ResizeObserver(()=>{if(dialog.open&&svg)fit()});
+  dialog.onclose=()=>{dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=null;folded.clear()};
+  const resize=new ResizeObserver(()=>{if(dialog.open&&svg){if(autoFit)fit();else paint()}});
   resize.observe(canvas);
+  return {vlanChanged(){
+    if(vlanFocus.tech.on.checked){
+      $('techVlanLabels').checked=true;
+      if(labels.value==='basic')labels.value='custom';
+    }
+    render();
+  }};
 })();
 '''

@@ -105,8 +105,16 @@ function expandSubnetBoxes(positions,cards,width,height){
   }
   return {width,height};
 }
-function drawGroupedHosts(group,node,pos,subtitle){
-  const {rows,columns,capacity,compact}=pos.groupedLayout;
+function drawGroupedHosts(group,node,pos,subtitle,lens){
+  const {columns,capacity,compact}=pos.groupedLayout;
+  let rows=pos.groupedLayout.rows;
+  const filtered=lens?.selected&&!lens.dim;
+  if(filtered){
+    const hosts=rows.flatMap(r=>r.hosts||[]).filter(h=>lens.visible(h.id));
+    rows=[];
+    for(let i=0;i<hosts.length;i+=columns)rows.push({hosts:hosts.slice(i,i+columns)});
+    subtitle.textContent=hosts.length+' matching endpoints';
+  }
   const last=Math.max(0,rows.length-capacity),controls=last>0;
   const columnWidth=(pos.w-18-(compact&&controls?56:0))/columns;
   const body=svgEl('g',{class:'group-host-list'});
@@ -116,7 +124,7 @@ function drawGroupedHosts(group,node,pos,subtitle){
   hint.textContent='Zoom to 70% for hosts';
   group.append(hint);
   subtitle.classList.add('group-host-summary');
-  let first=Math.min(last,groupScrollRows.get(node.id)||0);
+  let first=filtered?0:Math.min(last,groupScrollRows.get(node.id)||0);
   if(compact)subtitle.remove();
   function draw(){
     body.replaceChildren();
@@ -129,13 +137,18 @@ function drawGroupedHosts(group,node,pos,subtitle){
         body.append(title);
       }else line.hosts.forEach((host,col)=>appendGroupedHost(body,node,host,14+col*columnWidth,y,columnWidth));
     }
+    if(lens?.active)for(const el of body.querySelectorAll('[data-group-host]')){
+      const id=el.dataset.groupHost,tint=lens.tint(id);
+      if(!lens.visible(id))el.style.setProperty('opacity','.13','important');
+      if(tint)el.querySelector('rect')?.style.setProperty('stroke',tint,'important');
+    }
   }
   draw();
   if(!controls)return;
   const buttons=[];
   function scroll(next){
     first=Math.max(0,Math.min(last,next));
-    groupScrollRows.set(node.id,first);
+    if(!filtered)groupScrollRows.set(node.id,first);
     draw();
     buttons.forEach((b,i)=>b.setAttribute('aria-disabled',String(i?first===last:first===0)));
   }

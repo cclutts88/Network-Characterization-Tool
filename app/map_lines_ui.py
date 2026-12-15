@@ -67,7 +67,7 @@ function configureLineDrawing(svg,edges,positions){
   for(const key of ['width','color','opacity']){
     svg.setAttribute('data-line-'+key,reachFocus?defaultLines[key]:lineDisplay[key]);
   }
-  if(lineDisplay.paths!=='combine'||reachFocus||overlayMode==='speed'||$('search').value.trim())return;
+  if((typeof vlanFocus!=='undefined'&&vlanFocus.board.on.checked)||lineDisplay.paths!=='combine'||reachFocus||overlayMode==='speed'||$('search').value.trim())return;
   const buckets=new Map(),incident=new Map();
   // Resolve both ends independently. A connection can join at most one group.
   for(const edge of edges){

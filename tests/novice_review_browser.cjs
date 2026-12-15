@@ -85,6 +85,123 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkVlans(page,width,guide){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={kind:'device',scope_id:'north',scope_label:'North',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const ctx=(id,scope_id='north')=>({scope_id,ports:{},source:{url:'/reports/'+id,label:'Private port report'}});
+ const nodes=['Core','Branch','Distribution','Partial','Blocked','Mismatch'].map((hostname,i)=>({
+   ...base,id:'d'+i,ip:'192.0.2.'+(i+1),label:hostname+' switch',hostname,vlan_context:ctx(i)}));
+ const edges=[];
+ const port=(index,extra={})=>({name:'Gi0/'+index,mode:'trunk',native:[10],allowed:[10,20,30],...extra});
+ for(let i=1;i<6;i++){
+   nodes[0].vlan_context.ports['gi0/'+i]=port(i,{forward:[30]});
+   if(i!==3)nodes[i].vlan_context.ports['gi0/8']=port(8,[{}, {forward:[30]}, {}, {}, {blocked:[30]}, {native:[20]}][i]);
+   edges.push({id:'tr'+i,source:'d0',target:'d'+i,relation:'topology_neighbor',label:'Link '+i,confidence:'confirmed',
+     connection_observations:[{source:{url:'/reports/0'},peer_address:'192.0.2.'+(i+1),source_interface:'GigabitEthernet0/'+i,target_interface:'Gi0/8'}]});
+ }
+ nodes[1].vlan_context.ports.vlan30={name:'Vlan30',routed:[30]};
+ edges.push({id:'bare',source:'d3',target:'d4',relation:'topology_neighbor',label:'No ports',confidence:'confirmed'});
+ nodes.push({...base,kind:'subnet',id:'net',label:'Segment',network:'10.0.30.0/24'},
+   {...base,id:'external',scope_id:'south',scope_label:'South',label:'Other scope',hostname:'private-other',
+      vlan_context:{...ctx(9,'south'),ports:{'gi0/9':port(9,{allowed:[30,444]})}}});
+ edges.push({id:'lan',source:'d1',target:'net',relation:'directly_connected',label:'Local',confidence:'confirmed',
+   connection_observations:[{source:{url:'/reports/1'},source_interface:'Vlan30'}]});
+ for(const [id,v] of [['client30',30],['client20',20]]){
+   nodes.push({...base,id,kind:'host',hostname:id,label:id,switchport_observations:[{switch_id:'d1',unique_match:true,source_url:'/reports/1',vlan_id:v}]});
+   edges.push({source:id,target:'net',relation:'subnet_membership',id:'m'+id,confidence:'inferred'});
+ }
+ let reads=0;
+ const serve=r=>{reads++;return r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}})};
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]}});
+ await page.route(layouts,list);await page.route(api,serve);
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map [data-node=d0]').waitFor();
+ await page.click('#toggleMapControls');await page.click('#mapVlanPanel summary');
+ assert.ok(await page.isDisabled('#mapVlanSelect'));
+ await page.selectOption('#mapScopeFilter','north');
+ const positions=()=>page.locator('#map .node').evaluateAll(ns=>ns.map(n=>n.getAttribute('transform')));
+ const before=await positions();
+ const states=()=>page.locator('#map path[data-vlan-state]').evaluateAll(ps=>ps.map(p=>p.dataset.vlanState).sort());
+ assert.doesNotMatch(await page.innerText('#mapVlanPanel'),/444/);
+ await page.check('#mapVlanOn');
+ assert.match(await page.locator('#map').textContent(),/TRUNK/);
+ assert.match(await page.locator('#map path.edge[data-edge-id="bare"]').getAttribute('style'),/2,? 7/);
+ await page.selectOption('#mapVlanSelect','30');
+ assert.deepEqual(await states(),['configured','configured','verified']);
+ await page.selectOption('#mapVlanMode','verified');
+ assert.deepEqual(await states(),['verified']);
+ assert.equal(await page.locator('#map .edge-hit').evaluateAll(els=>els.filter(el=>getComputedStyle(el).display!=='none').length),1);
+ assert.equal(await page.locator('#map .node:visible').count(),2);
+ await page.check('#mapVlanDim');assert.ok(await page.locator('#map .node:visible').count()>2);
+ await page.uncheck('#mapVlanDim');
+ await page.selectOption('#mapVlanMode','review');
+ assert.deepEqual(await states(),['blocked','configured','configured','mismatch','unknown','verified']);
+ await page.locator('#mapVlanColor').evaluate(c=>{c.value='#007476';c.dispatchEvent(new Event('change'))});
+ assert.match(await page.locator('#map [data-vlan-state=verified]').getAttribute('style'),/0, 116, 118|007476/);
+ await page.click('#mapVlanReset');assert.deepEqual(await positions(),before);
+ assert.deepEqual(await states(),[]);
+ await page.click('#toggleMapControls');await page.click('#openTechnical');
+ const diagram=page.locator('#techCanvas svg');
+ await page.click('#techVlanPanel summary');await page.check('#techVlanOn');
+ assert.ok(await diagram.locator('path[stroke="#94a3b0"][stroke-dasharray="2 7"]').count());
+ await page.selectOption('#techVlanSelect','30');
+ assert.equal(await page.inputValue('#techVlanColor'),'#007476');
+ const paths=diagram.locator('path[aria-label*="inspect VLAN evidence"]');
+ assert.equal(await paths.count(),3);
+ await page.selectOption('#techVlanMode','verified');assert.equal(await paths.count(),1);
+ assert.match(await paths.first().getAttribute('aria-label'),/TRUNK · VLAN 30 · Verified/);
+ await paths.first().press('Enter');
+ assert.match(await page.innerText('#techVlanPanel'),/Native 10.*Allowed 10, 20, 30.*Forwarding 30/);
+ await page.selectOption('#techLabels','detailed');
+ const save=async()=>{const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#techSvg')]);
+   return require('node:fs').readFileSync(await dl.path(),'utf8')};
+ const svg=await save();
+ assert.match(svg,/VLAN 30/);assert.doesNotMatch(svg,/Distribution|Partial|client20|private-other|\/reports\/|Private port/);
+ await page.selectOption('#techLayout','web');
+ await page.selectOption('#techVlanMode','review');assert.equal(await paths.count(),6);
+ assert.match(await diagram.textContent(),/client30/);assert.doesNotMatch(await diagram.textContent(),/client20/);
+ await page.click('#techFields summary');await page.uncheck('#techVlanLabels');
+ assert.ok(!await page.isChecked('#techVlanOn'));
+ assert.doesNotMatch(await save(),/VLAN ?30|TRUNK|007476/i);
+ await page.selectOption('#techVlanSelect','30');
+ await page.selectOption('#techLabels','basic');assert.ok(!await page.isChecked('#techVlanOn'));
+ assert.doesNotMatch(await save(),/VLAN 30|TRUNK|client30|007476/);
+ await page.click('#techClose');
+ await page.click('#toggleMapControls');
+ await page.selectOption('#mapVlanSelect','30');
+ await page.locator('#map .edge-hit[aria-label*="Verified"]').first().press('Enter');
+ assert.match(await page.innerText('#details'),/Trunk reported.*VLAN 30/);
+ assert.equal(reads,1);
+ // A partial trunk table may have no mode column. An explicit "none"
+ // still excludes that VLAN, even with STP forwarding at both ends.
+ const blockedPort=nodes[1].vlan_context.ports['gi0/8'];
+ delete blockedPort.mode;blockedPort.allowed=[];
+ await page.unroute(layouts,list);
+ for(let i=0;i<24;i++){
+   const id='paged'+i;
+   nodes.push({...base,id,kind:'host',hostname:id,label:id,switchport_observations:[
+     {switch_id:'d1',unique_match:true,source_url:'/reports/1',vlan_id:i%2?30:20}]});
+   edges.push({source:id,target:'net',relation:'subnet_membership',id:'m'+id,confidence:'inferred'});
+ }
+ const snapshot={layoutMode:'web',manualPositions:[['net',{x:140,y:220}],['d0',{x:140,y:402}],['d1',{x:475,y:220}]],
+   endpointModes:[['net','grouped']],lockedNodeIds:['net','d0']};
+ const grouped=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
+   {layout_id:'office',name:'Office',owner:'tester',is_default:true,snapshot}]}});
+ await page.route(layouts,grouped);
+ await page.reload();await page.locator('#map [data-node="net"].locked').waitFor();
+ await page.click('#toggleMapControls');await page.selectOption('#mapScopeFilter','north');
+ await page.click('#mapVlanPanel summary');await page.selectOption('#mapVlanSelect','30');
+ await page.selectOption('#mapVlanMode','review');
+ assert.equal(await page.locator('#map path.edge[data-edge-id="tr1"]').getAttribute('data-vlan-state'),'mismatch');
+ const net=page.locator('#map [data-node="net"]');
+ const rows=()=>net.locator('[data-group-host]').evaluateAll(ns=>ns.map(n=>n.dataset.groupHost));
+ const initial=await rows();
+ await net.press('End');const end=await rows();
+ assert.ok(initial.length&&end.length);assert.notDeepEqual(initial,end);
+ for(const id of [...initial,...end])assert.ok(id==='client30'||Number(id.slice(5))%2===1,id);
+ await page.unroute(api,serve);await page.unroute(layouts,grouped);
+ console.log('VLAN Focus, trunks, modes, scope, hidden exports, port inspection and restoration passed',width,guide);
+}
 async function checkTechnical(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'North campus',services:[],sources:[{kind:'device_configuration',label:'private-source'}],
@@ -154,6 +271,26 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(basic,/Cisco|ISR4331|WS-C3850|UCS-C220|AdapterVendor|ASR1001/i);
  const img=await save('#techPng');
  assert.equal(img.subarray(1,4).toString(),'PNG');
+ const canvas=page.locator('#techCanvas');
+ const bounds=await canvas.boundingBox();
+ const drag=async(x,y,dx,dy)=>{
+   await page.mouse.move(x,y);await page.mouse.down();
+   await page.mouse.move(x+dx,y+dy,{steps:9});await page.mouse.up();
+ };
+ const transform=()=>diagram.evaluate(el=>el.style.transform);
+ const start=await transform(),startWidth=await diagram.evaluate(el=>el.getBoundingClientRect().width);
+ await drag(bounds.x+16,bounds.y+16,55,40);
+ assert.notEqual(await transform(),start);
+ await page.mouse.wheel(0,-120);
+ await page.waitForFunction(w=>document.querySelector('#techCanvas svg').getBoundingClientRect().width>w,startWidth);
+ await page.click('#techFit');assert.equal(await transform(),start);
+ const firstIcon=diagram.locator('g[aria-label^="Inspect "]').first();
+ await firstIcon.click();
+ await page.locator('#techInspector').waitFor();
+ assert.ok(await page.isVisible('#technicalMap'));
+ assert.doesNotMatch((await save('#techSvg')).toString(),/Private|private|tech-selected|Cisco|192\.0\./);
+ await page.click('#techDismiss');
+ await page.click('#techFit');
  await page.selectOption('#techLabels','detailed');
  assert.match(await read(),/unit-0/);
  assert.match(await read(),/DNS server/);
@@ -168,6 +305,33 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);
  assert.match(detail,/Gi0\/1/);
  assert.match(detail,/VLAN 283/);
+ const unit=diagram.locator('g[aria-label="Inspect unit-0 on Map"]');
+ const icon=unit.locator(':scope > g').first();
+ const card=await icon.boundingBox(),pos=()=>unit.getAttribute('transform');
+ const original=await pos();
+ const paths=()=>diagram.locator(':scope > path').evaluateAll(els=>els.map(el=>el.getAttribute('d')));
+ const oldPaths=await paths();
+ await drag(card.x+card.width/2,card.y+card.height/2,48,30);
+ assert.ok(await page.isHidden('#techInspector'));
+ assert.notEqual(await pos(),original);assert.notDeepEqual(await paths(),oldPaths);
+ const moved=await icon.boundingBox();
+ assert.ok(Math.abs(moved.x-card.x-48)<2&&Math.abs(moved.y-card.y-30)<2);
+ await page.click('#techUndo');assert.equal(await pos(),original);
+ await page.click('#techRedo');assert.notEqual(await pos(),original);
+ await page.click('#techReset');assert.equal(await pos(),original);
+ await page.click('#techFit');
+ const child=j=>diagram.locator('g[aria-label="Inspect endpoint-0-'+j+' on Map"]');
+ const one=await child(0).boundingBox(),two=await child(1).boundingBox();
+ await drag(one.x+one.width/2,one.y+one.height/2,two.x-one.x,two.y-one.y);
+ const swapped=await child(0).boundingBox();
+ assert.ok(Math.abs(swapped.x-two.x)<2&&Math.abs(swapped.y-two.y)<2);
+ await page.click('#techUndo');
+ const frame=diagram.locator('g[aria-expanded=true]').first();
+ const rect=await frame.boundingBox();
+ await drag(rect.x+rect.width/2,rect.y+9,22,8);
+ const shifted=await child(0).boundingBox();
+ assert.ok(Math.abs(shifted.x-one.x-22)<2&&Math.abs(shifted.y-one.y-8)<2);
+ await page.click('#techReset');await page.click('#techFit');
  for(const value of ['hierarchy','web']){
    await page.selectOption('#techLayout',value);
    const overlaps=await diagram.locator(':scope > g').evaluateAll(gs=>{
@@ -271,11 +435,13 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(hardwareOnly,/Private-name|hostname-only|192\.0\.|10\.0\.|North campus/);
  await page.selectOption('#techLabels','detailed');
  await diagram.locator('g[aria-label="Inspect unit-0 on Map"]').press('Enter');
+ assert.match(await page.innerText('#techInfo'),/Cisco ISR4331-K9 · Show version, LLDP\/CDP/);
+ await page.click('#techFull');
  await page.locator('#details').waitFor({state:'visible'});
  assert.match(await page.innerText('#details'),/Cisco ISR4331-K9 · Show version, LLDP\/CDP/);
  await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
  await page.locator('#techCanvas g[aria-label="Inspect unit-3 on Map"]').press('Enter');
- assert.match(await page.innerText('#details'),/Conflicting equipment reports/);
+ assert.match(await page.innerText('#techInfo'),/Conflicting equipment reports/);
  snapshot.manualDevices=[];nodes.length=0;edges.length=0;
  await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
  assert.match(await read(),/No placed objects/);
@@ -1932,6 +2098,7 @@ await checkLegacyDefault(page,width,guide);
 await checkPartialLayouts(page,width,guide);
 await checkMapMovement(page,width,guide);
 await checkSubnetExpansion(page,width,guide);
+await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkSharedLines(page,width,guide);
 assert.deepEqual(errors,[]);

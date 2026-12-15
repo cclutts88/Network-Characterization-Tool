@@ -742,6 +742,46 @@ def map_config_storage(tmp_path, monkeypatch):
     monkeypatch.setattr("app.network_map.DB_PATH", db_path)
 
 
+def test_map_vlan_ports_keep_exact_scope_device_and_peer_attachment(tmp_path, map_config_storage):
+    for index, scope in enumerate(("blue", "gold"), 1):
+        run_id = str(index) * 32
+        run_dir = tmp_path / run_id
+        run_dir.mkdir()
+        (run_dir / "manifest.json").write_text(json.dumps({
+            "run_id": run_id, "operation": "interactive_configuration_pull",
+            "device_address": "192.0.2.1", "device_name": "edge", "vendor": "cisco",
+            "device_type": "switch", "status": "completed",
+            "collection_safety_setup": {"scope_id": scope, "scope_label": scope},
+        }))
+        (run_dir / "stdout.txt").write_text(f"""
+===== show running-config =====
+interface GigabitEthernet0/1
+ switchport mode trunk
+ switchport trunk allowed vlan 30,{index}0
+!
+===== show lldp neighbors detail =====
+Local interface: GigabitEthernet0/1
+Chassis ID: 00:11:22:33:44:55
+Port ID: GigabitEthernet1/0/24
+System Name: core-switch
+Management address: 192.0.2.2
+System Capabilities: Bridge Router
+""")
+    nodes, edges = {}, {}
+    assert configuration_devices(nodes, edges, []) == 2
+    for index, scope in enumerate(("blue", "gold"), 1):
+        owner = nodes[f"ip:{scope}:192.0.2.1"]
+        context = owner["vlan_context"]
+        assert context["scope_id"] == scope
+        assert context["ports"]["gi0/1"]["allowed"] == [index * 10, 30]
+        peer = nodes[f"ip:{scope}:192.0.2.2"]
+        assert "vlan_context" not in peer
+        link, = [e for e in edges.values() if e["target"] == peer["id"] and e["relation"] == "topology_neighbor"]
+        report, = link["connection_observations"]
+        assert report["peer_address"] == peer["ip"]
+        assert report["source"]["url"] == context["source"]["url"]
+
+
 def test_collected_configuration_adds_lldp_link_to_complete_topology(tmp_path, map_config_storage):
     run_id = "a" * 32
     run_dir = tmp_path / run_id

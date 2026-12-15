@@ -26,6 +26,7 @@ from app.mac_enrichment import (
     parse_neighbor_text,
     reset_oui_database_cache,
 )
+from app.map_vlan import map_vlan_ports
 from app.mission_environment import list_active_special_device_roles
 from app.network_evidence_cache import (
     MAX_MAP_CONFIG_BYTES,
@@ -1902,6 +1903,13 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         )
         if evidence_url:
             add_source(node, output_source)
+            if (collection_scope and node.get("scope_id") == collection_scope
+                    and manifest.get("status") in ("completed", "uploaded")):
+                vlan_ports = map_vlan_ports(text)
+                if vlan_ports:
+                    node["vlan_context"] = {
+                        "scope_id": collection_scope, "source": output_source, "ports": vlan_ports,
+                    }
         for interface in interfaces:
             address = valid_interface_address(interface.get("address"))
             if address:
@@ -2064,6 +2072,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 observation={
                     "source": topology_source, "source_interface": local_interface,
                     "target_interface": observation.get("remote_port"),
+                    "peer_address": valid_ip(observation.get("management_ip")),
                     "protocol": protocol, "evidence": observation.get("evidence"),
                 },
             )
@@ -2112,6 +2121,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 port_observation = {
                     **observation,
                     "switch_id": node["id"],
+                    "unique_match": len(candidates) == 1,
                     "switch_label": node.get("label"),
                     "source_kind": switch_source["kind"],
                     "source_label": switch_source["label"],
@@ -2135,6 +2145,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     True,
                     observation={
                         "source": switch_source, "source_interface": observation.get("interface"),
+                        "vlan_id": observation.get("vlan_id") if len(candidates) == 1 else None,
                         "evidence": observation.get("evidence"),
                     },
                 )

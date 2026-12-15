@@ -17153,6 +17153,32 @@ preferences.
     Both report sources filter software and serial-like identifiers.
     Conservative matching can omit valid codes beginning with SN.
     Tested with synthetic data. VM 301 validation remains pending.
+- [ ] Add VLAN Focus and interactive Technical topology to both Map
+  workflows. Local implementation and browser checks are in place.
+  Development review cleared. Isolated VM 301 validation is pending.
+  - Linux passed 3,108 tests with 25 skips and four warnings. Separate
+    Node checks and four offline Chrome journeys passed. The parser
+    can omit VLAN details for a switch above its 32,768 entry budget,
+    including nine full-range trunks. Raw evidence stays intact.
+  - Reuse current Network Scope, retained device reports, Map nodes and
+    links, the details pane, history and export controls. Derive port
+    evidence once on the existing graph for the board and diagram.
+    No new collection, polling, storage, work queues or external requests.
+  - Keep colors and trunk markings optional. Distinguish configured
+    links from observed forwarding at both ends. Keep incomplete or
+    conflicting evidence available for troubleshooting.
+  - Pan, zoom, inspect, move and undo in Technical topology. Keep edits
+    local to this page and preserve saved analyst layouts and locks.
+- [ ] Add a self-contained interactive HTML snapshot for partner review.
+  Include pan, zoom, device details, VLAN filters and layer controls.
+  Physically omit excluded records and fields before serialization.
+  Preview the disclosure and test offline with no NCT, credentials,
+  external assets or network requests.
+- [ ] Review retained switch reports and close collection gaps for
+  configured and operational port modes, allowed, active and forwarding
+  VLANs after pruning, per-VLAN spanning tree state, aggregated links,
+  member roles and hardware identification. Preserve partial uploads,
+  report origin and collection time. Test each supported platform.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit
