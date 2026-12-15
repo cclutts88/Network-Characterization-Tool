@@ -605,6 +605,9 @@ def test_lldp_neighbor_becomes_confirmed_device_to_device_map_link():
     assert neighbor["kind"] == "device"
     assert neighbor["role"] == "switch"
     assert neighbor["vendor"] == "cisco"
+    assert neighbor["equipment_reports"] == [
+        {"make": "Cisco", "model": "C3850", "origin": "LLDP/CDP"}
+    ]
     assert neighbor["hostname"] == "core-switch"
     assert neighbor["mac"] == "00:11:22:33:44:55"
     assert neighbor["topology_observations"][0]["remote_port"] == "GigabitEthernet1/0/24"
@@ -730,7 +733,16 @@ def test_static_route_next_hop_does_not_create_a_point_to_point_link():
     assert not any(edge["relation"] == "transit_segment" for edge in edges.values())
 
 
-def test_collected_configuration_adds_lldp_link_to_complete_topology(tmp_path, monkeypatch):
+@pytest.fixture
+def map_config_storage(tmp_path, monkeypatch):
+    db_path = tmp_path / "analyzer.db"
+    init_poc_storage(db_path)
+    init_evidence_retirement_storage(db_path)
+    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("app.network_map.DB_PATH", db_path)
+
+
+def test_collected_configuration_adds_lldp_link_to_complete_topology(tmp_path, map_config_storage):
     run_id = "a" * 32
     run_dir = tmp_path / run_id
     run_dir.mkdir()
@@ -748,27 +760,38 @@ def test_collected_configuration_adds_lldp_link_to_complete_topology(tmp_path, m
     (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (run_dir / "stdout.txt").write_text(
         """
+===== show version =====
+Model number : ISR4331-K9
+System serial number : ABC12345
+===== show running-config =====
 interface GigabitEthernet0/1
  description TRANSIT
  ip address 10.20.30.1 255.255.255.0
 GigabitEthernet0/1 is up, line protocol is up
   Hardware is Gigabit Ethernet, address is 0011.2233.4499 (bia 0011.2233.4499)
+===== show lldp neighbors detail =====
 Local interface: GigabitEthernet0/1
 Chassis ID: 00:11:22:33:44:55
 Port ID: GigabitEthernet1/0/24
 System Name: core-switch
+System Description: Cisco WS-C3850
 Management address: 10.20.30.2
 System Capabilities: Bridge Router
 """,
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 1
 
     assert nodes["ip:10.20.30.1"]["hostname"] == "edge-router"
     assert nodes["ip:10.20.30.1"]["interfaces"][0]["mac"] == "00:11:22:33:44:99"
+    assert nodes["ip:10.20.30.1"]["equipment_reports"] == [
+        {"make": "Cisco", "model": "ISR4331-K9", "origin": "Show version"}
+    ]
+    assert nodes["ip:10.20.30.2"]["equipment_reports"] == [
+        {"make": "Cisco", "model": "WS-C3850", "origin": "LLDP/CDP"}
+    ]
     assert nodes["interface:10.20.30.1:GigabitEthernet0-1"]["mac"] == "00:11:22:33:44:99"
     assert nodes["ip:10.20.30.2"]["hostname"] == "core-switch"
     links = [edge for edge in edges.values() if edge["relation"] == "topology_neighbor"]
@@ -777,7 +800,7 @@ System Capabilities: Bridge Router
     assert links[0]["evidence"].startswith("Local interface: GigabitEthernet0/1")
 
 
-def test_hostname_configuration_prefers_unique_existing_name_identity(tmp_path, monkeypatch):
+def test_hostname_configuration_prefers_unique_existing_name_identity(tmp_path, map_config_storage):
     run_dir = tmp_path / ("1" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -793,7 +816,6 @@ def test_hostname_configuration_prefers_unique_existing_name_identity(tmp_path, 
         "interface GigabitEthernet0/1\n ip address 10.80.0.1 255.255.255.0\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
     named = ensure_ip_node(nodes, "192.0.2.50", hostname="Edge Router")
     ensure_ip_node(nodes, "10.80.0.1", hostname="interface-only-match")
@@ -806,7 +828,7 @@ def test_hostname_configuration_prefers_unique_existing_name_identity(tmp_path, 
     assert "ip:10.80.0.1" not in nodes
 
 
-def test_hostname_configuration_reuses_an_existing_interface_ip_identity(tmp_path, monkeypatch):
+def test_hostname_configuration_reuses_an_existing_interface_ip_identity(tmp_path, map_config_storage):
     run_dir = tmp_path / ("2" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -821,7 +843,6 @@ def test_hostname_configuration_reuses_an_existing_interface_ip_identity(tmp_pat
         "set interfaces ethernet eth0 address '10.90.0.1/24'\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
     existing = ensure_ip_node(nodes, "10.90.0.1", hostname="observed-by-nmap")
 
@@ -834,7 +855,7 @@ def test_hostname_configuration_reuses_an_existing_interface_ip_identity(tmp_pat
     ]
 
 
-def test_hostname_configuration_uses_interface_ip_when_name_is_ambiguous(tmp_path, monkeypatch):
+def test_hostname_configuration_uses_interface_ip_when_name_is_ambiguous(tmp_path, map_config_storage):
     run_dir = tmp_path / ("6" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -850,7 +871,6 @@ def test_hostname_configuration_uses_interface_ip_when_name_is_ambiguous(tmp_pat
         "interface GigabitEthernet0/1\n ip address 192.0.2.22 255.255.255.0\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
     first = ensure_ip_node(nodes, "192.0.2.11", hostname="Duplicate Router")
     second = ensure_ip_node(nodes, "192.0.2.22", hostname="Duplicate Router")
@@ -862,7 +882,7 @@ def test_hostname_configuration_uses_interface_ip_when_name_is_ambiguous(tmp_pat
     assert nodes[second["id"]]["interfaces"][0]["address"] == "192.0.2.22/24"
 
 
-def test_hostname_configuration_uses_stable_parsed_interface_ip_when_new(tmp_path, monkeypatch):
+def test_hostname_configuration_uses_stable_parsed_interface_ip_when_new(tmp_path, map_config_storage):
     run_dir = tmp_path / ("3" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -880,7 +900,6 @@ def test_hostname_configuration_uses_stable_parsed_interface_ip_when_new(tmp_pat
         " ip address 10.10.0.5 255.255.255.0\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 1
@@ -891,7 +910,7 @@ def test_hostname_configuration_uses_stable_parsed_interface_ip_when_new(tmp_pat
     assert "ip:10.20.0.5" not in nodes
 
 
-def test_hostname_configuration_without_identity_or_interface_ip_is_not_invented(tmp_path, monkeypatch):
+def test_hostname_configuration_without_identity_or_interface_ip_is_not_invented(tmp_path, map_config_storage):
     run_dir = tmp_path / ("4" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -906,7 +925,6 @@ def test_hostname_configuration_without_identity_or_interface_ip_is_not_invented
         "hostname unknown-router\nip access-list standard EXAMPLE\n permit any\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 0
@@ -916,11 +934,8 @@ def test_hostname_configuration_without_identity_or_interface_ip_is_not_invented
 
 @pytest.mark.parametrize("status", ["queued", "running", "cancelled", "interrupted"])
 def test_unfinished_configuration_does_not_create_current_map_device(
-    tmp_path, monkeypatch, status,
+    tmp_path, map_config_storage, status,
 ):
-    db_path = tmp_path / "analyzer.db"
-    init_poc_storage(db_path)
-    init_evidence_retirement_storage(db_path)
     run_dir = tmp_path / ("c" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -932,8 +947,6 @@ def test_unfinished_configuration_does_not_create_current_map_device(
         "device_type": "router",
         "status": status,
     }), encoding="utf-8")
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("app.network_map.DB_PATH", db_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 0
@@ -941,7 +954,7 @@ def test_unfinished_configuration_does_not_create_current_map_device(
     assert edges == {}
 
 
-def test_hostname_configuration_can_attach_to_unique_name_without_interface_ip(tmp_path, monkeypatch):
+def test_hostname_configuration_can_attach_to_unique_name_without_interface_ip(tmp_path, map_config_storage):
     run_dir = tmp_path / ("5" * 32)
     run_dir.mkdir()
     (run_dir / "manifest.json").write_text(json.dumps({
@@ -956,7 +969,6 @@ def test_hostname_configuration_can_attach_to_unique_name_without_interface_ip(t
         "hostname known-router\nip access-list standard EXAMPLE\n permit any\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
     existing = ensure_ip_node(nodes, "192.0.2.77", hostname="known-router.example.test")
 
@@ -968,7 +980,7 @@ def test_hostname_configuration_can_attach_to_unique_name_without_interface_ip(t
     )
 
 
-def test_large_uploaded_configuration_still_supplies_map_interface_ip(tmp_path, monkeypatch):
+def test_large_uploaded_configuration_still_supplies_map_interface_ip(tmp_path, map_config_storage):
     run_id = "f" * 32
     run_dir = tmp_path / run_id
     run_dir.mkdir()
@@ -996,7 +1008,6 @@ def test_large_uploaded_configuration_still_supplies_map_interface_ip(tmp_path, 
         + padding,
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 1
@@ -1012,7 +1023,7 @@ def test_large_uploaded_configuration_still_supplies_map_interface_ip(tmp_path, 
     assert source.stat().st_size > 2_000_000
 
 
-def test_combined_router_firewall_is_labeled_as_both_on_map(tmp_path, monkeypatch):
+def test_combined_router_firewall_is_labeled_as_both_on_map(tmp_path, map_config_storage):
     run_id = "9" * 32
     run_dir = tmp_path / run_id
     run_dir.mkdir()
@@ -1036,7 +1047,6 @@ COMMIT
 """,
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 1
@@ -1052,7 +1062,7 @@ COMMIT
     assert "device_configuration_run_ids" not in next_hop
 
 
-def test_switch_mac_table_correlates_known_nmap_mac_to_physical_port(tmp_path, monkeypatch):
+def test_switch_mac_table_correlates_known_nmap_mac_to_physical_port(tmp_path, map_config_storage):
     run_id = "b" * 32
     run_dir = tmp_path / run_id
     run_dir.mkdir()
@@ -1076,7 +1086,6 @@ interface GigabitEthernet1/0/10
 """,
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     source = {
         "kind": "automated_nmap", "label": "Nmap", "timestamp": "2026-09-12T19:00:00+00:00", "url": "/scan.xml",
     }
@@ -1094,7 +1103,7 @@ interface GigabitEthernet1/0/10
     assert link["label"] == "Gi1/0/10 · VLAN 80 · learned MAC"
 
 
-def test_pfsense_self_arp_entry_does_not_spawn_endpoint(tmp_path, monkeypatch):
+def test_pfsense_self_arp_entry_does_not_spawn_endpoint(tmp_path, map_config_storage):
     run_id = "c" * 32
     run_dir = tmp_path / run_id
     run_dir.mkdir()
@@ -1121,7 +1130,6 @@ em0: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> metric 0 mtu 1500
 """,
         encoding="utf-8",
     )
-    monkeypatch.setattr("app.network_map.CONFIG_DIR", tmp_path)
     nodes, edges, warnings = {}, {}, []
 
     assert configuration_devices(nodes, edges, warnings) == 1

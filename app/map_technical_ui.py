@@ -43,12 +43,13 @@ TECHNICAL_DIALOG = r'''
  <details id="techFields"><summary>Fields for sharing</summary>
   <div class="tech-row">
    <label><input type="checkbox" id="techNames">Device names</label>
+   <label><input type="checkbox" id="techEquipment">Make and model</label>
    <label><input type="checkbox" id="techAddresses">IPs and networks</label>
    <label><input type="checkbox" id="techInterfaces">Interfaces and VLANs</label>
    <label><input type="checkbox" id="techRoles">Declared roles</label>
    <label><input type="checkbox" id="techScopeName">Scope name</label>
   </div>
-  <p>Review visible labels before sharing. Names, roles and interfaces can contain addresses or sensitive text. Exports include the full diagram, even outside the window.</p>
+  <p>Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window.</p>
  </details>
  <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
  <footer><span id="techNote">Select a subnet to group endpoints. Select an icon for Map details. Search does not limit exports.</span>
@@ -161,10 +162,25 @@ function drawMapJumps(svg){
   });
 }
 
+function mapEquipment(node){
+  const reports=node.equipment_reports||[];
+  if(!reports.length)return null;
+  if(node.equipment_conflict)return {conflict:true};
+  const best=reports.find(r=>r.origin==='Show version'&&r.model)||reports.find(r=>r.model)||reports[0];
+  return {label:[best.make,best.model].filter(Boolean).join(' '),
+    sources:[...new Set(reports.map(r=>r.origin))].join(', ')};
+}
+function mapEquipmentDetails(node){
+  const info=mapEquipment(node);
+  if(!info)return '';
+  const detail=info.conflict?'Conflicting equipment reports. Review sources.':info.label+' · '+info.sources;
+  return '<span>Make and model</span><strong>'+esc(detail)+'</strong>';
+}
+
 const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
-  const fields=['Names','Addresses','Interfaces','Roles','ScopeName'];
+  const fields=['Names','Equipment','Addresses','Interfaces','Roles','ScopeName'];
   let scene,zoom=1,width,height,svg;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
@@ -223,6 +239,7 @@ const technicalMap=(()=>{
       if(c.scope!==scope.value||!Array.isArray(c.links)||ids.has(key))continue;
       const device={id:key,kind:'device',manual:true,role:c.kind,label:c.device,ip:numericAddress(c.address),
         hostname:c.device||(numericAddress(c.address)?'':c.address),
+        model:typeof c.model==='string'?c.model.trim():'',
         confidence:['Confirmed','Theorized'].includes(c.confidence)?c.confidence:'Unverified'};
       devices.push(device);ids.set(key,device);
       for(const l of c.links){
@@ -624,11 +641,16 @@ const technicalMap=(()=>{
       g.append(rect(-w/2,-h/2,w,h,'transparent',{rx:10,stroke:'none'}));
       const icon=svgEl('g',{transform:'translate(0 -32)'});
       icon.innerHTML=shapes[kind];g.append(icon);
-      text(g,0,16,name||alias,17,700,'#193249',w-6);
+      const equipment=flags.Equipment&&(n.manual?n.model:mapEquipment(n)?.label);
       const second=address||provenance;
-      if(second)text(g,0,36,second,15,500,'#45647c',w-6);
       const third=[address&&provenance,roles.join(' + ')].filter(Boolean).join(' · ');
-      if(third)text(g,0,second?55:36,third,13,600,n.manual?'#914f10':'#166d68',w-6);
+      const rows=[[name||alias,17,700,'#193249'],[equipment,14,600,'#365874'],
+        [second,15,500,'#45647c'],[third,13,600,n.manual?'#914f10':'#166d68']].filter(row=>row[0]);
+      // Fit all four labels under the icon without shifting the connection points.
+      rows.forEach(([value,size,weight,color],i)=>{
+        const baseline=rows.length===4?[10,26,42,57][i]:[16,36,55][i];
+        text(g,0,baseline,value,size,weight,color,w-6);
+      });
       for(const label of g.querySelectorAll(':scope > text')){
         label.setAttribute('stroke',n.kind==='host'&&$('techBoxes').checked?colors[index%colors.length][1]:'#fff');
         label.setAttribute('stroke-width','5');label.setAttribute('paint-order','stroke');

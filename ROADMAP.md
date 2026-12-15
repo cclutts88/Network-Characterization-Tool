@@ -17134,6 +17134,25 @@ preferences.
     identifiers matched after Chrome. Operator, backend and independent
     reviews cleared this isolated foundation build. Mission acceptance
     remains separate.
+- [x] Show known **Make and model** in Technical topology.
+  - December 15 foundation development verified. Detailed labels use
+    the manual card's Vendor and model field, recognized LLDP/CDP
+    platform pairs or explicit hardware models in labeled Cisco and
+    Juniper version output. Basic omits the field. Fields for sharing
+    controls its inclusion in the diagram and derived exports.
+    Conflicts appear in Map details and stay out of the diagram.
+    A MAC vendor, OS, or ambiguous name or MAC match alone cannot
+    supply an equipment label. Repeated ambiguous reports cannot
+    establish a MAC match. Existing link selection is unchanged.
+  - Isolated test databases fixed an order dependency in 11 Map tests.
+    Linux passed 274 focused checks. Both Map Node checks and four
+    offline Chromium configurations passed, including SVG field
+    selection, scope changes, manual labels and conflict handling.
+    A traffic placement test with a simulated topology returned HTTP
+    409 once and passed on an unchanged rerun and in isolation.
+    Both report sources filter software and serial-like identifiers.
+    Conservative matching can omit valid codes beginning with SN.
+    Tested with synthetic data. VM 301 validation remains pending.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit

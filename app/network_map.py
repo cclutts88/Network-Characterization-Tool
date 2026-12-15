@@ -13,7 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 
 from app.database import connect_database
-from app.device_configs import CONFIG_DIR, active_configuration_text
+from app.device_configs import CONFIG_DIR, _labeled_command_sections, active_configuration_text
 from app.evidence_retirement import (
     EvidenceRetirementError,
     retired_encounter_ids,
@@ -414,6 +414,59 @@ def ensure_interface_node(nodes: dict[str, dict], device: dict, name: str,
     return node
 
 
+_EQUIPMENT_MAKES = {
+    name.casefold(): name for name in (
+        "Cisco", "Juniper", "Arista", "Aruba", "HPE", "HP", "Dell", "Fortinet",
+        "Palo Alto Networks", "Ubiquiti", "MikroTik", "Huawei", "Extreme Networks",
+    )
+}
+_EQUIPMENT_MAKES.update({"juniper networks": "Juniper", "cisco systems": "Cisco"})
+_NON_MODEL_PREFIX = re.compile(
+    r"(?:ios|nx[-_]?os|junos|eos|forti[-_]?os|pan[-_]?os|aruba[-_]?os|linux|windows|"
+    r"software|firmware|version|ver[-_\d]|v\d|serial|s[-_]?n|uuid|asset[-_]?tag)",
+    re.I,
+)
+
+
+def _record_equipment(node: dict, make: str, model: str, origin: str) -> None:
+    """Only retain compact hardware identifiers, never a system description."""
+    brand = _EQUIPMENT_MAKES.get(make.casefold())
+    if not brand or (model and not (
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_-]{1,39}", model)
+        and not _NON_MODEL_PREFIX.match(model)
+        and re.search(r"[0-9]", model) and re.search(r"[a-zA-Z]", model)
+    )):
+        return
+    # Two origins can each supply a make alone or the same make and model.
+    # Stop retaining variants once a conflict is established.
+    if node.get("equipment_conflict"):
+        return
+    report = {"make": brand, "model": model, "origin": origin}
+    reports = node.setdefault("equipment_reports", [])
+    if any(r["make"] != brand or (r["model"] and model and r["model"].casefold() != model.casefold())
+           for r in reports):
+        node["equipment_conflict"] = True
+    if not any(r["origin"] == origin and r["make"] == brand
+               and r["model"].casefold() == model.casefold() for r in reports):
+        reports.append(report)
+
+
+def _configuration_equipment(node: dict, text: str, vendor: str | None) -> None:
+    # Configuration profiles, MAC vendors and OS names alone do not identify
+    # hardware. Never attribute another device's neighbor block to the owner.
+    if vendor not in ("cisco", "juniper") or not re.search(r"===== +show version\b", text, re.I):
+        return
+    for heading, body in _labeled_command_sections(text).items():
+        if not re.fullmatch(r"show version(?:\s*\|\s*no-more)?", heading, re.I):
+            continue
+        for line in body.splitlines():
+            match = re.fullmatch(r"Model(?:\s+number)?\s*:\s*(\S+)", line.strip(), re.I)
+            if not match and vendor == "cisco":
+                match = re.match(r"cisco\s+(\S+)\s+\([^)]*\)\s+processor\b", line.strip(), re.I)
+            if match:
+                _record_equipment(node, vendor, match[1], "Show version")
+
+
 def ensure_topology_neighbor_node(
     nodes: dict[str, dict],
     observation: dict,
@@ -425,6 +478,9 @@ def ensure_topology_neighbor_node(
     chassis_mac = normalize_mac(observation.get("chassis_mac"))
     neighbor_name = str(observation.get("neighbor_name") or "").strip()
     node = None
+    # Preserve the existing link resolution, but don't promote the first
+    # of several matching identities into an equipment attribution.
+    ambiguous = False
     if management_ip and management_ip in aliases and aliases[management_ip] in nodes:
         node = nodes[aliases[management_ip]]
     if node is None and management_ip:
@@ -433,26 +489,30 @@ def ensure_topology_neighbor_node(
         )
         aliases[management_ip] = node["id"]
     if node is None and chassis_mac:
-        node = next(
-            (
-                item for item in nodes.values()
-                if normalize_mac(item.get("mac")) == chassis_mac
-                and item.get("scope_id") == source.get("scope_id")
-                and item.get("kind") in {"device", "gateway", "host"}
-            ),
-            None,
+        matches = (
+            item for item in nodes.values()
+            if item.get("scope_id") == source.get("scope_id")
+            and item.get("kind") in {"device", "gateway", "host"}
+            and normalize_mac(item.get("mac")) == chassis_mac
         )
+        node = next(matches, None)
+        ambiguous = next(matches, None) is not None
     if node is None and neighbor_name:
         lowered = neighbor_name.lower()
-        node = next(
-            (
-                item for item in nodes.values()
-                if item.get("kind") in {"device", "gateway", "host"}
-                and item.get("scope_id") == source.get("scope_id")
-                and str(item.get("hostname") or item.get("label") or "").lower() == lowered
-            ),
-            None,
+        matches = (
+            item for item in nodes.values()
+            if item.get("kind") in {"device", "gateway", "host"}
+            and item.get("scope_id") == source.get("scope_id")
+            and str(item.get("hostname") or item.get("label") or "").lower() == lowered
         )
+        node = next(matches, None)
+        ambiguous = next(matches, None) is not None
+        if node and chassis_mac and node.get("mac") and normalize_mac(node["mac"]) != chassis_mac:
+            ambiguous = True
+    if node is not None and ambiguous:
+        # The link retains the original observation. Writing its name or MAC
+        # onto this candidate would make a repeated report look unique.
+        return node
     if node is None:
         identity = chassis_mac or neighbor_name or observation.get("chassis_id") or "unknown"
         safe_identity = re.sub(r"[^A-Za-z0-9_.:-]+", "-", str(identity))[:100]
@@ -495,6 +555,13 @@ def ensure_topology_neighbor_node(
     node["label"] = node.get("hostname") or node.get("label") or management_ip or "Network device"
     if observation.get("platform") and not node.get("platform"):
         node["platform"] = observation["platform"]
+    platform_report = str(observation.get("platform") or "").strip()
+    make, _, model = platform_report.rpartition(" ")
+    if platform_report.casefold() in _EQUIPMENT_MAKES:
+        make, model = platform_report, ""
+    if (make and node.get("scope_id") == source.get("scope_id")
+            and (management_ip or chassis_mac or neighbor_name or observation.get("chassis_id"))):
+        _record_equipment(node, make, model, "LLDP/CDP")
     if not node.get("vendor"):
         platform = str(observation.get("platform") or "").lower()
         node["vendor"] = next(
@@ -1561,6 +1628,8 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
         return
     for source in alias.get("sources") or []:
         add_source(device, source)
+    for report in alias.get("equipment_reports") or []:
+        _record_equipment(device, **report)
     if owned_runs := alias.get("device_configuration_run_ids"):
         device["device_configuration_run_ids"] = list(dict.fromkeys(
             [*device.get("device_configuration_run_ids", []), *owned_runs]
@@ -1795,6 +1864,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         if manifest.get("status") == "failed" and node.get("state") in {None, "failed"}:
             node["state"] = "partial"
         parsed_devices.add(node["id"])
+        _configuration_equipment(node, text, manifest.get("vendor"))
         if interfaces is None or routes is None or switch_detail is None:
             interfaces, routes, switch_detail = map_configuration_details(
                 text, manifest.get("commands")

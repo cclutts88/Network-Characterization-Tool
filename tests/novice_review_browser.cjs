@@ -91,6 +91,12 @@ async function checkTechnical(page,width,guide){
    interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
  const nodes=['Edge router','Firewall','Core switch','Branch switch'].map((name,i)=>({
    ...base,id:'n'+i,label:name,hostname:'unit-'+i,ip:'192.0.2.'+(i+1)}));
+ const hardware=(model,origin='LLDP/CDP')=>({make:'Cisco',model,origin});
+ nodes[0].equipment_reports=[hardware('ISR4331-K9','Show version'),hardware('isr4331-k9')];
+ nodes[1].vendor='AdapterVendor';
+ nodes[2].equipment_reports=[hardware('WS-C3850')];
+ nodes[3].equipment_reports=[hardware('C9300'),hardware('C9200')];
+ nodes[3].equipment_conflict=true;
  const edges=[['n0','n3'],['n1','n2'],['n0','n1'],['n2','n3']].map(([source,target],i)=>({
    id:'wire'+i,source,target,relation:'topology_neighbor',confidence:'confirmed',label:'Neighbor '+i,
    connection_observations:[{source_interface:'Gi0/'+i,evidence:'private-report'}]}));
@@ -104,7 +110,8 @@ async function checkTechnical(page,width,guide){
  const snapshot={layoutMode:'hierarchy',edgeStyle:'direct',lineFormat:1,manualPositions:point.map(([x,y],i)=>['n'+i,{x,y}]),
    lockedNodeIds:['n0'],hiddenNodeIds:['secret'],parkedNodeIds:['parked']};
  nodes.push({...base,id:'secret',label:'Hidden',hostname:'hidden-name'},{...base,id:'parked',label:'Parked',hostname:'parked-name'},
-   {...base,id:'foreign',scope_id:'south',scope_label:'Other site',hostname:'other-site',label:'Foreign',ip:'192.0.2.1'});
+   {...base,id:'foreign',scope_id:'south',scope_label:'Other site',hostname:'other-site',label:'Foreign',ip:'192.0.2.1',
+     equipment_reports:[hardware('ASR1001')]});
  for(let g=0;g<3;g++){
    const id='network'+g;
    nodes.push({...base,kind:'subnet',id,label:'Segment'+g,network:'10.0.'+g+'.0/24'});
@@ -117,6 +124,7 @@ async function checkTechnical(page,width,guide){
    }
  }
  snapshot.knownNodeIds=nodes.map(n=>n.id);
+ nodes.find(n=>n.id==='h1-0').equipment_reports=[hardware('UCS-C220')];
  let reads=0;
  const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
    {layout_id:'t',name:'Test',owner:'tester',is_default:true,snapshot}]}});
@@ -143,6 +151,7 @@ async function checkTechnical(page,width,guide){
  const basic=(await save('#techSvg')).toString();
  assert.doesNotMatch(basic,/10\.0\.|192\.0\.|unit-|North campus|private|other-site|<script|href=|data-node|tabindex|onclick|aria-label|role=|<title|<desc/);
  assert.match(basic,/No connection/);
+ assert.doesNotMatch(basic,/Cisco|ISR4331|WS-C3850|UCS-C220|AdapterVendor|ASR1001/i);
  const img=await save('#techPng');
  assert.equal(img.subarray(1,4).toString(),'PNG');
  await page.selectOption('#techLabels','detailed');
@@ -151,6 +160,9 @@ async function checkTechnical(page,width,guide){
  assert.match(await read(),/10\.0\.1\.1/);
  assert.doesNotMatch(await read(),/hidden-name|other-site|parked-name|private/);
  const detail=(await save('#techSvg')).toString();
+ assert.match(detail,/Cisco ISR4331-K9/);assert.match(detail,/Cisco WS-C3850/);
+ assert.match(detail,/Cisco UCS-C220/);
+ assert.doesNotMatch(detail,/AdapterVendor|C9300|C9200|ASR1001|Show version|LLDP\/CDP/);
  assert.doesNotMatch(detail,/hidden-name|other-site|parked-name|private/);
  assert.match(detail,/North campus/);
  assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);
@@ -200,6 +212,10 @@ async function checkTechnical(page,width,guide){
    await page.uncheck('#techJumps');assert.doesNotMatch(await read(),/No connection/);await page.check('#techJumps');
  }
  await page.click('#techFields summary');
+ await page.uncheck('#techEquipment');
+ const noHardware=(await save('#techSvg')).toString();
+ assert.doesNotMatch(noHardware,/Cisco|ISR4331|WS-C3850|UCS-C220/i);
+ assert.match(noHardware,/unit-0/);
  await page.uncheck('#techAddresses');
  assert.equal(await page.inputValue('#techLabels'),'custom');assert.doesNotMatch(await read(),/10\.0\.|192\.0\./);
  await page.selectOption('#techHosts','group');
@@ -207,7 +223,10 @@ async function checkTechnical(page,width,guide){
  await diagram.locator('g[aria-expanded=false]').first().press('Enter');
  assert.equal(await page.inputValue('#techHosts'),'mixed');
  await page.selectOption('#techScope','south');assert.equal(await page.inputValue('#techLabels'),'basic');
+ assert.equal(await page.isChecked('#techEquipment'),false);
+ assert.doesNotMatch(await read(),/ASR1001/);
  await page.selectOption('#techLabels','detailed');assert.match(await read(),/other-site/);assert.doesNotMatch(await read(),/unit-|endpoint-1/);
+ assert.match(await read(),/Cisco ASR1001/);assert.doesNotMatch(await read(),/ISR4331|WS-C3850/i);
  await page.click('#techClose');assert.deepEqual(await board(),before);
  assert.equal(reads,1);
  await page.click('#openPresets');await page.click('#mpLinePanel summary');
@@ -238,6 +257,7 @@ async function checkTechnical(page,width,guide){
 
  await page.click('#toggleEditMode');await page.click('#undoLayout');assert.deepEqual(await board(),before);
  snapshot.manualDevices=[['manual-A',{device:'Private-name',address:'hostname-only',scope:'lab',scopeLabel:'North campus',kind:'router',
+   model:'Private-model QX100',
    links:[{id:'network0',network:'10.0.0.0/24',confidence:'Theorized'}],confidence:'private-confidence',x:175,y:190}]];
  await page.reload();await page.locator('#map .manual-device').waitFor();await page.click('#openTechnical');
  assert.match(await read(),/Manual · Unverified/);
@@ -245,7 +265,17 @@ async function checkTechnical(page,width,guide){
  await page.selectOption('#techLabels','custom');await page.check('#techAddresses');
  const ipOnly=(await save('#techSvg')).toString();
  assert.match(ipOnly,/10\.0\.0\.1/);assert.doesNotMatch(ipOnly,/private-|hostname-only|other-site|North campus/i);
- await page.click('#techClose');
+ await page.uncheck('#techAddresses');await page.check('#techEquipment');
+ const hardwareOnly=(await save('#techSvg')).toString();
+ assert.match(hardwareOnly,/Private-model QX100/);assert.match(hardwareOnly,/Cisco WS-C3850/);
+ assert.doesNotMatch(hardwareOnly,/Private-name|hostname-only|192\.0\.|10\.0\.|North campus/);
+ await page.selectOption('#techLabels','detailed');
+ await diagram.locator('g[aria-label="Inspect unit-0 on Map"]').press('Enter');
+ await page.locator('#details').waitFor({state:'visible'});
+ assert.match(await page.innerText('#details'),/Cisco ISR4331-K9 · Show version, LLDP\/CDP/);
+ await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
+ await page.locator('#techCanvas g[aria-label="Inspect unit-3 on Map"]').press('Enter');
+ assert.match(await page.innerText('#details'),/Conflicting equipment reports/);
  snapshot.manualDevices=[];nodes.length=0;edges.length=0;
  await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
  assert.match(await read(),/No placed objects/);

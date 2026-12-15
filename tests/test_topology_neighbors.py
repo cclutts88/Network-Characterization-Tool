@@ -1,7 +1,69 @@
 from __future__ import annotations
 
 from app.device_configs import TEMPLATES
+from app.network_map import (
+    _configuration_equipment,
+    ensure_ip_node,
+    ensure_topology_neighbor_node,
+    merge_device_alias,
+)
 from app.topology_neighbors import parse_topology_neighbors
+
+
+def test_equipment_requires_a_hardware_report_and_keeps_alias_conflicts_scoped():
+    nodes = {}
+    source = {"kind": "lldp_cdp_neighbor", "scope_id": "north"}
+    owner = ensure_ip_node(nodes, "192.0.2.1", source=source, vendor="Cisco")
+    foreign = ensure_ip_node(nodes, "192.0.2.2", source={**source, "scope_id": "south"})
+    for platform in ("Cisco IOS 17.5", "Cisco IOS15", "Cisco 192.0.2.4", "Cisco C123 S/N SECRET", "Linux"):
+        neighbor = ensure_topology_neighbor_node(
+            nodes, {"management_ip": "192.0.2.2", "platform": platform}, source, {}
+        )
+        assert "equipment_reports" not in neighbor
+    _configuration_equipment(owner, "===== show lldp neighbors =====\nModel: EX4300", "juniper")
+    _configuration_equipment(owner, "Model number : WS-C3850", "cisco")
+    for token in ("IOS-XE17", "Serial-ABC123", "SNabc123", "NXOS9", "Version-X17", "Junos22"):
+        _configuration_equipment(owner, f"===== show version =====\nModel: {token}", "cisco")
+        rejected = ensure_topology_neighbor_node(
+            nodes, {"management_ip": "192.0.2.2", "platform": f"Cisco {token}"}, source, {}
+        )
+        assert "equipment_reports" not in rejected
+    assert "equipment_reports" not in owner
+    for _ in range(2):
+        _configuration_equipment(owner, "===== show version | no-more =====\nModel: EX4300", "juniper")
+        ensure_topology_neighbor_node(nodes, {
+            "management_ip": "192.0.2.2", "platform": "Juniper Networks EX4400",
+        }, source, {})
+    merge_device_alias(nodes, {}, owner, "192.0.2.2", {})
+    assert owner["equipment_conflict"] is True
+    assert owner["equipment_reports"] == [
+        {"make": "Juniper", "model": "EX4300", "origin": "Show version"},
+        {"make": "Juniper", "model": "EX4400", "origin": "LLDP/CDP"},
+    ]
+    assert "equipment_reports" not in foreign
+
+
+def test_equipment_does_not_follow_an_ambiguous_neighbor_name_or_mac():
+    source = {"kind": "lldp_cdp_neighbor", "scope_id": "north"}
+    mac = "00:11:22:33:44:55"
+    for identity in ({"neighbor_name": "SWITCH"}, {"chassis_mac": mac},
+                     {"neighbor_name": "SWITCH", "chassis_mac": mac}):
+        nodes = {}
+        known_mac = mac if "neighbor_name" not in identity else None
+        for ip in ("192.0.2.1", "192.0.2.2"):
+            ensure_ip_node(nodes, ip, source=source, hostname="switch", mac=known_mac)
+        neighbor = {**identity, "platform": "Cisco C3850"}
+        for _ in range(2):
+            ensure_topology_neighbor_node(nodes, neighbor, source, {})
+        assert all(n.get("mac") == known_mac for n in nodes.values())
+        assert not any(n.get("platform") for n in nodes.values())
+        assert not any(n.get("equipment_reports") for n in nodes.values())
+        matched = ensure_topology_neighbor_node(
+            nodes, {**neighbor, "management_ip": "192.0.2.2"}, source, {}
+        )
+        assert matched["ip"] == "192.0.2.2"
+        assert matched["equipment_reports"][0]["model"] == "C3850"
+        assert sum(bool(n.get("equipment_reports")) for n in nodes.values()) == 1
 
 
 def test_cisco_cdp_detail_retains_interface_and_remote_device_identity():
