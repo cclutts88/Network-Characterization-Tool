@@ -663,12 +663,45 @@ await eval(`(async () => {
 })()`);
 
 
+// A next hop and neighbor observation may draw over the same interface.
+await eval(`(() => {
+  ${['edgePairKey','interfaceAddressIdentity','endpointCaption','connectionLabelLines','spiderCenters'].map(n=>handler(n,false,true)).join('\n')}
+  const seen=new Set(),edge={source:'firewall',target:'router',source_interface_id:'wan',
+    source_interface_address:'192.0.2.254/24',relation:'next_hop',label:'WAN · vtnet0 · 192.0.2.254/24'};
+  assert.equal(endpointCaption(edge,'source',seen),'192.0.2.254/24');
+  assert.equal(endpointCaption({...edge,relation:'arp_neighbor'},'source',seen),null);
+  assert.deepEqual(connectionLabelLines(edge),['WAN','vtnet0']);
+  assert.deepEqual(connectionLabelLines({...edge,label:'192.0.2.254/24 · OPT2 · eth1.20'}),['OPT2','eth1.20']);
+  for(const port of ['Gi0/1','GigabitEthernet1/0/24']){
+    assert.deepEqual(connectionLabelLines({...edge,label:port,evidence:'Interface: '+port}),[port]);
+  }
+  assert.deepEqual(connectionLabelLines({...edge,label:'LAN',evidence:'Interface: 2001:db8::1/64'}),['2001:db8::1/64','LAN']);
+  const transit={...edge,label:'192.0.2.0/24',target_interface_address:'192.0.2.1/24'};
+  assert.equal(endpointCaption(transit,'target',seen),'192.0.2.1/24');
+  assert.deepEqual(connectionLabelLines(transit),['192.0.2.0/24']);
+  assert.equal(endpointCaption({...edge,target:'other'},'source',seen),'192.0.2.254/24');
+  const nodes=['firewall','router','a','b','c','d','e','f','g','h','loose'].map((id,i)=>({id,kind:i<2?'device':'subnet'}));
+  const links=[edge,...nodes.slice(2,-1).map(({id},i)=>({source:i<4?'firewall':'router',target:id}))];
+  const sizes=new Map(nodes.map(n=>[n.id,{w:280,h:90}]));
+  const centers=spiderCenters(nodes,links,sizes,['firewall']);
+  const at=id=>centers.get(id);
+  assert.deepEqual(centers,spiderCenters(nodes,[...links,edge].reverse(),sizes,['firewall']));
+  assert.equal(centers.size,nodes.length);
+  for(const parent of ['router','firewall']){
+    const children=links.slice(1).filter(e=>e.source===parent).map(e=>at(e.target));
+    assert.ok(children.some(c=>c.x<at(parent).x)&&children.some(c=>c.x>at(parent).x));
+    for(const c of children)assert.ok(Math.hypot(c.x-at(parent).x,c.y-at(parent).y)<620);
+  }
+  for(const [a,left] of centers)for(const [b,right] of centers)if(a!==b)
+    assert.ok(Math.abs(left.x-right.x)>=280||Math.abs(left.y-right.y)>=90);
+})()`);
+
 // Exercise the same layout functions as the rendered Map with measured card sizes.
 await eval(`(() => {
   const mapTopInset=28,wanGatewayPresentation='portal',manualPositions=new Map(),lockedNodeIds=new Set(),externalWanGatewayIds=new Set();
   let gatewayCompanions=new Map(),gatewayGrouping='joined',layoutMode='web';
   const nodeDimensions=node=>({w:node.w||250,h:node.h||68}),wanGatewayIdsForView=()=>[];
-  ${['layoutGraph','gridLayout','hierarchyLayout','webLayout','layoutForView','applyManualLayoutPositions',
+  ${['layoutGraph','gridLayout','hierarchyLayout','spiderCenters','webLayout','layoutForView','applyManualLayoutPositions',
      'applyGatewayCompoundLayout','arrangeMapBoxes'].map(name=>handler(name,false,true)).join('\n')}
   const cards=[{x:460,y:310,w:236,h:88}];
   const nodes=[{kind:'device',id:'core',label:'Core'}],edges=[];

@@ -17314,8 +17314,23 @@ preferences.
   - Independent local review, 71 targeted Python checks, both Map
     Node scripts and four isolated Chromium Map journeys passed.
     The VM still runs the earlier build. Verify with retained layouts.
-- [ ] Refine Spider web to fan subnets around the devices they attach
-  to and avoid repeating interface addresses on the same link.
+- [ ] Verify the revised Spider web and Map view switch on VM 301.
+  - Local development passed independent review on December 15.
+    Standard and Technical reuse one branch placement function over
+    existing Map relationships. Alternate links remain available.
+    Manual position overrides and saved coordinates remain separate.
+    The toolbar switches views with the current scope, supported layout
+    and selected visible device. Technical positions remain temporary.
+  - White interface addresses appear once for overlapping observations
+    of the same interface. Selecting either link still shows its address.
+    Orange captions retain distinct network, zone and interface text.
+    Technical sharing reuses the renderer and can hide logical links
+    and their captions. This setting starts on and leaves membership
+    and manual links alone. No new endpoint, schema or collection step.
+  - Four offline Chromium Map journeys, both Map Node scripts and
+    77 focused Python tests passed. A same-frame browser measurement
+    checks both center offsets within three pixels. Confirm the actual
+    overlapping WAN observations and both layouts in the Range.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

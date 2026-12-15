@@ -223,7 +223,8 @@ $('showAllReachPaths').onclick=()=>setReachPathVisibility('all');
 $('showActiveReachPath').onclick=()=>setReachPathVisibility('active');
 ['toggleEditMode','undoLayout','redoLayout','layoutPreset','layoutName','savedLayouts','setDefaultLayout','saveLayout','loadLayout','deleteLayout','shareLayout','resetLayout'].forEach(id=>moveMapControl(id,'layoutControlGrid'));
 const layoutGrid=$('layoutControlGrid'),newLayoutGroup=document.createElement('div'),savedLayoutGroup=document.createElement('div');newLayoutGroup.className='map-layout-field-action new-layout-group';savedLayoutGroup.className='map-layout-field-action saved-layout-group';newLayoutGroup.append($('layoutName'),$('saveLayout'));savedLayoutGroup.append($('savedLayouts'),$('loadLayout'),$('setDefaultLayout'));layoutGrid.append($('toggleEditMode'),$('layoutPreset'),newLayoutGroup,savedLayoutGroup,$('undoLayout'),$('redoLayout'),$('deleteLayout'),$('shareLayout'),$('resetLayout'));
-$('layoutPreset').insertAdjacentHTML('afterend','<button type="button" id="openPresets" class="secondary" disabled>Map presets</button><button type="button" id="openTechnical" class="secondary" disabled>Technical topology</button><button type="button" id="arrangeUnlocked" class="secondary map-edit-only">Arrange unlocked</button>');
+document.querySelector('.zoom-controls').insertAdjacentHTML('afterbegin','<div class="map-view-switch" role="group" aria-label="Map view"><span aria-current="true">Standard</span><button type="button" id="openTechnical" class="secondary" title="Technical topology" disabled>Technical</button></div>');
+$('layoutPreset').insertAdjacentHTML('afterend','<button type="button" id="openPresets" class="secondary" disabled>Map presets</button><button type="button" id="arrangeUnlocked" class="secondary map-edit-only">Arrange unlocked</button>');
 $('saveLayout').textContent='Save as new';$('saveLayout').title='Create a new personal layout. Saving changes to the loaded layout uses the separate Save changes action.';
 const markup=document.querySelector('.markup-actions');if(markup)$('layoutControlGrid').append(markup);
 $('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Network Scope</label><select id="mapScopeFilter"><option value="">All scopes</option></select></div>');
@@ -415,55 +416,82 @@ function groupedEndpointSections(node) { const sort=node.endpoint_sort||'ip',hos
 function nodeDimensions(node) { const isEndpointGroup=(node.kind==='subnet'||node.kind==='subnet_group')&&Number(node.host_count||0)>0;if(isEndpointGroup)return{w:304,h:86,addressLines:[]};if(node.id===externalWanGatewayId&&wanGatewayPresentation==='portal')return{w:238,h:238,addressLines:deviceAddressLines(node),circular:true};if(node.kind!=='device'&&node.kind!=='gateway'&&!externalWanGatewayIds.has(node.id))return{w:node.kind==='host'?190:210,h:56,addressLines:[]};return{w:250,h:68,addressLines:deviceAddressLines(node)}; }
 function wanGatewayIdsForView(view) { const visible=new Set(view.nodes.map(node=>node.id)),shared=externalWanGateways.map(item=>item.node_id).filter(id=>visible.has(id));if(shared.length)return shared.slice(0,2);if(wanAnchor?.nodeId&&visible.has(wanAnchor.nodeId))return[wanAnchor.nodeId];return[]; }
 function layoutGraph(view) { const ordered=[...view.nodes].sort((a,b)=>`${a.kind}:${a.label}`.localeCompare(`${b.kind}:${b.label}`)),nodeById=new Map(ordered.map(node=>[node.id,node])),neighbors=new Map(ordered.map(node=>[node.id,[]])),edges=view.edges.filter(edge=>nodeById.has(edge.source)&&nodeById.has(edge.target));for(const edge of edges){neighbors.get(edge.source).push(edge.target);neighbors.get(edge.target).push(edge.source);}for(const values of neighbors.values())values.sort((a,b)=>String(nodeById.get(a)?.label||a).localeCompare(String(nodeById.get(b)?.label||b)));return{ordered,neighbors}; }
-function webLayout(view,width,height) {
-  const {ordered,neighbors}=layoutGraph(view),positions=new Map();
-  if(!ordered.length)return positions;
-  const gateways=wanGatewayIdsForView(view),topAnchored=wanGatewayPresentation==='top'&&gateways.length>0;
-  const degree=node=>neighbors.get(node.id).length;
-  const core=ordered.filter(n=>n.kind==='gateway'||n.kind==='device')
-    .sort((a,b)=>degree(b)-degree(a)||Number(b.kind==='gateway')-Number(a.kind==='gateway'))[0];
-  const center=core&&degree(core)?core:[...ordered].sort((a,b)=>degree(b)-degree(a))[0];
-  const roots=gateways.length?gateways:(degree(center)||ordered.length===1?[center.id]:[]);
-  const sizes=new Map(ordered.map(n=>[n.id,nodeDimensions(n)]));
-  // Traverse existing edges once. Each successive band goes outside its parents.
-  const seen=new Set(roots),bands=[];
-  let frontier=roots;
-  while(frontier.length){
-    const next=[];
-    for(const id of frontier)for(const other of neighbors.get(id)){
-      if(!seen.has(other)){seen.add(other);next.push(other)}
-    }
-    if(next.length)bands.push(next);
-    frontier=next;
+// Center each branch on its actual parent. A spanning forest assigns seats
+// only. All the original links, including alternate paths, are still drawn.
+function spiderCenters(nodes,edges,sizes,anchors=[],top=false){
+  const points=new Map(),adj=new Map(nodes.map(n=>[n.id,new Set()]));
+  for(const {source:a,target:b} of edges){
+    if(a===b||!adj.has(a)||!adj.has(b))continue;
+    adj.get(a).add(b);adj.get(b).add(a);
   }
-  const unconnected=ordered.filter(n=>!seen.has(n.id)).map(n=>n.id);
-  if(unconnected.length)bands.push(unconnected);
-  let radius=0,previous=0;
-  const put=(id,x,y)=>{
-    const size=sizes.get(id);
-    positions.set(id,{...size,x:x-size.w/2,y:y-size.h/2});
-  };
-  roots.forEach((id,i)=>{
-    const x=roots.length===2?(i?185:-185):0,box=sizes.get(id);
-    put(id,x,0);previous=Math.max(previous,Math.abs(x)+Math.hypot(box.w,box.h)/2);
+  const priority=new Map(nodes.map(n=>[n.id,n.kind==='device'||n.kind==='gateway'?2:n.kind==='host'?0:1]));
+  const rank=(a,b)=>priority.get(b)-priority.get(a)||adj.get(b).size-adj.get(a).size||String(a).localeCompare(String(b));
+  const connected=[...adj.keys()].filter(id=>adj.get(id).size).sort(rank);
+  const roots=anchors.filter(id=>adj.has(id));
+  const pi=Math.PI;
+  let right=-Infinity;
+  function put(id,x,y,direction){
+    const {w,h}=sizes.get(id);
+    points.set(id,{x,y,w,h,direction});
+    right=Math.max(right,x+w/2);
+  }
+  function grow(seed){
+    const queue=[...seed];
+    for(let i=0;i<queue.length;i++){
+      const parent=points.get(queue[i]);
+      const children=[...adj.get(queue[i])].filter(id=>!points.has(id)).sort(rank);
+      const full=parent.direction==null;
+      // Give the busiest child the middle of the outgoing fan.
+      if(!children.length)continue;
+      const count=children.length,step=full?2*pi/count:Math.min(pi/2,pi/Math.max(1,count-1));
+      const angles=children.map((_,j)=>full?(count===1?pi/2:j*step-pi/2):(j-(count-1)/2)*step);
+      if(!full)angles.sort((a,b)=>Math.abs(a)-Math.abs(b));
+      for(const [j,id] of children.entries()){
+        const {w,h}=sizes.get(id);
+        const aim=(parent.direction??0)+angles[j];
+        // Try nearby bearings before moving farther from this parent.
+        const start=Math.floor(Math.sqrt(1+j/5))-1;
+        outer:for(let ring=start;ring<=start+8;ring++){
+          for(const turn of [0,1,-1,2,-2,3,-3,4,-4]){
+            const angle=aim+turn*pi/12;
+            const x=parent.x+Math.cos(angle)*((parent.w+w)/2+178+ring*(w+100));
+            const y=parent.y+Math.sin(angle)*((parent.h+h)/2+146+ring*(h+105));
+            if(top&&y<0)continue;
+            let free=true;
+            for(const p of points.values()){
+              if(Math.abs(p.x-x)<(p.w+w)/2+62&&Math.abs(p.y-y)<(p.h+h)/2+62){free=false;break}
+            }
+            if(free){put(id,x,y,angle);queue.push(id);break outer}
+          }
+        }
+        if(!points.has(id)){put(id,right+w/2+100,parent.y,0);queue.push(id)}
+      }
+    }
+  }
+  if(roots.length){
+    roots.forEach((id,i)=>put(id,roots.length===2?(i?212:-212):0,0,top?pi/2:null));
+    grow(roots);
+  }
+  for(const id of connected)if(!points.has(id)){
+    put(id,points.size?right+sizes.get(id).w/2+210:0,0,points.size?0:null);
+    grow([id]);
+  }
+  // Keep isolated objects in a compact area separate from connected branches.
+  const loose=nodes.filter(n=>!points.has(n.id));
+  const cols=Math.ceil(Math.sqrt(loose.length));
+  let x0=points.size?right+180:0,x=x0,y=0,row=0;
+  loose.forEach(({id},i)=>{
+    const {w,h}=sizes.get(id);
+    if(i&&i%cols===0){y+=row+70;x=x0;row=0}
+    put(id,x+w/2,y+h/2,0);x+=w+80;row=Math.max(row,h);
   });
-  for(const band of bands){
-    const arc=topAnchored?Math.PI:2*Math.PI;
-    // Limit seats per ring so a large fan-out grows in both dimensions.
-    for(let offset=0;offset<band.length;){
-      const capacity=Math.max(topAnchored?4:8,Math.floor(arc*(radius+330)/320));
-      const ids=band.slice(offset,offset+capacity);
-      const half=Math.max(...ids.map(id=>{const b=sizes.get(id);return Math.hypot(b.w,b.h)/2}));
-      const step=arc/ids.length;
-      radius=Math.max(radius+previous+half+95,ids.length>1?(half+32)/Math.sin(step/2):0);
-      ids.forEach((id,index)=>{
-        const angle=topAnchored?(index+.5)*step:index*step-Math.PI/2;
-        // Cards are wider than they are tall. Fit the web to a landscape canvas.
-        put(id,Math.cos(angle)*radius,Math.sin(angle)*radius*.62);
-      });
-      previous=half;offset+=ids.length;
-    }
-  }
+  return points;
+}
+function webLayout(view,width,height) {
+  const positions=new Map(),sizes=new Map(view.nodes.map(n=>[n.id,nodeDimensions(n)]));
+  const gateways=wanGatewayIdsForView(view),topAnchored=wanGatewayPresentation==='top'&&gateways.length>0;
+  const centers=spiderCenters(view.nodes,view.edges,sizes,gateways,topAnchored);
+  for(const [id,{x,y,w,h}] of centers)positions.set(id,{...sizes.get(id),x:x-w/2,y:y-h/2});
   const points=[...positions.values()];
   const cx=Math.max(width/2,30-Math.min(...points.map(p=>p.x)));
   const cy=Math.max(topAnchored?0:height/2,mapTopInset+24-Math.min(...points.map(p=>p.y)));
@@ -665,7 +693,33 @@ function expandGatewayCompanions(ids) { const result=new Set(ids);for(const id o
     betweenLevels=layoutMode==='hierarchy'&&!route?.direction&&style==='orthogonal'&&(a.y+a.h<b.y||b.y+b.h<a.y),
     direction=sharedEnds.has(item.edgeId)?(sharedEnds.get(item.edgeId).ux?'horizontal':'vertical'):betweenLevels?'vertical':effectiveEdgeDirection(start,end,route),ratio=Math.max(.08,Math.min(.92,Number(route?.ratio)||.5));let path,labelX=midX,labelY=midY,handleX=midX,handleY=midY;item.style=style;item.direction=undefined;item.trunkCoordinate=undefined;if(style==='orthogonal'){if(direction==='vertical'){const bendY=start.y+(end.y-start.y)*ratio;path=`M ${start.x} ${start.y} L ${start.x} ${bendY} L ${end.x} ${bendY} L ${end.x} ${end.y}`;labelY=bendY;handleY=bendY;item.trunkMin=Math.min(start.x,end.x);item.trunkMax=Math.max(start.x,end.x);item.trunkCoordinate=bendY;}else{const bendX=start.x+(end.x-start.x)*ratio;path=`M ${start.x} ${start.y} L ${bendX} ${start.y} L ${bendX} ${end.y} L ${end.x} ${end.y}`;labelX=bendX;handleX=bendX;item.trunkMin=Math.min(start.y,end.y);item.trunkMax=Math.max(start.y,end.y);item.trunkCoordinate=bendX;}item.direction=direction;}else if(style==='curved')path=curvedPath(start,end);else path=`M ${start.x} ${start.y} L ${end.x} ${end.y}`;item.path.setAttribute('d',path);item.hit?.setAttribute('d',path);if(item.label){item.label.setAttribute('x',labelX);item.label.setAttribute('y',labelY-(item.labelLines?.length>1?12:7));for(const line of item.label.querySelectorAll('tspan'))line.setAttribute('x',labelX);}positionEndpointLabel(item.sourceEndpointLabel,start,end);positionEndpointLabel(item.targetEndpointLabel,end,start);if(item.handle){item.handle.setAttribute('cx',handleX);item.handle.setAttribute('cy',handleY);item.handle.dataset.direction=direction;} }
 function interfaceAddressIdentity(value) { return String(value||'').trim().replace(/^\[|\]$/g,'').split('/')[0].toLowerCase(); }
-function connectionLabelLines(edge) { const parts=String(edge.label||'').split(/\s+·\s+/).map(value=>value.trim()).filter(Boolean),isAddress=value=>/^([0-9a-f:.]+)(\/\d+)?$/i.test(value),isInterface=value=>/(interface|ethernet|serial|tunnel|loopback|vlan|port-channel|bundle|wan|outside|uplink)/i.test(value),endpointAddresses=new Set([edge.source_interface_address,edge.target_interface_address].map(interfaceAddressIdentity).filter(Boolean));let interfaceName=parts.find(isInterface),address=parts.find(isAddress),zone=parts.find(value=>value!==interfaceName&&value!==address);if(!address){const evidenceAddress=String(edge.evidence||'').match(/(?:\d{1,3}\.){3}\d{1,3}(?:\/\d+)?|[0-9a-f:]+\/\d+/i);address=evidenceAddress?.[0];}if(edge.relation==='transit_segment'&&!address)address=parts.find(value=>value.includes('/'));const primary=interfaceName||address||parts[0]||edge.relation.replaceAll('_',' '),showMidpointAddress=address&&!endpointAddresses.has(interfaceAddressIdentity(address)),secondary=showMidpointAddress&&address!==primary?address:(zone&&zone!==primary?zone:null),detail=zone&&zone!==primary&&zone!==secondary?zone:null;return [primary,secondary,detail].filter(Boolean).slice(0,3); }
+function endpointCaption(edge,end,seen){
+  const value=edge[end+'_interface_address'];
+  if(!value)return null;
+  if(!seen)return value; // Selected-only captions must exist on either relationship.
+  // Neighbor and next-hop observations can report the very same interface.
+  // Keep each underlying link available for inspection and selection.
+  const key=JSON.stringify([edgePairKey(edge),edge[end],edge[end+'_interface_id'],String(value).trim().toLowerCase()]);
+  if(seen.has(key))return null;
+  seen.add(key);
+  return value;
+}
+function connectionLabelLines(edge) {
+  const parts=String(edge.label||'').split(/\s+·\s+/).map(value=>value.trim()).filter(Boolean);
+  const isAddress=value=>/^[0-9a-f:.]+(?:\/\d+)?$/i.test(value)&&/[.:]/.test(value);
+  const isInterface=value=>/(interface|ethernet|serial|tunnel|loopback|vlan|port-channel|bundle|wan|outside|uplink)/i.test(value);
+  const endpointAddresses=new Set([edge.source_interface_address,edge.target_interface_address].map(interfaceAddressIdentity).filter(Boolean));
+  const distinct=address=>!endpointAddresses.has(interfaceAddressIdentity(address));
+  const captions=parts.filter(part=>!isAddress(part));
+  const addresses=parts.filter(isAddress);
+  if(!addresses.length){
+    const evidence=String(edge.evidence||'').match(/(?:\d{1,3}\.){3}\d{1,3}(?:\/\d+)?|(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}\/\d+/i);
+    if(evidence)addresses.push(evidence[0]);
+  }
+  const lines=[captions.find(isInterface),...addresses.filter(distinct),...captions];
+  return [...new Set(lines.filter(Boolean))].slice(0,3);
+}
+
 function pointerClientPosition(svg,clientX,clientY) { const point=svg.createSVGPoint();point.x=clientX;point.y=clientY;return point.matrixTransform(svg.getScreenCTM().inverse()); }
 function pointerPosition(svg,event) { return pointerClientPosition(svg,event.clientX,event.clientY); }
 function edgePanVelocity(value,start,end) { const threshold=Math.min(72,Math.max(36,(end-start)/5)),maximum=22;if(value<start+threshold)return-Math.ceil(Math.min(1,(start+threshold-value)/threshold)*maximum);if(value>end-threshold)return Math.ceil(Math.min(1,(value-(end-threshold))/threshold)*maximum);return 0; }
@@ -1273,7 +1327,7 @@ function renderMap() {
   mapSize={width,height};
   svg.setAttribute('viewBox',`0 0 ${width} ${height}`);applyZoom();if(gridSize){const defs=svgEl('defs'),pattern=svgEl('pattern',{id:'mapGrid',width:gridSize,height:gridSize,patternUnits:'userSpaceOnUse'}),gridPath=svgEl('path',{d:`M ${gridSize} 0 L 0 0 0 ${gridSize}`,class:'map-grid-line'}),fill=svgEl('rect',{x:0,y:0,width,height,class:'map-grid-fill'});pattern.append(gridPath);defs.append(pattern);svg.append(defs,fill);}
   ensureLockedNodePositions(positions);currentPositions=positions;renderGatewayCompounds(svg,gatewayGroups);renderAnnotations(svg);
-    const edgeVisuals=[],{ports:interfaceNodes}=mapEvidenceIndex();
+    const endpointCaptions=lineDisplay.labels==='selected'?null:new Set(),edgeVisuals=[],{ports:interfaceNodes}=mapEvidenceIndex();
   const wanSourceId=wanUplinkSourceId();if(wanAnchor&&externalWanGatewayId!==wanAnchor.nodeId&&wanSourceId&&positions.has(wanSourceId)){wanUplinkElement=svgEl('path',{class:'wan-uplink','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});const wanTip=svgEl('title');wanTip.textContent=`WAN through ${wanAnchor.label}`;wanUplinkElement.append(wanTip);wanUplinkTerminal=svgEl('circle',{r:5,class:'wan-uplink-terminal','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});svg.append(wanUplinkElement,wanUplinkTerminal);updateWanUplinkGeometry();}
     configureLineDrawing(svg,view.edges,positions);
     for(const edge of view.edges) {
@@ -1285,12 +1339,13 @@ function renderMap() {
       svg.append(path,hit);
       const source=viewNodes.get(edge.source),target=viewNodes.get(edge.target);
       const left=connectionPort(edge,'source',interfaceNodes),right=connectionPort(edge,'target',interfaceNodes);
-      const endpointAttributes={'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||''},showEndpointLabels=!edge.suppress_endpoint_labels,speedOverlay=overlayMode==='speed',sourceLabel=speedOverlay?connectionSpeed(left):showEndpointLabels&&edge.source_interface_address,targetLabel=speedOverlay?connectionSpeed(right):showEndpointLabels&&edge.target_interface_address,sourceEndpointLabel=sourceLabel?svgEl('text',{class:'edge-endpoint-label',...endpointAttributes}):null,targetEndpointLabel=targetLabel?svgEl('text',{class:'edge-endpoint-label',...endpointAttributes}):null;
+      const endpointAttributes={'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||''},showEndpointLabels=!edge.suppress_endpoint_labels,speedOverlay=overlayMode==='speed',sourceLabel=speedOverlay?connectionSpeed(left):showEndpointLabels&&endpointCaption(edge,'source',endpointCaptions),targetLabel=speedOverlay?connectionSpeed(right):showEndpointLabels&&endpointCaption(edge,'target',endpointCaptions),sourceEndpointLabel=sourceLabel?svgEl('text',{class:'edge-endpoint-label',...endpointAttributes}):null,targetEndpointLabel=targetLabel?svgEl('text',{class:'edge-endpoint-label',...endpointAttributes}):null;
       if(sourceEndpointLabel){if(speedOverlay)sourceEndpointLabel.dataset.portSpeed='true';sourceEndpointLabel.textContent=short(sourceLabel,32);svg.append(sourceEndpointLabel)}
       if(targetEndpointLabel){if(speedOverlay)targetEndpointLabel.dataset.portSpeed='true';targetEndpointLabel.textContent=short(targetLabel,32);svg.append(targetEndpointLabel)}
       let label=null,labelLines=[];
       const vlanStyle=lens.styles.get(edge);
-      if(vlanStyle||(!speedOverlay&&(edge.interface_label||isTransit||isTopology)&&!edge.hide_label)){labelLines=vlanStyle?[vlanStyle.title]:connectionLabelLines(edge);label=svgEl('text',{'text-anchor':'middle',class:'edge-label',...endpointAttributes});labelLines.forEach((value,index)=>{const line=svgEl('tspan',{dy:index?13:0,class:index>1?'edge-label-line edge-label-detail':'edge-label-line'});line.textContent=short(value,index>1?38:32);label.append(line);});const labelTip=svgEl('title');labelTip.textContent=edge.evidence?`${edge.label} · ${edge.evidence}`:edge.label;label.append(labelTip);label.onpointerdown=event=>event.stopPropagation();label.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};svg.append(label)}
+      if(vlanStyle||(!speedOverlay&&(edge.interface_label||isTransit||isTopology)&&!edge.hide_label)){labelLines=vlanStyle?[vlanStyle.title]:connectionLabelLines(edge)}
+      if(labelLines.length){label=svgEl('text',{'text-anchor':'middle',class:'edge-label',...endpointAttributes});labelLines.forEach((value,index)=>{const line=svgEl('tspan',{dy:index?13:0,class:index>1?'edge-label-line edge-label-detail':'edge-label-line'});line.textContent=short(value,index>1?38:32);label.append(line);});const labelTip=svgEl('title');labelTip.textContent=edge.evidence?`${edge.label} · ${edge.evidence}`:edge.label;label.append(labelTip);label.onpointerdown=event=>event.stopPropagation();label.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};svg.append(label)}
       visibleConnections.set(edgeId,{edge,path,hit,source,target,left,right,
         labels:[label,sourceEndpointLabel,targetEndpointLabel].filter(Boolean)});
       const handle=editMode&&selectedEdgeId===edgeId&&connectionStyle==='orthogonal'?svgEl('circle',{r:8,class:'edge-route-handle',...endpointAttributes}):null;if(handle)svg.append(handle);
@@ -1479,8 +1534,8 @@ function syncExpandedDetailsBounds() { const shell=document.querySelector('.map-
 function syncDetailsVisibility(reflow=false) { const workspace=document.querySelector('.workspace'),node=viewNodes.get(selectedId),connection=visibleConnections.get(inspectedEdgeId),hasSelection=Boolean(connection||node),wasHidden=workspace.classList.contains('details-empty')||workspace.classList.contains('details-collapsed'),hidden=detailsSuppressed||!hasSelection,button=$('toggleDetails');workspace.classList.toggle('details-empty',!hasSelection);workspace.classList.toggle('details-collapsed',detailsSuppressed);button.textContent=detailsSuppressed?'Show details':hasSelection?'Hide details':'Details: Auto';button.setAttribute('aria-pressed',String(detailsSuppressed));button.title=detailsSuppressed?'Allow details to open when an object is selected':'Keep details hidden, including for selected objects';renderSelectedObjectSummary(node,connection);if(reflow&&hidden!==wasHidden)requestAnimationFrame(()=>{syncExpandedDetailsBounds();updateMinimapViewport();updateWanUplinkGeometry();});else requestAnimationFrame(syncExpandedDetailsBounds); }
 function toggleDetailsVisibility(force=null) { detailsSuppressed=force===null?!detailsSuppressed:!Boolean(force);syncDetailsVisibility(true); }
 function toggleWorkspace(force=null) { const workspace=$('mapWorkspace'),shell=document.querySelector('.map-shell'),details=$('details'),button=$('toggleWorkspace'),fitButton=$('zoomFit'),mapControlsButton=$('toggleMapControls'),editButton=$('toggleEditMode'),layoutGrid=$('layoutControlGrid'),scaleControls=document.querySelector('.zoom-controls'),expandedControls=$('expandedWorkspaceControls'),expanded=force===null?!workspace.classList.contains('map-expanded'):Boolean(force);if(!expanded){preserveLockedNodePositions();expandedMapExtent={...mapSize};}workspace.classList.toggle('map-expanded',expanded);document.body.classList.toggle('map-expanded',expanded);button.setAttribute('aria-pressed',String(expanded));if(expanded){button.textContent='↙';button.setAttribute('aria-label','Exit expanded workspace');button.title='Exit expanded workspace';expandedControls.hidden=false;
-    $('featureControlGrid').prepend($('layoutPreset'),$('openPresets'),$('openTechnical'),$('arrangeUnlocked'));
-    expandedControls.append(fitButton,mapControlsButton,button);scaleControls.insertBefore(editButton,$('detailLevel'));shell.appendChild(details);syncExpandedDetailsBounds();}else{button.textContent='↗';button.setAttribute('aria-label','Expand workspace');button.title='Expand workspace';scaleControls.insertBefore(fitButton,$('gridSnap'));scaleControls.insertBefore(mapControlsButton,$('toggleLegend'));layoutGrid.prepend($('layoutPreset'),$('openPresets'),$('openTechnical'),$('arrangeUnlocked'));
+    $('featureControlGrid').prepend($('layoutPreset'),$('openPresets'),$('arrangeUnlocked'));
+    expandedControls.append(fitButton,mapControlsButton,button);scaleControls.insertBefore(editButton,$('detailLevel'));shell.appendChild(details);syncExpandedDetailsBounds();}else{button.textContent='↗';button.setAttribute('aria-label','Expand workspace');button.title='Expand workspace';scaleControls.insertBefore(fitButton,$('gridSnap'));scaleControls.insertBefore(mapControlsButton,$('toggleLegend'));layoutGrid.prepend($('layoutPreset'),$('openPresets'),$('arrangeUnlocked'));
     layoutGrid.insertBefore(editButton,$('layoutPreset'));scaleControls.append(button);expandedControls.hidden=true;workspace.appendChild(details);}syncDetailsVisibility(false);requestAnimationFrame(()=>{syncExpandedDetailsBounds();renderMap();updateMapControlsCanvasBounds();fitMap();}); }
   function selectedEdgeIsOrthogonal() { const element=[...document.querySelectorAll('.edge-hit')].find(item=>item.dataset.edgeId===selectedEdgeId);return element?.dataset.edgeStyle==='orthogonal'; }
   function handleMapKeydown(event) {

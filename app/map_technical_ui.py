@@ -1,9 +1,19 @@
-"Read-only technical presentation of the staged Map and reusable line crossings."
+"Technical view of the staged Map and reusable line crossings."
 
 TECHNICAL_DIALOG = r'''
 <style>
 #technicalMap{box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);
- width:98vw;max-width:98vw;height:96vh;max-height:96vh;border-radius:12px;padding:14px;overflow:auto}
+ width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;margin:0;padding:12px;overflow:auto}
+.map-view-switch{display:inline-flex;align-items:stretch;gap:2px;flex:none;border:1px solid var(--line);border-radius:9px;padding:3px;background:var(--panel)}
+.map-view-switch [aria-current],.map-view-switch button,#technicalMap .map-view-switch button{display:inline-flex;align-items:center;padding:5px 10px;min-height:29px;border-radius:6px;font:600 13px/1.2 system-ui}
+.map-view-switch [aria-current]{background:var(--accent);color:#06191e}
+.map-view-switch button.secondary{border-color:transparent;background:transparent;color:var(--text)}
+.map-view-switch button.secondary:hover{border-color:var(--accent)}
+#technicalMap .tech-tools{border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+#technicalMap .tech-tools label{white-space:nowrap}
+#technicalMap #techStatus{margin-left:auto}
+#technicalMap #techFields{margin:0 4px}
+#technicalMap #techStage{min-height:320px}
 #technicalMap::backdrop{background:#071726c9}
 #technicalMap[open]{display:flex;flex-direction:column;gap:10px}
 #technicalMap :is(header,footer,.tech-row){display:flex;align-items:center;flex-wrap:wrap;gap:8px 13px}
@@ -44,18 +54,19 @@ TECHNICAL_DIALOG = r'''
 #techCanvas:focus-visible{outline:2px solid var(--accent)}
 </style>
 <dialog id="technicalMap" aria-labelledby="techTitle">
- <header><h2 id="techTitle">Technical topology</h2>
-  <label>Scope<select id="techScope"></select></label>
-  <span id="techStatus" role="status"></span>
-  <button class="secondary tech-spacer" id="techClose">Back to Map</button>
- </header>
- <div class="tech-row">
+ <header><h2 id="techTitle" class="sr-only">Technical topology</h2>
+  <div class="map-view-switch" role="group" aria-label="Map view"><button class="secondary" id="techClose" title="Return to Standard Map">Standard</button><span aria-current="true">Technical</span></div>
+  <label>Network Scope<select id="techScope"></select></label>
   <label>Layout<select id="techLayout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option></select></label>
+  <span id="techStatus" role="status"></span>
+ </header>
+ <div class="tech-row tech-tools">
   <label>Labels<select id="techLabels"><option value="basic">Basic</option><option value="detailed">Detailed</option><option value="custom">Custom</option></select></label>
   <label>Endpoints<select id="techHosts"><option value="all">Individual</option><option value="group">Group by subnet</option><option value="mixed" disabled>Mixed</option></select></label>
   <label>Line spacing<select id="techSpacing"><option value="10">Compact</option><option value="22" selected>Standard</option><option value="34">Wide</option></select></label>
   <label><input id="techBoxes" type="checkbox" checked>Subnet boxes</label>
   <label><input id="techJumps" type="checkbox" checked>Line jumps</label>
+  <label title="Show inferred connections, next hops, ARP neighbors and transit segments. Manual links and subnet membership are separate."><input id="techLogical" type="checkbox" checked>Show logical links</label>
   <button class="secondary" id="techUndo" disabled>Undo</button>
   <button class="secondary" id="techRedo" disabled>Redo</button>
   <button class="secondary" id="techReset" disabled>Reset positions</button>
@@ -79,7 +90,7 @@ TECHNICAL_DIALOG = r'''
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
   <section id="techInspector" aria-label="Device details" hidden>
-   <div class="tech-actions"><button class="secondary" id="techFull">Open in Map</button><button class="secondary" id="techDismiss">Close details</button></div>
+   <div class="tech-actions"><button class="secondary" id="techFull">Show in Standard</button><button class="secondary" id="techDismiss">Close details</button></div>
    <div class="meta">Analyst details · excluded from the diagram</div>
    <div id="techInfo" tabindex="-1"></div>
   </section>
@@ -367,48 +378,28 @@ const technicalMap=(()=>{
       if(g.kind==='subnet')members.push({source:g.id,target:h.id,relation:'subnet_membership'});
     };
     if(web){
-      const core=ordered.shift();
-      if(core)place(core,0,0);
-      // Fan devices around the hub, then distribute whole subnets across
-      // the two sides. Keep each endpoint next to its own subnet.
-      const size=ordered.length;
-      const radiusX=size<=2?0:Math.max(302,Math.ceil(size*268/(Math.PI*2)));
-      const radiusY=Math.max(195,radiusX*.72);
-      ordered.forEach((n,i)=>{
-        const angle=Math.PI*2*i/size;
-        const y=-Math.cos(angle)*radiusY;
-        positions.set(n.id,y);
-        place(n,Math.sin(angle)*radiusX,y);
-      });
-      const sides=[[],[]],used=[0,0],gap=radiusX+342;
-      const sorted=sortGroups();
-      for(const [i,g] of sorted.entries()){
-        const count=hosts(g).length;
-        const rows=Math.min(count,Math.max(4,Math.ceil(Math.sqrt(count))));
-        const span=panels?measure(g).h+26:rows?rows*142+14:112;
-        const side=used[0]<=used[1]?0:1;
-        sides[side].push({g,rows,span,i});used[side]+=span;
-      }
-      for(const side of [0,1]){
-        const sign=side?1:-1;
-        let y=-used[side]/2;
-        for(const {g,rows,span,i} of sides[side]){
-          const mid=y+span/2,x=sign*gap;
-          y+=span;
-          if(panels){
-            panel(g,sign*(gap-110+measure(g).w/2),mid,i);
-            continue;
-          }
-          place(g,x,mid,i);
-          const items=hosts(g);
-          items.forEach((host,j)=>{
-            const col=Math.floor(j/rows),row=j%rows;
-            const count=Math.min(rows,items.length-col*rows);
-            const dy=(row-(count-1)/2)*142;
-            member(host,x+sign*(270+col*198-Math.min(42,Math.abs(dy)*.24)),mid+dy,g,i);
-          });
+      const all=[...devices,...groups],sizes=new Map(devices.map(n=>[n.id,{w:196,h:128}]));
+      const layoutEdges=[...edges];
+      for(const g of groups){
+        sizes.set(g.id,panels?measure(g):{w:218,h:72});
+        if(!panels)for(const h of orderedHosts(g,hosts(g))){
+          if(!sizes.has(h.id)){all.push(h);sizes.set(h.id,{w:166,h:128})}
+          layoutEdges.push({source:g.id,target:h.id});
         }
       }
+      const anchors=wanGatewayIdsForView({nodes:devices});
+      const centers=spiderCenters(all,layoutEdges,sizes,anchors,wanGatewayPresentation==='top'&&anchors.length>0);
+      for(const n of devices){
+        const {x,y}=centers.get(n.id);place(n,x,y);
+      }
+      groups.forEach((g,i)=>{
+        const {x,y}=centers.get(g.id);
+        if(panels){panel(g,x,y,i);return}
+        place(g,x,y,i);
+        for(const h of hosts(g)){
+          const p=centers.get(h.id);member(h,p.x,p.y,g,i);
+        }
+      });
     }else{
       let y=0;
       const tiers=[[],[],[]];
@@ -672,20 +663,22 @@ const technicalMap=(()=>{
     const prior=origin;
     chooseEditing();
     const web=layout.value==='web',flags=Object.fromEntries(fields.map(k=>[k,$('tech'+k).checked]));
-    const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges,scene.groups);
+    const unresolved=scope.value==='unresolved',logical=$('techLogical').checked;
+    const inferred=e=>unresolved||e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation);
+    const included=e=>logical||e.relation==='manual_subnet'||e.relation==='subnet_membership'||!inferred(e);
+    const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges.filter(included),scene.groups);
     const showing=id=>lens.dim||lens.visible(id);
     const {boxes,links:allLinks}=arrange(web,showing);
-    const links=lens.selected&&!lens.dim?allLinks.filter(e=>lens.styles.has(e)):allLinks;
+    const links=allLinks.filter(e=>included(e)&&(!lens.selected||lens.dim||lens.styles.has(e)));
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
     const count=lens.selected?'VLAN '+lens.selected+' · '+lens.styles.size+' connections':scene.devices.length+' network devices   ·   '+scene.groups.length+' groups   ·   '+scene.count+' endpoints';
-    const unresolved=scope.value==='unresolved';
     const title=flags.ScopeName&&scope.selectedOptions.length?scope.selectedOptions[0].textContent:'Technical topology';
     text(svg,36,37,title,23,700,'#183449',width-568,'start');
     text(svg,width-36,36,count,16,600,'#2d5369',475,'end');
     text(svg,36,61,layout.selectedOptions[0].textContent+'  /  '+labels.selectedOptions[0].textContent+
-      (unresolved?'  /  Unresolved scope':''),15,500,'#536a7e',620,'start');
+      (unresolved?'  /  Unresolved scope':'')+(logical?'':'  /  Logical links hidden'),15,500,'#536a7e',620,'start');
     const paths=linkPaths(boxes,links,web,Number($('techSpacing').value));
     const draw=$('techJumps').checked?bridgePaths(paths,10):paths;
     const edge=(d,color,dash='none')=>svg.appendChild(svgEl('path',{d,fill:'none',stroke:color,
@@ -695,7 +688,7 @@ const technicalMap=(()=>{
     links.forEach((e,i)=>{
       const a=boxes.get(e.source),b=boxes.get(e.target);
       const member=e.relation==='subnet_membership',manual=e.relation==='manual_subnet';
-      const uncertain=unresolved||e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation);
+      const uncertain=inferred(e);
       const vlanStyle=lens.styles.get(e);
       const color=vlanStyle?vlanStyle.stroke:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
       const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:member?'5 6':uncertain?'11 6':'none');
@@ -775,7 +768,8 @@ const technicalMap=(()=>{
         const name=n.kind==='subnet_group'?'Unmapped hosts':'Subnet '+(index+1);
         const frame=panel&&!hidden&&n.hosts.length>0;
         const cidr=flags.Addresses&&n.network;
-        const saved=String(n.saved_network_name||'').trim();
+        const raw=String(n.saved_network_name||'').trim();
+        const saved=n.network&&raw.endsWith(' · '+n.network)?raw.slice(0,-n.network.length-3).trim():raw;
         // Saved names can include the range, especially for suggested networks.
         const safe=flags.Addresses||!/(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-f]{0,4}:){2}/i.test(saved);
         const networkName=flags.Networks&&safe&&saved&&saved!==n.network?saved:'';
@@ -850,6 +844,7 @@ const technicalMap=(()=>{
       [[36,'#425e75','none','Confirmed'],[212,'#875189','11 6','Inferred or logical'],
       [456,'#137668','5 6','Subnet membership'],[717,'#95570a','none','Manual']];
     for(const [x,color,dash,label] of keyItems){
+      if(!logical&&label==='Inferred or logical')continue;
       if(label==='Subnet membership'&&$('techBoxes').checked){
         svg.append(rect(x,y-9,36,18,'#e7f7f3',{rx:4,stroke:color,'stroke-width':1.5}));
         if(links.some(e=>e.relation==='subnet_membership'))edge('M '+(x+5)+' '+y+' h 26',color,'5 6');
@@ -1112,12 +1107,17 @@ const technicalMap=(()=>{
     for(const c of manualDevices.values())if(c.scope&&(!active||c.scope===active))choices.set(c.scope,names.get(c.scope)||'Unresolved');
     scope.replaceChildren(...Array.from(choices,([id,name])=>new Option(name,id)));
     if(choices.has(active))scope.value=active;
-    else if(!active&&choices.size)scope.value=Array.from(choices.keys()).find(k=>k!=='unresolved')||'unresolved';
+    else if(!active&&choices.size){
+      const selectedScope=mapNodeScope(viewNodes.get(selectedId));
+      scope.value=choices.has(selectedScope)?selectedScope:Array.from(choices.keys()).find(k=>k!=='unresolved')||'unresolved';
+    }
     vlanFocus.tech.reset();vlanFocus.tech.panel.open=false;
     labels.value='basic';preset();$('techFields').open=false;
-    layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=true;
+    layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
     temporaryTypes=new WeakMap();
     dialog.showModal();load();
+    const initial=diagramBoxes.get(selectedId);
+    if(initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
   };
   scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
   labels.onchange=()=>{if(labels.value==='basic')vlanFocus.tech.reset();preset();render()};
@@ -1125,7 +1125,7 @@ const technicalMap=(()=>{
     if(key==='VlanLabels'&&!$('techVlanLabels').checked)vlanFocus.tech.reset();
     labels.value='custom';render();
   };
-  $('techSpacing').onchange=()=>render(null,!autoFit);
+  $('techSpacing').onchange=$('techLogical').onchange=()=>render(null,!autoFit);
   layout.onchange=$('techBoxes').onchange=$('techJumps').onchange=()=>render();
   mode.onchange=()=>{
     folded.clear();

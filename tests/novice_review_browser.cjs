@@ -46,21 +46,20 @@ async function checkMapModes(page,width,guide){
   const rect=n.querySelector('rect').getBoundingClientRect();
   return [n.dataset.node,{x:rect.x+rect.width/2,y:rect.y+rect.height/2,w:rect.width,h:rect.height}];
  })));
- const centered=async b=>{
-  const view=await page.locator('#mapCanvas').evaluate(c=>{
-    const r=c.getBoundingClientRect();
-    return {x:r.left+c.clientLeft+c.clientWidth/2,y:r.top+c.clientTop+c.clientHeight/2};
-  });
-  const all=Object.values(b);
-  for(const [key,size] of [['x','w'],['y','h']]){
-    const center=(Math.min(...all.map(n=>n[key]-n[size]/2))+Math.max(...all.map(n=>n[key]+n[size]/2)))/2;
-    assert.ok(Math.abs(center-view[key])<3,'center '+key+' offset '+(center-view[key]));
-  }
- };
+ // Measure the viewport and objects in the same animation frame. The shell
+ // may still be sizing the operator guide during the first map paint.
+ const centered=()=>page.waitForFunction(()=>{
+  const canvas=document.querySelector('#mapCanvas'),r=canvas.getBoundingClientRect();
+  const boxes=Array.from(canvas.querySelectorAll('#map .node'),n=>n.querySelector('rect').getBoundingClientRect());
+  const x=(Math.min(...boxes.map(b=>b.left))+Math.max(...boxes.map(b=>b.right)))/2;
+  const y=(Math.min(...boxes.map(b=>b.top))+Math.max(...boxes.map(b=>b.bottom)))/2;
+  return boxes.length===9&&Math.abs(x-r.left-canvas.clientLeft-canvas.clientWidth/2)<3&&
+    Math.abs(y-r.top-canvas.clientTop-canvas.clientHeight/2)<3;
+ });
  const topDown=async()=>{
   assert.equal(await page.inputValue('#edgeStyle'),'orthogonal');
   assert.ok(await page.isEnabled('#edgeStyle'));
-  const b=await boxes();await centered(b);
+  const b=await boxes();await centered();
   for(let i=0;i<4;i++){
    const d=b['switch'+i],s=b['net'+i];
    assert.ok(b.border.y+b.border.h/2<d.y-d.h/2&&d.y+d.h/2<s.y-s.h/2,'gateway, device and subnet should form separate levels');
@@ -70,7 +69,7 @@ async function checkMapModes(page,width,guide){
  const radial=async()=>{
   assert.equal(await page.inputValue('#edgeStyle'),'direct');
   assert.ok(await page.isEnabled('#edgeStyle'));
-  const b=await boxes(),hub=b.border;await centered(b);
+  const b=await boxes(),hub=b.border;await centered();
   const spokes=Array.from({length:4},(_,i)=>b['switch'+i]);
   for(const key of ['x','y']){
    assert.ok(Math.min(...spokes.map(n=>n[key]))<hub[key]-40&&Math.max(...spokes.map(n=>n[key]))>hub[key]+40,'the hub should have branches on both sides');
@@ -89,6 +88,11 @@ async function checkMapModes(page,width,guide){
  await page.selectOption('#layoutPreset','web');await settle();await radial();
  await page.click('#closeMapControls');await page.click('#toggleLegend');
  await page.locator('#map [data-node=border] .node-title').click();await settle();
+ await page.locator('.zoom-controls #openTechnical').click();
+ assert.equal(await page.inputValue('#techLayout'),'web');
+ assert.equal(await page.inputValue('#techScope'),'lab');
+ assert.match(await page.innerText('#techInfo'),/Border/);
+ await page.click('#techClose');await settle();
  const legend=page.locator('#mapLegendOverlay'),panel=page.locator('#details');
  const aside=await panel.boundingBox(),key=await legend.boundingBox();
  assert.ok(key.width>150&&key.x+key.width<=aside.x-8,'legend clears device details');
@@ -334,6 +338,7 @@ async function checkTechnical(page,width,guide){
    id:'wire'+i,source,target,relation:'topology_neighbor',confidence:'confirmed',label:'Neighbor '+i,
    connection_observations:[{source_interface:'Gi0/'+i,evidence:'private-report'}]}));
  edges[0].connection_observations.push({source_interface:'conflict',vlan_id:281});
+ edges[3].relation='next_hop';
  edges[0].connection_observations[0].vlan_id=282;
  edges[1].target_interface_id='wrong';
  edges[1].connection_observations[0].vlan_id=283;
@@ -425,6 +430,20 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(detail,/AdapterVendor|C9300|C9200|ASR1001|Show version|LLDP\/CDP/);
  assert.doesNotMatch(detail,/hidden-name|other-site|parked-name|private/);
  assert.match(detail,/North campus/);
+ assert.ok(await page.isChecked('#techLogical'));
+ const logical=diagram.locator(':scope > path[stroke="#875189"]');
+ assert.ok(await logical.count()>1);
+ const placed=()=>diagram.locator(':scope > g').evaluateAll(gs=>gs.map(g=>g.getAttribute('transform')));
+ const beforeHide=await placed();
+ await page.uncheck('#techLogical');
+ assert.equal(await logical.count(),0);
+ assert.deepEqual(await placed(),beforeHide);
+ const physical=(await save('#techSvg')).toString();
+ assert.match(physical,/Logical links hidden/);
+ assert.doesNotMatch(physical,/#875189|Inferred or logical/);
+ assert.match(physical,/Gi0\/1/);
+ await page.check('#techLogical');assert.ok(await logical.count()>1);
+ assert.equal((detail.match(/10\.0\.2\.0\/24/g)||[]).length,1,'a saved name with the CIDR shows the range once');
  assert.match(detail,/Office LAN/);assert.match(detail,/10\.0\.0\.0\/24/);
  assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);
  assert.match(detail,/Gi0\/1/);
@@ -708,8 +727,21 @@ async function checkSharedLines(page,width,guide){
  }
  delete snapshot.overlayMode;
  delete snapshot.lineDisplay;
+ Object.assign(edges[0],{relation:'next_hop',interface_label:true,label:'WAN · eth0 · 192.0.2.254/24',
+   source_interface_address:'192.0.2.254/24'});
+ edges.push({...edges[0],id:'neighbor',relation:'arp_neighbor'});
  await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
  assert.equal(await count.count(),0);
+ const address=page.locator('#map .edge-endpoint-label:visible').filter({hasText:'192.0.2.254/24'});
+ assert.equal(await address.count(),1);
+ assert.equal(await page.locator('#map .edge-label tspan').filter({hasText:'192.0.2.254/24'}).count(),0);
+ snapshot.lineDisplay={paths:'separate',labels:'selected'};
+ await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
+ for(const id of ['e0','neighbor']){
+   await page.locator('#map .edge-hit[data-edge-id="'+id+'"]').press('Enter');
+   assert.equal(await address.count(),1);
+   assert.equal(await address.getAttribute('data-edge-id'),id);
+ }
  await page.unroute(layouts,list);await page.unroute(api,serve);
  console.log('Separate default, shared lines, scope, confidence, overrides, inspection, labels and history passed',width,guide);
 }
