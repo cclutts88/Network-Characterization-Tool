@@ -17152,10 +17152,13 @@ preferences.
     409 once and passed on an unchanged rerun and in isolation.
     Both report sources filter software and serial-like identifiers.
     Conservative matching can omit valid codes beginning with SN.
-    Tested with synthetic data. VM 301 validation remains pending.
-- [ ] Add VLAN Focus and interactive Technical topology to both Map
-  workflows. Local implementation and browser checks are in place.
-  Development review cleared. Isolated VM 301 validation is pending.
+    VM 301 served the verified build on December 15. Positive
+    equipment examples used synthetic records in the browser.
+- [x] Add VLAN Focus to both Map views and interactive Technical
+  topology. [VM 301 validation](docs/MAP_VLAN_VM301_2026-12-15.md)
+  passed on 465a274. Operation 9b738ca8 preserved 28 evidence IDs and
+  two layouts. The live board had no selectable VLANs. Positive trunk
+  and forwarding checks used in-memory fixtures on the served UI.
   - Linux passed 3,108 tests with 25 skips and four warnings. Separate
     Node checks and four offline Chrome journeys passed. The parser
     can omit VLAN details for a switch above its 32,768 entry budget,
@@ -17169,6 +17172,17 @@ preferences.
     conflicting evidence available for troubleshooting.
   - Pan, zoom, inspect, move and undo in Technical topology. Keep edits
     local to this page and preserve saved analyst layouts and locks.
+- [ ] Fix the stale Running status after a worker loses ownership
+  during evidence registration. On VM 301 on 2026-12-15 the failure
+  handler also lost ownership, leaving the run visibly active without
+  a worker. The later device collection began after the hold.
+  - Reproduce with a delayed synthetic finalizer. Keep stale writers
+    fenced. Surface interrupted work to the operator without replay.
+  - Ensure an authorized cancellation leaves the audit, queue and
+    status file consistent after restart. Preserve the original and
+    completed evidence. Test the retained-data update preflight.
+  - Distinguish unfinished work from a Docker start failure in Recovery.
+    Do not weaken the active-work gate.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
