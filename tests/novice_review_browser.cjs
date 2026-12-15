@@ -341,6 +341,24 @@ async function checkTechnical(page,width,guide){
  await page.click('#techReset');await page.click('#techFit');
  for(const value of ['hierarchy','web']){
    await page.selectOption('#techLayout',value);
+   assert.equal(await page.inputValue('#techSpacing'),'22');
+   const tracks=()=>diagram.locator(':scope > path[stroke-dasharray]').evaluateAll(ps=>ps.slice(0,7).map(p=>p.getAttribute('d')));
+   const coords=()=>diagram.locator(':scope > g').evaluateAll(gs=>gs.map(g=>g.getAttribute('transform')));
+   const standard=await tracks(),positions=await coords();
+   await page.selectOption('#techSpacing','10');
+   const compact=await tracks();
+   await page.selectOption('#techSpacing','34');
+   const wide=await tracks();
+   assert.notDeepEqual(compact,wide);
+   assert.deepEqual(await coords(),positions);
+   if(value==='hierarchy'){
+     const distance=paths=>Math.abs(parseFloat(paths[4].slice(2))-parseFloat(paths[5].slice(2)));
+     assert.deepEqual([compact,standard,wide].map(distance),[10,22,34]);
+   }
+   const spaced=(await save('#techSvg')).toString();
+   for(const d of wide)assert.ok(spaced.includes('d="'+d+'"'));
+   await page.selectOption('#techSpacing','22');
+   assert.deepEqual(await tracks(),standard);
    const overlaps=await diagram.locator(':scope > g').evaluateAll(gs=>{
      const frames=gs.filter(g=>g.hasAttribute('aria-expanded'));
      for(const host of gs.filter(g=>g.getAttribute('aria-label')?.startsWith('Inspect endpoint-'))){

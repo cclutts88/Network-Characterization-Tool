@@ -747,4 +747,38 @@ await eval(`(() => {
   assert.equal(saved.positions.get('g1').y,360);
   assert.equal(saved.positions.get('s1').y,170);
 })()`);
+{
+  const technical=fs.readFileSync(new URL("../app/map_technical_ui.py",import.meta.url),"utf8");
+  const router=technical.slice(technical.indexOf("  function technicalPorts("),technical.indexOf("  const pen="));
+  const isNet=n=>n.kind==="subnet",symbol=n=>n.role;
+  const {linkPaths,technicalPorts}=eval("(()=>{"+router+";return {linkPaths,technicalPorts}})()");
+  const box=(id,x,y,kind="device")=>[id,{n:{id,kind,role:"switch"},x,y,w:196,h:128}];
+  const bundle=Array.from({length:5},(_,i)=>i%2?{source:"b",target:"a"}:{source:"a",target:"b"});
+  for(const web of [false,true]){
+    for(const vertical of [false,true]){
+      const boxes=new Map([box("a",200,200),box("b",vertical?200:540,vertical?540:200)]);
+      const before=JSON.stringify([...boxes]);
+      for(const gap of [10,22,34]){
+        const paths=linkPaths(boxes,bundle,web,gap);
+        const tracks=paths.map(d=>{
+          const pts=d.slice(2).split(" L ").map(p=>p.split(" ").map(Number));
+          assert.ok(pts.flat().every(Number.isFinite));
+          const axis=vertical?1:0;
+          const center=pts.find((p,i)=>i&&Math.min(p[axis],pts[i-1][axis])<350&&Math.max(p[axis],pts[i-1][axis])>350);
+          assert.ok(center);
+          return center[1-axis];
+        });
+        for(let i=1;i<tracks.length;i++)assert.equal(tracks[i]-tracks[i-1],gap,"reciprocal links keep separate lanes");
+        assert.deepEqual(linkPaths(boxes,bundle,web,gap),paths);
+      }
+      assert.equal(JSON.stringify([...boxes]),before);
+    }
+    const hub=new Map([box("a",300,100),box("l",170,440,"subnet"),box("r",430,440,"subnet")]);
+    const links=[{source:"r",target:"a"},{source:"a",target:"l"}];
+    const [[right,toHub],[fromHub,left]]=technicalPorts(hub,links,web,22);
+    assert.equal(toHub[0]-fromHub[0],22,"fan out in peer order independent of report direction");
+    assert.equal(right[web?0:1],web?332:376);
+    assert.equal(left[web?0:1],web?268:376);
+  }
+}
 console.log("Network Map layout, movement and expanded spacing runtime regressions passed");

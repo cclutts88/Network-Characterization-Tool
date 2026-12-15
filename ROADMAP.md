@@ -17227,6 +17227,25 @@ preferences.
   the same selection returned HTTP 200. This demonstrates a possible
   cause of the intermittent warning. Keep the original scope, revision,
   ownership and evidence checks on any future retry.
+- [ ] Confirm Technical topology line spacing on the updated Range build.
+  - Local development adds Compact, Standard (default) and Wide in
+    both Hierarchy and Spider web. The choice lasts for the page
+    session. Device positions, lock state and the standard Map stay
+    unchanged. Shared icon sides distribute contacts in peer order.
+    Parallel paths prefer separate tracks where there is room. Tightly
+    packed icons and large bundles can leave smaller gaps.
+  - This extends the existing Technical topology path calculation
+    after scope and VLAN selection. The same paths feed line jumps,
+    link inspection, SVG, PNG and print. There is no separate graph,
+    backend call or change to saved evidence or layouts.
+  - Offline tests covered reciprocal links, five parallel connections,
+    positioning, both layouts, restored spacing and matching SVG paths.
+    The Node timing sample of 360 devices and 359 links took under
+    300 ms per median routing pass in each layout. This measures route
+    calculation alone and does not bound dense graph performance.
+    All 26 Node scripts, the benchmark self-test and four full
+    Chromium journeys passed. Linux passed 3,120 tests with 25 skips
+    and four warnings. The exact-build VM 301 check remains open.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

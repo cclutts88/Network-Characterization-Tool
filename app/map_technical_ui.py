@@ -47,6 +47,7 @@ TECHNICAL_DIALOG = r'''
   <label>Layout<select id="techLayout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option></select></label>
   <label>Labels<select id="techLabels"><option value="basic">Basic</option><option value="detailed">Detailed</option><option value="custom">Custom</option></select></label>
   <label>Endpoints<select id="techHosts"><option value="all">Individual</option><option value="group">Group by subnet</option><option value="mixed" disabled>Mixed</option></select></label>
+  <label>Line spacing<select id="techSpacing"><option value="10">Compact</option><option value="22" selected>Standard</option><option value="34">Wide</option></select></label>
   <label><input id="techBoxes" type="checkbox" checked>Subnet boxes</label>
   <label><input id="techJumps" type="checkbox" checked>Line jumps</label>
   <button class="secondary" id="techUndo" disabled>Undo</button>
@@ -420,13 +421,60 @@ const technicalMap=(()=>{
     return {boxes,links:[...edges,...members]};
   }
 
+  // Allocate the two ends independently. Order connections by the bearing
+  // of the peer, with input order breaking ties for reciprocal links.
+  function technicalPorts(boxes,links,web,gap){
+    const ports=links.map(()=>[]),sides=new Map();
+    links.forEach(({source,target},i)=>{
+      const pair=[boxes.get(source),boxes.get(target)];
+      for(const [end,box] of pair.entries()){
+        const other=pair[1-end],net=isNet(box.n);
+        const dx=other.x-box.x,dy=other.y-box.y;
+        const vertical=web?(!dx||(!net&&Math.abs(dy)>Math.abs(dx))):!!dy;
+        const sign=Math.sign(vertical?dy:dx)||1;
+        const side=(vertical?'y':'x')+sign;
+        if(!sides.has(box))sides.set(box,new Map());
+        const lanes=sides.get(box);
+        if(!lanes.has(side))lanes.set(side,[]);
+        lanes.get(side).push({i,end,vertical,sign,
+          bearing:vertical?dx/Math.max(1,Math.abs(dy)):dy/Math.max(1,Math.abs(dx))});
+      }
+    });
+    for(const [box,lanes] of sides){
+      const net=isNet(box.n);
+      const reach=net?0:({switch:34,router:28,firewall:22}[symbol(box.n)]||18);
+      for(const group of lanes.values()){
+        const {vertical,sign}=group[0],count=group.length;
+        const room=net?(vertical?box.w:box.h)/2-14:vertical?reach:14;
+        const step=Math.min(gap,2*room/Math.max(1,count-1));
+        group.sort((a,b)=>a.bearing-b.bearing||a.i-b.i);
+        group.forEach(({i,end,bearing},rank)=>{
+          let offset=(rank-(count-1)/2)*step;
+          // Keep opposing diagonals off the same vertical track.
+          if(count===1&&!net&&!web&&vertical)
+            offset=Math.sign(bearing)*(end?-1:1)*Math.min(reach,gap*.75);
+          const x=box.x+(vertical?offset:net?sign*box.w/2:0);
+          const y=box.y-(net?0:32)+(vertical?(net?sign*box.h/2:0):offset);
+          ports[i][end]=[x,y];
+        });
+      }
+    }
+    return ports;
+  }
+
   // Connect to the icon itself under its fill. Never terminate at the
   // invisible selection bounds, which include the label and its padding.
-  function linkPaths(boxes,links,web){
+  function linkPaths(boxes,links,web,gap){
     const prior=[],routes=[],obstacles=[...boxes.values()].filter(b=>b.n.kind!=='host');
-    const key=e=>JSON.stringify([e.source,e.target].sort());
-    const totals=new Map(),used=new Map();
-    for(const e of links)totals.set(key(e),(totals.get(key(e))||0)+1);
+    const ports=technicalPorts(boxes,links,web,gap);
+    const groups=new Map();
+    const bundles=links.map(({source,target},i)=>{
+      const key=JSON.stringify([source,target].sort());
+      if(!groups.has(key))groups.set(key,[]);
+      const group=groups.get(key);
+      group.push(i);
+      return {group,rank:group.length-1};
+    });
     const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
     const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
     function cuts(a,b,box){
@@ -441,13 +489,20 @@ const technicalMap=(()=>{
       return lo<=hi;
     }
     function penalty(a,b,c,d){
+      if(Math.max(a[0],b[0])+gap<Math.min(c[0],d[0])||Math.max(c[0],d[0])+gap<Math.min(a[0],b[0])||
+         Math.max(a[1],b[1])+gap<Math.min(c[1],d[1])||Math.max(c[1],d[1])+gap<Math.min(a[1],b[1]))return 0;
       const v=sub(b,a),w=sub(d,c),u=sub(c,a),det=cross(v,w);
       if(!det){
-        if(cross(u,v))return 0;
+        const distance=Math.abs(cross(u,v))/(Math.hypot(...v)||1);
+        if(distance>=gap)return 0;
         const i=Math.abs(v[0])>Math.abs(v[1])?0:1;
         const overlap=Math.min(Math.max(a[i],b[i]),Math.max(c[i],d[i]))-
           Math.max(Math.min(a[i],b[i]),Math.min(c[i],d[i]));
-        return overlap>12?1400+overlap:0;
+        if(overlap<=12)return 0;
+        if(distance<3)return 1400+overlap;
+        // A close parallel run costs more than another bend but less
+        // than a crossing. Short, constrained exits can still fit.
+        return Math.min(540,overlap*3)*(1-distance/gap);
       }
       const s=cross(u,w)/det,t=cross(u,v)/det;
       if(s<0||s>1||t<0||t>1)return 0;
@@ -463,22 +518,7 @@ const technicalMap=(()=>{
     const order=links.map((e,i)=>({e,i,rank:priority(e)})).sort((a,b)=>a.rank-b.rank);
     for(const {e,i} of order){
       const a=boxes.get(e.source),b=boxes.get(e.target);
-      const pair=key(e),idx=used.get(pair)||0;used.set(pair,idx+1);
-      const offset=Math.max(-12,Math.min(12,(idx-(totals.get(pair)-1)/2)*10))*(a.n.id>b.n.id?-1:1);
-      const port=(box,other)=>{
-        const sign=Math.sign(other.x-box.x);
-        if(!isNet(box.n))return [box.x+offset,box.y-32+offset*.6];
-        if(web&&sign){
-          const delta=box.panel?Math.max(-box.h/2+24,Math.min(box.h/2-24,(other.y-box.y)*.17)):0;
-          return [box.x+sign*box.w/2,Math.round(box.y+delta+offset)];
-        }
-        return [box.x+offset,box.y+Math.sign(other.y-box.y)*box.h/2];
-      };
-      const start=port(a,b),end=port(b,a);
-      if(!web&&a.y!==b.y){
-        if(!isNet(a.n))start[0]+=Math.sign(b.x-a.x)*15;
-        if(!isNet(b.n))end[0]+=Math.sign(b.x-a.x)*15;
-      }
+      const [start,end]=ports[i];
       const [x,y]=start,[u,v]=end;
       const dx=u-x,dy=v-y;
       let best=[start,end],score=Infinity;
@@ -491,17 +531,39 @@ const technicalMap=(()=>{
         }
       }else{
         const options=[];
-        const mx=Math.round((x+u)/2+offset),my=Math.round((y+v)/2+offset);
+        const mx=(x+u)/2,my=(y+v)/2;
+        // Parallel cables can be closer at the icon than in the open
+        // corridor. Stagger bends so outside cables turn first.
+        const {group,rank}=bundles[i];
+        let spread=null;
+        if(group.length>1&&!isNet(a.n)&&!isNet(b.n)){
+          const vertical=a.x===b.x,horizontal=a.y===b.y;
+          const span=vertical?Math.abs(dy):Math.abs(dx);
+          if((vertical||horizontal)&&span>=160){
+            const fan=rank-(group.length-1)/2;
+            const step=Math.min(gap,136/(group.length-1));
+            const lane=(vertical?a.x:a.y-32)+fan*step;
+            const inset=(vertical?36:52)+Math.min(rank,group.length-1-rank)*Math.min(10,(span-130)/group.length);
+            const reach=Math.sign(vertical?dy:dx)*inset;
+            if(vertical&&lane!==x&&lane!==u){
+              spread=[start,[x,y+reach],[lane,y+reach],[lane,v-reach],[u,v-reach],end];
+            }else if(horizontal&&lane!==y&&lane!==v){
+              spread=[start,[x+reach,y],[x+reach,lane],[u-reach,lane],[u-reach,v],end];
+            }
+            if(spread)options.push(spread);
+          }
+        }
         if(web||!dx||!dy)options.push([start,end]);
         if(dx&&dy){
           options.push([start,[x,v],end],[start,[u,y],end]);
           options.push([start,[x,my],[u,my],end],[start,[mx,y],[mx,v],end]);
         }
-        if(!web&&Math.abs(v-y)>130&&Math.abs(x-u)>75){
-          for(const f of [.4,.63]){
-            const lane=Math.round(y+(v-y)*f);
-            options.push([start,[x,lane],[u,lane],end]);
-          }
+        // Give shared corridors distinct tracks on either side of center.
+        if(dx&&dy)for(const shift of [-gap,gap,-gap*2,gap*2]){
+          if(Math.abs(dy)/2>Math.abs(shift)+28)
+            options.push([start,[x,my+shift],[u,my+shift],end]);
+          if(Math.abs(dx)/2>Math.abs(shift)+44)
+            options.push([start,[mx+shift,y],[mx+shift,v],end]);
         }
         const blocks=obstacles.filter(o=>o!==a&&o!==b);
         for(const box of blocks){
@@ -514,17 +576,24 @@ const technicalMap=(()=>{
         }
         for(const pts of options){
           const segs=pts.slice(1).map((p,i)=>[pts[i],p]);
-          let cost=segs.length*30;
+          let cost=pts===spread?0:segs.length*30;
+          if(spread&&pts!==spread)cost+=200;
           for(const [p,q] of segs){
+            if(cost>=score)break;
             cost+=Math.hypot(...sub(q,p));
             if(blocks.some(o=>cuts(p,q,o)))cost+=100000;
-            for(const [c,d] of prior)cost+=penalty(p,q,c,d);
+            for(const [c,d] of prior){
+              if(cost>=score)break;
+              cost+=penalty(p,q,c,d);
+            }
           }
           // Approach a subnet from the outside, never across its contents.
           for(const [box,p] of [[a,pts[1]],[b,pts.at(-2)]]){
             if(!isNet(box.n))continue;
-            if(web?(p[0]-box.x)*Math.sign((box===a?b:a).x-box.x)<=box.w/2:
-              (p[1]-box.y)*Math.sign((box===a?b:a).y-box.y)<=box.h/2)cost+=50000;
+            const contact=box===a?start:end;
+            if(Math.abs(contact[0]-box.x)===box.w/2
+              ? (p[0]-contact[0])*(contact[0]-box.x)<=0
+              : (p[1]-contact[1])*(contact[1]-box.y)<=0)cost+=50000;
           }
           if(cost<score){score=cost;best=pts}
         }
@@ -576,7 +645,7 @@ const technicalMap=(()=>{
     text(svg,width-36,36,count,16,600,'#2d5369',475,'end');
     text(svg,36,61,layout.selectedOptions[0].textContent+'  /  '+labels.selectedOptions[0].textContent+
       (unresolved?'  /  Unresolved scope':''),15,500,'#536a7e',620,'start');
-    const paths=linkPaths(boxes,links,web);
+    const paths=linkPaths(boxes,links,web,Number($('techSpacing').value));
     const draw=$('techJumps').checked?bridgePaths(paths,10):paths;
     const edge=(d,color,dash='none')=>svg.appendChild(svgEl('path',{d,fill:'none',stroke:color,
       'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round','stroke-dasharray':dash}));
@@ -948,6 +1017,7 @@ const technicalMap=(()=>{
     if(key==='VlanLabels'&&!$('techVlanLabels').checked)vlanFocus.tech.reset();
     labels.value='custom';render();
   };
+  $('techSpacing').onchange=()=>render(null,!autoFit);
   layout.onchange=$('techBoxes').onchange=$('techJumps').onchange=()=>render();
   mode.onchange=()=>{
     folded.clear();
