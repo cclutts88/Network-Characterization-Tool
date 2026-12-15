@@ -17224,8 +17224,11 @@ preferences.
     3,154 tests with 25 skips and four warnings.
     Standalone JavaScript checks, the benchmark self-test, both Recovery
     widths and four offline Chromium journeys passed. Independent review
-    cleared development only. Exact-build Proxmox verification, including
-    a matching Recovery host helper and console, remains open.
+    cleared development. VM 301 passed the matching host helper,
+    console and application update on December 15. Operation
+    `304b9680` verified the backup, account and retained evidence.
+    Interrupted-work and blocked-update trials remain open on a
+    disposable Proxmox installation. The initial cause is unresolved.
 - [x] Verify the collection role in both Map views on the updated Range
   build. The 2026-12-15 VyOS collection was saved as Router. The old
   projection promoted filter text to a Firewall role. The local fix

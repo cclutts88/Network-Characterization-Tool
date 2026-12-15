@@ -72,6 +72,31 @@ cancellations or VM changes were part of this pass.
   during testing was corrected so the synchronous caller receives the
   original disk error while the review hold stays in effect.
 
+## VM 301 installation on December 15
+
+The Range VM was idle before installation. The last scan had completed.
+The guest verified the read-only installation media. The first attempt
+stopped at manifest verification because the preview had put its receipt
+inside the package directory. A second clean extraction kept that receipt
+separate. The same manifest and original application fingerprints passed.
+The host helper and Recovery console upgraded without restarting the
+application. The guest unmounted the media and Proxmox showed an empty
+optical drive.
+
+The application moved from `da55914` to `caa5174` in operation
+`304b9680`. Recovery checked an independently extracted backup, the
+installed application and the existing administrator account. Sign-in
+verification returned a temporary HTTP 503. The stored completion receipt
+confirmed success without replaying verification. Health and readiness
+passed after Recovery closed. All three saved layouts and preferences,
+33 evidence entries, 22 ingestion records, 46 jobs, 46 results and five
+version groups matched the preflight. The queue was idle and processing
+was enabled.
+
+This verifies installation under normal conditions. The destructive
+interruption and competing-worker scenarios remain isolated rehearsals.
+The original lost renewal has no established cause.
+
 ## Remaining validation
 
 The original missed renewal on VM 301 is unexplained. The recorded
@@ -79,10 +104,9 @@ device collection started after the hold. These tests establish how the
 application handles competing ownership and interrupted file writes.
 They do not establish the cause of that incident or field performance.
 
-The local Proxmox gate remains open. Test the exact app, Recovery
+The interruption gate remains open. Test the exact app, Recovery
 console and trusted host helper together on disposable Range data.
 Check a blocked update and return to the original build, restart with
 pending file verification, compare original evidence and confirm that
 unrelated waiting work was preserved. An app-only update cannot replace
-the host helper. No change was made to the installed VM, main branch or
-production data.
+the host helper. The main branch and production data were unchanged.
