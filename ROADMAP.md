@@ -17106,6 +17106,27 @@ preferences.
     Both boards, preferences and evidence matched after Chrome.
     Operator, backend and independent reviews cleared this isolated
     foundation build. Mission acceptance remains separate.
+- [ ] Add optional **Technical topology** to Map. Keep the analyst
+  board intact and start the presentation with individual endpoints,
+  generic labels and line jumps. Let analysts switch between Hierarchy
+  and Spider web, group by subnet, inspect a device and review fields
+  before sharing an SVG, PNG or printout. Show one scope at a time.
+  Preserve distinctions between topology, inference, manual connections
+  and address membership. Offer optional line jumps on the analyst board
+  through Map presets. Keep older boards and their defaults unchanged.
+  - December 15 development verified. Pending isolated VM 301.
+    Reuse staged topology, existing
+    scope and membership data, the device classifier, Map details, line
+    preferences and download helper. The white diagram has independent
+    geometry. Only its visible diagram elements are exported.
+    Titled subnet boxes replace host spokes by default. Analysts can
+    turn the boxes off. Links reach device icons and run behind labels.
+    Route selection weighs collisions, crossings and shared segments.
+    Two 39-object examples had no overlapping icons. Four offline
+    browser configurations, 26 Node scripts and the benchmark self-test
+    passed. Linux passed 3,100 with 25 skips including Node dependencies
+    and a sealed release fixture. The history timing test passed in
+    isolation after one earlier miss with concurrent workloads.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit

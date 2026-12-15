@@ -85,6 +85,175 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkTechnical(page,width,guide){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={kind:'device',scope_id:'lab',scope_label:'North campus',services:[],sources:[{kind:'device_configuration',label:'private-source'}],
+   interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const nodes=['Edge router','Firewall','Core switch','Branch switch'].map((name,i)=>({
+   ...base,id:'n'+i,label:name,hostname:'unit-'+i,ip:'192.0.2.'+(i+1)}));
+ const edges=[['n0','n3'],['n1','n2'],['n0','n1'],['n2','n3']].map(([source,target],i)=>({
+   id:'wire'+i,source,target,relation:'topology_neighbor',confidence:'confirmed',label:'Neighbor '+i,
+   connection_observations:[{source_interface:'Gi0/'+i,evidence:'private-report'}]}));
+ edges[0].connection_observations.push({source_interface:'conflict',vlan_id:281});
+ edges[0].connection_observations[0].vlan_id=282;
+ edges[1].target_interface_id='wrong';
+ edges[1].connection_observations[0].vlan_id=283;
+ nodes.push({...base,id:'wrong',kind:'interface',interface:'wrong-device-port',label:'wrong-port',device_id:'n0',detail_source:{url:'/reports/0'}});
+ edges[1].connection_observations[0].source={url:'/reports/0'};
+ const point=[[100,80],[960,80],[100,570],[960,570]];
+ const snapshot={layoutMode:'hierarchy',edgeStyle:'direct',lineFormat:1,manualPositions:point.map(([x,y],i)=>['n'+i,{x,y}]),
+   lockedNodeIds:['n0'],hiddenNodeIds:['secret'],parkedNodeIds:['parked']};
+ nodes.push({...base,id:'secret',label:'Hidden',hostname:'hidden-name'},{...base,id:'parked',label:'Parked',hostname:'parked-name'},
+   {...base,id:'foreign',scope_id:'south',scope_label:'Other site',hostname:'other-site',label:'Foreign',ip:'192.0.2.1'});
+ for(let g=0;g<3;g++){
+   const id='network'+g;
+   nodes.push({...base,kind:'subnet',id,label:'Segment'+g,network:'10.0.'+g+'.0/24'});
+   edges.push({id:'sub'+g,source:g===2?'n3':'n2',target:id,relation:'directly_connected',label:'Link',confidence:'confirmed'});
+   for(let j=0;j<3;j++){
+     const h='h'+g+'-'+j;
+     nodes.push({...base,kind:'host',id:h,ip:'10.0.'+g+'.'+(j+1),label:'Client '+j,hostname:'endpoint-'+g+'-'+j,
+        role:['workstation','server','printer'][g],mission_special_roles:g===1&&j===0?[{scope_id:'lab',role_label:'DNS server',reason:'private-note'}]:[]});
+     edges.push({id:'member'+h,source:h,target:id,relation:'subnet_membership',confidence:'inferred'});
+   }
+ }
+ snapshot.knownNodeIds=nodes.map(n=>n.id);
+ let reads=0;
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
+   {layout_id:'t',name:'Test',owner:'tester',is_default:true,snapshot}]}});
+ const serve=r=>{reads++;return r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}})};
+ await page.route(layouts,list);await page.route(api,serve);
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map [data-node=n0].locked').waitFor();
+ const board=()=>page.locator('#map .node,#map .edge-hit').evaluateAll(els=>els.map(el=>[el.getAttribute('transform'),el.getAttribute('d'),el.classList.contains('locked')]));
+ const before=await board(),diagram=page.locator('#techCanvas svg');
+ await page.click('#openTechnical');
+ await diagram.waitFor();
+ const read=()=>diagram.textContent();
+ assert.equal(await page.inputValue('#techScope'),'lab');
+ assert.equal(await page.inputValue('#techLabels'),'basic');
+ assert.equal(await page.inputValue('#techHosts'),'all');
+ assert.equal(await page.isChecked('#techJumps'),true);
+ assert.equal(await page.isChecked('#techBoxes'),true);
+ assert.match(await read(),/9 endpoints/);
+ assert.doesNotMatch(await read(),/10\.0\.|192\.0\.|unit-|North campus|private|other-site/);
+ const save=async id=>{
+   const [download]=await Promise.all([page.waitForEvent('download'),page.click(id)]);
+   return require('node:fs').readFileSync(await download.path());
+ };
+ const basic=(await save('#techSvg')).toString();
+ assert.doesNotMatch(basic,/10\.0\.|192\.0\.|unit-|North campus|private|other-site|<script|href=|data-node|tabindex|onclick|aria-label|role=|<title|<desc/);
+ assert.match(basic,/No connection/);
+ const img=await save('#techPng');
+ assert.equal(img.subarray(1,4).toString(),'PNG');
+ await page.selectOption('#techLabels','detailed');
+ assert.match(await read(),/unit-0/);
+ assert.match(await read(),/DNS server/);
+ assert.match(await read(),/10\.0\.1\.1/);
+ assert.doesNotMatch(await read(),/hidden-name|other-site|parked-name|private/);
+ const detail=(await save('#techSvg')).toString();
+ assert.doesNotMatch(detail,/hidden-name|other-site|parked-name|private/);
+ assert.match(detail,/North campus/);
+ assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);
+ assert.match(detail,/Gi0\/1/);
+ assert.match(detail,/VLAN 283/);
+ for(const value of ['hierarchy','web']){
+   await page.selectOption('#techLayout',value);
+   const overlaps=await diagram.locator(':scope > g').evaluateAll(gs=>{
+     const frames=gs.filter(g=>g.hasAttribute('aria-expanded'));
+     for(const host of gs.filter(g=>g.getAttribute('aria-label')?.startsWith('Inspect endpoint-'))){
+       const rect=host.getBoundingClientRect();
+       if(frames.filter(g=>{const p=g.firstElementChild.getBoundingClientRect();return p.x<rect.x&&p.y<rect.y&&p.right>rect.right&&p.bottom>rect.bottom}).length!==1)return true;
+     }
+     gs=gs.filter(g=>!g.hasAttribute('aria-expanded'));
+     const boxes=gs.map(g=>g.querySelector('rect')?.getBoundingClientRect()).filter(Boolean);
+     return boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.x<b.right-.1&&a.right>b.x+.1&&a.y<b.bottom-.1&&a.bottom>b.y+.1));
+   });
+   assert.equal(overlaps,false);
+   const membership=diagram.locator(':scope > path[stroke-dasharray="5 6"]');
+   assert.equal(await membership.count(),0,'subnet panels replace host spokes');
+   const geometry=await diagram.evaluate(svg=>{
+     const nodes=[...svg.querySelectorAll(':scope > g')];
+     const strokes=[...svg.querySelectorAll(':scope > path[stroke-dasharray]')].filter(p=>p.getAttribute('d').startsWith('M ')&&!p.getAttribute('d').includes(' h '));
+     const atIcon=nodes.filter(g=>g.getAttribute('aria-label')?.startsWith('Inspect unit-')).every(g=>{
+       const box=g.querySelector('g').getBoundingClientRect();
+       return strokes.some(p=>[0,p.getTotalLength()].some(d=>{
+         const pt=p.getPointAtLength(d).matrixTransform(svg.getScreenCTM());
+         return pt.x>=box.left&&pt.x<=box.right&&pt.y>=box.top&&pt.y<=box.bottom;
+       }));
+     });
+     return {atIcon,halo:nodes.filter(g=>g.querySelector('g')).every(g=>g.querySelector(':scope > text')?.getAttribute('paint-order')==='stroke')};
+   });
+   assert.ok(geometry.atIcon&&geometry.halo);
+   if(value==='hierarchy'){
+     const top=await diagram.locator(':scope > path[stroke-dasharray]').evaluateAll(paths=>paths.slice(0,4).map(p=>{
+       const d=p.getAttribute('d').split(' L ');
+       return [d[0].slice(2),d[1]].map(v=>v.split(' ').slice(0,2).map(Number));
+     }));
+     // Cross-tier routes leave vertically. They must not ride along the
+     // horizontal connections between the two devices in either row.
+     for(const [start,turn] of top.slice(0,2))assert.equal(start[0],turn[0]);
+     assert.notEqual(top[0][1][1],top[1][1][1],'independent cross-tier routes must use different horizontal lanes');
+     for(const [start,turn] of top.slice(2))assert.equal(start[1],turn[1]);
+   }
+   await page.uncheck('#techBoxes');assert.equal(await membership.count(),10);
+   await page.check('#techBoxes');
+   await page.uncheck('#techJumps');assert.doesNotMatch(await read(),/No connection/);await page.check('#techJumps');
+ }
+ await page.click('#techFields summary');
+ await page.uncheck('#techAddresses');
+ assert.equal(await page.inputValue('#techLabels'),'custom');assert.doesNotMatch(await read(),/10\.0\.|192\.0\./);
+ await page.selectOption('#techHosts','group');
+ assert.doesNotMatch(await read(),/endpoint-1-0/);
+ await diagram.locator('g[aria-expanded=false]').first().press('Enter');
+ assert.equal(await page.inputValue('#techHosts'),'mixed');
+ await page.selectOption('#techScope','south');assert.equal(await page.inputValue('#techLabels'),'basic');
+ await page.selectOption('#techLabels','detailed');assert.match(await read(),/other-site/);assert.doesNotMatch(await read(),/unit-|endpoint-1/);
+ await page.click('#techClose');assert.deepEqual(await board(),before);
+ assert.equal(reads,1);
+ await page.click('#openPresets');await page.click('#mpLinePanel summary');
+ assert.equal(await page.isChecked('[data-line=jumps]'),false);await page.check('[data-line=jumps]');await page.click('#mpApply');
+ assert.ok((await board()).some(row=>row[1]?.includes(' A ')));
+ const results=await page.evaluate(()=>[
+   bridgePaths(['M 0 50 L 100 50','M 50 0 L 50 100']),
+   bridgePaths(['M 0 50 L 100 50','M 50 50 L 50 100']),
+   bridgePaths(['M 0 50 L 100 50','M 0 50 L 0 100']),
+   bridgePaths(['M 0 50 L 100 50','M 0 60 L 100 60']),
+   bridgePaths(['M 0 0 C 50 0 50 100 100 100','M 0 50 L 100 50'])
+ ]);
+ assert.match(results[0][0],/ A /);assert.match(results[0][1],/ M /);
+ for(const same of results.slice(1,4))assert.doesNotMatch(same.join(''),/ A /);
+ assert.match(results[4].join(''),/ A /);
+ const gaps=await page.evaluate(()=>{
+   const rows=[];
+   for(const left of [false,true])for(const up of [false,true])for(const dx of [-25,0,25]){
+     const a=left?'M 100 50 L 0 50':'M 0 50 L 100 50';
+     const b=up?'M '+(50+dx)+' 100 L '+(50-dx)+' 0':'M '+(50-dx)+' 0 L '+(50+dx)+' 100';
+     const result=bridgePaths([a,b]),reverse=bridgePaths([b,a]);
+     const nums=result[1].match(/-?[\d.]+/g).map(Number);
+     rows.push({same:result[1]===reverse[0],mid:(nums[3]+nums[5])/2});
+   }
+   return rows;
+ });
+ assert.ok(gaps.every(g=>g.same&&Math.abs(g.mid-41)<.01));
+
+ await page.click('#toggleEditMode');await page.click('#undoLayout');assert.deepEqual(await board(),before);
+ snapshot.manualDevices=[['manual-A',{device:'Private-name',address:'hostname-only',scope:'lab',scopeLabel:'North campus',kind:'router',
+   links:[{id:'network0',network:'10.0.0.0/24',confidence:'Theorized'}],confidence:'private-confidence',x:175,y:190}]];
+ await page.reload();await page.locator('#map .manual-device').waitFor();await page.click('#openTechnical');
+ assert.match(await read(),/Manual · Unverified/);
+ assert.doesNotMatch((await save('#techSvg')).toString(),/private-|hostname-only/i);
+ await page.selectOption('#techLabels','custom');await page.check('#techAddresses');
+ const ipOnly=(await save('#techSvg')).toString();
+ assert.match(ipOnly,/10\.0\.0\.1/);assert.doesNotMatch(ipOnly,/private-|hostname-only|other-site|North campus/i);
+ await page.click('#techClose');
+ snapshot.manualDevices=[];nodes.length=0;edges.length=0;
+ await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
+ assert.match(await read(),/No placed objects/);
+ for(const id of ['#techSvg','#techPrint','#techPng'])assert.ok(await page.isDisabled(id));
+ await page.click('#techClose');
+ await page.unroute(layouts,list);await page.unroute(api,serve);
+ console.log('Technical topology, both layouts, scope, SVG, PNG, individual hosts, grouping, line jumps and Undo passed',width,guide);
+}
 async function checkSharedLines(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -1733,6 +1902,7 @@ await checkLegacyDefault(page,width,guide);
 await checkPartialLayouts(page,width,guide);
 await checkMapMovement(page,width,guide);
 await checkSubnetExpansion(page,width,guide);
+await checkTechnical(page,width,guide);
 await checkSharedLines(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}

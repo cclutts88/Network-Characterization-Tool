@@ -66,6 +66,7 @@ PRESET_DIALOG = r'''
     <label>Line opacity<select data-line="opacity"><option value="auto">Standard</option><option value="soft">50%</option><option value="solid">100%</option></select></label>
     <label>Line labels<select data-line="labels"><option value="auto">Automatic</option><option value="selected">Selected line only</option><option value="off">Hidden</option></select></label>
     <label>Highlight<select data-line="highlight"><option value="selected">Selected line</option><option value="neighbors">Also show connected neighbors</option></select></label>
+    <label><input type="checkbox" data-line="jumps">Line jumps at crossings</label>
     <label><input type="checkbox" data-line="dim">Dim unrelated objects on selection</label>
    </div>
    <p id="mpPathHint"></p>
@@ -124,7 +125,7 @@ function normalizedLines(value){
   for(const [k,v] of Object.entries(value)){
     if(!Object.hasOwn(defaultLines,k))return null;
     const field=$('mpLinePanel').querySelector('[data-line="'+k+'"]');
-    if(k==='dim'?typeof v!=='boolean':![...field.options].some(o=>o.value===v))return null;
+    if(['dim','jumps'].includes(k)?typeof v!=='boolean':![...field.options].some(o=>o.value===v))return null;
     result[k]=v;
   }
   return result;
