@@ -343,6 +343,7 @@ await eval(`(() => {
   ${syncHandler("showDatasetPreview")}
   ${syncHandler("resetDatasetPreview")}
   ${syncHandler("datasetFilterButton")}
+  ${source.slice(source.indexOf("function portReach("),source.indexOf("function findingTransportMarkup("))}
   ${syncHandler("findingTransport")}
   ${syncHandler("findingTransportMarkup")}
   prepareDatasetPreview([
@@ -364,5 +365,9 @@ await eval(`(() => {
   assert.match(marked,/nonstandard-port-evidence/);
   assert.match(marked,/>8443\\/tcp</);
   assert.doesNotMatch(marked,/◆/);
-  assert.equal(findingTransportMarkup({port:443,protocol:'tcp',nonstandard_port:false}),'<code>443/tcp</code>');
+  const neutral=findingTransportMarkup({port:443,protocol:'tcp',state:'open|filtered',nonstandard_port:false});
+  assert.match(neutral,/Open or filtered/);
+  assert.match(neutral,/Reach · Not assessed/);
+  assert.doesNotMatch(neutral,/Externally reachable/);
+  assert.equal(portReach({evidence_kind:'device_configuration',port:22}),'');
 })()`);

@@ -1815,7 +1815,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert "after all active filters" in html
     assert 'id="hostRows"' not in html
     assert 'id="systemsPanel" data-workspace-card="systems"' in html
-    assert '<th id="hunt-heading-port" title="The observed port and protocol. Configuration-only findings say Device configuration instead of showing a port.">Port</th>' in html
+    assert '<th id="hunt-heading-port" title="Scan state and retained Reach assessment for this service. A missing assessment does not establish that a path is blocked.">Port / Reach</th>' in html
     assert '<th id="hunt-heading-service" title="The service name Nmap reported, followed by any detected product and version fingerprint.">Service / product fingerprint</th>' in html
     assert "Port / source" not in html
     assert 'id="capabilityView" role="region" aria-label="Hunt capability evidence"' in html
@@ -1857,7 +1857,10 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert "function setNetworkResetVisible(active)" in html
     assert "setNetworkResetVisible(!networkWide)" in html
     assert "setNetworkResetVisible(true)" in html
-    assert "Exposed" in html
+    assert "Port evidence" in html
+    assert "Reach · Not assessed" in html
+    assert "Open or filtered is inconclusive" in html
+    assert "Why inferred?" in html
     assert "Inferred" in html
     assert "Why inferred:" in html
     assert "stateChipTitle(item,state)" in html

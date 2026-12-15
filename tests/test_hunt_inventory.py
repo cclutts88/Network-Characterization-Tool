@@ -65,7 +65,7 @@ def _match(item: dict, *, cve: str = "", exposure: str = "internal_only") -> dic
     }]
     return {
         **{key: item.get(key) for key in (
-            "host_key", "ip", "hostname", "protocol", "port", "service",
+            "scope_id", "host_key", "ip", "hostname", "protocol", "port", "service",
             "product", "version",
         )},
         "match_key": "|".join(str(item.get(key) or "").lower() for key in (
@@ -119,6 +119,30 @@ def _model() -> dict:
     }
 
 
+def test_reach_is_scoped_to_service_and_unknown_is_distinct_from_absent():
+    model = _model()
+    one = model["findings"][0]
+    model["findings"].extend([
+        dict(one, protocol="udp"), dict(one, ip="10.0.0.9"),
+        dict(one, host_key="scope-b:one", scope_id="scope-b"),
+        dict(one, scope_id="scope-b"), dict(one, scope_id=None),
+        dict(one, evidence_kind="device_configuration"), dict(one, host_key=""),
+    ])
+    page = page_hunt_inventory(model, limit=25)
+    assessed = [item for item in page["findings"] if item["reach_assessment"]]
+    assert [(i["port"], i["reach_assessment"]["classification"]) for i in assessed] == [
+        (80, "internal_only"), (8080, "external_reachable"),
+    ]
+    assert "reach_assessment" not in one
+    model["searchsploit"]["matches"].append(_match(one, exposure="external_blocked"))
+    unknown = page_hunt_inventory(model, limit=25, filters=HuntFilters(exposure="unknown"))
+    assert len(unknown["findings"]) == 1
+    assert unknown["findings"][0]["reach_assessment"]["label"] == "Exposure unknown"
+    assert not page_hunt_inventory(
+        model, limit=25, filters=HuntFilters(exposure="internal_only"),
+    )["findings"]
+
+
 def test_overview_omits_complete_arrays_but_preserves_facets_and_revision():
     result = hunt_overview(_model())
     assert result["hosts"] == []
@@ -151,7 +175,7 @@ def test_page_boundaries_are_scope_aware_host_groups_and_never_split_services():
         (HuntFilters(cve="CVE-2030-1234"), [80]),
         (HuntFilters(cve_year="2030", cve_status="with_cve"), [80]),
         (HuntFilters(cve_status="without_cve"), [8080]),
-        (HuntFilters(exposure="internal_only"), [80, 22]),
+        (HuntFilters(exposure="internal_only"), [80]),
     ],
 )
 def test_every_filter_preserves_existing_finding_match_semantics(filters, ports):

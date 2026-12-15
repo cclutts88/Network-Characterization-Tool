@@ -25,6 +25,13 @@ def _token(db_path):
         return retirement_authority_token(db)
 
 
+def test_missing_port_state_does_not_match_open_snapshot():
+    finding = {"ip": "10.20.0.10", "protocol": "tcp", "port": 443}
+    assert exposure_port_snapshot({"findings": [finding]}, "10.20.0.0/24") == [
+        "10.20.0.10|tcp|443|unknown"
+    ]
+
+
 def test_exposure_report_snapshot_tracks_only_target_observed_ports():
     hunting = {
         "findings": [

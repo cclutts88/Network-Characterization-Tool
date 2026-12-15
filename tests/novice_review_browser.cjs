@@ -1,6 +1,80 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkHuntReasons(page,width){
+ // Exercise the retained page and filter workflow without contacting any host.
+   const item={host_key:'test',scope_id:'lab',ip:'192.0.2.1',category:'Remote Access & Administration',port:22,protocol:'tcp',
+     service:'ssh',state:'open',reach_assessment:{label:'Internal only',classification:'internal_only',summary:'External access blocked by retained policy.'},match_basis:['port 22/tcp','fingerprint: ssh'],evidence_states:['exposed','inferred','observed','correlated']};
+   const transfer={...item,category:'File Transfer',match_basis:['capability inference: SSH may provide SCP/SFTP file transfer'],
+     evidence_states:['exposed','inferred']};
+   const observed={...item,category:'Other',port:8022,reach_assessment:null,state:'open|filtered',evidence_states:['exposed','observed'],match_basis:['fingerprint: ssh']};
+ const api='**/api/hunting/network/**',queries=[];
+ const serve=route=>{
+   const url=new URL(route.request().url()),exposure=url.searchParams.get('exposure');
+   const source={scope_summaries:[],display_name:'Test inventory'};
+   const searchsploit={match_count:1,exposure_facets:[{classification:'internal_only',label:'Internal only',match_count:1}]};
+   if(url.pathname.endsWith('/overview'))return route.fulfill({json:{source,hunt_revision:'a'.repeat(64),searchsploit,findings:[],hosts:[],finding_count:3}});
+   queries.push(exposure);
+   const findings=[item,transfer,observed].filter(n=>!exposure||n.reach_assessment?.classification===exposure);
+   return route.fulfill({json:{findings,hosts:[],searchsploit:{matches:[{...item,exposure:item.reach_assessment,candidates:[]}]},
+     pagination:{total_host_groups:1,total_findings:findings.length,offset:0,limit:25}}});
+ };
+ await page.route(api,serve);
+ await page.goto('https://nct.invalid/hunting');
+ const summary=page.locator('#findingSummaryRows');
+ const badge=summary.locator('.dataset-filter').first();
+ const measure=await badge.evaluate(b=>{
+   const td=b.closest('td'),rect=b.getBoundingClientRect(),cell=td.getBoundingClientRect();
+   return [rect.width,rect.height,rect.right<=cell.right&&b.scrollWidth<=b.clientWidth+1,cell.width];
+ });
+ console.log('Dataset sizing',width,measure);
+ assert.ok(measure[2]&&measure[1]<43&&measure[0]>0);
+ if(measure[1]>26)assert.ok(measure[0]<=128);
+ const ports=summary.locator('.finding-transport-cell');
+ assert.equal(await ports.count(),2);
+ assert.match(await ports.first().innerText(),/Internal only/);
+ const reportLink=await ports.first().getByText('Saved reports',{exact:false}).getAttribute('href');
+ const url=new URL(reportLink,page.url());
+ assert.equal(url.hash,'#exposureReportPanel');
+ assert.equal(url.searchParams.get('huntScope'),'lab');
+ assert.equal(url.searchParams.get('huntPort'),'22');
+ assert.match(await ports.last().innerText(),/Open or filtered/);
+ assert.match(await ports.last().innerText(),/Not assessed/);
+ assert.doesNotMatch(await ports.last().innerText(),/Internal only/);
+ assert.equal(await summary.locator('.chip.exposed').count(),0);
+ await ports.first().locator('summary').click();
+ assert.match(await ports.first().innerText(),/External access blocked/);
+ const reason=summary.locator('button.inferred');
+ await reason.press('Enter');
+ const dialog=page.locator('#inferenceDialog');
+ assert.equal(await dialog.locator('li').count(),2);
+ assert.match(await dialog.innerText(),/22\/tcp/);
+ assert.match(await dialog.innerText(),/Also correlated/);
+ assert.match(await dialog.innerText(),/SCP\/SFTP/);
+ assert.doesNotMatch(await dialog.innerText(),/8022/);
+ await page.keyboard.press('Escape');
+ assert.equal(await dialog.isVisible(),false);
+ await page.locator('#networkFiltersPanel > summary').click();
+ const exposure=page.locator('#exposureFilter');
+ const parent=exposure.locator('xpath=ancestor::details[1]');
+ if(!await exposure.isVisible())await parent.locator(':scope > summary').click();
+ await exposure.selectOption('internal_only');
+ await page.locator('#findingRows .finding-row').first().waitFor();
+ assert.equal(queries.at(-1),'internal_only');
+ assert.equal(await page.locator('#findingRows .finding-row').count(),2);
+ assert.doesNotMatch(await page.innerText('#findingRows'),/8022/);
+ const single=page.locator('#findingRows button.inferred').last();
+ assert.match(await page.locator('#findingRows .finding-transport-cell').first().innerText(),/Internal only/);
+ await single.click();assert.equal(await dialog.locator('li').count(),1);
+ assert.match(await dialog.innerText(),/File Transfer/);
+ await dialog.getByRole('button',{name:'Close'}).click();
+ assert.equal(await dialog.isVisible(),false);
+ await exposure.selectOption('');
+ await summary.locator('.finding-transport-cell').nth(1).waitFor();
+ assert.equal(queries.at(-1),null);
+ await page.unroute(api,serve);
+ console.log('Hunt dataset badge, inference details and Reach filter',width,measure);
+}
 async function checkCommunicationLinks(page,directions){
  const diagram=page.locator('#cmBody .cm-graph');
  await diagram.waitFor();
@@ -1325,7 +1399,7 @@ const reports=['empty','ordinary','stale','missing'].map((name,index)=>({
 }));
 function reportFixture(summary){
   const empty=summary.service_count===0;
-  const services=empty?[]:[{service_key:'example',ip:'192.0.2.5',port:443,protocol:'tcp',service:'https'}];
+  const services=empty?[]:[{service_key:'example',scope_id:'lab',ip:'192.0.2.5',port:443,protocol:'tcp',service:'https'}];
   return {summary,report:{...summary,target:summary,services,disclaimer:'Saved evidence only.',
     searchsploit:{warnings:empty?['One query reached the 25-candidate limit.']:[]},
     sources:[{source_id:'source',name:'Example source',results:services.map(({service_key})=>({service_key,outcome:'Unknown'}))}]
@@ -1699,6 +1773,15 @@ await row('stale').click();
 await waitText('#reportFreshness','out of date');
 await waitText('#reportStatus','Exposure is unknown');
 assert.match(await row('stale').innerText(),/No paths evaluated/);
+for(const [scope,protocol,port,found] of [['lab','tcp',443,true],['other','tcp',443,false],['lab','udp',443,false],['lab','tcp',444,false]]){
+ await go('/reachability?huntScope='+scope+'&huntIP=192.0.2.5&huntPort='+port+'&huntProtocol='+protocol+'#exposureReportPanel');
+ await row('ordinary').click();
+ await waitText('#reportFilterCount',found?'1 of 1':'no matching service');
+ assert.equal(await page.locator('.report-result:not(.hidden)').count(),found?1:0);
+ await page.click('#clearHuntReportFocus');
+ await waitText('#reportFilterCount','1 of 1');
+ assert.ok(!new URL(page.url()).searchParams.has('huntScope'));
+}
 await go('/device-analysis?run='+stateId+'#deviceEvidencePicker');
 await waitText('#eligibilityHint','pfSense state file');
 assert.ok(await page.isDisabled('#analyze')&&await page.isDisabled('#compare'));
@@ -2083,6 +2166,7 @@ await page.locator('#passiveContextResult').getByText('198.51.100.4').first().wa
 assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
 await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
+await checkHuntReasons(page,width);
 await go('/network-map');
 await page.locator('[aria-label$="to individual endpoint view"]').first().click();
 await page.locator('[aria-label^="Expand endpoints for"]').first().click();

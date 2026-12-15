@@ -136,10 +136,25 @@ def _search_text(item: dict) -> str:
     return " ".join(str(value) for value in values if value is not None).casefold()
 
 
+def _reach_endpoint(item: dict) -> tuple | None:
+    """Retain the canonical scoped host identity as well as the service tuple."""
+    host = str(item.get("host_key") or "").strip()
+    address = str(item.get("ip") or "").strip()
+    protocol = str(item.get("protocol") or "").lower()
+    port = str(item.get("port") or "")
+    if (
+        not host or not address or item.get("evidence_kind") == "device_configuration"
+        or protocol not in {"tcp", "udp"} or not re.fullmatch(r"[0-9]{1,5}", port)
+        or not 1 <= int(port) <= 65535
+    ):
+        return None
+    return str(item.get("scope_id") or "").strip(), host, address, protocol, int(port)
+
+
 def _candidate_indexes(searchsploit: dict) -> dict:
     matched_hosts: set[str] = set()
     match_cves: dict[str, set[str]] = {}
-    exposure_hosts: dict[str, set[str]] = {}
+    reach_by_endpoint: dict[tuple, dict] = {}
     matches_by_key: dict[str, dict] = {}
     for match in searchsploit.get("matches") or []:
         key = str(match.get("match_key") or finding_match_key(match))
@@ -153,13 +168,21 @@ def _candidate_indexes(searchsploit: dict) -> dict:
             for cve in _candidate_cves(candidate)
         }
         match_cves[key] = cves
-        classification = str((match.get("exposure") or {}).get("classification") or "unknown")
-        if host_key:
-            exposure_hosts.setdefault(classification, set()).add(host_key)
+        endpoint = _reach_endpoint(match)
+        assessment = match.get("exposure") or {}
+        if endpoint and assessment.get("classification"):
+            # Keep per-source evidence in the existing matched-service detail.
+            compact = {k: assessment.get(k) for k in ("classification", "label", "summary")}
+            previous = reach_by_endpoint.setdefault(endpoint, compact)
+            if previous["classification"] != compact["classification"]:
+                reach_by_endpoint[endpoint] = {
+                    "classification": "unknown", "label": "Exposure unknown",
+                    "summary": "The retained assessments for this service disagree.",
+                }
     return {
         "matched_hosts": matched_hosts,
         "match_cves": match_cves,
-        "exposure_hosts": exposure_hosts,
+        "reach_by_endpoint": reach_by_endpoint,
         "matches_by_key": matches_by_key,
     }
 
@@ -202,7 +225,9 @@ def _finding_matches(item: dict, filters: HuntFilters, indexes: dict) -> bool:
         not selected["capability"] or selected["capability"] in states,
         not selected["nonstandard"] or bool(item.get("nonstandard_port")),
         not selected["matched_only"] or host_key in indexes["matched_hosts"],
-        not selected["exposure"] or host_key in indexes["exposure_hosts"].get(selected["exposure"], set()),
+        not selected["exposure"] or selected["exposure"] == (
+            indexes["reach_by_endpoint"].get(_reach_endpoint(item), {}).get("classification")
+        ),
     ))
 
 
@@ -273,7 +298,12 @@ def page_hunt_inventory(
     ]
     result = {
         "hosts": deepcopy(visible_hosts),
-        "findings": deepcopy(visible_findings),
+        "findings": [
+            {**deepcopy(item), "reach_assessment": deepcopy(
+                indexes["reach_by_endpoint"].get(_reach_endpoint(item))
+            )}
+            for item in visible_findings
+        ],
         "searchsploit": {
             "matches": deepcopy(visible_matches),
             "visible_candidate_count": sum(

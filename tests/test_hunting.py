@@ -273,6 +273,22 @@ def test_current_hunt_skips_incomplete_multipart_groups(tmp_path, monkeypatch):
     assert main._latest_hunting_groups(manifests) == []
 
 
+@pytest.mark.parametrize("state", [None, "", "open|filtered"])
+def test_unclassified_service_does_not_claim_exposure(state):
+    item = {**port(8022, "unknown"), "state": state}
+    finding, = categorize_port(item)
+    assert finding["match_basis"] == ["scan port observation"]
+    assert "exposed" not in finding["category"].lower()
+
+
+def test_missing_port_state_stays_unknown_in_hunt():
+    service = port(22, "ssh")
+    service.pop("state")
+    result = build_hunting_analysis({"hosts": [host("192.0.2.8", [service])]})
+    assert result["findings"]
+    assert all(item["state"] is None for item in result["findings"])
+
+
 def test_category_rules_support_nonstandard_ports_and_multiple_categories():
     ssh = categorize_port(port(2222, "ssh", "OpenSSH"))
     mixed = categorize_port(port(443, "ldap", "Directory gateway"))
@@ -303,12 +319,12 @@ def test_ssh_on_8022_is_nonstandard_but_unidentified_8022_is_not_guessed():
     assert remote["capability_state"] == "observed"
     assert remote["nonstandard_port"] is True
     assert unknown == [{
-        "category": "Unknown / Other Exposed Service",
+        "category": "Unknown / Other Service",
         "capability_state": "exposed",
         "evidence_states": ["exposed"],
         "standard_port": False,
         "nonstandard_port": False,
-        "match_basis": ["open service exposure"],
+        "match_basis": ["scan port observation"],
     }]
 
 
@@ -374,7 +390,7 @@ def test_hunting_analysis_distinguishes_capability_evidence_and_keeps_unknown_se
     assert result["categories"] == [
         {"name": "Remote Access & Administration", "finding_count": 2},
         {"name": "File Transfer", "finding_count": 2},
-        {"name": "Unknown / Other Exposed Service", "finding_count": 1},
+        {"name": "Unknown / Other Service", "finding_count": 1},
     ]
     assert result["capability_states"]["correlated"] == 1
     assert result["capability_states"]["observed"] == 2

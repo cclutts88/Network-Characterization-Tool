@@ -697,7 +697,7 @@ def _service_observation(destination: Endpoint, protocol: str, port: int, huntin
             "coverage": None,
             "conflicts": conflicts,
         }
-    if finding and str(finding.get("state") or "").casefold() == "open|filtered":
+    if finding and str(finding.get("state") or "").casefold() != "open":
         return {
             "state": "observed_inconclusive",
             "host": host,
@@ -726,8 +726,9 @@ def _service_observation(destination: Endpoint, protocol: str, port: int, huntin
                 "coverage": None,
                 "conflicts": observed_conflicts,
             }
-        if observed and str(observed.get("state") or "").lower() in {
-            "open", "open|filtered"
+        # Coverage cannot resolve a missing or indeterminate recorded outcome.
+        if observed and str(observed.get("state") or "").strip().lower() not in {
+            "closed", "filtered", "closed|filtered"
         }:
             return {
                 "state": "observed_inconclusive",
@@ -1496,8 +1497,11 @@ def _evaluate_reachability_single(
             "Not Exposed reflects the retained Nmap observation from the NCT host at scan time; later service or filtering changes require a new scan."
         )
     elif service["state"] == "observed_inconclusive":
+        observed_state = str((service.get("port_observation") or {}).get("state") or "").strip()
+        description = f"was {observed_state}" if observed_state else "had no recorded port state"
         caveats.append(
-            f"The retained result for {protocol.upper()}/{effective_port} was open|filtered, so NCT cannot establish whether the service was exposed."
+            f"The retained result for {protocol.upper()}/{effective_port} {description}. "
+            "Service exposure from the scan location remains inconclusive."
         )
     elif service["state"] == "not_observed":
         caveats.append(f"The destination host was observed, but {protocol.upper()}/{effective_port} was not present in retained open-port evidence. This is not proof that policy blocks it.")
@@ -4485,7 +4489,7 @@ def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
             "subnet": finding.get("subnet") or host.get("subnet"),
             "protocol": str(finding.get("protocol")).lower(),
             "port": int(finding.get("port")),
-            "state": finding.get("state") or "open",
+            "state": finding.get("state") or None,
             "service": finding.get("service"),
             "product": finding.get("product"),
             "version": finding.get("version"),

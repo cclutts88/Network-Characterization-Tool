@@ -54,7 +54,7 @@ def exposure_port_snapshot(hunting: dict, cidr: str, scope_id: str | None = None
         protocol = str(finding.get("protocol") or "").strip().lower()
         if address.version != 4 or address not in network or not protocol:
             continue
-        state = str(finding.get("state") or "open").strip().lower()
+        state = str(finding.get("state") or "").strip().lower() or "unknown"
         description = f"{address}|{protocol}|{port}|{state}"
         snapshot.add(f"{description}|{finding_scope}" if finding_scope else description)
     return sorted(snapshot)

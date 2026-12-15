@@ -17303,6 +17303,33 @@ preferences.
     across both layouts and reverted to Automatic. The two saved
     layouts and 28 evidence identifiers stayed unchanged. Persistent
     writes passed in an isolated rehearsal with synthetic data.
+- [ ] Validate Hunt badge explanations and per-service Reach on VM 301.
+  - Local changes on December 15 keep the dataset control compact.
+    Select **Inferred** for the matching port or related-service clue.
+    A correlated finding can have both a conventional port and an
+    independently identified fingerprint.
+  - Each scan port shows its recorded state separately from the
+    retained matched-service assessment. The exposure filter uses
+    Network Scope, canonical host, IP, protocol and port. No matching
+    assessment means **Not assessed**. An inconclusive assessment
+    remains unknown. Missing state and open-or-filtered observations
+    cannot establish an open service. Previously saved reports remain
+    unchanged. An old snapshot can now show a change if it assumed
+    that a missing state meant open.
+  - **Saved reports** opens Reach with scope, IP, protocol and port
+    selected. Open a report to see source-specific results. Clear the
+    focus to see the other services. Totals and exports still describe
+    the complete saved report. The link generates no new report.
+    No new API call on Hunt load, job, schema or network contact.
+  - Existing machine-readable evidence retains the legacy `exposed`
+    classification for port evidence. It is not a reachability verdict.
+    The Hunt user interface separates the two. The display fallback
+    dataset is now **Unknown / Other Service**.
+  - Independent review cleared local development. All 329 selected
+    Python tests, both Node checks and four isolated Chromium journeys
+    passed. The browser exercised filter selection, removal, opening
+    inference details, scope and transport mismatches and clearing the
+    saved-report focus. The earlier Map package excludes these edits.
 - [ ] Verify Map naming, centering and legend clearance on VM 301.
   - Development checks passed on December 15. Both views reuse the
     cached topology and the scope registry for current display names.

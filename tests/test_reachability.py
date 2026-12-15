@@ -33,7 +33,7 @@ HUNTING = {
     "hosts": [{"ip": "10.90.0.10", "hostname": "app01"}],
     "findings": [{
         "ip": "10.90.0.10", "protocol": "tcp", "port": 443,
-        "service": "https", "product": "nginx", "version": "1.24",
+        "service": "https", "product": "nginx", "version": "1.24", "state": "open",
     }],
 }
 
@@ -1078,6 +1078,20 @@ def test_uncovered_port_and_non_service_scan_do_not_support_not_exposed():
     assert uncovered["service_observation"] == "not_observed"
     assert ack_only["outcome"] == "Unknown"
     assert ack_only["service_observation"] == "not_observed"
+
+
+@pytest.mark.parametrize("fields", [{}, {"state": None}, {"state": ""}, {"state": "unknown"}, {"state": "unfiltered"}])
+def test_inconclusive_observed_port_prevents_a_negative_coverage_claim(fields):
+    hunting = covered_hunting(observed_ports=[{"protocol": "tcp", "port": 22, **fields}])
+    result = assess(port=22, device_analyses=[], hunting=hunting)
+    assert result["outcome"] == "Unknown"
+    assert result["service_observation"] == "observed_inconclusive"
+
+
+@pytest.mark.parametrize("state", ["closed", "filtered", "closed|filtered"])
+def test_negative_observation_still_uses_exact_scan_coverage(state):
+    hunting = covered_hunting(observed_ports=[{"protocol": "tcp", "port": 22, "state": state}])
+    assert assess(port=22, device_analyses=[], hunting=hunting)["service_observation"] == "not_exposed"
 
 
 def test_open_filtered_observation_does_not_support_not_exposed():
@@ -2390,6 +2404,23 @@ def test_searchsploit_exposure_indexes_large_retained_route_table():
     assert len(result["matches"]) == count
     assert all(item["exposure"]["external"] for item in result["matches"])
     assert elapsed < 2.0
+
+
+def test_missing_port_state_is_inconclusive_in_reach_and_saved_report():
+    finding = dict(HUNTING["findings"][0])
+    finding.pop("state")
+    for data in (finding, dict(finding, state=None)):
+        hunting = {**HUNTING, "findings": [data]}
+        result = evaluate_reachability(
+            source_text="10.80.0.2", destination_text=data["ip"], protocol="tcp",
+            port=443, hunting=hunting, saved_networks=SAVED, device_analyses=[],
+        )
+        assert result["service_observation"] == "observed_inconclusive"
+        assert any("no recorded port state" in text for text in result["caveats"])
+        report = build_source_exposure_report(
+            hunting=hunting, saved_networks=SAVED, device_analyses=[],
+        )
+        assert report["services"][0]["state"] is None
 
 
 def test_source_exposure_report_groups_unique_services_and_preserves_evidence_objects():

@@ -159,7 +159,7 @@ DATASET_RULES = {
 # CATEGORY_RULES remains as a compatibility alias for older integrations while
 # the analyst-facing language uses datasets.
 CATEGORY_RULES = DATASET_RULES
-OTHER_DATASET = "Unknown / Other Exposed Service"
+OTHER_DATASET = "Unknown / Other Service"
 DATASET_ORDER = (*DATASET_RULES.keys(), OTHER_DATASET)
 CATEGORY_ORDER = DATASET_ORDER
 STATE_ORDER = ("exposed", "inferred", "observed", "correlated", "configuration")
@@ -442,7 +442,7 @@ def categorize_port(port: dict) -> list[dict]:
         "evidence_states": ["exposed"],
         "standard_port": False,
         "nonstandard_port": False,
-        "match_basis": ["open service exposure"],
+        "match_basis": ["scan port observation"],
     }]
 
 
@@ -499,7 +499,7 @@ def build_hunting_analysis(
                     "os_inference_review": host.get("os_inference_review"),
                     "protocol": str(port.get("protocol") or "").lower(),
                     "port": _port_number(port),
-                    "state": port.get("state") or "open",
+                    "state": port.get("state") or None,
                     "service": port.get("service"),
                     "product": port.get("product"),
                     "version": port.get("version"),
