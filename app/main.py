@@ -271,6 +271,8 @@ from app.poc import (
     dispatch_next_queued_run,
     normalize_ipv4_networks,
     recover_scheduler_state,
+    recover_cancelled_status_files,
+    cancellation_review_required,
     resume_scan_workers,
     router as poc_router,
     run_directory,
@@ -1921,7 +1923,7 @@ async def lifespan(_: FastAPI):
             if not device_contact_paused(DATA_DIR):
                 recover_interrupted_device_collections(CONFIG_DIR)
                 reconcile_device_evidence_catalog(DB_PATH, CONFIG_DIR)
-            if collection_enabled:
+            if collection_enabled and recover_cancelled_status_files(DB_PATH, DATA_DIR):
                 resume_scan_workers()
             if not local_processing_paused(DATA_DIR):
                 recover_missing_automated_nmap_intents(DB_PATH)
@@ -1933,7 +1935,7 @@ async def lifespan(_: FastAPI):
                 recover_interrupted_pulls(DB_PATH)
                 start_arkime_pull_worker(DB_PATH)
             if collection_enabled:
-                if not scan_contact_paused(DATA_DIR):
+                if not cancellation_review_required() and not scan_contact_paused(DATA_DIR):
                     recover_scheduler_state()
                 scheduler_stop = threading.Event()
                 scheduler_thread = _new_scheduler_thread(scheduler_stop)
@@ -2419,6 +2421,7 @@ def scan_work_recovery_status(request: Request) -> dict:
         "pause": recovery_pause(DATA_DIR),
         "plan": diagnose_scan_work(DB_PATH),
         "live_scan_run_ids": active_scan_worker_ids(),
+        "cancel_file_review": cancellation_review_required(),
         "resume_confirmation": "RESUME PRESERVED SCANS",
         "passive_resume_confirmation": "RESUME PASSIVE PULLS",
         "device_resume_confirmation": "RESUME DEVICE CONTACT",
@@ -2455,6 +2458,8 @@ def resume_recovered_scan_work(
     actor = require_admin(request) if auth_enabled() else {"username": "local-operator"}
     if body.confirmation.strip() != "RESUME PRESERVED SCANS":
         raise HTTPException(status_code=422, detail="Type RESUME PRESERVED SCANS exactly")
+    if cancellation_review_required():
+        raise HTTPException(status_code=409, detail="A cancelled status file still needs review")
     plan = diagnose_scan_work(DB_PATH)
     if plan.get("blockers"):
         raise HTTPException(

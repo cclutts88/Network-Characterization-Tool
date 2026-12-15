@@ -1063,6 +1063,36 @@ def test_large_uploaded_configuration_still_supplies_map_interface_ip(tmp_path, 
     assert source.stat().st_size > 2_000_000
 
 
+@pytest.mark.parametrize("vendor,role,marker", [
+    ("vyos", "router", "set firewall group address-group example"),
+    ("vyos", "router", "*filter"),
+    ("cisco", "router", "access-list 1 permit any"),
+    ("pfsense", "firewall", "*filter"),
+])
+def test_map_keeps_collection_role_separate_from_configuration_indicators(
+    tmp_path, map_config_storage, vendor, role, marker,
+):
+    run_id = "7" * 32
+    folder = tmp_path / run_id
+    folder.mkdir()
+    record = {
+        "run_id": run_id, "device_address": "192.0.2.2", "device_name": "core",
+        "vendor": vendor, "device_type": role, "status": "completed",
+    }
+    if vendor == "vyos":
+        record["device_types"] = [role]
+    (folder / "manifest.json").write_text(json.dumps(record))
+    (folder / "stdout.txt").write_text(f"default via 192.0.2.1 dev eth9\n{marker}\n")
+    nodes = {}
+    assert configuration_devices(nodes, {}, []) == 1
+    device = nodes["ip:192.0.2.2"]
+    assert device["role"] == role
+    assert device["roles"] == [role]
+    assert device["role_label"] == role.title()
+    assert device["configuration_indicators"] == ["Route entries", "Filter or access-list text"]
+    assert "configuration_indicators" not in nodes["ip:192.0.2.1"]
+
+
 def test_combined_router_firewall_is_labeled_as_both_on_map(tmp_path, map_config_storage):
     run_id = "9" * 32
     run_dir = tmp_path / run_id

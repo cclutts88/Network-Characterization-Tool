@@ -1370,7 +1370,39 @@ def test_fping_fallback_never_publishes_approval_or_replaces_live_capture(
         assert control.capture_process is capture
         assert poc._SCAN_WORKER_SHUTDOWN.is_set()
         assert blocked
+
+        path = data_dir / "scan-runs" / manifest["run_id"] / "manifest.json"
+        before = path.read_bytes()
+        with pytest.raises(RuntimeError, match="did not stop safely"):
+            poc.emergency_stop_and_clear_scan_queue(actor="admin", db_path=db_path, data_dir=data_dir)
+        assert path.read_bytes() == before
+        assert get_scan_run_plan(manifest["run_id"], db_path)["status"] == "running"
+        monkeypatch.setattr(capture, "poll", lambda: 0)
+        with monkeypatch.context() as patch:
+            patch.setattr(poc, "write_manifest_file",
+                          lambda *a: (_ for _ in ()).throw(OSError("simulated interruption")))
+            with pytest.raises(RuntimeError, match="Cancellation was saved"):
+                poc.emergency_stop_and_clear_scan_queue(actor="admin", db_path=db_path, data_dir=data_dir)
+        with poc.connect_database(db_path) as db:
+            cancelled = json.loads(db.execute(
+                "SELECT manifest_json FROM scan_runs WHERE run_id=?", (manifest["run_id"],)
+            ).fetchone()[0])
+        assert cancelled["status"] == "cancelled"
+        assert poc._matches_shutdown_diagnostic(retained, cancelled)
+        wrong = dict(retained["execution_claim"], lease_id="different")
+        for unrelated in (dict(retained, execution_claim=wrong), dict(retained, status="completed"),
+                          dict(retained, artifact_registry={}), dict(retained, run_id="b" * 32)):
+            poc._write_text_atomic(path, json.dumps(unrelated))
+            current = path.read_bytes()
+            assert not poc.recover_cancelled_status_files(db_path, data_dir)
+            assert path.read_bytes() == current
+        poc._write_text_atomic(path, before.decode())
+        assert poc.recover_cancelled_status_files(db_path, data_dir)
+        assert json.loads(path.read_bytes()) == cancelled
+        assert [p.read_bytes() for p in path.parent.glob("manifest.before-cancel-*.json")] == [before]
     finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()
         with poc.ACTIVE_RUNS_LOCK:
             poc.ACTIVE_RUNS.pop(manifest["run_id"], None)
         poc._SCAN_WORKER_SHUTDOWN.clear()

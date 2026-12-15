@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+import logging
+import threading
 from pathlib import Path
 import sqlite3
 import uuid
@@ -352,6 +355,58 @@ def renew_work_lease_on_connection(
         recorded_at=now,
     )
     return WorkLease(key, row[0], row[1], lease_id, owner, epoch, row[2], now, expires)
+
+
+# File inspection and hashing can outlast a lease even after all collection
+# has ended. Keep the same ownership tokens, including any scheduled claim.
+_FINALIZE_INTERVAL = 5.0
+
+
+@contextmanager
+def maintain_finalization_leases(db_path: Path, *claims: dict | None):
+    """Keep existing claims alive during local evidence finalization only."""
+    tokens = tuple(dict(c) for c in claims if c is not None)
+    stop = threading.Event()
+
+    def maintain() -> None:
+        delay = _FINALIZE_INTERVAL
+        while not stop.is_set():
+            try:
+                # Never hold the writer lock across file I/O. A competing
+                # short write can be retried, but an expired claim cannot.
+                with connect_database(db_path, busy_timeout_ms=1000) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if stop.is_set():
+                        return
+                    for token in tokens:
+                        renew_work_lease_on_connection(db, token)
+                delay = _FINALIZE_INTERVAL
+            except WorkLeaseLost:
+                return  # The existing publication checks still reject stale data.
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", 0) & 255 not in (
+                    sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+                ):
+                    logging.exception("Could not renew evidence finalization ownership")
+                    return
+                delay = min(1.0, _FINALIZE_INTERVAL)
+            if stop.wait(delay):
+                return
+
+    thread = threading.Thread(target=maintain, daemon=True, name="evidence-finalization")
+    try:
+        thread.start()
+    except RuntimeError:
+        # Even under thread exhaustion the caller must close its files and
+        # perform the usual guarded publication. Never skip that cleanup.
+        logging.exception("Finalization will rely on existing ownership checks")
+        yield
+        return
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def release_work_lease_on_connection(

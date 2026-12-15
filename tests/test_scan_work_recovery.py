@@ -1806,3 +1806,172 @@ def test_scan_resume_failure_restores_contact_pause(monkeypatch, tmp_path: Path)
     pause = recovery_pause(data_dir)
     assert pause["scan_contact_paused"] is True
     assert pause["passive_contact_paused"] is False
+
+
+def test_cancelled_status_survives_restart_and_passes_update_inventory(tmp_path, monkeypatch):
+    import runpy
+    data_dir, db_path = ready_database(tmp_path)
+    run_id = "4" * 32
+    add_run(db_path, run_id, "running", started=True)
+    add_run(db_path, "5" * 32, "queued")
+    with connect_database(db_path) as db:
+        manifest = json.loads(db.execute(
+            "SELECT manifest_json FROM scan_runs WHERE run_id=?", (run_id,)
+        ).fetchone()[0])
+    poc.write_manifest_file(manifest, data_dir)
+    path = poc.run_directory(run_id, data_dir) / "manifest.json"
+    original = path.read_bytes()
+    other = path.with_name("evidence.txt")
+    other.write_bytes(b"retained")
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                               "scripts/nct-range-data-check.py"))["active_work"]
+    assert any(x["source"] == "manifest" for x in check(data_dir))
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise OSError("storage failed")
+        patch.setattr(poc, "write_manifest_file", interrupted)
+        try:
+            with pytest.raises(RuntimeError, match="Cancellation was saved"):
+                poc.emergency_stop_and_clear_scan_queue(
+                    actor="admin", db_path=db_path, data_dir=data_dir
+                )
+            assert poc._SCAN_ADMISSION_BLOCKED.is_set()
+            assert path.read_bytes() == original
+            assert poc.get_scan_run_plan(run_id, db_path)["status"] == "cancelled"
+        finally:
+            poc._CANCEL_SYNC_BLOCKED.clear()
+            poc.resume_scan_workers()
+    assert poc.recover_cancelled_status_files(db_path, data_dir)
+    poc.recover_scheduler_state(db_path, data_dir)
+    saved = json.loads(path.read_bytes())
+    assert saved["status"] == saved["progress"]["phase"] == "cancelled"
+    assert other.read_bytes() == b"retained"
+    assert [p.read_bytes() for p in path.parent.glob("manifest.before-cancel-*.json")] == [original]
+    assert not check(data_dir)
+    poc._sync_cancelled_manifests(db_path, data_dir)
+    with connect_database(db_path) as db:
+        assert db.execute(
+            "SELECT count(*) FROM scan_run_audit WHERE event='cancel_manifest_synced'"
+        ).fetchone()[0] == 1
+
+
+def test_status_holds_a_lost_worker_without_mutating_saved_work(tmp_path, monkeypatch):
+    _, db_path = ready_database(tmp_path)
+    run_id = "8" * 32
+    add_run(db_path, run_id, "running", started=True)
+    acquire_work_lease(db_path, lease_key=poc.SCAN_CAPACITY_LEASE_KEY, work_id=run_id,
+                       owner_id="gone", work_kind="scan_execution")
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    monkeypatch.setattr(poc, "DB_PATH", db_path)
+    assert not poc.scan_queue_status(request)["interruption"]
+    with connect_database(db_path) as db:
+        db.execute("UPDATE work_leases SET expires_at='2000-01-01T00:00:00Z'")
+    assert "Interrupted" in poc.scan_queue_status(request)["interruption"]
+    assert poc.get_scan_run_plan(run_id, db_path)["status"] == "running"
+    monkeypatch.setattr(poc, "active_scan_worker_ids", lambda: [run_id])
+    assert not poc.scan_queue_status(request)["interruption"]
+
+
+def test_cancelled_file_repair_is_independent_of_scheduler_pause(tmp_path, monkeypatch):
+    from app import main
+    data_dir, db_path = ready_database(tmp_path)
+    run_id = "6" * 32
+    add_run(db_path, run_id, "cancelled", started=True)
+    with connect_database(db_path) as db:
+        record = json.loads(db.execute(
+            "SELECT manifest_json FROM scan_runs WHERE run_id=?", (run_id,)
+        ).fetchone()[0])
+        poc.append_scan_audit_on_connection(
+            db, run_id=run_id, event="cancel_manifest_pending", actor="admin"
+        )
+    digest = diagnose_scan_work(db_path)["plan_digest"]
+    write_recovery_pause(data_dir, {
+        "contract": PAUSE_CONTRACT, "state": "review_required", "scan_contact_paused": True,
+        "reason": "test", "plan_digest": digest,
+    })
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(main, "DATA_DIR", data_dir)
+    monkeypatch.setattr(main, "auth_enabled", lambda: False)
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+    path = poc.run_directory(run_id, data_dir) / "manifest.json"
+    poc.write_manifest_file(dict(record, execution_note="worker acknowledged cancellation"), data_dir)
+    before = path.read_bytes()
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(poc, "write_manifest_file",
+                          lambda *a: (_ for _ in ()).throw(OSError("storage unavailable")))
+            assert not main.recover_cancelled_status_files(db_path, data_dir)
+            with pytest.raises(HTTPException, match="still needs review") as error:
+                main.resume_recovered_scan_work(request, main.ScanRecoveryResumeRequest(
+                    plan_digest=digest, confirmation="RESUME PRESERVED SCANS"
+                ))
+            assert error.value.status_code == 409
+        assert path.read_bytes() == before
+        assert main.recover_cancelled_status_files(db_path, data_dir)
+        assert json.loads(path.read_bytes()) == record
+        assert scan_contact_paused(data_dir)
+        assert not main.cancellation_review_required()
+        assert [p.read_bytes() for p in path.parent.glob("manifest.before-cancel-*.json")] == [before]
+    finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()
+
+
+def test_local_finalization_and_device_ownership_are_isolated(tmp_path, monkeypatch):
+    from app import work_coordination as work
+    from app.device_contact_work import DEVICE_CONTACT_CAPACITY_LEASE_KEY, DeviceContactConflict
+    _, db_path = ready_full_database(tmp_path)
+    first = acquire_work_lease(
+        db_path, lease_key=poc.SCAN_CAPACITY_LEASE_KEY, owner_id="operator-a",
+        work_kind="saved-report", work_id="synthetic",
+    )
+    with work.maintain_finalization_leases(db_path, first.as_claim()):
+        # Metadata and claim transactions only. No worker or transport is started.
+        device_ids = [create_device_contact_run(
+            db_path, operation_kind="configuration-pull", subject_key=subject,
+            request={"fixture": True}, created_by=actor,
+        ) for actor, subject in (("operator-b", "sample-b"), ("operator-c", "sample-c"))]
+        claim_device_contact_run(db_path, device_ids[0], owner_id="operator-b")
+        with pytest.raises((DeviceContactConflict, work.WorkLeaseConflict)):
+            claim_device_contact_run(db_path, device_ids[1], owner_id="operator-c")
+        with pytest.raises(work.WorkLeaseConflict):
+            acquire_work_lease(db_path, lease_key=poc.SCAN_CAPACITY_LEASE_KEY,
+                               owner_id="operator-d", work_kind="saved-report", work_id="other")
+        with connect_database(db_path) as db:
+            work.assert_work_lease_on_connection(db, first)
+        device = work_lease_status(db_path, DEVICE_CONTACT_CAPACITY_LEASE_KEY)
+        assert device["currently_owned"] and device["work_id"].startswith(device_ids[0])
+        assert not work_lease_status(db_path, "device-contact-run:" + device_ids[1])
+
+
+def test_inaccessible_status_file_keeps_audited_cancellation_pending(tmp_path, monkeypatch):
+    data_dir, db_path = ready_database(tmp_path)
+    run_id = "9" * 32
+    add_run(db_path, run_id, "running", started=True)
+    poc.write_manifest_file({"run_id": run_id, "status": "running"}, data_dir)
+    path = poc.run_directory(run_id, data_dir) / "manifest.json"
+    before = path.read_bytes()
+    original_lstat = Path.lstat
+
+    def deny_status(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("status inaccessible")
+        return original_lstat(self, *args, **kwargs)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "lstat", deny_status)
+            with pytest.raises(RuntimeError, match="Cancellation was saved"):
+                poc.emergency_stop_and_clear_scan_queue(actor="admin", db_path=db_path, data_dir=data_dir)
+        assert poc.cancellation_review_required() and poc._SCAN_ADMISSION_BLOCKED.is_set()
+        assert path.read_bytes() == before
+        with connect_database(db_path) as db:
+            assert db.execute(
+                "SELECT event FROM scan_run_audit WHERE run_id=? AND event LIKE 'cancel_manifest_%'",
+                (run_id,),
+            ).fetchall() == [("cancel_manifest_pending",)]
+        assert poc.recover_cancelled_status_files(db_path, data_dir)
+        assert json.loads(path.read_bytes())["status"] == "cancelled"
+    finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()

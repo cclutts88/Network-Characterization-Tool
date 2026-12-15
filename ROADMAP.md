@@ -17183,6 +17183,50 @@ preferences.
     completed evidence. Test the retained-data update preflight.
   - Distinguish unfinished work from a Docker start failure in Recovery.
     Do not weaken the active-work gate.
+  - Local development on 2026-12-15 reuses the existing execution and
+    schedule claims during slow file close, inspection and hashing.
+    A temporary renewal thread exits before guarded publication. It
+    never acquires a new claim. A stale worker cannot publish or retry.
+    Queue and Live Discoveries show a review hold through existing
+    status reads. The self-check distinguishes unfinished work from
+    a cancellation that still needs file verification.
+  - Authorized emergency cancellation uses the existing audit to track
+    pending file reconciliation. It preserves the prior status file and
+    verifies the replacement before reopening admission. Startup retries
+    unfinished verification even if scheduling is paused. A failed
+    shutdown diagnostic requires the same run and original claims,
+    a confirmed stop and an audited cancellation. Other conflicting
+    terminal files remain blocked for review. The updater's
+    active-work check is unchanged. No queue, schema, API route, polling
+    loop or collection procedure was added.
+  - In a temporary database, 25 rounds of eight contenders for two
+    independent slots produced 50 successful claims and 350 expected
+    refusals including challenges during finalization. Integrity passed.
+    These were synthetic transactions. The original missed renewal
+    remains unexplained. The Recovery message and exact-build Range
+    acceptance remain open.
+- [ ] Verify the collection role in both Map views on the updated Range
+  build. The 2026-12-15 VyOS collection was saved as Router. The old
+  projection promoted filter text to a Firewall role. The local fix
+  uses the existing configuration projection and shared icon selector.
+  Only declared roles supply the collection label. Route entries and
+  filter text appear separately in device details. Explicit Router +
+  Firewall remains supported. No second parser, cache, collection,
+  historical rewrite or change to independent Analyze findings.
+  - Both changes passed 335 focused Linux tests, 26 Node scripts,
+    the browser benchmark self-test and four offline Chromium journeys.
+    An earlier run reproduced the known intermittent HTTP 409 opening
+    a simulated traffic placement. It passed in isolation and alongside
+    related tests. No change was made to that route or its checks.
+    Final Linux suite passed 3,120 tests with 25 skips and four
+    warnings. Node ran separately. Sealed-package testing and
+    validation of this exact build on VM 301 remain open.
+- [ ] Review transient traffic detail conflicts during simultaneous
+  writes. In an offline fixture a separate, unrelated database commit
+  during verification withheld the result with HTTP 409. Reopening
+  the same selection returned HTTP 200. This demonstrates a possible
+  cause of the intermittent warning. Keep the original scope, revision,
+  ownership and evidence checks on any future retry.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

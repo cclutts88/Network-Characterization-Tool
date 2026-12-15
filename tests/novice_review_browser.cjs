@@ -99,6 +99,8 @@ async function checkVlans(page,width,guide){
    edges.push({id:'tr'+i,source:'d0',target:'d'+i,relation:'topology_neighbor',label:'Link '+i,confidence:'confirmed',
      connection_observations:[{source:{url:'/reports/0'},peer_address:'192.0.2.'+(i+1),source_interface:'GigabitEthernet0/'+i,target_interface:'Gi0/8'}]});
  }
+ Object.assign(nodes[0],{vendor:'vyos',platform:'Firewall capable',label:'Core',role:'router',
+   roles:['router'],role_label:'Router',configuration_indicators:['Filter or access-list text']});
  nodes[1].vlan_context.ports.vlan30={name:'Vlan30',routed:[30]};
  edges.push({id:'bare',source:'d3',target:'d4',relation:'topology_neighbor',label:'No ports',confidence:'confirmed'});
  nodes.push({...base,kind:'subnet',id:'net',label:'Segment',network:'10.0.30.0/24'},
@@ -115,7 +117,7 @@ async function checkVlans(page,width,guide){
  const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]}});
  await page.route(layouts,list);await page.route(api,serve);
  await page.goto('https://nct.invalid/network-map');
- await page.locator('#map [data-node=d0]').waitFor();
+ await page.locator('#map [data-node=d0] .symbol-router').waitFor();
  await page.click('#toggleMapControls');await page.click('#mapVlanPanel summary');
  assert.ok(await page.isDisabled('#mapVlanSelect'));
  await page.selectOption('#mapScopeFilter','north');
@@ -142,6 +144,11 @@ async function checkVlans(page,width,guide){
  assert.deepEqual(await states(),[]);
  await page.click('#toggleMapControls');await page.click('#openTechnical');
  const diagram=page.locator('#techCanvas svg');
+ await page.selectOption('#techLabels','basic');
+ await diagram.locator('g[aria-label="Inspect Router 1 on Map"]').press('Enter');
+ assert.match(await page.innerText('#techInfo'),/Collection roles\s*Router/);
+ assert.match(await page.innerText('#techInfo'),/Filter or access-list text/);
+ await page.click('#techDismiss');
  await page.click('#techVlanPanel summary');await page.check('#techVlanOn');
  assert.ok(await diagram.locator('path[stroke="#94a3b0"][stroke-dasharray="2 7"]').count());
  await page.selectOption('#techVlanSelect','30');
@@ -2067,6 +2074,35 @@ if(width===1920&&guide){
 await page.click('#toggleMapControls');await page.selectOption('#mapScopeFilter','other');
 assert.equal(await card.count(),0);
 console.log('Manual card, separate link confidence, undo, layout reload and isolation passed',width,guide);
+{
+ const endpoint='**/api/scan-runs/queue/status';
+ const held=r=>r.fulfill({json:{interruption:'Interrupted during processing. No worker owns this run. Review the Unfinished work self-check. Waiting jobs are on hold.',
+   runs:[{...run,status:'running'},{...run,run_id:'waiting',status:'queued',queue_position:1}]}});
+ const recovery='**/api/system/scan-work-recovery';
+ let fileReview=false;
+ const check=r=>r.fulfill({json:{pause:null,live_scan_run_ids:[],cancel_file_review:fileReview,
+   plan:{blockers:[],scans:fileReview?[]:[{run_id:'interrupted',action:'interrupt_for_review',status:'running'}]}}});
+ await page.route(recovery,check);
+ await page.route(endpoint,held);
+ await go('/scans#queuePanel');
+ await page.locator('#currentRunHeading').filter({hasText:'Interrupted · review required'}).waitFor();
+ assert.match(await page.innerText('#currentEmpty'),/Unfinished work self-check/);
+ assert.ok(await page.isHidden('#current'));
+ assert.match(await page.innerText('#queueSummary'),/1 waiting/);
+ await page.waitForFunction(()=>document.querySelector('#scanRecoveryBadge')?.textContent==='Review');
+ assert.equal(await page.textContent('#liveDiscoveriesState'),'On hold');
+ await page.unroute(endpoint,held);
+ fileReview=true;
+ const blocked=r=>r.fulfill({json:{interruption:'Cancellation saved. A status file needs review.',runs:[]}});
+ await page.route(endpoint,blocked);
+ await page.reload();
+ await page.waitForFunction(()=>document.querySelector('#scanRecoveryBadge')?.textContent==='Blocked'&&document.querySelector('#liveDiscoveriesState')?.textContent==='On hold');
+ assert.match(await page.innerText('#currentEmpty'),/file needs review/);
+ assert.match(await page.textContent('#scanRecoveryDetails'),/needs verification/);
+ await page.unroute(endpoint,blocked);
+ await page.unroute(recovery,check);
+ console.log('Interrupted work shows a review notice and preserves waiting count',width,guide);
+}
 await go('/scans#scanHistory');
 await page.locator('#history summary').first().click();
 await page.locator('[data-analyze]').first().waitFor();

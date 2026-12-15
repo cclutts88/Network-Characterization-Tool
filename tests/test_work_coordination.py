@@ -232,3 +232,80 @@ def test_unsafe_expiry_enters_durable_recovery_required(tmp_path: Path) -> None:
             owner_id="worker-c",
             expired_policy="recovery_required",
         )
+
+
+def test_slow_evidence_save_overlaps_local_device_record(tmp_path, monkeypatch):
+    """Hold the writer briefly, then outlast the original lease without network I/O."""
+    import threading
+    import time
+    from app import work_coordination as work
+    from app.database import connect_database
+
+    db = _database(tmp_path)
+    claims = [
+        acquire_work_lease(db, lease_key=key, work_kind="saved-report", work_id="local",
+                           owner_id="finalizer", lease_seconds=5).as_claim()
+        for key in ("local:report", "local:batch")
+    ]
+    monkeypatch.setattr(work, "_FINALIZE_INTERVAL", 0.25)
+    with connect_database(db) as writer:
+        writer.execute("CREATE TABLE test_intake (name TEXT)")
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("INSERT INTO test_intake VALUES ('synthetic configuration')")
+        with work.maintain_finalization_leases(db, *claims):
+            time.sleep(1.2)
+            writer.commit()
+            time.sleep(4.1)
+            with connect_database(db) as check:
+                for claim in claims:
+                    work.assert_work_lease_on_connection(check, claim)
+                assert check.execute("SELECT count(*) FROM test_intake").fetchone()[0] == 1
+    assert not any(t.name == "evidence-finalization" for t in threading.enumerate())
+
+
+def test_finalization_cannot_reclaim_or_partially_renew_a_lost_pair(tmp_path, monkeypatch):
+    import threading
+    from app import work_coordination as work
+
+    db = _database(tmp_path)
+    def claim(key):
+        return acquire_work_lease(db, lease_key=key, work_kind="saved-report",
+                                  work_id="local", owner_id="finalizer").as_claim()
+
+    first, second = claim("local:first"), claim("local:second")
+    release_work_lease(db, second)
+    replacement = claim("local:second")
+    before = [work_lease_status(db, key) for key in ("local:first", "local:second")]
+    seen = threading.Event()
+    renew = work.renew_work_lease_on_connection
+
+    def observe(connection, token):
+        if token == second:
+            seen.set()
+        return renew(connection, token)
+
+    monkeypatch.setattr(work, "renew_work_lease_on_connection", observe)
+    with pytest.raises(ValueError, match="local failure"):
+        with work.maintain_finalization_leases(db, first, second):
+            assert seen.wait(5)
+            raise ValueError("local failure")
+    assert [work_lease_status(db, key) for key in ("local:first", "local:second")] == before
+    assert replacement["lease_epoch"] > second["lease_epoch"]
+    assert not any(t.name == "evidence-finalization" for t in threading.enumerate())
+
+
+def test_unavailable_renewal_thread_still_allows_guarded_cleanup(tmp_path, monkeypatch):
+    from app import work_coordination as work
+
+    db = _database(tmp_path)
+    original = acquire_work_lease(db, lease_key="local:save", work_kind="saved-report",
+                                  work_id="local", owner_id="original")
+    release_work_lease(db, original)
+
+    def unavailable(_thread):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(work.threading.Thread, "start", unavailable)
+    with work.maintain_finalization_leases(db, original.as_claim()):
+        with work.connect_database(db) as check, pytest.raises(work.WorkLeaseLost):
+            work.assert_work_lease_on_connection(check, original)

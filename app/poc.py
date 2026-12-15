@@ -13,6 +13,7 @@ import signal
 import secrets
 import socket
 import sqlite3
+import stat
 import struct
 import subprocess
 import shutil
@@ -36,6 +37,7 @@ from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.database import configure_database, connect_database
 from app.evidence_maintenance import (
     EvidenceMaintenanceBlocked,
+    _fsync_directory,
     evidence_mutations_blocked,
     guarded_evidence_mutation,
 )
@@ -170,6 +172,8 @@ from app.work_coordination import (
     acquire_work_lease_on_connection,
     assert_work_lease_on_connection,
     init_work_coordination_storage,
+    maintain_finalization_leases,
+    work_lease_status,
     recover_abandoned_work_lease_on_connection,
     release_work_lease_on_connection,
     renew_work_lease,
@@ -808,6 +812,7 @@ ACTIVE_SCHEDULE_BATCHES: set[str] = set()
 ACTIVE_SCHEDULE_THREADS: dict[str, threading.Thread] = {}
 ACTIVE_SCHEDULE_BATCHES_LOCK = threading.Lock()
 _SCAN_WORKER_SHUTDOWN = threading.Event()
+_CANCEL_SYNC_BLOCKED = threading.Event()
 _SCHEDULE_WORKER_SHUTDOWN = threading.Event()
 _SCAN_ADMISSION_LOCK = threading.RLock()
 _SCAN_ADMISSION_BLOCKED = threading.Event()
@@ -6848,110 +6853,111 @@ def execute_scan_run(
     finally:
         terminate_process(control.discovery_process)
         terminate_process(control.nmap_process)
-        finalize_scan_accountability_capture(
-            manifest, run_dir, control, sleep_fn=sleep_fn
-        )
-        manifest["completed_at"] = utc_now()
-        manifest["exit_code"] = exit_code
-        manifest["success"] = manifest["status"] in {"completed", "completed_without_nmap"}
-        presence_counts = nmap_host_presence_counts(run_dir / "scan.xml")
-        manifest["host_count"] = (
-            presence_counts["confirmed"] if presence_counts is not None else None
-        )
-        manifest["nmap_reported_host_count"] = (
-            presence_counts["reported_up"] if presence_counts is not None else None
-        )
-        manifest["nmap_assumed_host_count"] = (
-            presence_counts["assumed"] if presence_counts is not None else 0
-        )
-        if presence_counts and presence_counts["assumed"]:
-            quality_note = (
-                f"Nmap -Pn assumed {presence_counts['assumed']} target"
-                f"{'s' if presence_counts['assumed'] != 1 else ''} up; "
-                f"{presence_counts['confirmed']} returned direct response evidence. "
-                "Assumed targets are not counted as confirmed live hosts."
+        with maintain_finalization_leases(db_path, execution_claim, scheduled_claim):
+            finalize_scan_accountability_capture(
+                manifest, run_dir, control, sleep_fn=sleep_fn
             )
-            manifest["execution_note"] = " ".join(
-                value for value in (manifest.get("execution_note"), quality_note) if value
+            manifest["completed_at"] = utc_now()
+            manifest["exit_code"] = exit_code
+            manifest["success"] = manifest["status"] in {"completed", "completed_without_nmap"}
+            presence_counts = nmap_host_presence_counts(run_dir / "scan.xml")
+            manifest["host_count"] = (
+                presence_counts["confirmed"] if presence_counts is not None else None
             )
-        progress = manifest["progress"]
-        if manifest["status"] == "completed":
-            update_scan_progress(
-                progress,
-                phase="completed",
-                hosts_completed=int(progress.get("hosts_total") or 0),
-                hosts_up=manifest["host_count"] or 0,
-                batch_hosts_completed=(
-                    int(progress.get("batch_hosts_completed_before") or 0)
-                    + int(progress.get("scope_hosts_total") or 0)
-                ),
-                updated_at=utc_now(),
+            manifest["nmap_reported_host_count"] = (
+                presence_counts["reported_up"] if presence_counts is not None else None
             )
-        elif manifest["status"] == "completed_without_nmap":
-            update_scan_progress(
-                progress,
-                phase="completed_without_nmap",
-                batch_hosts_completed=(
-                    int(progress.get("batch_hosts_completed_before") or 0)
-                    + int(progress.get("scope_hosts_total") or 0)
-                ),
-                updated_at=utc_now(),
+            manifest["nmap_assumed_host_count"] = (
+                presence_counts["assumed"] if presence_counts is not None else 0
             )
-        else:
-            update_scan_progress(
-                progress, phase=manifest["status"], updated_at=utc_now()
-            )
-        scheduled_claim = manifest.get("work_claim")
-        capture_shutdown_confirmed = (
-            manifest.get("capture_shutdown_confirmed") is not False
-            and not scan_control_has_live_processes(control)
-        )
-        if not capture_shutdown_confirmed:
-            hold_scan_process_ownership(run_id, control)
-        if capture_shutdown_confirmed:
-            finalized_filenames = [item[0] for item in ARTIFACT_FILES.values()]
-            if manifest.get("discovery_accountability_capture", {}).get("status") != "captured_packets":
-                finalized_filenames.remove("discovery-capture.pcap")
-            if manifest.get("capture_status") not in {None, "captured_packets"}:
-                finalized_filenames.remove("capture.pcap")
-            register_finalized_files(
-                db_path,
-                run_dir,
-                manifest,
-                "nmap_scan",
-                finalized_filenames,
-                transaction_guard=(
-                    (lambda db: _assert_manifest_fences_on_connection(db, manifest))
-                ),
-            )
-            if (
-                manifest.get("capture_requested")
-                and manifest.get("capture_status") != "captured_packets"
-            ):
-                manifest["artifact_registry"]["errors"].append({
-                    "filename": "capture.pcap",
-                    "error": (
-                        manifest.get("accountability_capture", {}).get("error")
-                        or "No usable accountability packet records were retained"
+            if presence_counts and presence_counts["assumed"]:
+                quality_note = (
+                    f"Nmap -Pn assumed {presence_counts['assumed']} target"
+                    f"{'s' if presence_counts['assumed'] != 1 else ''} up; "
+                    f"{presence_counts['confirmed']} returned direct response evidence. "
+                    "Assumed targets are not counted as confirmed live hosts."
+                )
+                manifest["execution_note"] = " ".join(
+                    value for value in (manifest.get("execution_note"), quality_note) if value
+                )
+            progress = manifest["progress"]
+            if manifest["status"] == "completed":
+                update_scan_progress(
+                    progress,
+                    phase="completed",
+                    hosts_completed=int(progress.get("hosts_total") or 0),
+                    hosts_up=manifest["host_count"] or 0,
+                    batch_hosts_completed=(
+                        int(progress.get("batch_hosts_completed_before") or 0)
+                        + int(progress.get("scope_hosts_total") or 0)
                     ),
-                })
-                manifest["artifact_registry"]["status"] = "partial"
-            collect_artifacts(manifest, data_dir, write_file=False)
-        else:
-            manifest["artifact_registry"] = {
-                "files": [],
-                "errors": [{
-                    "filename": "capture.pcap",
-                    "error": manifest["accountability_capture"]["error"],
-                }],
-                "status": "blocked_capture_process_running",
-            }
-            manifest["artifacts"] = [{
-                "name": "manifest",
-                "filename": "manifest.json",
-                "media_type": "application/json",
-                "download_url": f"/api/scan-runs/{run_id}/artifacts/manifest",
-            }]
+                    updated_at=utc_now(),
+                )
+            elif manifest["status"] == "completed_without_nmap":
+                update_scan_progress(
+                    progress,
+                    phase="completed_without_nmap",
+                    batch_hosts_completed=(
+                        int(progress.get("batch_hosts_completed_before") or 0)
+                        + int(progress.get("scope_hosts_total") or 0)
+                    ),
+                    updated_at=utc_now(),
+                )
+            else:
+                update_scan_progress(
+                    progress, phase=manifest["status"], updated_at=utc_now()
+                )
+            scheduled_claim = manifest.get("work_claim")
+            capture_shutdown_confirmed = (
+                manifest.get("capture_shutdown_confirmed") is not False
+                and not scan_control_has_live_processes(control)
+            )
+            if not capture_shutdown_confirmed:
+                hold_scan_process_ownership(run_id, control)
+            if capture_shutdown_confirmed:
+                finalized_filenames = [item[0] for item in ARTIFACT_FILES.values()]
+                if manifest.get("discovery_accountability_capture", {}).get("status") != "captured_packets":
+                    finalized_filenames.remove("discovery-capture.pcap")
+                if manifest.get("capture_status") not in {None, "captured_packets"}:
+                    finalized_filenames.remove("capture.pcap")
+                register_finalized_files(
+                    db_path,
+                    run_dir,
+                    manifest,
+                    "nmap_scan",
+                    finalized_filenames,
+                    transaction_guard=(
+                        (lambda db: _assert_manifest_fences_on_connection(db, manifest))
+                    ),
+                )
+                if (
+                    manifest.get("capture_requested")
+                    and manifest.get("capture_status") != "captured_packets"
+                ):
+                    manifest["artifact_registry"]["errors"].append({
+                        "filename": "capture.pcap",
+                        "error": (
+                            manifest.get("accountability_capture", {}).get("error")
+                            or "No usable accountability packet records were retained"
+                        ),
+                    })
+                    manifest["artifact_registry"]["status"] = "partial"
+                collect_artifacts(manifest, data_dir, write_file=False)
+            else:
+                manifest["artifact_registry"] = {
+                    "files": [],
+                    "errors": [{
+                        "filename": "capture.pcap",
+                        "error": manifest["accountability_capture"]["error"],
+                    }],
+                    "status": "blocked_capture_process_running",
+                }
+                manifest["artifacts"] = [{
+                    "name": "manifest",
+                    "filename": "manifest.json",
+                    "media_type": "application/json",
+                    "download_url": f"/api/scan-runs/{run_id}/artifacts/manifest",
+                }]
         if capture_shutdown_confirmed:
             if isinstance(scheduled_claim, dict):
                 publish_scheduled_scan_terminal(
@@ -7010,6 +7016,12 @@ def _scan_worker_entry(
     """Keep an unexpected worker error from wedging the shared queue."""
     try:
         execute_scan_run(run_id, control, db_path=db_path, data_dir=data_dir)
+    except WorkLeaseLost:
+        # Never borrow a replacement owner's claim to record a failure.
+        if scan_control_has_live_processes(control):
+            hold_scan_process_ownership(run_id, control)
+        logging.warning("Saved work lost ownership. Review interrupted work %s", run_id)
+        return
     except EvidenceMaintenanceBlocked:
         if scan_control_has_live_processes(control):
             hold_scan_process_ownership(run_id, control)
@@ -8475,6 +8487,109 @@ def stop_schedule_batch_workers(timeout: float = 2.0) -> bool:
         )
 
 
+def recover_cancelled_status_files(db_path: Path, data_dir: Path) -> bool:
+    """Complete committed file updates even while the scheduler is paused."""
+    try:
+        _sync_cancelled_manifests(db_path, data_dir)
+    except (OSError, ValueError, sqlite3.Error):
+        logging.exception("Cancelled status file requires review")
+        block_scan_admission()
+        _SCAN_WORKER_SHUTDOWN.set()
+        _SCHEDULE_WORKER_SHUTDOWN.set()
+        _CANCEL_SYNC_BLOCKED.set()
+        return False
+    _CANCEL_SYNC_BLOCKED.clear()
+    return True
+
+
+def cancellation_review_required() -> bool:
+    return _CANCEL_SYNC_BLOCKED.is_set()
+
+
+def _matches_shutdown_diagnostic(saved: dict, cancelled: dict) -> bool:
+    """Recognize the nonpublished failure written while a process could not stop."""
+    registry = saved.get("artifact_registry")
+    if not (
+        saved.get("status") == "failed"
+        and saved.get("run_id") == cancelled.get("run_id")
+        and saved.get("capture_shutdown_confirmed") is False
+        and isinstance(registry, dict)
+        and registry.get("status") == "blocked_capture_process_running"
+    ):
+        return False
+    for name in ("execution_claim", "work_claim"):
+        expected, actual = cancelled.get(name), saved.get(name)
+        if name == "work_claim" and expected is None and actual is None:
+            continue
+        if not isinstance(expected, dict) or not isinstance(actual, dict):
+            return False
+        if name == "execution_claim" and expected.get("lease_key") != SCAN_CAPACITY_LEASE_KEY:
+            return False
+        # Renewal changes expiry, never the identity of the attempt.
+        for key in ("lease_key", "lease_owner", "lease_epoch", "lease_id"):
+            if not expected.get(key) or expected[key] != actual.get(key):
+                return False
+    return True
+
+
+def _sync_cancelled_manifests(db_path: Path, data_dir: Path) -> None:
+    """Finish audited cancellations after commit, including an interrupted file write."""
+    with connect_database(db_path, read_only=True) as db:
+        pending = db.execute(
+            """SELECT a.event_id,a.run_id,r.manifest_json
+                 FROM scan_run_audit a JOIN scan_runs r ON r.run_id=a.run_id
+                WHERE a.event='cancel_manifest_pending' AND r.status='cancelled'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM scan_run_audit done WHERE done.run_id=a.run_id
+                    AND done.event='cancel_manifest_synced' AND done.event_id>a.event_id
+                  )"""
+        ).fetchall()
+    for event_id, run_id, raw in pending:
+        manifest = json.loads(raw)
+        if (not isinstance(manifest, dict) or manifest.get("run_id") != run_id
+                or manifest.get("status") != "cancelled"):
+            raise ValueError("Cancellation record is inconsistent")
+        directory = data_dir / RUNS_DIR_NAME / run_id
+        if directory.resolve() != data_dir.resolve() / RUNS_DIR_NAME / run_id:
+            raise ValueError("Unsafe status directory")
+        path = run_directory(run_id, data_dir) / "manifest.json"
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("Missing or unsafe status file")
+        original = path.read_bytes()
+        saved = json.loads(original)
+        if not isinstance(saved, dict) or saved.get("run_id") != run_id:
+            raise ValueError("Unrelated status file")
+        if (saved.get("status") in {
+            "queued", "dispatching", "running", "awaiting_fallback_approval",
+        } or (saved.get("status") == "cancelled" and saved != manifest)
+                or _matches_shutdown_diagnostic(saved, manifest)):
+            if run_id in active_scan_worker_ids():
+                raise ValueError("The cancelled run still has a live worker")
+            # Preserve the original inode before atomic replacement. A retry
+            # after a crash may already have created the same backup.
+            digest = hashlib.sha256(original).hexdigest()
+            backup = directory / f"manifest.before-cancel-{digest}.json"
+            try:
+                os.link(path, backup, follow_symlinks=False)
+            except FileExistsError:
+                pass
+            if (backup.is_symlink() or backup.read_bytes() != original
+                    or path.is_symlink() or path.read_bytes() != original):
+                raise ValueError("Status file changed during cancellation")
+            _fsync_directory(directory)
+            write_manifest_file(manifest, data_dir)
+            if json.loads(path.read_bytes()) != manifest:
+                raise ValueError("Cancelled status verification failed")
+        elif saved.get("status") != "cancelled":
+            raise ValueError("A different terminal status requires review")
+        _fsync_directory(directory)
+        with connect_database(db_path) as db:
+            append_scan_audit_on_connection(
+                db, run_id=run_id, event="cancel_manifest_synced", actor="system",
+                details=f"Checked the retained status file for cancellation event {event_id}",
+            )
+
+
 def emergency_stop_and_clear_scan_queue(
     *,
     actor: str,
@@ -8517,6 +8632,21 @@ def _emergency_stop_and_clear_scan_queue_locked(
             "All scan workers did not stop safely. NCT kept scan admission blocked."
         )
 
+    # Workers are stopped and admission is closed. Do not inspect the
+    # filesystem while holding the database writer lock.
+    retained = set()
+    for run_id in emergency_candidate_run_ids:
+        if not RUN_ID_RE.fullmatch(run_id):
+            raise RuntimeError("Invalid run identity. Admission remains blocked for review.")
+        try:
+            (data_dir / RUNS_DIR_NAME / run_id / "manifest.json").lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # Keep this item pending. The post-commit verification will
+            # require a readable file before allowing admission to resume.
+            pass
+        retained.add(run_id)
     changed_at = utc_now()
     cancelled_run_ids: list[str] = []
     released_capacity = False
@@ -8607,6 +8737,14 @@ def _emergency_stop_and_clear_scan_queue_locked(
                 )
                 cancelled_run_ids.append(run_id)
 
+            for run_id in cancelled_run_ids:
+                if run_id in retained:
+                    append_scan_audit_on_connection(
+                        db, run_id=run_id, event="cancel_manifest_pending",
+                        actor=actor, changed_at=changed_at,
+                        details="Verify the retained status after the cancellation commits",
+                    )
+
             scheduled = emergency_cancel_open_occurrences_on_connection(
                 db,
                 actor=actor,
@@ -8665,6 +8803,11 @@ def _emergency_stop_and_clear_scan_queue_locked(
             db.rollback()
             raise
 
+    if not recover_cancelled_status_files(db_path, data_dir):
+        raise RuntimeError(
+            "Cancellation was saved, but the retained status file needs review. "
+            "Admission remains blocked. Check storage before retrying."
+        )
     pause_released = emergency_clear_scan_recovery_pause(data_dir, actor=actor)
     remaining_pause = recovery_pause(data_dir)
     # Reopen durable admission only after every recovery-state check succeeds.
@@ -9772,12 +9915,27 @@ def scan_queue_status(request: Request) -> dict:
             item.get("created_at") or "",
         )
     )
+    held = next((r for r in runs if r.get("status") != "queued"), None)
+    interruption = None
+    if cancellation_review_required():
+        interruption = (
+            "Cancellation saved. A status file needs review. Scans are on hold for all operators. "
+            "Ask an administrator to check retained storage."
+        )
+    elif held and held["run_id"] not in active_scan_worker_ids():
+        lease = work_lease_status(DB_PATH, SCAN_CAPACITY_LEASE_KEY)
+        if lease and lease["work_id"] == held["run_id"] and not lease["currently_owned"]:
+            interruption = (
+                "Interrupted during processing. No worker owns this run. "
+                "Review the Unfinished work self-check. Waiting jobs are on hold."
+            )
     for item in runs:
         owner = item.get("owner") or item.get("created_by") or item.get("operator")
         item["can_cancel"] = actor is None or role == "admin" or actor == owner
         item["can_reassign"] = bool(role == "admin" and item.get("status") == "queued")
     return {
         "capacity": MAX_ACTIVE_RUNS,
+        "interruption": interruption,
         "active_count": sum(item.get("status") != "queued" for item in runs),
         "queued_count": sum(item.get("status") == "queued" for item in runs),
         "runs": runs,

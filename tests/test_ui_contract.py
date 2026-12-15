@@ -216,8 +216,9 @@ def test_active_scan_has_a_bounded_provisional_discovery_workspace():
     assert "/live-discoveries" in html
     assert "function renderLiveDiscoveries" in html
     assert "function renderLiveDiscoveryFinal" in html
-    assert "function renderLiveDiscoveryIdle(message='No scan is active. Nothing is waiting in the scan queue.',queued=false)" in html
-    assert "queued?'Queued':'Idle'" in html
+    assert "function renderLiveDiscoveryIdle(message='No scan is active. Nothing is waiting in the scan queue.',queued=false,held=false)" in html
+    assert "held?'On hold':queued?'Queued':'Idle'" in html
+    assert "showActiveEmpty(data.interruption,true,waiting.length>0,true)" in html
     assert "function renderLiveDiscoveryStarting(message)" in html
     assert "renderLiveDiscoveryStarting('Reading fully closed host records from this active scan.')" in html
     assert "waiting=runs.filter(run=>run.status==='queued')" in html
@@ -264,7 +265,9 @@ def test_active_scan_exposes_read_only_self_check_and_confirmed_resume():
     assert "recoveryIssues(plan,liveScanRunIds=[])" in html
     assert "live_scan_run_ids" in html
     assert "stopped-container recovery is not needed" in html
-    assert "Boolean(keepOpen||pause||blockers.length||issues.length)" in html
+    assert "Boolean(keepOpen||pause||blockers.length||issues.length||data.cancel_file_review)" in html
+    assert "if(data.cancel_file_review){badge.textContent='Blocked'" in html
+    assert "issues.length?'Review':'Clear'" in html
     assert "$('checkScanRecovery').onclick=event=>{event.preventDefault();event.stopPropagation();return loadScanRecovery(true)}" in html
     assert "Resume preserved scans" in html
     assert "Resume passive pulls" in html

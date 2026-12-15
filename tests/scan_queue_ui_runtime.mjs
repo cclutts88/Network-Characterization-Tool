@@ -43,6 +43,11 @@ await eval(`(() => {
   renderLiveDiscoveryIdle('One scan is waiting to start.',true);
   assert.equal(controls.get('liveDiscoveriesState').textContent,'Queued');
   assert.match(controls.get('liveDiscoveriesBody').textContent,/next waiting scan/i);
+  for(const waiting of [true,false]){
+    renderLiveDiscoveryIdle('Interrupted',waiting,true);
+    assert.equal(controls.get('liveDiscoveriesState').textContent,'On hold');
+    assert.match(controls.get('liveDiscoveriesBody').textContent,/paused/i);
+  }
 })()`);
 
 await eval(`(() => {
@@ -237,6 +242,13 @@ await eval(`(async () => {
   await older;
   assert.deepEqual(shown,['active-now']);
   assert.equal(empty.length,0,'an obsolete queue response must not replace the active run');
+  currentLive=true;currentId='active-now';
+  const held=loadQueue();
+  requests[2]({ok:true,status:200,json:async()=>({interruption:'Interrupted. Review saved work.',runs:[{run_id:'active-now',status:'running'}]})});
+  await held;
+  assert.equal(empty.length,1,'a stale running record must stop showing live progress');
+  assert.equal($('currentRunHeading').textContent,'Interrupted · review required');
+  assert.deepEqual(shown,['active-now']);
 })()`);
 
 await eval(`(async () => {

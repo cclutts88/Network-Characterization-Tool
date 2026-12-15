@@ -712,22 +712,16 @@ def test_worker_releases_in_memory_slot_when_stale_fence_blocks_error_publicatio
             poc.WorkLeaseLost("worker was superseded")
         ),
     )
-    monkeypatch.setattr(poc, "requeue_scan_after_precontact_failure", lambda *_args, **_kwargs: False)
-    monkeypatch.setattr(
-        poc,
-        "publish_scan_terminal",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            poc.WorkLeaseLost("terminal publication fence is stale")
-        ),
-    )
+    def stale_write(*args, **kwargs):
+        pytest.fail("A stale worker must not requeue or publish using a fresh claim")
 
-    with pytest.raises(poc.WorkLeaseLost, match="terminal publication fence is stale"):
-        poc._scan_worker_entry(
-            manifest["run_id"],
-            control,
-            db_path=db_path,
-            data_dir=data_dir,
-        )
+    for name in ("requeue_scan_after_precontact_failure", "publish_scan_terminal",
+                 "publish_scheduled_scan_terminal", "dispatch_next_queued_run"):
+        monkeypatch.setattr(poc, name, stale_write)
+    poc._scan_worker_entry(
+        manifest["run_id"], control, db_path=db_path, data_dir=data_dir,
+    )
+    assert poc.get_scan_run_plan(manifest["run_id"], db_path)["status"] == "running"
 
     assert manifest["run_id"] not in poc.ACTIVE_RUNS
     assert manifest["run_id"] not in poc.ACTIVE_RUN_THREADS

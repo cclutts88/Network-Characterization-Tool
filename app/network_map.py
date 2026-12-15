@@ -1875,19 +1875,20 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             for item in (manifest.get("device_types") or [manifest.get("device_type")])
             if item
         }
-        analyzed_roles = set(declared_roles & {"router", "firewall", "switch"})
-        if routes and declared_roles & {"router", "firewall"}:
-            analyzed_roles.add("router")
-        if declared_roles & {"router", "firewall"} and re.search(
+        # A filter stanza may be empty or used for traffic selection. Routes
+        # and filter text are evidence, not additional device declarations.
+        role_order = ("router", "firewall", "switch")
+        node["roles"] = [role for role in role_order if role in declared_roles]
+        node["role_label"] = " + ".join(role.title() for role in node["roles"])
+        if node["roles"]:
+            node["role"] = "firewall" if "firewall" in node["roles"] else node["roles"][0]
+        if routes:
+            node.setdefault("configuration_indicators", []).append("Route entries")
+        if re.search(
             r"(?im)^\*filter\s*$|^(?:ip\s+)?access-list\b|\bset\s+(?:firewall|security\s+policies)\b",
             text,
         ):
-            analyzed_roles.add("firewall")
-        role_order = ("router", "firewall", "switch")
-        node["roles"] = [role for role in role_order if role in analyzed_roles]
-        node["role_label"] = " + ".join(role.title() for role in node["roles"])
-        if {"router", "firewall"}.issubset(analyzed_roles):
-            node["role"] = "firewall"
+            node.setdefault("configuration_indicators", []).append("Filter or access-list text")
         neighbors = parse_neighbor_text(text)
         topology_neighbors = parse_topology_neighbors(text)
         node["interfaces"] = interfaces

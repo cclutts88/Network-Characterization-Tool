@@ -21,6 +21,7 @@ def test_queue_control_roles_reassignment_and_personal_drafts(monkeypatch, tmp_p
     monkeypatch.setenv("NCT_BOOTSTRAP_PASSWORD", "bootstrap password 123")
     monkeypatch.setattr("app.main.DB_PATH", db_path)
     monkeypatch.setattr(poc, "DB_PATH", db_path)
+    monkeypatch.setattr("app.main.DATA_DIR", data_dir)
     monkeypatch.setattr(poc, "DATA_DIR", data_dir)
     with poc.ACTIVE_RUNS_LOCK:
         poc.ACTIVE_RUNS.clear()
@@ -119,6 +120,8 @@ def test_queue_status_finds_active_run_older_than_history_window(monkeypatch, tm
     db_path = tmp_path / "analyzer.db"
     monkeypatch.setattr("app.main.DB_PATH", db_path)
     monkeypatch.setattr(poc, "DB_PATH", db_path)
+    monkeypatch.setattr("app.main.DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(poc, "DATA_DIR", tmp_path / "data")
     poc.init_poc_storage(db_path)
 
     active = {
