@@ -17079,14 +17079,16 @@ preferences.
   Resolve styles from existing relationship metadata without querying
   evidence again. Preserve confidence marks and trace gaps. A line's
   shape never establishes adjacency, direction or a physical path.
-- [ ] Control shared trunks independently of line shape. Offer separate
+- [x] Control shared trunks independently of line shape. Offer separate
   paths or combine compatible segments visually. Show connection
   counts and let analysts expand or inspect each contributing link.
   Keep scope, endpoints, evidence and confidence distinct. Provide
   controls for thickness, color, opacity, labels, highlighting and
   dimming unrelated objects.
-  - December 15 development checks passed. Pending isolated VM 301
-    verification. Separate lines remain the default.
+  - December 15. **Separate lines** remains the default setting.
+    Opt in through **Map presets → Shared lines and appearance →
+    Combine compatible lines**. Apply to the current map or explicitly
+    choose a personal preset as the default for a layout.
     Reuse the Map presets dialog, private display preferences, board
     history, rendered connection geometry and existing connection
     inspector. Share only an initial or final segment for compatible
@@ -17097,6 +17099,13 @@ preferences.
     inspection, speed labels, undo and older layouts. Linux passed
     3,100 tests with 25 skips. Node checks ran separately. One sealed
     release fixture was unavailable in the development suite.
+  - [VM 301 validation](docs/MAP_LINES_VM301_2026-12-15.md) passed on
+    `e505601`, operation `f0a27c74`. One board grouped three links and
+    the other grouped three pairs. Splitting, rejoining, selecting a
+    member and Undo preserved the original evidence and geometry.
+    Both boards, preferences and evidence matched after Chrome.
+    Operator, backend and independent reviews cleared this isolated
+    foundation build. Mission acceptance remains separate.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit
@@ -17107,6 +17116,11 @@ preferences.
   unmapped hosts from disconnected components, parked and hidden
   objects. Allow automatic placement or review when evidence changes.
   Never infer a connection from proximity or group placement.
+  - Next. Keep the current per-scope Unmapped hosts card by default.
+    Start with optional placement in Map presets. Reuse the existing
+    host membership grouping, search, Details and history. Check hosts
+    with identical addresses in two scopes and hosts that later gain
+    membership. Presentation must never assign an address to a subnet.
 - [ ] Configure collapsed, grouped or individual endpoints, automatic
   collapse thresholds, sorting, expansion direction, group movement,
   lock inheritance, position memory and group boundary connections.
@@ -17144,8 +17158,6 @@ preferences.
     of seven hosts. Nudge exposed all seven and moved just one box.
     All five groups fit together without overlaps in Fit and scroll.
     The saved layouts, preferences and evidence checks matched.
-    Shared line display controls remain next. Reuse the existing
-    line geometry and per-connection inspection controls.
 - [ ] Test different analysts and scopes, old and shared boards, preview,
   reset, Undo, reload, unavailable relations, and all three layouts in
   compact and expanded Map. Verify that switching presets only changes
