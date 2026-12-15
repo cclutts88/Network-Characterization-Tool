@@ -17303,7 +17303,7 @@ preferences.
     across both layouts and reverted to Automatic. The two saved
     layouts and 28 evidence identifiers stayed unchanged. Persistent
     writes passed in an isolated rehearsal with synthetic data.
-- [ ] Validate Hunt badge explanations and per-service Reach on VM 301.
+- [x] Validate Hunt badge explanations and per-service Reach on VM 301.
   - Local changes on December 15 keep the dataset control compact.
     Select **Inferred** for the matching port or related-service clue.
     A correlated finding can have both a conventional port and an
@@ -17330,6 +17330,12 @@ preferences.
     passed. The browser exercised filter selection, removal, opening
     inference details, scope and transport mismatches and clearing the
     saved-report focus. The earlier Map package excludes these edits.
+  - December 16 Range verification passed on c99dde5. The filter kept
+    23 assessed services across seven hosts. Clearing it restored 47
+    additional services without assessments. The out-of-date snapshot
+    lacked scope information, so Reach withheld the match. Positive
+    scoped matching was verified offline only. No report was generated.
+    Independent review cleared the [VM 301 record](docs/HUNT_REACH_VM301_2026-12-16.md).
 - [x] Verify Map naming, centering and legend clearance on VM 301.
   - Development checks passed on December 15. Both views reuse the
     cached topology and the scope registry for current display names.
