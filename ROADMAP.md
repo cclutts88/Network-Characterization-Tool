@@ -17330,7 +17330,7 @@ preferences.
     passed. The browser exercised filter selection, removal, opening
     inference details, scope and transport mismatches and clearing the
     saved-report focus. The earlier Map package excludes these edits.
-- [ ] Verify Map naming, centering and legend clearance on VM 301.
+- [x] Verify Map naming, centering and legend clearance on VM 301.
   - Development checks passed on December 15. Both views reuse the
     cached topology and the scope registry for current display names.
     Historical sources remain unchanged. Manual-only cards retain
@@ -17343,8 +17343,12 @@ preferences.
     No new request, background job or persistent layout field.
   - Independent local review, 71 targeted Python checks, both Map
     Node scripts and four isolated Chromium Map journeys passed.
-    The VM still runs the earlier build. Verify with retained layouts.
-- [ ] Verify the revised Spider web and Map view switch on VM 301.
+    VM 301 operation `15400372` completed on December 15. Isolated
+    Chromium replayed the VM-matched assets and retained topology.
+    Both layouts centered within 0.1 pixels. Three scope names and six
+    saved network names matched. The legend cleared details by 15 pixels.
+    All three layouts and the evidence baseline matched after install.
+- [x] Verify the revised Spider web and Map view switch on VM 301.
   - Local development passed independent review on December 15.
     Standard and Technical reuse one branch placement function over
     existing Map relationships. Alternate links remain available.
@@ -17359,8 +17363,23 @@ preferences.
     and manual links alone. No new endpoint, schema or collection step.
   - Four offline Chromium Map journeys, both Map Node scripts and
     77 focused Python tests passed. A same-frame browser measurement
-    checks both center offsets within three pixels. Confirm the actual
-    overlapping WAN observations and both layouts in the Range.
+    checks both center offsets within three pixels. The retained
+    gateway pair showed one address for two observations. The separate
+    direct link kept its own address. Logical links toggled without
+    moving objects. The view switch kept the selected router and
+    returned to Standard. No Map writes or browser errors occurred.
+    See [VM 301 checks and limits](docs/MAP_BRANCHES_VM301_2026-12-15.md).
+- [ ] Preserve orientation when expanding branches on a large Map.
+  - A synthetic 1920 × 903 Chromium test with 50 network devices,
+    25 subnets and 250 endpoints showed 75 grouped objects or 325
+    individual objects. Both layouts fit the full drawing. Technical
+    labels at full extent were about two pixels high with individual
+    endpoints. Expanding one subnet in Spider web reset a manual
+    39% zoom to 25% and shifted the selected group about 300 pixels.
+  - Consider an opt-in grouped opening, keeping the selected branch
+    anchored during expansion, an overview showing upstream context
+    and a command to restore the preceding view. Preserve the current
+    individual endpoint choice and saved positions.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
