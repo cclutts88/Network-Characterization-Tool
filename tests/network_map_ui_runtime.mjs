@@ -781,4 +781,33 @@ await eval(`(() => {
     assert.equal(left[web?0:1],web?268:376);
   }
 }
-console.log("Network Map layout, movement and expanded spacing runtime regressions passed");
+{
+  const technical=fs.readFileSync(new URL("../app/map_technical_ui.py",import.meta.url),"utf8");
+  const endpointTypes=new Map(),displayOs=n=>n.os_display||n.os||"Unclassified";
+  const mapNodeScope=n=>n.scope_id||null;
+  const classify=technical.slice(technical.indexOf("  const endpointKinds="),technical.indexOf("  function preset()"));
+  const {symbol,identifyEndpoint}=eval("(()=>{"+classify+";return {symbol,identifyEndpoint}})()");
+  const host={id:"ip:blue:example",ip:"192.0.2.1",kind:"host",scope_id:"blue"};
+  for(const [details,kind] of [
+    [{},"endpoint"],[{os:"Unknown OS"},"endpoint"],[{os:"Microsoft Windows 10"},"pc"],
+    [{os:"Windows 11 Pro"},"pc"],[{os:"Apple Mac OS X"},"pc"],[{os:"Mac OS X Server"},"server"],[{role:"desktop"},"pc"],
+    [{role:"notebook",os:"Windows 11"},"laptop"],[{role:"printer"},"printer"],
+    [{os:"Windows Server 2022"},"server"],[{os:"Windows Server 2019 or Windows 10"},"unknown"],
+    [{os:"Linux"},"unknown"],[{os_display:"Windows (inferred)"},"unknown"],
+    [{os:"Windows 11",mac_conflict:true},"unknown"],[{role:"printer",os:"Windows 11"},"unknown"],
+    [{mission_special_roles:[{role_key:"dns_server",scope_id:"gold",role_label:"DNS server"}]},"endpoint"],
+    [{mission_special_roles:[{role_key:"directory_controller",scope_id:"blue"}]},"server"],
+    [{mission_special_roles:[{role_key:"default_gateway",scope_id:"blue"}]},"endpoint"],
+    ...["Server room monitor","Server backup client","Non-server","Special server"].map(role_label=>
+      [{mission_special_roles:[{role_key:"other",scope_id:"blue",role_label}]},"endpoint"]),
+  ])assert.equal(symbol({...host,...details}),kind,JSON.stringify(details));
+  const manual={ip:host.ip,scope:"blue",kind:"laptop",mac:"",confirmed:true};
+  endpointTypes.set(host.id,manual);
+  assert.equal(symbol(host),"laptop");
+  assert.equal(identifyEndpoint(host).kind,"endpoint");
+  for(const other of [{scope_id:"gold"},{scope_id:null},{ip:"192.0.2.2"},{mac:"different"}])
+    assert.equal(symbol({...host,...other}),"endpoint");
+  endpointTypes.set(host.id,{...manual,kind:"constructor"});
+  assert.equal(symbol(host),"endpoint");
+}
+console.log("Network Map layout, movement, expanded spacing and endpoint type runtime regressions passed");

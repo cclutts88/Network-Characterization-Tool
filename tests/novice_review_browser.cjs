@@ -209,6 +209,95 @@ async function checkVlans(page,width,guide){
  await page.unroute(api,serve);await page.unroute(layouts,grouped);
  console.log('VLAN Focus, trunks, modes, scope, hidden exports, port inspection and restoration passed',width,guide);
 }
+async function checkEndpointTypes(page,width,guide){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const nodes=[],edges=[];
+ for(const scope of ['blue','gold']){
+   const base={scope_id:scope,scope_label:scope,services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+   const target='net-'+scope;
+   nodes.push({...base,id:target,kind:'subnet',label:'LAN',network:'192.0.2.0/24'});
+   for(const [i,details] of [{os:'Microsoft Windows 11'},{},{os:'Windows Server 2022'},
+     {mission_special_roles:[{role_key:'dns_server',scope_id:scope,role_label:'DNS server'}]},
+     {os:'Windows 10',role:'printer'},{os:'macOS'},{mac_conflict:true}].entries()){
+     const source=scope+i,ip='192.0.2.'+(i+1);
+     nodes.push({...base,id:source,kind:'host',ip,hostname:'client-'+i,label:'client-'+i,...details});
+     edges.push({source,target,relation:'subnet_membership',id:source+'-link',confidence:'inferred'});
+   }
+ }
+ const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}});
+ const layout={layout_id:'personal',version:1,name:'Desk',owner:'tester',is_default:true,snapshot:{layoutMode:'hierarchy',lineFormat:1}};
+ let saves=0;
+ const list=r=>{
+   if(r.request().method()==='POST'){
+     const payload=r.request().postDataJSON();
+     assert.equal(payload.layout_id,'personal');assert.equal(payload.expected_version,1);
+     layout.snapshot=payload.snapshot;layout.version++;saves++;
+     return r.fulfill({json:layout});
+   }
+   return r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[layout]}});
+ };
+ await page.route(layouts,list);await page.route(api,serve);
+ const open=async()=>{
+   await page.goto('https://nct.invalid/network-map');
+   await page.locator('#map [data-node="net-blue"]').waitFor();
+   await page.click('#openTechnical');await page.selectOption('#techScope','blue');
+   await page.selectOption('#techLabels','detailed');
+ };
+ const inspect=async(i,name,status)=>{
+   await page.locator('#techCanvas g[aria-label="Inspect client-'+i+' on Map"]').press('Enter');
+   assert.equal(await page.innerText('#techTypeName'),name);
+   assert.equal(await page.innerText('#techTypeStatus'),status);
+   assert.ok(await page.locator('#techEndpoint').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ };
+ await open();
+ await inspect(6,'Unknown','Unknown');
+ await page.selectOption('#techType','printer');await page.click('#techTypeApply');
+ await inspect(6,'Printer','Manual');
+ await page.click('#techClose');await page.click('#openTechnical');
+ await page.selectOption('#techScope','blue');await page.selectOption('#techLabels','detailed');
+ await inspect(6,'Unknown','Unknown');
+ await inspect(1,'Generic endpoint','Unknown');
+ await inspect(2,'Server','Inferred');
+ await inspect(3,'Server','Confirmed role');
+ await inspect(4,'Unknown','Unknown');
+ await inspect(5,'Workstation','Inferred');
+ await inspect(0,'Workstation','Inferred');
+ assert.match(await page.innerText('#techTypeReason'),/Windows 11/);
+ await page.selectOption('#techType','laptop');
+ await page.check('#techTypeConfirmed');await page.click('#techTypeApply');
+ assert.equal(await page.innerText('#techTypeStatus'),'Confirmed by analyst');
+ await page.selectOption('#techLayout','web');await inspect(0,'Laptop','Confirmed by analyst');
+ await page.selectOption('#techScope','gold');await page.selectOption('#techLabels','detailed');
+ await inspect(0,'Workstation','Inferred');
+ await page.selectOption('#techScope','blue');await inspectBasic();
+ async function inspectBasic(){
+   await page.selectOption('#techLabels','basic');
+   const icon=page.locator('#techCanvas g[aria-label="Inspect Laptop 1 on Map"]');
+   await icon.press('Enter');
+   const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#techSvg')]);
+   const svg=require('node:fs').readFileSync(await dl.path(),'utf8');
+   assert.match(svg,/Laptop 1/);assert.doesNotMatch(svg,/client-0|192\.0\.2\.|Confirmed by analyst|techType|DNS server|blue0/);
+ }
+ await page.click('#techClose');assert.equal(saves,0);
+ page.once('dialog',d=>d.accept());
+ await page.click('#saveCurrentLayout');
+ await page.waitForFunction(()=>document.querySelector('#layoutDirtyBar').hidden);
+ assert.equal(saves,1);
+ assert.equal(layout.snapshot.endpointTypes.length,1);
+ await open();await inspect(0,'Laptop','Confirmed by analyst');
+ await page.selectOption('#techType','auto');await page.click('#techTypeApply');
+ await inspect(0,'Workstation','Inferred');
+ await page.click('#techClose');
+ nodes.find(n=>n.id==='blue0').mac='02:00:00:00:00:01';
+ await open();await inspect(0,'Workstation','Inferred');
+ assert.match(await page.innerText('#techTypeApply'),/Clear saved type/);
+ await page.click('#techTypeApply');
+ assert.ok(await page.isDisabled('#techTypeApply'));
+ await page.click('#techClose');
+ assert.ok(await page.isVisible('#layoutDirtyBar'));
+ assert.equal(saves,1);await page.unroute(layouts,list);await page.unroute(api,serve);
+ console.log('Endpoint types, scoped manual confirmation, layout save, reload, reset and safe SVG passed',width,guide);
+}
 async function checkTechnical(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'North campus',services:[],sources:[{kind:'device_configuration',label:'private-source'}],
@@ -2154,6 +2243,7 @@ await checkMapMovement(page,width,guide);
 await checkSubnetExpansion(page,width,guide);
 await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
+await checkEndpointTypes(page,width,guide);
 await checkSharedLines(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}

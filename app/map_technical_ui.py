@@ -23,6 +23,12 @@ TECHNICAL_DIALOG = r'''
 #techInspector[hidden]{display:none}
 #techInspector .tech-actions{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;background:var(--panel);padding:9px 0;border-bottom:1px solid var(--line);z-index:2}
 #techInspector .kv{display:grid;grid-template-columns:1fr 1.3fr;gap:7px 10px}
+#techEndpoint{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:12px}
+#techEndpoint .tech-identity{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:center}
+#techEndpoint p{margin:7px 0 11px;line-height:1.4}
+#techEndpoint select{display:block;width:100%;max-width:100%;margin:5px 0}
+#techEndpoint button{display:block;margin-top:9px}
+#techEndpoint p:last-child{margin-bottom:0}
 #techInspector .table-wrap{overflow:auto;max-width:100%}
 #techInspector :is(.list,.source){overflow-wrap:anywhere}
 #techInspector button{white-space:normal;text-align:left}
@@ -67,7 +73,7 @@ TECHNICAL_DIALOG = r'''
    <label><input type="checkbox" id="techRoles">Declared roles</label>
    <label><input type="checkbox" id="techScopeName">Scope name</label>
   </div>
-  <p>Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window.</p>
+  <p>Exports show the selected device icons. Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window.</p>
  </details>
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
@@ -77,7 +83,7 @@ TECHNICAL_DIALOG = r'''
    <div id="techInfo" tabindex="-1"></div>
   </section>
  </div>
- <footer><span id="techNote">Drag to pan or move icons. Scroll to zoom. Select an icon for details. Positions last on this page.</span>
+ <footer><span id="techNote">Drag to pan or move icons. Scroll to zoom. Select an endpoint to review or change its type. Positions last on this page.</span>
   <span class="tech-spacer"></span>
   <button class="secondary" id="techPrint">Print / PDF</button>
   <button class="secondary" id="techPng">Download PNG</button>
@@ -217,18 +223,50 @@ const technicalMap=(()=>{
  pc:'<path d="M-6 8H6v10l10 3v3h-32v-3l10-3z" fill="#56758b"/><rect x="-28" y="-23" width="56" height="37" rx="4" fill="#204d6b"/><rect x="-24" y="-19" width="48" height="27" rx="1.5" fill="#94d3ec"/><path d="M-24 5V-19H6z" fill="#c2e8f7"/>',
  printer:'<path d="M-17 0v-24h34V0" fill="#f6faff" stroke="#56758b" stroke-width="2"/><rect x="-26" y="-9" width="52" height="28" rx="4" fill="#305976"/><circle cx="19" cy="-2" r="2" fill="#98eef3"/><path d="M-17 8h34v17h-34z" fill="#f4faff" stroke="#56758b" stroke-width="2"/><path d="M-11 14h22m-22 5H5" stroke="#80a0b3" stroke-width="2"/>',
  laptop:'<rect x="-23" y="-18" width="46" height="32" rx="3" fill="#544976"/><path d="M-19 -14h38v24h-38z" fill="#c7bee9"/><path d="M-19 6v-20H7z" fill="#e5e0fa"/><path d="M-23 14h46l8 5v3h-62v-3z" fill="#877ab2"/><path d="M-6 18H6" stroke="#fff" stroke-width="2"/>',
+ endpoint:'<rect x="-27" y="-19" width="54" height="34" rx="5" fill="#e6eff4" stroke="#526d82" stroke-width="2.5"/><path d="M0 16v7m-14 0h28" stroke="#526d82" stroke-width="3"/><circle r="3" cy="-2" fill="#526d82"/>',
  unknown:'<circle r="23" stroke="#727e91" stroke-dasharray="4 3" stroke-width="2" fill="#f4f6fa"/><text text-anchor="middle" y="9" fill="#546175" font-weight="bold" font-size="26">?</text>',
  wireless:'<circle cy="14" r="5" fill="#147696"/><path d="M-11 4Q0 -7 11 4M-20 -5Q0 -24 20 -5M-29 -14Q0 -40 29 -14" stroke="#147696" stroke-width="5" fill="none"/>'
   };
-  const types={pc:'Workstation',laptop:'Laptop',printer:'Printer',server:'Server',wireless:'Access point',
+  const types={endpoint:'Generic endpoint',pc:'Workstation',laptop:'Laptop',printer:'Printer',server:'Server',wireless:'Access point',
     switch:'Switch',router:'Router',firewall:'Firewall',unknown:'Unknown'};
+  const endpointKinds=['endpoint','pc','laptop','printer','server','unknown'];
+  let temporaryTypes=new WeakMap();
+  function identifyEndpoint(n){
+    const scopeId=mapNodeScope(n);
+    const label=String(displayOs(n)).trim(),os=label.toLowerCase();
+    const role=String(n.role||'').trim().toLowerCase();
+    const hints=[role,os].filter(v=>!['','unclassified','unknown','unknown os','unknown server','none','n/a'].includes(v)).join(' ');
+    const declared=scopeId&&(n.mission_special_roles||[]).some(r=>r.scope_id===scopeId&&
+      (r.role_key==='directory_controller'||String(r.role_key||'').endsWith('_server')));
+    const matches=[];
+    if(/\b(printer|print device)\b/.test(hints))matches.push('printer');
+    if(/\b(laptop|notebook|macbook)\b/.test(hints))matches.push('laptop');
+    if(declared||/\bserver\b/.test(hints))matches.push('server');
+    if(/\b(workstation|desktop|pc)\b/.test(role)||/\b(workstation|desktop)\b/.test(os))matches.push('pc');
+    // An OS family alone cannot distinguish a server and a workstation.
+    if(!matches.includes('laptop')&&!matches.includes('pc')&&
+       (/\bwindows\s+(?:10|11)\b/.test(os)||(/\bmac\s?os\b/.test(os)&&!/\bserver\b/.test(os))))matches.push('pc');
+    if(n.mac_conflict||matches.length>1)return {kind:'unknown',status:'Unknown',
+      reason:n.mac_conflict?'Multiple hardware addresses disagree.':'The available device type clues disagree.'};
+    if(declared)return {kind:'server',status:'Confirmed role',reason:'A server role was declared in this Network Scope.'};
+    if(matches.length){
+      const basis=[role&&'role “'+String(n.role).slice(0,90)+'”',os&&!['unclassified','unknown','unknown os','none','n/a'].includes(os)&&'OS “'+label.slice(0,100)+'”'].filter(Boolean);
+      return {kind:matches[0],status:'Inferred',reason:'Suggested by the reported '+basis.join(' and ')+'.'};
+    }
+    if(!hints&&n.ip)return {kind:'endpoint',status:'Unknown',reason:'An address is known. No device type was identified.'};
+    return {kind:'unknown',status:'Unknown',reason:'The available evidence does not identify a device type.'};
+  }
+  function endpointChoice(n){
+    const scopeId=mapNodeScope(n);
+    if(!scopeId||n.mac_conflict)return temporaryTypes.get(n);
+    const entry=endpointTypes.get(n.id);
+    if(entry?.scope!==scopeId||entry.ip!==(n.ip||'')||!endpointKinds.includes(entry.kind))return null;
+    if(entry.mac!==(n.mac||''))return null;
+    return entry;
+  }
   function symbol(n){
     if(n.kind!=='host')return networkDeviceType(n);
-    const kind=[n.role,n.os].filter(Boolean).join(' ').toLowerCase();
-    if(/printer|print device/.test(kind))return 'printer';
-    if(/laptop|notebook/.test(kind))return 'laptop';
-    if(/server/.test(kind)||n.mission_special_roles?.some(r=>/server/i.test(r.role_label)))return 'server';
-    return /desktop|workstation/.test(kind)?'pc':'unknown';
+    return (endpointChoice(n)||identifyEndpoint(n)).kind;
   }
   function preset(){
     if(labels.value==='custom'){$('techFields').open=true;return}
@@ -760,7 +798,7 @@ const technicalMap=(()=>{
         continue;
       }
       const kind=symbol(n);
-      const type=kind==='unknown'?(n.kind==='host'?'Endpoint':'Network device'):types[kind];
+      const type=kind==='unknown'&&n.kind!=='host'?'Network device':types[kind];
       const number=(serial.get(type)||0)+1;serial.set(type,number);
       const alias=type+' '+number;
       const candidate=n.hostname||(n.manual?n.label:null);
@@ -822,6 +860,58 @@ const technicalMap=(()=>{
     if(current)diagramBoxes.get(current.id)?.element?.classList.remove('tech-selected');
     inspector.hidden=true;info.replaceChildren();current=null;
   }
+  function endpointPanel(n){
+    const scopeId=mapNodeScope(n),automatic=identifyEndpoint(n),choice=endpointChoice(n);
+    const panel=document.createElement('section');
+    panel.id='techEndpoint';
+    panel.innerHTML=`
+      <div class="tech-identity"><strong id="techTypeName"></strong><span class="badge" id="techTypeStatus"></span></div>
+      <p id="techTypeReason"></p>
+      <label for="techType">Device type</label>
+      <select id="techType"></select>
+      <label><input type="checkbox" id="techTypeConfirmed"> I verified this type</label>
+      <button type="button" id="techTypeApply">Apply type</button>
+      <p class="meta" id="techTypeHelp"></p>`;
+    const select=panel.querySelector('#techType'),verified=panel.querySelector('#techTypeConfirmed');
+    const apply=panel.querySelector('button'),help=panel.querySelector('#techTypeHelp');
+    const automaticName=types[automatic.kind];
+    panel.querySelector('#techTypeName').textContent=types[choice?.kind||automatic.kind];
+    panel.querySelector('#techTypeStatus').textContent=choice?(choice.confirmed===true?'Confirmed by analyst':'Manual'):automatic.status;
+    panel.querySelector('#techTypeReason').textContent=(choice?'Automatic · '+automaticName+'. ':'')+automatic.reason;
+    select.add(new Option('Automatic · '+automaticName,'auto'));
+    for(const key of endpointKinds)select.add(new Option(types[key],key));
+    select.value=choice?.kind||'auto';
+    verified.checked=choice?.confirmed===true;
+    const persistent=!!scopeId&&!n.mac_conflict;
+    help.textContent=persistent?'Applies to this scoped endpoint in both layouts. Save the Map layout to keep it. Collected evidence stays unchanged.':
+      'This endpoint has no unique scope or hardware identity. Changes last until you close Technical topology.';
+    const stale=persistent&&!choice&&endpointTypes.has(n.id);
+    const update=()=>{
+      verified.disabled=['auto','endpoint','unknown'].includes(select.value);
+      if(verified.disabled)verified.checked=false;
+      apply.textContent=select.value==='auto'?(stale?'Clear saved type':'Use automatic'):'Apply type';
+      apply.disabled=!stale&&select.value===(choice?.kind||'auto')&&verified.checked===(choice?.confirmed===true);
+    };
+    select.onchange=()=>{verified.checked=false;update()};
+    verified.onchange=update;update();
+    apply.onclick=()=>{
+      if(current!==n||!diagramBoxes.get(n.id)?.element)return;
+      if(persistent&&layoutSaveInFlight){help.textContent='Wait for the Map layout save to finish.';return}
+      const before=persistent?capturePresentation():null;
+      const target=persistent?endpointTypes:temporaryTypes,key=persistent?n.id:n;
+      if(select.value==='auto')target.delete(key);
+      else if(endpointKinds.includes(select.value))target.set(key,{
+        kind:select.value,confirmed:verified.checked,scope:scopeId,ip:n.ip||'',mac:n.mac||''
+      });
+      if(persistent)commitHistorySnapshot(before,'Endpoint device type');
+      render(null,true);inspect(n);
+    };
+    const heading=info.querySelector('h2');
+    if(stale){
+      help.textContent='The saved identity no longer matches. Automatic identification is in use. '+help.textContent;
+    }
+    if(heading)heading.after(panel);else info.prepend(panel);
+  }
   function inspect(n){
     dismiss();current=n;inspector.hidden=false;
     diagramBoxes.get(n.id)?.element?.classList.add('tech-selected');
@@ -836,6 +926,7 @@ const technicalMap=(()=>{
       }
     }else{
       renderBaseDetails(n,info);
+      if(n.kind==='host')endpointPanel(n);
       for(const button of info.querySelectorAll('[data-map-interface]')){
         const iface=n.interfaces?.[Number(button.dataset.mapInterface)];
         button.onclick=()=>{
@@ -1009,6 +1100,7 @@ const technicalMap=(()=>{
     vlanFocus.tech.reset();vlanFocus.tech.panel.open=false;
     labels.value='basic';preset();$('techFields').open=false;
     layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=true;
+    temporaryTypes=new WeakMap();
     dialog.showModal();load();
   };
   scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};

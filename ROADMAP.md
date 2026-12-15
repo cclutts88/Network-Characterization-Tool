@@ -17246,6 +17246,28 @@ preferences.
     All 26 Node scripts, the benchmark self-test and four full
     Chromium journeys passed. Linux passed 3,120 tests with 25 skips
     and four warnings. The exact-build VM 301 check remains open.
+- [ ] Verify endpoint icons and analyst-assigned device types on VM 301.
+  - In Technical topology, select an individual endpoint to see its
+    suggested type and reason. Windows 10, Windows 11 and macOS suggest
+    a workstation. Laptop, printer and server clues have distinct icons.
+    A scoped server declaration identifies a confirmed role. IP-only
+    records get a generic monitor. Insufficient or conflicting type
+    evidence gets a question mark. An OS family alone is inconclusive.
+  - Set a type and optionally confirm it. Automatic removes the choice.
+    Both layouts use the same type. Use Save changes or Save as new on
+    the Map to keep scoped choices. A nonmatching address, scope or MAC
+    cannot reuse a saved choice. Reused addresses without a known MAC
+    can still need review. Unresolved scopes and MAC conflicts keep
+    choices only until the dialog closes.
+  - Reuses the existing scoped topology, OS display, declared roles,
+    inspector, Map layout history, ownership and save version checks.
+    Manual choices belong to the layout. They do not rewrite evidence or
+    change Analyze. No extra endpoint requests, schema or jobs. Diagram
+    exports reuse the icons and omit the inspector and its reasoning.
+  - Linux passed 3,120 tests with 25 skips and four warnings. The 26
+    standalone Node scripts, benchmark self-test and four Chromium
+    journeys passed. Tests included manual confirmation, reset, reload,
+    scope and MAC changes, and export. VM 301 verification is pending.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
