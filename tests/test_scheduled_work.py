@@ -940,9 +940,9 @@ def test_header_only_scheduled_capture_closes_chunk_for_attention_and_releases_l
             ),
         ).fetchall())
         audit = connection.execute(
-            "SELECT event FROM scan_run_audit WHERE run_id=? ORDER BY rowid DESC LIMIT 1",
+            "SELECT event FROM scan_run_audit WHERE run_id=? ORDER BY rowid DESC LIMIT 3",
             (manifest["run_id"],),
-        ).fetchone()
+        ).fetchall()
         history_row = connection.execute(
             "SELECT status,json_extract(manifest_json,'$.status') FROM scan_runs WHERE run_id=?",
             (manifest["run_id"],),
@@ -955,7 +955,7 @@ def test_header_only_scheduled_capture_closes_chunk_for_attention_and_releases_l
         completed["work_claim"]["lease_key"]: "released",
         completed["execution_claim"]["lease_key"]: "released",
     }
-    assert audit == ("failed",)
+    assert audit == [("terminal_manifest_synced",), ("terminal_manifest_pending",), ("failed",)]
     assert history_row == ("failed", "failed")
     assert history_memberships > 0
     assert dispatched == [{"db_path": db_path, "data_dir": data_dir}]

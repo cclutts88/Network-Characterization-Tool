@@ -40,6 +40,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "historical evidence may remain Unknown or unscoped" in html
     assert "New schedules pin the reviewed context" in html
     assert "Scheduled scan startup recovery:" in html
+    assert "Run unfinished work self-check" in html
+    assert "preserves the original before replacing a matching file" in html
+    assert "An application update alone cannot replace the host helper" in html
     assert "Genuinely older interrupted schedules are converted once and paused for review" in html
     assert "Uncertain network contact never resumes automatically" in html
     assert "Scheduled queue checks:" in html

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 from pathlib import Path
 import sqlite3
 import uuid
@@ -57,6 +58,40 @@ def canonical_json(value: object) -> str:
 
 def content_digest(value: object) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def scan_attempt(manifest: dict) -> str:
+    """Identify one attempt across renewals without storing lease secrets in the audit."""
+    claims = []
+    for name in ("execution_claim", "work_claim"):
+        claim = manifest.get(name)
+        if isinstance(claim, dict):
+            claims.append([name, *(claim.get(k) for k in (
+                "lease_key", "lease_owner", "lease_epoch", "lease_id",
+                "occurrence_id", "chunk_number",
+            ))])
+    return content_digest([manifest.get("run_id"), manifest.get("created_at"), claims])
+
+
+def has_status_file(data_dir: Path, run_id: str) -> bool:
+    if not re.fullmatch("[0-9a-f]{32}", run_id):
+        return False
+    try:
+        (data_dir / "scan-runs" / run_id / "manifest.json").lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass  # An inaccessible file still requires an explicit review.
+    return True
+
+
+def record_status_check(connection, manifest: dict, attempt: str) -> None:
+    """Commit the intended terminal record and its original ownership together."""
+    connection.execute(
+        "INSERT INTO scan_run_audit(run_id,event,actor,changed_at,details) VALUES(?,?,?,?,?)",
+        (manifest["run_id"], "terminal_manifest_pending", "system", utc_now(),
+         f"{manifest['status']}:{attempt}:{content_digest(manifest)}"),
+    )
 
 
 def pause_path(data_dir: Path) -> Path:
@@ -889,6 +924,12 @@ def apply_scan_work_recovery(
         "affected_count": 0,
         "blockers": [],
     })
+    # The original application is stopped. Avoid file I/O under the writer lock.
+    with connect_database(db_path, read_only=True) as reader:
+        candidates = reader.execute(
+            "SELECT run_id FROM scan_runs WHERE status IN ('queued','dispatching','running','awaiting_fallback_approval')"
+        ).fetchall()
+    retained = {key for (key,) in candidates if has_status_file(data_dir, key)}
     with connect_database(db_path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         plan = _diagnose(connection, data_dir)
@@ -909,6 +950,7 @@ def apply_scan_work_recovery(
                 "SELECT manifest_json FROM scan_runs WHERE run_id=?", (item["run_id"],)
             ).fetchone()
             manifest = json.loads(row[0])
+            attempt = scan_attempt(manifest)
             manifest.pop("execution_claim", None)
             if item["action"] == "requeue_precontact" and not item["scheduled"]:
                 manifest["status"] = "queued"
@@ -927,6 +969,8 @@ def apply_scan_work_recovery(
                     manifest["progress"]["updated_at"] = now
                 event = "recovery_interrupted"
                 detail = manifest["error"]
+                if item["run_id"] in retained:
+                    record_status_check(connection, manifest, attempt)
             connection.execute(
                 "UPDATE scan_runs SET status=?,manifest_json=? WHERE run_id=?",
                 (manifest["status"], json.dumps(manifest, sort_keys=True), item["run_id"]),

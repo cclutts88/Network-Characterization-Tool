@@ -390,13 +390,20 @@ def test_progress_manifest_file_error_propagates_after_terminal_save(
     def advance(_seconds: float):
         clock["value"] += 0.2
 
-    with pytest.raises(OSError, match="simulated manifest disk failure"):
-        poc.execute_scan_run(
-            manifest["run_id"], poc.RunControl(), db_path=db_path,
-            data_dir=data_dir, popen_factory=fake_popen, sleep_fn=advance,
-        )
-    completed = poc.get_scan_run_plan(manifest["run_id"], db_path)
-    assert completed["status"] == "failed"
+    try:
+        with pytest.raises(OSError, match="simulated manifest disk failure"):
+            poc.execute_scan_run(
+                manifest["run_id"], poc.RunControl(), db_path=db_path,
+                data_dir=data_dir, popen_factory=fake_popen, sleep_fn=advance,
+            )
+        completed = poc.get_scan_run_plan(manifest["run_id"], db_path)
+        assert completed["status"] == "failed"
+        assert poc.cancellation_review_required()
+        monkeypatch.setattr(poc, "write_manifest_file", original_write)
+        assert poc.recover_cancelled_status_files(db_path, data_dir)
+    finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()
 
 
 def test_restart_during_unpublished_progress_keeps_contact_boundary(tmp_path):

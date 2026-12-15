@@ -2459,7 +2459,7 @@ def resume_recovered_scan_work(
     if body.confirmation.strip() != "RESUME PRESERVED SCANS":
         raise HTTPException(status_code=422, detail="Type RESUME PRESERVED SCANS exactly")
     if cancellation_review_required():
-        raise HTTPException(status_code=409, detail="A cancelled status file still needs review")
+        raise HTTPException(status_code=409, detail="A saved status file still needs review")
     plan = diagnose_scan_work(DB_PATH)
     if plan.get("blockers"):
         raise HTTPException(

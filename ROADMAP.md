@@ -17203,8 +17203,29 @@ preferences.
     independent slots produced 50 successful claims and 350 expected
     refusals including challenges during finalization. Integrity passed.
     These were synthetic transactions. The original missed renewal
-    remains unexplained. The Recovery message and exact-build Range
-    acceptance remain open.
+    remains unexplained.
+  - Local follow-up on 2026-12-15. Bind delayed failure handling and
+    cleanup to the original attempt. Retain control of a late child
+    through shutdown without displacing another operator's worker.
+    Reuse the run audit, durable ownership, status-file preservation
+    and restart checks for failed jobs and approved interruptions.
+    Require the exact pending event to be verified. Do not replay
+    work or rewrite unaudited historical records.
+  - Recovery checks the exact helper exit and stopped-container
+    identity. Confirmed unfinished work and an unavailable check now
+    have different guidance. The original error stays visible through
+    sign-in and recovery. Both upgrade checks reject unreadable run
+    folders, malformed status files and unresolved audit entries.
+    Queue, Live Discoveries and the self-check reuse existing responses.
+    No new schema, service, job, polling or collection procedure.
+  - [Isolated reliability checks](docs/WORK_RECOVERY_2026-12-15.md).
+    Two process exits, 25 rounds of competing claims and real Docker
+    check exits passed with synthetic data. Linux passed
+    3,154 tests with 25 skips and four warnings.
+    Standalone JavaScript checks, the benchmark self-test, both Recovery
+    widths and four offline Chromium journeys passed. Independent review
+    cleared development only. Exact-build Proxmox verification, including
+    a matching Recovery host helper and console, remains open.
 - [x] Verify the collection role in both Map views on the updated Range
   build. The 2026-12-15 VyOS collection was saved as Router. The old
   projection promoted filter text to a Firewall role. The local fix

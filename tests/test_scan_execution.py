@@ -128,7 +128,8 @@ def test_fast_scan_drains_capture_and_registers_packet_records(tmp_path):
     }
 
 
-def test_scan_fails_closed_on_header_only_capture(tmp_path):
+@pytest.mark.parametrize("interrupted_write", [False, True])
+def test_scan_fails_closed_on_header_only_capture(tmp_path, monkeypatch, interrupted_write):
     db_path = tmp_path / "nct.db"
     data_dir = tmp_path / "data"
     request = ScanRunRequest(
@@ -165,13 +166,43 @@ def test_scan_fails_closed_on_header_only_capture(tmp_path):
             return FakeProcess(0)
         raise AssertionError(command)
 
-    execute_scan_run(
-        manifest["run_id"], RunControl(), db_path=db_path, data_dir=data_dir,
-        popen_factory=fake_popen, sleep_fn=lambda _seconds: None,
-    )
+    def exercise():
+        execute_scan_run(
+            manifest["run_id"], RunControl(), db_path=db_path, data_dir=data_dir,
+            popen_factory=fake_popen, sleep_fn=lambda _seconds: None,
+        )
 
+    path = poc.run_directory(manifest["run_id"], data_dir) / "manifest.json"
+    if interrupted_write:
+        original = poc.write_manifest_file
+
+        def fail_final(record, directory):
+            if record.get("status") == "failed":
+                raise OSError("fixture interruption")
+            original(record, directory)
+
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(poc, "write_manifest_file", fail_final)
+                with pytest.raises(OSError, match="fixture interruption"):
+                    exercise()
+            assert get_scan_run_plan(manifest["run_id"], db_path)["status"] == "failed"
+            assert json.loads(path.read_bytes())["status"] == "running"
+            assert poc.cancellation_review_required()
+            assert poc.recover_cancelled_status_files(db_path, data_dir)
+        finally:
+            poc._CANCEL_SYNC_BLOCKED.clear()
+            poc.resume_scan_workers()
+    else:
+        exercise()
     completed = get_scan_run_plan(manifest["run_id"], db_path)
     assert completed["status"] == "failed"
+    assert json.loads(path.read_bytes())["status"] == "failed"
+    with poc.connect_database(db_path) as db:
+        assert db.execute(
+            "SELECT event FROM scan_run_audit WHERE run_id=? AND event LIKE 'terminal_manifest_%' ORDER BY event_id",
+            (manifest["run_id"],),
+        ).fetchall() == [("terminal_manifest_pending",), ("terminal_manifest_synced",)]
     assert completed["success"] is False
     assert completed["scan_result_status"] == "completed"
     assert completed["scan_results_retained"] is True

@@ -247,6 +247,18 @@ def file_identity(path):
     return [value.st_dev, value.st_ino]
 
 
+class HostCommandFailed(ValueError):
+    """Preserve the exit code without exposing command arguments or output."""
+
+    def __init__(self, args, returncode):
+        super().__init__("Trusted host operation failed: " + args[0] + " " + args[1])
+        self.returncode = returncode
+
+
+class UnfinishedWork(ValueError):
+    pass
+
+
 def run(args, *, timeout=120, input_file=None, max_output_bytes=8 * 1024**2):
     if not 0 < max_output_bytes <= 64 * 1024**2:
         raise ValueError("Invalid bounded host output limit")
@@ -265,7 +277,7 @@ def run(args, *, timeout=120, input_file=None, max_output_bytes=8 * 1024**2):
                 time.sleep(.05)
             check_output_size()
             if process.returncode:
-                raise ValueError("Trusted host operation failed: " + args[0] + " " + args[1])
+                raise HostCommandFailed(args, process.returncode)
             output.seek(0)
             return output.read(max_output_bytes).decode()
         finally:
@@ -695,12 +707,27 @@ class Host:
         # A live mode=ro SQLite reader may need WAL/SHM housekeeping even when
         # there is no current sidecar. Stopped immutable checks remain mount-RO.
         mount_mode = ",readonly" if immutable else ""
-        raw = self.run_helper(image, ["--read-only",
-            "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
-            "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
-            ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
-            receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot")
-        return json.loads(raw or "[]")
+        try:
+            raw = self.run_helper(image, ["--read-only",
+                "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
+                "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
+                ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
+                receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot")
+            if mode != "active":
+                return json.loads(raw or "[]")
+            # Only an explicit, empty inventory permits the update.
+            if json.loads(raw) != []:
+                raise ValueError("Unexpected saved-work result")
+            return []
+        except UnfinishedWork:
+            raise
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            if mode != "active":
+                raise
+            raise ValueError(
+                "Recovery could not verify saved work. Review diagnostics with the host "
+                "administrator before retrying. " + str(exc)[:200]
+            ) from exc
 
     def run_helper(self, image, options, command, *, receipt_dir=None, immutable_snapshot=False):
         inspected = json.loads(self.engine.command("image", "inspect", image))
@@ -750,6 +777,21 @@ class Host:
                 output = self.engine.command("start", "--attach", identity, max_output_bytes=64 * 1024**2,
                                              **({"timeout": 900} if immutable_snapshot else {}))
             except ValueError as exc:
+                # The active-work checker reserves exit 42. Require both the attached
+                # command and this exact stopped container to agree before reporting it.
+                if (command[:2] == ["/nct-check.py", "active"]
+                        and isinstance(exc, HostCommandFailed) and exc.returncode == 42):
+                    observed = self.engine.inspect(identity)
+                    state = observed["State"]
+                    if (observed["Id"] == identity and observed["Image"] == image
+                            and state.get("Running") is False and state.get("Status") == "exited"
+                            and state.get("ExitCode") == 42 and not state.get("OOMKilled")
+                            and not state.get("Error")):
+                        raise UnfinishedWork(
+                            "Update blocked by unfinished work. After recovery, run the unfinished "
+                            "work self-check in NCT. Review waiting jobs and saved status files "
+                            "before trying the update again."
+                        ) from exc
                 if immutable_snapshot:
                     raise ValueError(f"Retained evidence snapshot failed. {exc}") from exc
                 raise

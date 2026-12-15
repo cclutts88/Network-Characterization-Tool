@@ -98,6 +98,51 @@ def host(tmp_path, engine):
     return value
 
 
+@pytest.mark.parametrize("mode,exit_code,change,expected", [
+    ("active", 42, {}, True),
+    ("active", 1, {}, False),
+    ("active", 42, {"ExitCode": 1}, False),
+    ("active", 42, {"Running": True}, False),
+    ("active", 42, {"Status": "created"}, False),
+    ("active", 42, {"Error": "container failed"}, False),
+    ("active", 42, {"OOMKilled": True}, False),
+    ("snapshot", 42, {}, False),
+])
+def test_only_verified_active_exit_identifies_unfinished_work(tmp_path, mode, exit_code, change, expected):
+    engine = Engine()
+    original = engine.command
+
+    def command(*args, **kwargs):
+        if args[0] != "start":
+            return original(*args, **kwargs)
+        engine.item["State"] = {"Status": "exited", "Running": False, "ExitCode": 42, **change}
+        raise module.HostCommandFailed(["docker", "start", "--attach", "private-id"], exit_code)
+
+    engine.command = command
+    with pytest.raises(ValueError) as error:
+        host(tmp_path, engine).helper(IMAGE, mode, root=tmp_path)
+    assert isinstance(error.value, module.UnfinishedWork) is expected
+    assert ("blocked by unfinished work" in str(error.value)) is expected
+    assert "private-id" not in str(error.value)
+    assert engine.item is None
+    assert engine.calls[-1] == ("rm", "helper-id")
+
+
+@pytest.mark.parametrize("raw", ["", "garbage", "{}", "null", "[1]", "false"])
+def test_saved_work_check_needs_clean_inventory(tmp_path, raw, monkeypatch):
+    worker = host(tmp_path, Engine())
+    monkeypatch.setattr(worker, "run_helper", lambda *a, **kw: raw)
+    with pytest.raises(ValueError, match="could not verify saved work"):
+        worker.helper(IMAGE, "active", root=tmp_path)
+
+
+def test_attached_check_preserves_code_without_output():
+    with pytest.raises(module.HostCommandFailed) as error:
+        module.run([sys.executable, "-c", "print('private data'); raise SystemExit(42)"])
+    assert error.value.returncode == 42
+    assert "private data" not in str(error.value)
+
+
 def test_local_create_pins_image_and_preserves_mount_and_network_restrictions(tmp_path):
     engine = Engine()
     assert host(tmp_path, engine).run_helper("mutable-tag", ["--read-only", "--mount", "type=bind,src=/saved,dst=/data,readonly"], ["check.py"]) == "verified output"

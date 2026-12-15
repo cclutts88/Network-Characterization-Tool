@@ -65,6 +65,26 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       assert.ok(await archive.isHidden());
       console.log({width,recovered:'4 to 2',actions});
       await stagingPage.close();
+      const receipt=await browser.newPage({viewport:{width,height:903}});
+      const failure={phase:'fence_intent',recorded_at:1797000000,
+        detail:'Update blocked by unfinished work. After recovery, run the unfinished work self-check in NCT.'};
+      let phase='awaiting_restore_sign_in';
+      await receipt.route('**/*',route=>{
+        if(new URL(route.request().url()).pathname==='/')
+          return route.fulfill({contentType:'text/html',body:html});
+        assert.equal(route.request().method(),'GET');
+        return route.fulfill({json:{actor:'fixture',application_url:'/nct',sign_in_ready:true,
+          operation:{phase,completion_kind:'original_reconciliation',apply_failure:failure}}});
+      });
+      for(phase of ['awaiting_restore_sign_in','restored']){
+        await receipt.goto('https://recovery.invalid/');
+        await receipt.locator('#updateFailure').waitFor({timeout:6000});
+        assert.ok((await receipt.innerText('#updateFailure')).includes(failure.detail));
+        assert.doesNotMatch(await receipt.innerText('#phaseBadge'),/Update complete/);
+        assert.ok(await receipt.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      console.log({width,failureRetained:true});
+      await receipt.close();
       const page=await browser.newPage({viewport:{width,height:903}});
       page.setDefaultTimeout(12000);
       const next={checklist_completed_at:{upload:1797000810,validate:1797000811,restart:1797000812},id:'new',phase:'validated',plan_digest:'test-plan',build_id:'Candidate B'};

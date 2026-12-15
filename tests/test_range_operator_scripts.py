@@ -1002,3 +1002,62 @@ def test_start_scripts_accept_verified_upgrade_account_count():
         assert '?mode=ro' in content
         assert 'case "$account_count" in' in content
         assert 'The NCT account count is invalid.' in content
+
+
+@pytest.mark.parametrize("kind", ["cancel", "terminal"])
+def test_pending_status_gate_requires_exact_audit_receipt(tmp_path, kind):
+    db = sqlite3.connect(tmp_path / "analyzer.db")
+    db.execute("CREATE TABLE scan_run_audit(event_id INTEGER PRIMARY KEY,run_id TEXT,event TEXT,details TEXT)")
+    db.execute("INSERT INTO scan_run_audit VALUES(1,'one',?,'reason')", (kind+"_manifest_pending",))
+    prefix = ("Checked the retained status file for cancellation event " if kind == "cancel"
+              else "Verified terminal status for event ")
+    db.execute("INSERT INTO scan_run_audit VALUES(2,'one',?,?)", (kind+"_manifest_synced", prefix+"999"))
+    db.commit()
+    active = runpy.run_path(str(SCRIPTS / "nct-range-data-check.py"))["active_work"]
+    assert active(tmp_path) == [{"source":"database", "table":"scan_run_audit", "count":1}]
+    with pytest.raises(SystemExit) as stopped:
+        _run_embedded_python("active_check_code", tmp_path)
+    assert stopped.value.code == 42
+    db.execute("INSERT INTO scan_run_audit VALUES(3,'one',?,?)", (kind+"_manifest_synced", prefix+"1"))
+    db.commit()
+    db.close()
+    assert not active(tmp_path)
+    _run_embedded_python("active_check_code", tmp_path)
+
+
+@pytest.mark.parametrize("case", ["directory", "link", "{", "{}", "null", '{"status":null}', '{"status":" "}'])
+def test_unreadable_scan_status_cannot_clear_update_gate(tmp_path, case):
+    directory = tmp_path / "scan-runs" / ("a"*32)
+    directory.mkdir(parents=True)
+    path = directory / "manifest.json"
+    if case == "directory":
+        path.mkdir()
+    elif case == "link":
+        original = directory / "elsewhere.json"
+        original.write_text('{"status":"failed"}')
+        path.symlink_to(original)
+    else:
+        path.write_text(case)
+    active = runpy.run_path(str(SCRIPTS / "nct-range-data-check.py"))["active_work"]
+    with pytest.raises(ValueError, match="retained run status"):
+        active(tmp_path)
+    with pytest.raises(ValueError, match="retained run status"):
+        _run_embedded_python("active_check_code", tmp_path)
+
+
+def test_unreadable_run_directory_blocks_both_update_checks(tmp_path, monkeypatch):
+    directory = tmp_path / "scan-runs" / ("4" * 32)
+    directory.mkdir(parents=True)
+    active = runpy.run_path(str(SCRIPTS / "nct-range-data-check.py"))["active_work"]
+    scandir = os.scandir
+
+    def inaccessible(path):
+        if str(path) == str(directory):
+            raise PermissionError("cannot list")
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", inaccessible)
+    with pytest.raises(ValueError, match="verify retained status folders"):
+        active(tmp_path)
+    with pytest.raises(ValueError, match="verify retained status folders"):
+        _run_embedded_python("active_check_code", tmp_path)

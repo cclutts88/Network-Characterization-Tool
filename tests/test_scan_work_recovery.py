@@ -1975,3 +1975,201 @@ def test_inaccessible_status_file_keeps_audited_cancellation_pending(tmp_path, m
     finally:
         poc._CANCEL_SYNC_BLOCKED.clear()
         poc.resume_scan_workers()
+
+
+def _retained_status(db_path, run_id):
+    with connect_database(db_path, read_only=True) as db:
+        return json.loads(db.execute(
+            "SELECT manifest_json FROM scan_runs WHERE run_id=?", (run_id,)
+        ).fetchone()[0])
+
+
+def _upgrade_blocks(data_dir):
+    import runpy
+    check = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                               "scripts/nct-range-data-check.py"))["active_work"]
+    return check(data_dir)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_stopped_repair_tracks_original_attempt_and_recovers_only_its_file(tmp_path, changed):
+    data_dir, db_path = ready_database(tmp_path)
+    key = "3" * 32
+    add_run(db_path, key, "queued")
+    claimed = poc.claim_next_queued_scan(db_path)
+    claimed.update(status="running", started_at="2026-10-23T00:01:00Z")
+    poc.update_scan_run_manifest(claimed, db_path)
+    old = _retained_status(db_path, key)
+    if changed:
+        old["execution_claim"]["lease_id"] = "someone else"
+    poc.write_manifest_file(old, data_dir)
+    path = poc.run_directory(key, data_dir) / "manifest.json"
+    before = path.read_bytes()
+    partial = path.with_name("partial.txt")
+    partial.write_bytes(b"preserve this")
+    plan = diagnose_scan_work(db_path)
+    apply_scan_work_recovery(
+        db_path, data_dir, expected_plan_digest=plan["plan_digest"],
+        actor="admin", backup_path="/backups/fixture.tar.gz", backup_sha256="a" * 64,
+    )
+    assert any(x.get("table") == "scan_run_audit" for x in _upgrade_blocks(data_dir))
+    try:
+        assert poc.recover_cancelled_status_files(db_path, data_dir) is (not changed)
+        assert partial.read_bytes() == b"preserve this"
+        assert scan_contact_paused(data_dir)
+        if changed:
+            assert path.read_bytes() == before and _upgrade_blocks(data_dir)
+            assert poc.cancellation_review_required()
+        else:
+            current = _retained_status(db_path, key)
+            assert current["status"] == "interrupted" and "execution_claim" not in current
+            assert json.loads(path.read_bytes()) == current
+            assert [p.read_bytes() for p in path.parent.glob("manifest.before-interrupted-*")] == [before]
+            assert not _upgrade_blocks(data_dir)
+    finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()
+
+
+@pytest.mark.parametrize("late", [True, False])
+def test_delayed_local_error_cannot_take_another_attempt(tmp_path, monkeypatch, late):
+    data_dir, db_path = ready_database(tmp_path)
+    key = "7" * 32
+    add_run(db_path, key, "queued")
+    manifest = poc.claim_next_queued_scan(db_path)
+    manifest.update(status="running", started_at="2026-10-23T00:01:00Z")
+    poc.update_scan_run_manifest(manifest, db_path)
+    poc.write_manifest_file(manifest, data_dir)
+    path = poc.run_directory(key, data_dir) / "manifest.json"
+    before = path.read_bytes()
+    control = poc.RunControl(attempt=poc.scan_attempt(manifest))
+    successor = poc.RunControl()
+    worker = object()
+    monkeypatch.setattr(poc, "ACTIVE_RUNS", {key: control})
+    import threading
+    monkeypatch.setattr(poc, "ACTIVE_RUN_THREADS", {key: threading.current_thread()})
+    dispatched = []
+    monkeypatch.setattr(poc, "dispatch_next_queued_run", lambda **kw: dispatched.append(True))
+
+    def fail(*args, **kw):
+        if late:
+            with connect_database(db_path) as db:
+                db.execute("UPDATE work_leases SET lease_id='next', fencing_epoch=fencing_epoch+1")
+                claim = manifest["execution_claim"]
+                claim.update(lease_id="next", lease_epoch=claim["lease_epoch"] + 1)
+                db.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id=?", (json.dumps(manifest), key))
+            poc.ACTIVE_RUNS[key] = successor
+            poc.ACTIVE_RUN_THREADS[key] = worker
+        raise OSError("simulated failure during local registration")
+
+    monkeypatch.setattr(poc, "execute_scan_run", fail)
+    poc._scan_worker_entry(key, control, db_path=db_path, data_dir=data_dir)
+    current = _retained_status(db_path, key)
+    if late:
+        assert current == manifest and not dispatched
+        assert path.read_bytes() == before
+        assert poc.ACTIVE_RUNS[key] is successor and poc.ACTIVE_RUN_THREADS[key] is worker
+        with connect_database(db_path) as db:
+            assert db.execute("SELECT state,lease_id FROM work_leases").fetchone() == ("active", "next")
+            assert not db.execute("SELECT 1 FROM scan_run_audit WHERE event='failed'").fetchone()
+    else:
+        assert current["status"] == "failed"
+        assert json.loads(path.read_bytes()) == current
+        assert [p.read_bytes() for p in path.parent.glob("manifest.before-failed-*")] == [before]
+        assert dispatched == [True] and not _upgrade_blocks(data_dir)
+
+
+def test_superseded_live_control_remains_supervised(tmp_path, monkeypatch):
+    key = "6" * 32
+    original, successor = poc.RunControl(), poc.RunControl()
+    original.capture_process = type("Child", (), {"poll": lambda self: None})()
+    monkeypatch.setattr(poc, "ACTIVE_RUNS", {key: successor})
+    monkeypatch.setattr(poc, "ACTIVE_RUN_THREADS", {})
+    monkeypatch.setattr(poc, "_HELD_CONTROLS", {})
+    monkeypatch.setattr(poc, "terminate_process", lambda child: False)
+    try:
+        poc.hold_scan_process_ownership(key, original)
+        poc._forget_worker(key, original, keep_control=True)
+        assert poc.ACTIVE_RUNS[key] is successor
+        assert key in poc.active_scan_worker_ids()
+        assert not poc.stop_scan_workers()
+        assert original.cancel_event.is_set() and successor.cancel_event.is_set()
+        assert poc._SCAN_ADMISSION_BLOCKED.is_set()
+        original.capture_process = None
+        assert poc.stop_scan_workers() and not poc._HELD_CONTROLS
+    finally:
+        poc.resume_scan_workers()
+
+
+def test_two_operators_contend_per_slot_while_saving_local_evidence(tmp_path, monkeypatch):
+    """Database only. Never launch a worker or invoke a transport."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from app import work_coordination as work
+    from app.device_contact_work import DEVICE_CONTACT_CAPACITY_LEASE_KEY, DeviceContactConflict
+
+    data_dir, db_path = ready_full_database(tmp_path)
+    run_ids = ["1" * 32, "2" * 32]
+    for key in run_ids:
+        add_run(db_path, key, "queued")
+    devices = [create_device_contact_run(
+        db_path, operation_kind="configuration-pull", subject_key="fixture-" + who,
+        request={"fixture": True}, created_by=who,
+    ) for who in ("one", "two")]
+    gate = threading.Barrier(4)
+
+    def claim(index):
+        gate.wait(timeout=10)
+        if index < 2:
+            return poc.claim_next_queued_scan(db_path)
+        try:
+            return claim_device_contact_run(db_path, devices[index-2], owner_id=f"fixture-{index}")
+        except (DeviceContactConflict, work.WorkLeaseConflict):
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(claim, range(4)))
+    first, = [item for item in results[:2] if item]
+    assert first["run_id"] == run_ids[0]
+    assert sum(item is not None for item in results[2:]) == 1
+    device = work_lease_status(db_path, DEVICE_CONTACT_CAPACITY_LEASE_KEY)
+    assert device["currently_owned"]
+    with work.maintain_finalization_leases(db_path, first["execution_claim"]):
+        assert poc.claim_next_queued_scan(db_path) is None
+        assert _retained_status(db_path, run_ids[1])["status"] == "queued"
+        with connect_database(db_path) as db:
+            work.assert_work_lease_on_connection(db, first["execution_claim"])
+            assert db.execute("SELECT COUNT(*) FROM device_contact_attempts").fetchone()[0] == 1
+            assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert device == work_lease_status(db_path, DEVICE_CONTACT_CAPACITY_LEASE_KEY)
+
+
+def test_restart_after_terminal_file_swap_before_audit(tmp_path, monkeypatch):
+    data_dir, db_path = ready_database(tmp_path)
+    key = "5" * 32
+    add_run(db_path, key, "queued")
+    current = poc.claim_next_queued_scan(db_path)
+    current.update(status="running", started_at="2026-10-23T00:01:00Z")
+    poc.update_scan_run_manifest(current, db_path)
+    poc.write_manifest_file(current, data_dir)
+    path = poc.run_directory(key, data_dir) / "manifest.json"
+    before = path.read_bytes()
+    current.update(status="failed", success=False, completed_at=poc.utc_now())
+    poc.publish_scan_terminal(current, db_path=db_path, check_failed_file=True)
+    try:
+        with monkeypatch.context() as patch:
+            def crash(*args, **kwargs):
+                raise OSError("simulated loss before acknowledgement")
+            patch.setattr(poc, "append_scan_audit_on_connection", crash)
+            assert not poc.recover_cancelled_status_files(db_path, data_dir)
+        assert json.loads(path.read_bytes()) == current
+        assert [p.read_bytes() for p in path.parent.glob("manifest.before-failed-*")] == [before]
+        assert _upgrade_blocks(data_dir) == [{"source":"database","table":"scan_run_audit","count":1}]
+        assert poc.recover_cancelled_status_files(db_path, data_dir)
+        assert poc.recover_cancelled_status_files(db_path, data_dir)
+        assert not _upgrade_blocks(data_dir)
+        with connect_database(db_path) as db:
+            assert db.execute("SELECT count(*) FROM scan_run_audit WHERE event='terminal_manifest_synced'").fetchone()[0] == 1
+    finally:
+        poc._CANCEL_SYNC_BLOCKED.clear()
+        poc.resume_scan_workers()

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import glob
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -46,12 +46,32 @@ def _read_only_connection(db_path: Path, *, immutable: bool) -> sqlite3.Connecti
 
 def active_work(root: Path, *, immutable: bool = False) -> list[dict]:
     active: list[dict] = []
-    for raw_path in glob.glob(str(root / "**" / "manifest.json"), recursive=True):
-        path = Path(raw_path)
-        try:
-            item = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+    def unreadable(_error):
+        raise ValueError("Unable to verify retained status folders")
+
+    for folder, directories, files in os.walk(root, onerror=unreadable):
+        directory = Path(folder)
+        if directory in (root, root / "scan-runs"):
+            for name in directories:
+                if (directory != root or name == "scan-runs") and (directory / name).is_symlink():
+                    raise ValueError("Unable to verify retained status folders")
+        if "manifest.json" not in files and "manifest.json" not in directories:
             continue
+        path = directory / "manifest.json"
+        try:
+            if directory.parent == root / "scan-runs" and (path.is_symlink() or not path.is_file()):
+                raise ValueError("Unsafe status file")
+            item = json.loads(path.read_text(encoding="utf-8"))
+            if directory.parent == root / "scan-runs" and (
+                not isinstance(item, dict) or not isinstance(item.get("status"), str) or not item["status"].strip()
+            ):
+                raise ValueError("Invalid status")
+        except (OSError, ValueError):
+            if path.parent.parent == root / "scan-runs":
+                raise ValueError("Unable to verify a retained run status file") from None
+            continue
+        if not isinstance(item, dict):
+            raise ValueError("Invalid retained status record")
         state = item.get("status")
         if state in ACTIVE_MANIFEST_STATES:
             active.append({"source": "manifest", "path": str(path), "state": state})
@@ -71,6 +91,17 @@ def active_work(root: Path, *, immutable: bool = False) -> list[dict]:
             ).fetchone()[0])
             if count:
                 active.append({"source": "database", "table": table, "count": count})
+        if "scan_run_audit" in tables:
+            for kind, prefix in (("cancel", "Checked the retained status file for cancellation event "),
+                                 ("terminal", "Verified terminal status for event ")):
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM scan_run_audit a WHERE a.event=? AND NOT EXISTS ("
+                    "SELECT 1 FROM scan_run_audit d WHERE d.run_id=a.run_id AND d.event=? "
+                    "AND d.event_id>a.event_id AND d.details=(? || a.event_id))",
+                    (kind + "_manifest_pending", kind + "_manifest_synced", prefix)
+                ).fetchone()[0]
+                if count:
+                    active.append({"source": "database", "table": "scan_run_audit", "count": count})
         if "pipeline_admission_intents" in tables:
             count = int(connection.execute(
                 "SELECT COUNT(*) FROM pipeline_admission_intents "

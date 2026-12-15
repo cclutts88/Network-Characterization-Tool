@@ -1533,12 +1533,25 @@ def test_corrupt_backup_keeps_old_image_stopped_and_preserves_candidate_data(tmp
     assert (host.data / "evidence.xml").read_text() == "original exact bytes"
 
 
-def test_apply_failure_survives_successful_original_recovery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("unfinished", [False, True])
+def test_apply_failure_survives_successful_original_recovery(tmp_path, monkeypatch, unfinished):
     host, engine = planned_host(tmp_path)
     planned = host.read()
     planned["candidate_may_have_written"] = False
     host_module.save(host.root / "operation.json", planned)
-    monkeypatch.setattr(host, "compatibility", lambda state: (_ for _ in ()).throw(ValueError("exact compatibility failure")))
+    if unfinished:
+        reason = "Update blocked by unfinished work."
+        original_helper = host.helper
+
+        def block(image, mode, **kwargs):
+            if mode == "active":
+                raise host_module.UnfinishedWork(reason)
+            return original_helper(image, mode, **kwargs)
+
+        monkeypatch.setattr(host, "helper", block)
+    else:
+        reason = "exact compatibility failure"
+        monkeypatch.setattr(host, "compatibility", lambda state: (_ for _ in ()).throw(ValueError(reason)))
 
     host.apply("d" * 64, "analyst")
 
@@ -1546,7 +1559,7 @@ def test_apply_failure_survives_successful_original_recovery(tmp_path, monkeypat
     assert saved["phase"] == "awaiting_restore_sign_in"
     assert saved["detail"].startswith("The original installation restarted")
     assert saved["apply_failure"]["phase"] == "fence_intent"
-    assert saved["apply_failure"]["detail"] == "exact compatibility failure"
+    assert saved["apply_failure"]["detail"] == reason
     assert saved["apply_failure"]["recorded_at"] <= saved["updated_at"]
     assert host.public()["apply_failure"] == saved["apply_failure"]
     assert engine.inspect("old")["State"]["Running"] is True

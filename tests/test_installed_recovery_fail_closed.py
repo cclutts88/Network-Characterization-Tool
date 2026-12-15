@@ -28,7 +28,10 @@ data_path = os.environ["FAKE_DOCKER_DATA"]
 def load():
     return json.loads(state_path.read_text())
 def save(value):
-    state_path.write_text(json.dumps(value))
+    # The signal tests poll this file while the fake CLI changes state.
+    staged = state_path.with_name(f"{state_path.name}.{os.getpid()}.tmp")
+    staged.write_text(json.dumps(value))
+    staged.replace(state_path)
 def value(flag):
     return args[args.index(flag) + 1]
 
@@ -210,6 +213,16 @@ def run_recovery(harness, output: Path, scenario: str, *extra: str, timeout: flo
     )
 
 
+def _close_fixture_group(process):
+    # Do not leave a fixture holding the maintenance lock after a failed assertion.
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate(timeout=5)
+
+
 def read_state(path: Path) -> dict:
     return json.loads(path.read_text())
 
@@ -268,15 +281,18 @@ def test_signal_during_stopped_work_handoff_keeps_target_stopped(recovery_harnes
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        current = read_state(state)
-        if current == {"running": False, "policy": "no", "max": 0}:
-            break
-        time.sleep(0.05)
-    assert read_state(state) == {"running": False, "policy": "no", "max": 0}
-    os.killpg(process.pid, signal.SIGTERM)
-    process.communicate(timeout=10)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            current = read_state(state)
+            if current == {"running": False, "policy": "no", "max": 0}:
+                break
+            time.sleep(0.05)
+        assert read_state(state) == {"running": False, "policy": "no", "max": 0}
+        os.killpg(process.pid, signal.SIGTERM)
+        process.communicate(timeout=10)
+    finally:
+        _close_fixture_group(process)
 
     assert process.returncode != 0
     assert read_state(state) == {"running": False, "policy": "no", "max": 0}
@@ -316,12 +332,15 @@ def test_signal_after_action_start_holds_target_stopped(recovery_harness):
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not read_state(state)["running"]:
-        time.sleep(0.05)
-    assert read_state(state)["running"] is True
-    os.killpg(process.pid, signal.SIGTERM)
-    stdout, stderr = process.communicate(timeout=10)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not read_state(state)["running"]:
+            time.sleep(0.05)
+        assert read_state(state)["running"] is True
+        os.killpg(process.pid, signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=10)
+    finally:
+        _close_fixture_group(process)
 
     assert process.returncode != 0
     assert "held stopped with automatic restart disabled" in stderr

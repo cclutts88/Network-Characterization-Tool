@@ -180,6 +180,10 @@ from app.work_coordination import (
 )
 from app.scan_work_recovery import (
     emergency_clear_scan_recovery_pause,
+    scan_attempt,
+    has_status_file,
+    record_status_check,
+    content_digest as status_digest,
     recovery_pause,
     scan_contact_paused,
 )
@@ -803,10 +807,13 @@ class RunControl:
     fallback_decided_by: str | None = None
     fallback_authorization_note: str | None = None
     fallback_decided_at: str | None = None
+    attempt: str | None = None
 
 
 ACTIVE_RUNS: dict[str, RunControl] = {}
 ACTIVE_RUN_THREADS: dict[str, threading.Thread] = {}
+# A late worker can still own a child after a newer control has registered.
+_HELD_CONTROLS: dict[int, tuple[str, RunControl]] = {}
 ACTIVE_RUNS_LOCK = threading.Lock()
 ACTIVE_SCHEDULE_BATCHES: set[str] = set()
 ACTIVE_SCHEDULE_THREADS: dict[str, threading.Thread] = {}
@@ -4158,6 +4165,7 @@ def publish_scheduled_scan_terminal(
     claim: dict,
     *,
     db_path: Path = DB_PATH,
+    check_failed_file: bool = False,
 ) -> str:
     """Publish scheduled scan authority, chunk state, and fence release together."""
     status = str(manifest["status"])
@@ -4234,10 +4242,14 @@ def publish_scheduled_scan_terminal(
                 manifest["completed_at"], str(reason)[:500],
             ),
         )
+        if check_failed_file and status == "failed":
+            record_status_check(db, manifest, scan_attempt(manifest))
     return occurrence_state
 
 
-def publish_scan_terminal(manifest: dict, *, db_path: Path = DB_PATH) -> None:
+def publish_scan_terminal(
+    manifest: dict, *, db_path: Path = DB_PATH, check_failed_file: bool = False,
+) -> None:
     """Publish an unscheduled terminal scan and release shared capacity atomically."""
     execution_claim = manifest.get("execution_claim")
     if not isinstance(execution_claim, dict):
@@ -4280,6 +4292,14 @@ def publish_scan_terminal(manifest: dict, *, db_path: Path = DB_PATH) -> None:
         release_work_lease_on_connection(
             db, execution_claim, detail=f"Scan ended {manifest['status']}"
         )
+        if check_failed_file and manifest["status"] == "failed":
+            append_scan_audit_on_connection(
+                db, run_id=manifest["run_id"], event="failed",
+                actor=manifest.get("owner") or manifest.get("executed_by") or "system",
+                details=manifest.get("error") or "Failed while saving the result",
+                changed_at=manifest["completed_at"],
+            )
+            record_status_check(db, manifest, scan_attempt(manifest))
 
 
 class NoScannableTargetsError(RuntimeError):
@@ -5952,7 +5972,8 @@ def hold_scan_process_ownership(run_id: str, control: RunControl) -> None:
     _SCAN_WORKER_SHUTDOWN.set()
     block_scan_admission()
     with ACTIVE_RUNS_LOCK:
-        ACTIVE_RUNS[run_id] = control
+        if ACTIVE_RUNS.setdefault(run_id, control) is not control:
+            _HELD_CONTROLS[id(control)] = (run_id, control)
 
 
 def stop_scan_accountability_capture(
@@ -6206,11 +6227,14 @@ def execute_scan_run(
     manifest = get_scan_run_plan(run_id, db_path)
     if manifest is None:
         return
+    if control.attempt is not None and control.attempt != scan_attempt(manifest):
+        raise WorkLeaseLost("The dispatched work belongs to another attempt")
     if not isinstance(manifest.get("execution_claim"), dict):
         claimed = claim_next_queued_scan(db_path)
         if claimed is None or claimed.get("run_id") != run_id:
             return
         manifest = claimed
+    control.attempt = scan_attempt(manifest)
     execution_claim = manifest["execution_claim"]
     scheduled_claim = manifest.get("work_claim")
     last_fence_renewal = time.monotonic()
@@ -6360,8 +6384,7 @@ def execute_scan_run(
                 "Mission Environment certification changed but contact was not blocked"
             )
         write_manifest_file(manifest, data_dir)
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
+        _forget_worker(run_id, control)
         dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
         return
     except NoScannableTargetsError as exc:
@@ -6417,8 +6440,7 @@ def execute_scan_run(
             else:
                 publish_scan_terminal(manifest, db_path=db_path)
             write_manifest_file(manifest, data_dir)
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
+        _forget_worker(run_id, control)
         dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
         return
     if manifest.get("capture_requested"):
@@ -6457,8 +6479,7 @@ def execute_scan_run(
         manifest["capture_status"] = "pending_validation"
     if not publish_scan_contact_starting(manifest, db_path=db_path):
         write_manifest_file(manifest, data_dir)
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
+        _forget_worker(run_id, control)
         dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
         return
 
@@ -6958,17 +6979,22 @@ def execute_scan_run(
                     "media_type": "application/json",
                     "download_url": f"/api/scan-runs/{run_id}/artifacts/manifest",
                 }]
+        check_failed_file = (capture_shutdown_confirmed and manifest["status"] == "failed"
+                             and has_status_file(data_dir, run_id))
         if capture_shutdown_confirmed:
             if isinstance(scheduled_claim, dict):
                 publish_scheduled_scan_terminal(
-                    manifest, scheduled_claim, db_path=db_path
+                    manifest, scheduled_claim, db_path=db_path, check_failed_file=check_failed_file,
                 )
             else:
-                publish_scan_terminal(manifest, db_path=db_path)
-        write_manifest_file(manifest, data_dir)
+                publish_scan_terminal(manifest, db_path=db_path, check_failed_file=check_failed_file)
+        if check_failed_file:
+            recover_cancelled_status_files(db_path, data_dir, only_run=run_id, propagate=True)
+        else:
+            write_manifest_file(manifest, data_dir)
         if capture_shutdown_confirmed:
             start_derived_job_worker(db_path, data_dir)
-        if capture_shutdown_confirmed and not isinstance(scheduled_claim, dict):
+        if capture_shutdown_confirmed and not check_failed_file and not isinstance(scheduled_claim, dict):
             append_scan_audit(
                 db_path,
                 run_id=run_id,
@@ -6979,8 +7005,7 @@ def execute_scan_run(
             )
         capture_live = scan_control_has_live_processes(control)
         if not capture_live:
-            with ACTIVE_RUNS_LOCK:
-                ACTIVE_RUNS.pop(run_id, None)
+            _forget_worker(run_id, control)
             dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
 
 
@@ -7006,6 +7031,25 @@ def launch_scan_run(
     return get_scan_run_plan(manifest["run_id"], db_path) or with_queue_state(manifest, db_path)
 
 
+def _forget_worker(run_id: str, control: RunControl, *, keep_control: bool = False) -> None:
+    """A delayed exit must never unregister the next attempt for this run."""
+    with ACTIVE_RUNS_LOCK:
+        if ACTIVE_RUNS.get(run_id) is not control:
+            return
+        if not keep_control:
+            ACTIVE_RUNS.pop(run_id, None)
+        ACTIVE_RUN_THREADS.pop(run_id, None)
+
+
+def _owned_failure_record(run_id: str, control: RunControl, db_path: Path) -> dict | None:
+    current = get_scan_run_plan(run_id, db_path)
+    if (current and control.attempt is not None and isinstance(current.get("execution_claim"), dict)
+            and current["status"] in {"dispatching", "running", "awaiting_fallback_approval"}
+            and scan_attempt(current) == control.attempt):
+        return current
+    return None
+
+
 def _scan_worker_entry(
     run_id: str,
     control: RunControl,
@@ -7015,6 +7059,10 @@ def _scan_worker_entry(
 ) -> None:
     """Keep an unexpected worker error from wedging the shared queue."""
     try:
+        if control.attempt is None:
+            initial = get_scan_run_plan(run_id, db_path)
+            if initial and isinstance(initial.get("execution_claim"), dict):
+                control.attempt = scan_attempt(initial)
         execute_scan_run(run_id, control, db_path=db_path, data_dir=data_dir)
     except WorkLeaseLost:
         # Never borrow a replacement owner's claim to record a failure.
@@ -7022,73 +7070,52 @@ def _scan_worker_entry(
             hold_scan_process_ownership(run_id, control)
         logging.warning("Saved work lost ownership. Review interrupted work %s", run_id)
         return
-    except EvidenceMaintenanceBlocked:
-        if scan_control_has_live_processes(control):
-            hold_scan_process_ownership(run_id, control)
-            return
-        manifest = get_scan_run_plan(run_id, db_path)
-        claim = (manifest or {}).get("work_claim")
-        if manifest is not None and isinstance(claim, dict):
-            manifest["status"] = "failed"
-            manifest["success"] = False
-            manifest["completed_at"] = utc_now()
-            manifest["error"] = "Evidence maintenance blocked scheduled scan startup"
-            publish_scheduled_scan_terminal(manifest, claim, db_path=db_path)
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
-        return
     except Exception as exc:
         if scan_control_has_live_processes(control):
             hold_scan_process_ownership(run_id, control)
             return
-        manifest = get_scan_run_plan(run_id, db_path)
-        if manifest is not None and requeue_scan_after_precontact_failure(
-            manifest,
-            reason=f"{type(exc).__name__}: {exc}",
-            db_path=db_path,
-        ):
-            with ACTIVE_RUNS_LOCK:
-                ACTIVE_RUNS.pop(run_id, None)
-            dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
+        manifest = _owned_failure_record(run_id, control, db_path)
+        if manifest is None:
             return
-        if manifest is not None and manifest.get("status") in {
-            "dispatching",
-            "queued",
-            "running",
-            "awaiting_fallback_approval",
-        }:
-            manifest["status"] = "failed"
-            manifest["success"] = False
-            manifest["completed_at"] = utc_now()
-            manifest["error"] = f"{type(exc).__name__}: {exc}"
+        claim = manifest.get("work_claim")
+        maintenance = isinstance(exc, EvidenceMaintenanceBlocked)
+        reason = f"{type(exc).__name__}: {exc}"
+        if maintenance:
+            if not isinstance(claim, dict):
+                return
+            reason = "Evidence maintenance blocked scheduled scan startup"
+        try:
+            if not maintenance and requeue_scan_after_precontact_failure(
+                manifest, reason=reason, db_path=db_path,
+            ):
+                _forget_worker(run_id, control)
+                dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
+                return
+            manifest.update(status="failed", success=False, completed_at=utc_now(), error=reason)
             if isinstance(manifest.get("progress"), dict):
-                update_scan_progress(
-                    manifest["progress"],
-                    phase="failed",
-                    updated_at=manifest["completed_at"],
-                )
-            claim = manifest.get("work_claim")
+                update_scan_progress(manifest["progress"], phase="failed", updated_at=manifest["completed_at"])
+            retained = has_status_file(data_dir, run_id)
             if isinstance(claim, dict):
-                publish_scheduled_scan_terminal(manifest, claim, db_path=db_path)
-            else:
-                publish_scan_terminal(manifest, db_path=db_path)
-                append_scan_audit(
-                    db_path,
-                    run_id=run_id,
-                    event="failed",
-                    actor="system",
-                    details=manifest["error"],
-                    changed_at=manifest["completed_at"],
+                publish_scheduled_scan_terminal(
+                    manifest, claim, db_path=db_path, check_failed_file=retained,
                 )
-        with ACTIVE_RUNS_LOCK:
-            ACTIVE_RUNS.pop(run_id, None)
-        dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
+            else:
+                publish_scan_terminal(manifest, db_path=db_path, check_failed_file=retained)
+                if not retained:
+                    append_scan_audit(
+                        db_path, run_id=run_id, event="failed", actor="system",
+                        details=reason, changed_at=manifest["completed_at"],
+                    )
+        except WorkLeaseLost:
+            logging.warning("Ownership changed during failure publication for %s", run_id)
+            return
+        if retained and not recover_cancelled_status_files(db_path, data_dir, only_run=run_id):
+            return
+        _forget_worker(run_id, control)
+        if not maintenance:
+            dispatch_next_queued_run(db_path=db_path, data_dir=data_dir)
     finally:
-        with ACTIVE_RUNS_LOCK:
-            capture_live = scan_control_has_live_processes(control)
-            if not capture_live:
-                ACTIVE_RUNS.pop(run_id, None)
-            ACTIVE_RUN_THREADS.pop(run_id, None)
+        _forget_worker(run_id, control, keep_control=scan_control_has_live_processes(control))
 
 
 def claim_next_queued_scan(db_path: Path = DB_PATH) -> dict | None:
@@ -7167,7 +7194,7 @@ def dispatch_next_queued_run(
         manifest = claim_next_queued_scan(db_path)
         if manifest is None:
             return None
-        control = RunControl()
+        control = RunControl(attempt=scan_attempt(manifest))
         worker = _new_scan_worker_thread(
             manifest["run_id"], control, db_path=db_path, data_dir=data_dir,
         )
@@ -8408,24 +8435,10 @@ def resume_scan_workers() -> None:
 def active_scan_worker_ids() -> list[str]:
     """Return scans that this process is still actively responsible for."""
     with ACTIVE_RUNS_LOCK:
-        return sorted(
-            run_id
-            for run_id, control in ACTIVE_RUNS.items()
-            if (
-                (
-                    ACTIVE_RUN_THREADS.get(run_id) is not None
-                    and ACTIVE_RUN_THREADS[run_id].is_alive()
-                )
-                or any(
-                    process is not None and process.poll() is None
-                    for process in (
-                        control.discovery_process,
-                        control.nmap_process,
-                        control.capture_process,
-                    )
-                )
-            )
-        )
+        active = {run_id for run_id, control in ACTIVE_RUNS.items()
+                  if (run_id in ACTIVE_RUN_THREADS and ACTIVE_RUN_THREADS[run_id].is_alive())
+                  or scan_control_has_live_processes(control)}
+        return sorted(active | {run_id for run_id, _ in _HELD_CONTROLS.values()})
 
 
 def stop_scan_workers(timeout: float = 2.0) -> bool:
@@ -8433,7 +8446,7 @@ def stop_scan_workers(timeout: float = 2.0) -> bool:
     deadline = time.monotonic() + max(0.0, timeout)
     with ACTIVE_RUNS_LOCK:
         _SCAN_WORKER_SHUTDOWN.set()
-        controls = list(ACTIVE_RUNS.values())
+        controls = list(ACTIVE_RUNS.values()) + [c for _, c in _HELD_CONTROLS.values()]
         threads = list(ACTIVE_RUN_THREADS.values())
     for control in controls:
         control.cancel_event.set()
@@ -8442,7 +8455,7 @@ def stop_scan_workers(timeout: float = 2.0) -> bool:
     with ACTIVE_RUNS_LOCK:
         if any(thread.is_alive() for thread in ACTIVE_RUN_THREADS.values()):
             return False
-        controls = list(ACTIVE_RUNS.values())
+        controls = list(ACTIVE_RUNS.values()) + [c for _, c in _HELD_CONTROLS.values()]
     all_processes_stopped = True
     for control in controls:
         for attribute in ("discovery_process", "nmap_process", "capture_process"):
@@ -8455,6 +8468,11 @@ def stop_scan_workers(timeout: float = 2.0) -> bool:
                 all_processes_stopped = False
     if all_processes_stopped:
         with ACTIVE_RUNS_LOCK:
+            for control in controls:
+                if not scan_control_has_live_processes(control):
+                    _HELD_CONTROLS.pop(id(control), None)
+            if _HELD_CONTROLS:
+                return False
             for run_id, control in list(ACTIVE_RUNS.items()):
                 thread = ACTIVE_RUN_THREADS.get(run_id)
                 if thread is not None and thread.is_alive():
@@ -8487,18 +8505,23 @@ def stop_schedule_batch_workers(timeout: float = 2.0) -> bool:
         )
 
 
-def recover_cancelled_status_files(db_path: Path, data_dir: Path) -> bool:
+def recover_cancelled_status_files(
+    db_path: Path, data_dir: Path, *, only_run: str | None = None, propagate: bool = False,
+) -> bool:
     """Complete committed file updates even while the scheduler is paused."""
     try:
-        _sync_cancelled_manifests(db_path, data_dir)
+        _sync_cancelled_manifests(db_path, data_dir, only_run=only_run)
     except (OSError, ValueError, sqlite3.Error):
-        logging.exception("Cancelled status file requires review")
+        logging.exception("Retained status file requires review")
         block_scan_admission()
         _SCAN_WORKER_SHUTDOWN.set()
         _SCHEDULE_WORKER_SHUTDOWN.set()
         _CANCEL_SYNC_BLOCKED.set()
+        if propagate:
+            raise  # Keep the original storage error for a synchronous caller.
         return False
-    _CANCEL_SYNC_BLOCKED.clear()
+    if only_run is None:
+        _CANCEL_SYNC_BLOCKED.clear()
     return True
 
 
@@ -8532,23 +8555,35 @@ def _matches_shutdown_diagnostic(saved: dict, cancelled: dict) -> bool:
     return True
 
 
-def _sync_cancelled_manifests(db_path: Path, data_dir: Path) -> None:
-    """Finish audited cancellations after commit, including an interrupted file write."""
+def _sync_cancelled_manifests(db_path: Path, data_dir: Path, *, only_run: str | None = None) -> None:
+    """Finish only explicitly audited status writes, including interrupted file changes."""
     with connect_database(db_path, read_only=True) as db:
         pending = db.execute(
-            """SELECT a.event_id,a.run_id,r.manifest_json
-                 FROM scan_run_audit a JOIN scan_runs r ON r.run_id=a.run_id
-                WHERE a.event='cancel_manifest_pending' AND r.status='cancelled'
+            """SELECT a.event_id,a.run_id,r.manifest_json,a.event,a.details,r.status
+                 FROM scan_run_audit a LEFT JOIN scan_runs r ON r.run_id=a.run_id
+                WHERE a.event IN ('cancel_manifest_pending','terminal_manifest_pending')
+                  AND (? IS NULL OR a.run_id=?)
                   AND NOT EXISTS (
                     SELECT 1 FROM scan_run_audit done WHERE done.run_id=a.run_id
-                    AND done.event='cancel_manifest_synced' AND done.event_id>a.event_id
-                  )"""
+                    AND done.event=replace(a.event,'_pending','_synced') AND done.event_id>a.event_id
+                    AND done.details=CASE a.event WHEN 'cancel_manifest_pending'
+                        THEN 'Checked the retained status file for cancellation event ' || a.event_id
+                        ELSE 'Verified terminal status for event ' || a.event_id END
+                  ) ORDER BY a.event_id""", (only_run, only_run)
         ).fetchall()
-    for event_id, run_id, raw in pending:
+    for event_id, run_id, raw, event, details, status in pending:
+        if not raw or not RUN_ID_RE.fullmatch(run_id):
+            raise ValueError("Missing or unsafe status record")
         manifest = json.loads(raw)
+        cancellation = event == "cancel_manifest_pending"
         if (not isinstance(manifest, dict) or manifest.get("run_id") != run_id
-                or manifest.get("status") != "cancelled"):
-            raise ValueError("Cancellation record is inconsistent")
+                or manifest.get("status") != status
+                or status not in ({"cancelled"} if cancellation else {"failed", "interrupted"})):
+            raise ValueError("Terminal status record is inconsistent")
+        if not cancellation:
+            expected, attempt, digest = details.split(":")
+            if status != expected or digest != status_digest(manifest):
+                raise ValueError("The audited terminal status changed")
         directory = data_dir / RUNS_DIR_NAME / run_id
         if directory.resolve() != data_dir.resolve() / RUNS_DIR_NAME / run_id:
             raise ValueError("Unsafe status directory")
@@ -8559,34 +8594,53 @@ def _sync_cancelled_manifests(db_path: Path, data_dir: Path) -> None:
         saved = json.loads(original)
         if not isinstance(saved, dict) or saved.get("run_id") != run_id:
             raise ValueError("Unrelated status file")
-        if (saved.get("status") in {
-            "queued", "dispatching", "running", "awaiting_fallback_approval",
-        } or (saved.get("status") == "cancelled" and saved != manifest)
-                or _matches_shutdown_diagnostic(saved, manifest)):
-            if run_id in active_scan_worker_ids():
-                raise ValueError("The cancelled run still has a live worker")
+        active = saved.get("status") in {"queued", "dispatching", "running", "awaiting_fallback_approval"}
+        if not cancellation and saved != manifest:
+            claim = saved.get("execution_claim")
+            if (not active or scan_attempt(saved) != attempt or not isinstance(claim, dict)
+                    or claim.get("lease_key") != SCAN_CAPACITY_LEASE_KEY
+                    or any(not claim.get(k) for k in ("lease_id", "lease_owner", "lease_epoch"))):
+                raise ValueError("Status file belongs to a different attempt or terminal result")
+        if active or (cancellation and (
+            (saved.get("status") == "cancelled" and saved != manifest)
+            or _matches_shutdown_diagnostic(saved, manifest)
+        )):
+            with ACTIVE_RUNS_LOCK:
+                control = ACTIVE_RUNS.get(run_id)
+                own_exit = (only_run == run_id and not cancellation and control is not None
+                            and control.attempt == attempt and not scan_control_has_live_processes(control)
+                            and ACTIVE_RUN_THREADS.get(run_id) is threading.current_thread()
+                            and not any(key == run_id for key, _ in _HELD_CONTROLS.values()))
+            if not own_exit and run_id in active_scan_worker_ids():
+                raise ValueError("The retained run still has a live worker")
             # Preserve the original inode before atomic replacement. A retry
             # after a crash may already have created the same backup.
             digest = hashlib.sha256(original).hexdigest()
-            backup = directory / f"manifest.before-cancel-{digest}.json"
+            kind = "cancel" if cancellation else status
+            backup = directory / f"manifest.before-{kind}-{digest}.json"
             try:
                 os.link(path, backup, follow_symlinks=False)
             except FileExistsError:
                 pass
             if (backup.is_symlink() or backup.read_bytes() != original
                     or path.is_symlink() or path.read_bytes() != original):
-                raise ValueError("Status file changed during cancellation")
+                raise ValueError("Status file changed during verification")
             _fsync_directory(directory)
             write_manifest_file(manifest, data_dir)
             if json.loads(path.read_bytes()) != manifest:
-                raise ValueError("Cancelled status verification failed")
-        elif saved.get("status") != "cancelled":
+                raise ValueError("Terminal status verification failed")
+        elif saved != manifest:
             raise ValueError("A different terminal status requires review")
         _fsync_directory(directory)
         with connect_database(db_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT status,manifest_json FROM scan_runs WHERE run_id=?", (run_id,)).fetchone()
+            if not current or current[0] != status or current[1] != raw:
+                raise ValueError("Saved record changed during status verification")
             append_scan_audit_on_connection(
-                db, run_id=run_id, event="cancel_manifest_synced", actor="system",
-                details=f"Checked the retained status file for cancellation event {event_id}",
+                db, run_id=run_id, event=event.replace("_pending", "_synced"), actor="system",
+                details=(f"Checked the retained status file for cancellation event {event_id}"
+                         if cancellation else f"Verified terminal status for event {event_id}"),
             )
 
 
@@ -9919,7 +9973,7 @@ def scan_queue_status(request: Request) -> dict:
     interruption = None
     if cancellation_review_required():
         interruption = (
-            "Cancellation saved. A status file needs review. Scans are on hold for all operators. "
+            "A saved status file needs review. Scans are on hold for all operators. "
             "Ask an administrator to check retained storage."
         )
     elif held and held["run_id"] not in active_scan_worker_ids():

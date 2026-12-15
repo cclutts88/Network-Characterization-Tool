@@ -193,6 +193,22 @@ for (const badSummary of [true, 'bad', [], {categories:[{actions:[]}],blockers:[
 }
 context.fetch = async () => ({ok: true, json: async () => state});
 await vm.runInContext('refresh()', context);
+const failureText='Update blocked by unfinished work. Review saved status files.';
+for (const phase of ['awaiting_restore_sign_in','restored']) {
+  const operation={phase,completion_kind:'original_reconciliation',
+    apply_failure:{phase:'fence_intent',detail:failureText,recorded_at:1234}};
+  context.fetch=async()=>({ok:true,json:async()=>({...state,operation})});
+  await vm.runInContext('refresh()', context);
+  assert.equal(element('updateFailure').hidden,false);
+  assert.ok(element('updateFailure').textContent.includes(failureText));
+  context.fetch=async()=>{throw Error('connection lost')};
+  await vm.runInContext('refresh()',context);
+  assert.ok(element('updateFailure').textContent.includes(failureText));
+}
+context.fetch=async()=>({ok:true,json:async()=>state});
+await vm.runInContext('refresh()',context);
+assert.equal(element('updateFailure').hidden,true);
+assert.equal(element('updateFailure').textContent,'');
 const failureReviewed = JSON.stringify(element('checks').children);
 for (const badFailure of [null, true, [], {}, {phase:'fence_intent',detail:'saved',recorded_at:'now'}]) {
   context.fetch = async () => ({ok: true, json: async () => ({...state, operation:{phase:'restored',apply_failure:badFailure}})});

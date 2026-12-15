@@ -77,15 +77,34 @@ api_at_least "$server_api" 1.39 || die "Docker API $server_api is older than the
     die "The installed runtime cannot be preserved safely. NCT has not been stopped."
 
 active_check_code='
-import glob, json, pathlib, sqlite3, sys
+import os, json, pathlib, sqlite3, sys
 active = []
-for path in glob.glob("/data/**/manifest.json", recursive=True):
+def unreadable(_error):
+    raise ValueError("Unable to verify retained status folders")
+root = pathlib.Path("/data")
+for folder, directories, files in os.walk(root, onerror=unreadable):
+    directory = pathlib.Path(folder)
+    if directory in (root, root / "scan-runs"):
+        for name in directories:
+            if (directory != root or name == "scan-runs") and (directory / name).is_symlink():
+                raise ValueError("Unable to verify retained status folders")
+    if "manifest.json" not in files and "manifest.json" not in directories:
+        continue
+    status_path = directory / "manifest.json"
+    path = str(status_path)
     try:
-        item = json.load(open(path, encoding="utf-8"))
+        if directory.parent == root / "scan-runs" and (status_path.is_symlink() or not status_path.is_file()):
+            raise ValueError("Unsafe status file")
+        item = json.loads(status_path.read_text(encoding="utf-8"))
+        if directory.parent == root / "scan-runs" and (
+            not isinstance(item, dict) or not isinstance(item.get("status"), str) or not item["status"].strip()
+        ):
+            raise ValueError("Invalid status")
         if item.get("status") in {"queued", "dispatching", "running", "waiting_for_password", "awaiting_fallback_approval", "updating", "migrating"}:
             active.append({"source": "manifest", "path": path, "state": item.get("status")})
     except Exception:
-        pass
+        if pathlib.Path(path).parent.parent == pathlib.Path("/data/scan-runs"):
+            raise ValueError("Unable to verify a retained run status file") from None
 db_path = pathlib.Path("/data/analyzer.db")
 if db_path.exists():
     immutable = len(sys.argv) > 1 and sys.argv[1] == "immutable"
@@ -112,6 +131,17 @@ if db_path.exists():
         ).fetchone()[0])
         if count:
             active.append({"source": "database", "table": table, "count": count})
+    if "scan_run_audit" in tables:
+        for kind, prefix in (("cancel", "Checked the retained status file for cancellation event "),
+                             ("terminal", "Verified terminal status for event ")):
+            count = db.execute(
+                "SELECT COUNT(*) FROM scan_run_audit a WHERE a.event=? AND NOT EXISTS ("
+                "SELECT 1 FROM scan_run_audit d WHERE d.run_id=a.run_id AND d.event=? "
+                "AND d.event_id>a.event_id AND d.details=(? || a.event_id))",
+                (kind + "_manifest_pending", kind + "_manifest_synced", prefix)
+            ).fetchone()[0]
+            if count:
+                active.append({"source": "database", "table": "scan_run_audit", "count": count})
     if "pipeline_admission_intents" in tables:
         count = int(db.execute(
             "SELECT COUNT(*) FROM pipeline_admission_intents "
