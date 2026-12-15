@@ -17369,17 +17369,28 @@ preferences.
     moving objects. The view switch kept the selected router and
     returned to Standard. No Map writes or browser errors occurred.
     See [VM 301 checks and limits](docs/MAP_BRANCHES_VM301_2026-12-15.md).
-- [ ] Preserve orientation when expanding branches on a large Map.
+- [x] Preserve orientation when expanding branches in Technical Map locally.
   - A synthetic 1920 × 903 Chromium test with 50 network devices,
     25 subnets and 250 endpoints showed 75 grouped objects or 325
     individual objects. Both layouts fit the full drawing. Technical
     labels at full extent were about two pixels high with individual
     endpoints. Expanding one subnet in Spider web reset a manual
     39% zoom to 25% and shifted the selected group about 300 pixels.
-  - Consider an opt-in grouped opening, keeping the selected branch
-    anchored during expansion, an overview showing upstream context
-    and a command to restore the preceding view. Preserve the current
-    individual endpoint choice and saved positions.
+  - December 16 local verification kept the subnet heading at the same
+    screen coordinates at 39% zoom in Spider web and 24% in Hierarchy
+    with the same fixture. Full extent still requires zoom for reading.
+    Individual endpoints remain the default. Start grouped is a tab
+    preference. Overview shows the viewport, subnet context and a
+    recenter control. Back to view restores up to 20 preceding views
+    separately from device edits. The overview stays out of exports.
+  - Independent review cleared both fixes for selector restoration
+    and VLAN history. All 77 focused Python checks, two Map runtime
+    checks and four isolated browser configurations passed. The local
+    guide also explains the Hunt and Reach changes in c99dde5.
+- [ ] Verify Technical Map navigation on VM 301 after a separate update.
+  Recheck grouped starts, selected endpoints, zoom, Back, Overview,
+  VLAN Focus and unchanged saved layouts. The Hunt package excludes
+  these navigation and guide edits.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

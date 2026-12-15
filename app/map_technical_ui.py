@@ -52,6 +52,9 @@ TECHNICAL_DIALOG = r'''
 #techFields p{margin:5px 0}
 #techFields[open] summary{margin-bottom:6px}
 #techCanvas:focus-visible{outline:2px solid var(--accent)}
+#technicalMap #techLocator{position:absolute;bottom:12px;left:12px;width:min(210px,30%);height:min(138px,27%);padding:4px;border:1px solid #7893a7;border-radius:8px;background:#fff;box-shadow:0 2px 10px #122d4430;cursor:crosshair}
+#techLocator svg{display:block;width:100%;height:100%}
+#techLocator[hidden]{display:none}
 </style>
 <dialog id="technicalMap" aria-labelledby="techTitle">
  <header><h2 id="techTitle" class="sr-only">Technical topology</h2>
@@ -67,6 +70,9 @@ TECHNICAL_DIALOG = r'''
   <label><input id="techBoxes" type="checkbox" checked>Subnet boxes</label>
   <label><input id="techJumps" type="checkbox" checked>Line jumps</label>
   <label title="Show inferred connections, next hops, ARP neighbors and transit segments. Manual links and subnet membership are separate."><input id="techLogical" type="checkbox" checked>Show logical links</label>
+  <label title="Start Technical with endpoints grouped in this browser tab"><input id="techStartGrouped" type="checkbox">Start grouped</label>
+  <label title="Show the current viewport and subnet connections"><input id="techOverview" type="checkbox" aria-controls="techLocator">Overview</label>
+  <button class="secondary" id="techBack" title="Restore the previous branch view and zoom" disabled>Back to view</button>
   <button class="secondary" id="techUndo" disabled>Undo</button>
   <button class="secondary" id="techRedo" disabled>Redo</button>
   <button class="secondary" id="techReset" disabled>Reset positions</button>
@@ -89,6 +95,7 @@ TECHNICAL_DIALOG = r'''
  </details>
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
+  <button type="button" id="techLocator" hidden aria-label="Network overview. Click to recenter or press Enter to center the drawing." title="Click to recenter. Orange marks the last subnet and its connections."></button>
   <section id="techInspector" aria-label="Device details" hidden>
    <div class="tech-actions"><button class="secondary" id="techFull">Show in Standard</button><button class="secondary" id="techDismiss">Close details</button></div>
    <div class="meta">Analyst details · excluded from the diagram</div>
@@ -798,11 +805,7 @@ const technicalMap=(()=>{
         }
         if(n.hosts.length){
           g.setAttribute('aria-expanded',String(!hidden));
-          action(g,(hidden?'Expand ':'Collapse ')+title,()=>{
-            if(hidden)folded.delete(n.id);else folded.add(n.id);
-            mode.value=folded.size===0?'all':scene.groups.every(t=>!t.hosts.length||folded.has(t.id))?'group':'mixed';
-            render(n.id);
-          });
+          action(g,(hidden?'Expand ':'Collapse ')+title,()=>toggleBranch(box));
         }
         if(n.id===focus)target=g;
         continue;
@@ -856,6 +859,10 @@ const technicalMap=(()=>{
       text(svg,953,y+5,'No connection',15,500,'#51657b',170,'start');
     }
     canvas.replaceChildren(svg);
+    // A dimmed link gives context on the main canvas. Never highlight it
+    // as part of a selected VLAN in the overview.
+    overviewLinks=lens.selected&&lens.dim?links.filter(e=>lens.styles.has(e)):links;
+    drawOverview();
     if(current&&!boxes.get(current.id)?.element)dismiss();
     if(retain&&prior){xPan+=(prior.x-origin.x)*zoom;yPan+=(prior.y-origin.y)*zoom;paint()}
     else fit();
@@ -982,11 +989,97 @@ const technicalMap=(()=>{
   $('techUndo').onclick=()=>restore('undo','redo');
   $('techRedo').onclick=()=>restore('redo','undo');
   $('techReset').onclick=()=>{remember();editing.moves.clear();editing.orders.clear();render()};
+  // History stores only branch visibility and the camera. Drag edits use Undo.
+  const views=[],back=$('techBack'),overview=$('techOverview'),locator=$('techLocator');
+  let viewport,overviewLinks=[],lastBranch=null;
+  function clearViews(){
+    views.length=0;back.disabled=true;lastBranch=null;
+  }
+  function rememberView(id){
+    views.push({id,folded:new Set(folded),zoom,xPan,yPan,autoFit,lastBranch});
+    if(views.length>20)views.shift();
+    back.disabled=false;
+  }
+  function headerPoint(box){
+    // Expanded boxes grow down from the subnet header. Anchor the heading
+    // instead of the midpoint of the newly expanded set of endpoints.
+    return {x:box.x,y:box.y-(box.panel&&!folded.has(box.n.id)&&box.n.hosts.length?box.h/2-30:0)};
+  }
+  function syncGrouping(){
+    mode.value=folded.size===0?'all':scene.groups.every(t=>!t.hosts.length||folded.has(t.id))?'group':'mixed';
+  }
+  function toggleBranch(box){
+    const id=box.n.id,old=headerPoint(box);
+    rememberView(id);
+    lastBranch=id;
+    if(folded.has(id))folded.delete(id);else folded.add(id);
+    syncGrouping();
+    const before=views.at(-1);
+    render(id,true);
+    const next=headerPoint(diagramBoxes.get(id));
+    autoFit=false;
+    xPan=before.xPan+(old.x-next.x)*zoom;
+    yPan=before.yPan+(old.y-next.y)*zoom;
+    paint();
+  }
+  back.onclick=()=>{
+    const previous=views.pop();
+    if(!previous)return;
+    back.disabled=!views.length;
+    folded.clear();for(const id of previous.folded)folded.add(id);
+    syncGrouping();lastBranch=previous.lastBranch;
+    render(previous.id);
+    if(!previous.autoFit){
+      autoFit=false;zoom=previous.zoom;xPan=previous.xPan;yPan=previous.yPan;paint();
+    }
+  };
+  function drawOverview(){
+    viewport=null;locator.replaceChildren();
+    locator.hidden=!overview.checked;
+    if(locator.hidden)return;
+    const mini=svgEl('svg',{viewBox:'0 0 '+width+' '+height,'aria-hidden':true});
+    const radius=Math.max(width/80,height/52,12);
+    // Only use the current lens and visible diagram geometry. Never clone
+    // labels, identifiers or inspector content into the navigation layer.
+    for(const e of overviewLinks){
+      const a=diagramBoxes.get(e.source),b=diagramBoxes.get(e.target);
+      if(!a?.element||!b?.element||a.parent||b.parent)continue;
+      const active=lastBranch===e.source||lastBranch===e.target;
+      mini.append(svgEl('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:active?'#c44916':'#8da5b4',
+        'stroke-width':active?2:1,'vector-effect':'non-scaling-stroke'}));
+    }
+    for(const b of diagramBoxes.values()){
+      if(!b.element||b.parent)continue;
+      const net=isNet(b.n),w=Math.max(b.w,radius*1.6),h=Math.max(b.h,radius*1.4);
+      const fill=b.n.id===lastBranch?'#c44916':net?'#448678':'#244e69';
+      mini.append(svgEl('rect',{x:b.x-w/2,y:b.y-h/2,width:w,height:h,rx:net?radius/5:radius,
+        fill,opacity:b.element.getAttribute('opacity')||1}));
+    }
+    viewport=svgEl('rect',{fill:'#2a85bb','fill-opacity':.12,stroke:'#0065b0','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+    mini.append(viewport);locator.append(mini);
+  }
+  function paintOverview(){
+    if(!viewport)return;
+    const x=Math.max(0,-xPan/zoom),y=Math.max(0,-yPan/zoom);
+    viewport.setAttribute('x',x);viewport.setAttribute('y',y);
+    viewport.setAttribute('width',Math.max(0,Math.min(width,(canvas.clientWidth-xPan)/zoom)-x));
+    viewport.setAttribute('height',Math.max(0,Math.min(height,(canvas.clientHeight-yPan)/zoom)-y));
+  }
+  overview.onchange=()=>{drawOverview();paintOverview()};
+  locator.onclick=e=>{
+    const mini=locator.firstElementChild;
+    if(!mini)return;
+    const p=e.detail?new DOMPoint(e.clientX,e.clientY).matrixTransform(mini.getScreenCTM().inverse()):{x:width/2,y:height/2};
+    if(p.x<0||p.y<0||p.x>width||p.y>height)return;
+    rememberView(null);autoFit=false;
+    xPan=canvas.clientWidth/2-p.x*zoom;yPan=canvas.clientHeight/2-p.y*zoom;paint();
+  };
   function paint(){
     const w=width*zoom,h=height*zoom;
     xPan=Math.max(32-w,Math.min(canvas.clientWidth-32,xPan));
     yPan=Math.max(32-h,Math.min(canvas.clientHeight-32,yPan));
     Object.assign(svg.style,{width:w+'px',height:h+'px',transform:'translate('+xPan+'px,'+yPan+'px)'});
+    paintOverview();
     $('techFit').textContent='Fit · '+Math.round(zoom*100)+'%';
   }
   function fit(){
@@ -1092,8 +1185,16 @@ const technicalMap=(()=>{
     }catch{note.textContent='PNG could not be created. Download the SVG instead.'}
     finally{URL.revokeObjectURL(url)}
   }
-  function load(){
-    dismiss();folded.clear();scene=project();mode.value='all';
+  const startGrouped=$('techStartGrouped');
+  const startKey='nct-technical-grouped-v1';
+  try{startGrouped.checked=sessionStorage.getItem(startKey)==='1'}catch{}
+  startGrouped.onchange=()=>{try{sessionStorage.setItem(startKey,startGrouped.checked?'1':'0')}catch{}};
+  function load(selected){
+    clearViews();dismiss();folded.clear();scene=project();mode.value='all';
+    if(startGrouped.checked){
+      for(const g of scene.groups)if(g.hosts.length&&!g.hosts.some(h=>h.id===selected))folded.add(g.id);
+      syncGrouping();
+    }
     render();
   }
   $('openTechnical').onclick=()=>{
@@ -1115,19 +1216,25 @@ const technicalMap=(()=>{
     labels.value='basic';preset();$('techFields').open=false;
     layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
     temporaryTypes=new WeakMap();
-    dialog.showModal();load();
+    dialog.showModal();load(selectedId);
     const initial=diagramBoxes.get(selectedId);
     if(initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
   };
   scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
-  labels.onchange=()=>{if(labels.value==='basic')vlanFocus.tech.reset();preset();render()};
+  function resetLabelFocus(){
+    if(vlanFocus.tech.on.checked)clearViews();
+    vlanFocus.tech.reset();
+  }
+  labels.onchange=()=>{if(labels.value==='basic')resetLabelFocus();preset();render()};
   for(const key of fields)$('tech'+key).onchange=()=>{
-    if(key==='VlanLabels'&&!$('techVlanLabels').checked)vlanFocus.tech.reset();
+    if(key==='VlanLabels'&&!$('techVlanLabels').checked)resetLabelFocus();
     labels.value='custom';render();
   };
   $('techSpacing').onchange=$('techLogical').onchange=()=>render(null,!autoFit);
-  layout.onchange=$('techBoxes').onchange=$('techJumps').onchange=()=>render();
+  layout.onchange=$('techBoxes').onchange=()=>{clearViews();render()};
+  $('techJumps').onchange=()=>render(null,!autoFit);
   mode.onchange=()=>{
+    rememberView(null);lastBranch=null;
     folded.clear();
     if(mode.value==='group')for(const g of scene.groups)if(g.hosts.length)folded.add(g.id);
     render();
@@ -1139,10 +1246,11 @@ const technicalMap=(()=>{
   $('techSvg').onclick=()=>NCTExport.download('NCT-Technical','svg',serialize(),'image/svg+xml;charset=utf-8');
   $('techPng').onclick=png;
   $('techPrint').onclick=printDiagram;
-  dialog.onclose=()=>{dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=null;folded.clear()};
+  dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=null;folded.clear()};
   const resize=new ResizeObserver(()=>{if(dialog.open&&svg){if(autoFit)fit();else paint()}});
   resize.observe(canvas);
   return {vlanChanged(){
+    clearViews();
     if(vlanFocus.tech.on.checked){
       $('techVlanLabels').checked=true;
       if(labels.value==='basic')labels.value='custom';

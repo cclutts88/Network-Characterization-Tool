@@ -116,6 +116,8 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Configuration-derived and historical one-click creation paths remain unassociated" in html
     assert "affects future collection only" in html
     assert "Hunt reads that saved assessment" in html
+    assert "Reading Hunt evidence" in html and "Exposure unknown" in html
+    assert "Totals and exports cover the full saved report" in html
     assert "does not claim that every historical scan or manual import already has one" in html
     assert "Historical adoption and refresh against a new dataset require separate explicit actions" in html
     assert "Repair saved scope handoff" in html
@@ -184,6 +186,8 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Map and Network Devices use a separate verified topology reading" in html
     assert "Map starts with separate lines" in html
     assert "Technical topology" in html and "make and model" in html
+    assert "Start grouped" in html and "Back to view" in html
+    assert "The overview stays out of shared diagrams" in html
     assert "Line jumps" in html and "Fields for sharing" in html
     assert "Select a count to inspect each connection" in html
     assert "The count adds no device or network hop" in html
