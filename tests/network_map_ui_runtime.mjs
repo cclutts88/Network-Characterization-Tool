@@ -241,6 +241,7 @@ await eval(`(() => {
   ${handler("reportedConnectionInterface")}
   ${handler("connectionSpeed")}
   ${handler("mapTrafficLink")}
+  ${handler("mapNodeScope")}
   ${handler("mapCommunicationTarget")}
   ${handler("appendEndpointContext")}
   ${handler("renderSelectedObjectSummary")}

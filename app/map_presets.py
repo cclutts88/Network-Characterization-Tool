@@ -26,6 +26,18 @@ RELATIONS = {
 }
 
 
+class LineDisplay(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    paths: Literal["separate", "combine"] = "separate"
+    width: Literal["normal", "thin", "bold"] = "normal"
+    color: Literal["auto", "accent", "device", "interface"] = "auto"
+    opacity: Literal["auto", "soft", "solid"] = "auto"
+    labels: Literal["auto", "selected", "off"] = "auto"
+    highlight: Literal["selected", "neighbors"] = "selected"
+    dim: bool = False
+
+
 class MapPreset(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
@@ -38,6 +50,7 @@ class MapPreset(BaseModel):
     minimap: Literal["off", "small", "medium", "large"] = "medium"
     transit: bool = False
     expansion: Literal["fit", "nudge"] = "fit"
+    lines: LineDisplay = Field(default_factory=LineDisplay)
 
     @model_validator(mode="after")
     def validate_rules(self):

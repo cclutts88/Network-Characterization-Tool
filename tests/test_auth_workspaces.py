@@ -228,7 +228,8 @@ def test_map_preferences_are_private_versioned_and_independent_of_saved_boards(t
     board = save_layout(db, owner="alice", name="Board", snapshot={"lockedNodeIds": ["a"]})
     set_default_layout(db, owner="alice", layout_id=board["layout_id"])
     original = MapPreferences(version=0, startup="web", presets=[
-        {"name": "Crowded", "mode": "web", "style": "direct", "expansion": "nudge"},
+        {"name": "Crowded", "mode": "web", "style": "direct", "expansion": "nudge",
+         "lines": {"paths": "combine", "dim": True}},
     ])
     assert save_map_preferences(db, "alice", original)["version"] == 1
     assert save_map_preferences(db, "bob", MapPreferences(version=0, startup="grid"))["version"] == 1
@@ -236,6 +237,7 @@ def test_map_preferences_are_private_versioned_and_independent_of_saved_boards(t
     set_default_layout(db, owner="alice", layout_id=None)
     assert map_preferences(db, "alice")["startup"] == "web"
     assert map_preferences(db, "alice")["presets"][0]["expansion"] == "nudge"
+    assert map_preferences(db, "alice")["presets"][0]["lines"]["paths"] == "combine"
     assert map_preferences(db, "bob")["presets"] == []
     for version in (0, 3):
         with pytest.raises(ViewPreferenceConflict):
@@ -670,6 +672,7 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
         stored = admin.post(endpoint, json=choices)
         assert stored.status_code == 200
         assert stored.json()["version"] == 1
+        assert stored.json()["presets"][0]["lines"]["paths"] == "separate"
         assert stored.json()["presets"][0]["expansion"] == "fit"
         assert admin.post(endpoint, json=choices).status_code == 409
         for invalid in (
@@ -679,6 +682,10 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
             {"presets": [preset, dict(preset, name="briefing")]},
             {"presets": [dict(preset, style="unexpected")]},
             {"presets": [dict(preset, expansion="move-locked")]},
+            {"presets": [dict(preset, lines={"paths": "always"})]},
+            {"presets": [dict(preset, lines={"color": "url(outside)"})]},
+            {"presets": [dict(preset, lines={"dim": 1})]},
+            {"presets": [dict(preset, lines={"edges": ["edge:1"]})]},
         ):
             payload = dict(choices, version=1, **invalid)
             assert admin.post(endpoint, json=payload).status_code == 422

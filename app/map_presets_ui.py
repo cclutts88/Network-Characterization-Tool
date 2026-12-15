@@ -2,7 +2,7 @@
 
 import json
 
-from .map_presets import RELATIONS
+from .map_presets import LineDisplay, RELATIONS
 
 
 PRESET_DIALOG = r'''
@@ -56,6 +56,20 @@ PRESET_DIALOG = r'''
    <p>Choose a shape for each type. Individual line overrides take priority.</p>
    <div id="mpRules"></div>
   </details>
+  <details id="mpLinePanel"><summary>Shared lines and appearance</summary>
+   <div class="mp-fields">
+    <label>Connection paths<select id="mpPaths" data-line="paths">
+     <option value="separate">Separate lines</option><option value="combine">Combine compatible lines</option>
+    </select></label>
+    <label>Line thickness<select data-line="width"><option value="normal">Standard</option><option value="thin">Thin</option><option value="bold">Bold</option></select></label>
+    <label>Line color<select data-line="color"><option value="auto">By relationship</option><option value="accent">Theme accent</option><option value="device">Device color</option><option value="interface">Interface color</option></select></label>
+    <label>Line opacity<select data-line="opacity"><option value="auto">Standard</option><option value="soft">50%</option><option value="solid">100%</option></select></label>
+    <label>Line labels<select data-line="labels"><option value="auto">Automatic</option><option value="selected">Selected line only</option><option value="off">Hidden</option></select></label>
+    <label>Highlight<select data-line="highlight"><option value="selected">Selected line</option><option value="neighbors">Also show connected neighbors</option></select></label>
+    <label><input type="checkbox" data-line="dim">Dim unrelated objects on selection</label>
+   </div>
+   <p id="mpPathHint"></p>
+  </details>
   <details id="mpAdvanced"><summary>Subnet expansion, grid and labels</summary>
    <label>Expanded subnets<select id="mpExpansion">
     <option value="fit">Fit and scroll</option>
@@ -102,12 +116,25 @@ const starters=[
  {name:'Briefing',mode:'hierarchy',style:'curved',minimap:'off'}
 ];
 let subnetExpansion='fit';
+const defaultLines=__DEFAULT_LINES__;
+let lineDisplay={...defaultLines};
+function normalizedLines(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))return null;
+  const result={...defaultLines};
+  for(const [k,v] of Object.entries(value)){
+    if(!Object.hasOwn(defaultLines,k))return null;
+    const field=$('mpLinePanel').querySelector('[data-line="'+k+'"]');
+    if(k==='dim'?typeof v!=='boolean':![...field.options].some(o=>o.value===v))return null;
+    result[k]=v;
+  }
+  return result;
+}
 function defaultDisplay(mode){
-  return {mode,style:standardLines[mode],rules:{},grid:0,magnet:true,minimap:'medium',transit:false,expansion:'fit'};
+  return {mode,style:standardLines[mode],rules:{},grid:0,magnet:true,minimap:'medium',transit:false,expansion:'fit',lines:{...defaultLines}};
 }
 function currentDisplay(){
   return {mode:layoutMode,style:edgeStyle,rules:{...hybridRules},grid:gridSize,magnet:lineMagnet,
-    minimap:minimapVisible?$('minimapSize').value:'off',transit:showPointToPointTransit,expansion:subnetExpansion};
+    minimap:minimapVisible?$('minimapSize').value:'off',transit:showPointToPointTransit,expansion:subnetExpansion,lines:{...lineDisplay}};
 }
 function preferredDisplay(mode){
   return preferences.presets.find(p=>p.mode===mode&&p.name===preferences.preferred[mode]);
@@ -158,6 +185,8 @@ function restoreLineSettings(snapshot){
   if(legacyLines&&edgeStyle==='hybrid')hybridRules=legacyHybridRules();
 }
 function setDisplay(p){
+  lineDisplay=normalizedLines(p.lines)||{...defaultLines};
+  splitLineGroups.clear();
   subnetExpansion=p.expansion==='nudge'?'nudge':'fit';
   layoutMode=$('layoutPreset').value=p.mode;
   edgeStyle=$('edgeStyle').value=p.style;
@@ -187,7 +216,8 @@ function validPreferences(value){
        !['off','small','medium','large'].includes(p.minimap)||!p.rules||typeof p.rules!=='object'||
        Array.isArray(p.rules)||Object.keys(validRules(p.rules)).length!==Object.keys(p.rules).length||
        (p.expansion!==undefined&&!['fit','nudge'].includes(p.expansion))||
-       Object.keys(p).some(k=>!['name','mode','style','rules','grid','magnet','minimap','transit','expansion'].includes(k)))return false;
+       (p.lines!==undefined&&!normalizedLines(p.lines))||
+       Object.keys(p).some(k=>!['name','mode','style','rules','grid','magnet','minimap','transit','expansion','lines'].includes(k)))return false;
     names.add(p.name);
   }
   return Object.entries(value.preferred).every(([mode,name])=>value.presets.some(p=>p.mode===mode&&p.name===name))
@@ -229,6 +259,10 @@ function curvedPath(a,b){
 }
 function previewPreset(){
   const p=readDraft(),svg=$('mpPreview');
+  const combine=p.lines.paths==='combine';
+  $('mpPathHint').textContent=combine
+    ?'Select a count to inspect or separate its connections. Only matching lines in the same scope can share a segment. This adds no network hop.'
+    :'Each connection follows its own path. Lines can still cross or overlap. Manual routes and traceroutes always stay separate.';
   $('mpExpansionHint').textContent=p.expansion==='nudge'
     ?'Move an unlocked subnet slightly while expanded. Locked or crowded boxes stay in place and scroll.'
     :'Keep the subnet in place. Scroll through hosts when the list reaches another object.';
@@ -238,10 +272,23 @@ function previewPreset(){
     grid:[[42,20],[150,20],[258,20],[42,106],[150,106],[258,106]]
   }[p.mode];
   svg.replaceChildren();
+  const paint={stroke:p.lines.color==='auto'?'currentColor':'var(--'+p.lines.color+')',
+    'stroke-width':p.lines.width==='bold'?4:p.lines.width==='thin'?1:2,
+    opacity:p.lines.opacity==='soft'?0.5:1,fill:'none'};
+  const joint=p.mode==='hierarchy'?[150,38]:p.mode==='grid'?[86,60]:[150,35];
+  const branches=p.mode==='hierarchy'?[1,2]:p.mode==='grid'?[1,3]:[1,2,3];
+  if(combine)svg.append(svgEl('path',{d:samplePath(points[0],joint,'direct'),...paint}));
   for(let i=1;i<points.length;i++){
     const from=p.mode==='web'?0:p.mode==='grid'?[0,0,1,0,1,2][i]:Math.floor((i-1)/2);
     const style=displayShape(i<3?'topology_neighbor':'subnet_membership',p.style,p.rules);
-    svg.append(svgEl('path',{d:samplePath(points[from],points[i],style),stroke:'currentColor',fill:'none','stroke-width':2}));
+    const start=combine&&branches.includes(i)?joint:points[from];
+    svg.append(svgEl('path',{d:samplePath(start,points[i],style),...paint}));
+  }
+  if(combine){
+    const [cx,cy]=joint;
+    svg.append(svgEl('circle',{cx,cy,r:10,fill:'var(--panel)',stroke:'currentColor'}));
+    const count=svgEl('text',{x:cx,y:cy+4,'text-anchor':'middle','font-size':12,fill:'currentColor'});
+    count.textContent=branches.length;svg.append(count);
   }
   for(const [i,[x,y]] of points.entries()){
     svg.append(svgEl('rect',{x:x-18,y:y-10,width:36,height:20,rx:5,stroke:'currentColor',
@@ -261,12 +308,21 @@ function readDraft(){
     const key=s.dataset.rule;
     if(s.value!==mapRelations[key][1])rules[key]=s.value;
   }
-  return {mode:$('mpMode').value,style:$('mpShape').value,rules,
+  const lines={...defaultLines};
+  for(const field of $('mpLinePanel').querySelectorAll('[data-line]')){
+    lines[field.dataset.line]=field.type==='checkbox'?field.checked:field.value;
+  }
+  return {mode:$('mpMode').value,style:$('mpShape').value,rules,lines,
     grid:Number($('mpGrid').value),magnet:$('mpMagnet').checked,
     minimap:$('mpMini').value,transit:$('mpTransit').checked,expansion:$('mpExpansion').value};
 }
 let draftMode,draftLines={};
 function showDraft(p){
+  const lines=normalizedLines(p.lines)||defaultLines;
+  for(const field of $('mpLinePanel').querySelectorAll('[data-line]')){
+    if(field.type==='checkbox')field.checked=lines[field.dataset.line];
+    else field.value=lines[field.dataset.line];
+  }
   draftMode=p.mode;
   $('mpMode').value=p.mode;
   $('mpShape').value=p.style;
@@ -449,7 +505,8 @@ function setupPresets(){
     const draft=readDraft(),current=currentDisplay();
     const sameRules=Object.keys(mapRelations).every(key=>
       hybridShape(key,draft.rules)===hybridShape(key,current.rules));
-    if(sameRules&&Object.keys(draft).every(k=>k==='rules'||current[k]===draft[k])){
+    const sameAppearance=Object.keys(defaultLines).every(k=>current.lines[k]===draft.lines[k]);
+    if(sameRules&&sameAppearance&&Object.keys(draft).every(k=>k==='rules'||k==='lines'||current[k]===draft[k])){
       $('mapPresets').close();
       return;
     }
@@ -466,4 +523,6 @@ function setupPresets(){
     requestAnimationFrame(fitMap);
   };
 }
-'''.replace("__MAP_RELATIONS__", json.dumps(RELATIONS))
+'''.replace("__MAP_RELATIONS__", json.dumps(RELATIONS)).replace(
+    "__DEFAULT_LINES__", json.dumps(LineDisplay().model_dump())
+)

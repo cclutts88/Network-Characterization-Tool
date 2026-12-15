@@ -17085,6 +17085,18 @@ preferences.
   Keep scope, endpoints, evidence and confidence distinct. Provide
   controls for thickness, color, opacity, labels, highlighting and
   dimming unrelated objects.
+  - December 15 development checks passed. Pending isolated VM 301
+    verification. Separate lines remain the default.
+    Reuse the Map presets dialog, private display preferences, board
+    history, rendered connection geometry and existing connection
+    inspector. Share only an initial or final segment for compatible
+    connections at the same device or subnet. Preserve individual
+    reports, confidence marks and manual routes. Never infer a switch
+    or an intermediate hop from a shared drawing.
+    Four browser configurations covered optional grouping, individual
+    inspection, speed labels, undo and older layouts. Linux passed
+    3,100 tests with 25 skips. Node checks ran separately. One sealed
+    release fixture was unavailable in the development suite.
 - [ ] Personalize card density, icons, hostname or IP, badges, vendor,
   role and evidence indicators. Include spacing, fit or startup zoom,
   grid snapping, line magnets, minimap, gateway grouping, transit

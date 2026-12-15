@@ -179,6 +179,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "If the contents changed or the details no longer match" in html
     assert "Reusing a saved reading never skips or starts a network scan" in html
     assert "Map and Network Devices use a separate verified topology reading" in html
+    assert "Map starts with separate lines" in html
+    assert "Select a count to inspect each connection" in html
+    assert "The count adds no device or network hop" in html
     assert "NCT withholds the summary and tells the analyst" in html
     assert "automatically receive a protected tracking record" in html
     assert "Deleting that collection cannot be undone" in html
