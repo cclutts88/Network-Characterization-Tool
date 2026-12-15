@@ -17300,6 +17300,22 @@ preferences.
     across both layouts and reverted to Automatic. The two saved
     layouts and 28 evidence identifiers stayed unchanged. Persistent
     writes passed in an isolated rehearsal with synthetic data.
+- [ ] Verify Map naming, centering and legend clearance on VM 301.
+  - Development checks passed on December 15. Both views reuse the
+    cached topology and the scope registry for current display names.
+    Historical sources remain unchanged. Manual-only cards retain
+    their recorded names. Archived, duplicate and missing labels are
+    distinguished without displaying generated scope identifiers.
+  - Technical topology uses the existing exact scoped Saved Network
+    match in Detailed and offers Saved network names in Custom.
+    Basic stays anonymous. Fit uses the drawing bounds, preserving
+    saved coordinates. The expanded legend moves left of open details.
+    No new request, background job or persistent layout field.
+  - Independent local review, 71 targeted Python checks, both Map
+    Node scripts and four isolated Chromium Map journeys passed.
+    The VM still runs the earlier build. Verify with retained layouts.
+- [ ] Refine Spider web to fan subnets around the devices they attach
+  to and avoid repeating interface addresses on the same link.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

@@ -742,6 +742,28 @@ def map_config_storage(tmp_path, monkeypatch):
     monkeypatch.setattr("app.network_map.DB_PATH", db_path)
 
 
+def test_map_current_scope_name_does_not_replace_retained_label(tmp_path, map_config_storage, monkeypatch):
+    from app import network_map
+    from app.network_scopes import create_network_scope
+
+    db = tmp_path / "analyzer.db"
+    scope = create_network_scope(db, label="North campus", created_by="tester")
+    create_network_scope(db, label="Unrelated", created_by="tester")
+    monkeypatch.setattr(network_map, "DATA_DIR", tmp_path)
+    run = tmp_path / ("b" * 32)
+    run.mkdir()
+    (run / "manifest.json").write_text(json.dumps({
+        "run_id": run.name, "operation": "interactive_configuration_pull",
+        "device_address": "192.0.2.1", "device_name": "edge", "vendor": "cisco",
+        "device_type": "switch", "status": "completed",
+        "collection_safety_setup": {"scope_id": scope["scope_id"], "scope_label": "Previous name"},
+    }))
+    (run / "stdout.txt").write_text("===== show running-config =====\nhostname edge\n")
+    result = network_map._build_topology_uncached()
+    assert result["scope_labels"] == {scope["scope_id"]: "North campus"}
+    assert any(node.get("scope_label") == "Previous name" for node in result["nodes"])
+
+
 def test_map_vlan_ports_keep_exact_scope_device_and_peer_attachment(tmp_path, map_config_storage):
     for index, scope in enumerate(("blue", "gold"), 1):
         run_id = str(index) * 32

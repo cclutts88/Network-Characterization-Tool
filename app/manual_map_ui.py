@@ -81,7 +81,7 @@ const manualCards=(()=>{
   if(!card)fields.namedItem('analyst').value=serverWorkspaceAnalyst?.username||'';
   scope.disabled=Boolean(card);get('manualApply').hidden=!editMode;get('manualRemove').hidden=!card||!editMode;
   dialog.showModal();
-  if(card)scope.add(new Option(card.scopeLabel,card.scope));
+  if(card)scope.add(new Option(mapDisplayScopes.get(card.scope)||'Unresolved',card.scope));
   else{
    scope.add(new Option('Choose a scope',''));
    const choices=new Map();
@@ -121,9 +121,9 @@ const manualCards=(()=>{
   event.preventDefault();
   if(!editMode||!scope.value||layoutSaveBlocks('editing a manual card'))return;
   const old=manualDevices.get(selected),before=capturePresentation(),canvas=get('mapCanvas');
-  const card={scope:scope.value,scopeLabel:scope.selectedOptions[0].textContent,
-   recorded:new Date().toISOString(),links:[],x:old?.x??Math.max(10,Math.min(mapSize.width-246,(canvas.scrollLeft+40)/zoomLevel)),
-   y:old?.y??Math.max(mapTopInset,Math.min(mapSize.height-104,(canvas.scrollTop+100)/zoomLevel))};
+  const card={scope:scope.value,scopeLabel:old?.scopeLabel||scope.selectedOptions[0].textContent,
+   recorded:new Date().toISOString(),links:[],x:old?.x??Math.max(10,Math.min(mapSize.width-246,(canvas.scrollLeft-(canvas.mapInsetX||0)+40)/zoomLevel)),
+   y:old?.y??Math.max(mapTopInset,Math.min(mapSize.height-104,(canvas.scrollTop-(canvas.mapInsetY||0)+100)/zoomLevel))};
   for(const input of form.querySelectorAll('.device-fields input,textarea,[name=confidence]'))card[input.name]=input.value.trim();
   if(!card.device||!card.analyst||!card.source){get('manualError').textContent='Enter the name, analyst and source.';return}
   if(!old&&!place(card)){get('manualError').textContent='No free space for this card. Expand the Map area or move existing cards.';return}
@@ -173,7 +173,7 @@ const manualCards=(()=>{
     'aria-label':'Manual device '+card.device+' · '+card.confidence});
    g.append(svgEl('rect',{width:236,height:88,rx:9,fill:'#172530',stroke:'#f4c95d','stroke-width':2,
     'stroke-dasharray':card.confidence==='Confirmed'?'none':'7 5'}));
-   [card.device,'Manual · '+card.confidence,card.kind||card.address||'Device',card.scopeLabel].forEach((value,i)=>{
+   [card.device,'Manual · '+card.confidence,card.kind||card.address||'Device',mapDisplayScopes.get(card.scope)||'Unresolved'].forEach((value,i)=>{
     const text=svgEl('text',{x:12,y:20+i*19});text.textContent=short(String(value),29);g.append(text);
    });
    g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();open(id)}};

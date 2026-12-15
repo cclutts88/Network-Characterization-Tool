@@ -133,7 +133,7 @@ function inspectLineGroup(group){
   const dialog=$('mapLineGroup'),list=$('lineMembers');
   const hub=viewNodes.get(group.hub);
   $('lineGroupTitle').textContent=group.items.length+' connections';
-  $('lineGroupSummary').textContent=(hub.label||hub.id)+' · '+(hub.scope_label||group.scope);
+  $('lineGroupSummary').textContent=(hub.label||hub.id)+' · '+(mapDisplayScopes.get(group.scope)||'Unresolved');
   list.replaceChildren();
   for(const {id,edge} of group.items){
     const connection=visibleConnections.get(id);

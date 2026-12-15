@@ -46,10 +46,21 @@ async function checkMapModes(page,width,guide){
   const rect=n.querySelector('rect').getBoundingClientRect();
   return [n.dataset.node,{x:rect.x+rect.width/2,y:rect.y+rect.height/2,w:rect.width,h:rect.height}];
  })));
+ const centered=async b=>{
+  const view=await page.locator('#mapCanvas').evaluate(c=>{
+    const r=c.getBoundingClientRect();
+    return {x:r.left+c.clientLeft+c.clientWidth/2,y:r.top+c.clientTop+c.clientHeight/2};
+  });
+  const all=Object.values(b);
+  for(const [key,size] of [['x','w'],['y','h']]){
+    const center=(Math.min(...all.map(n=>n[key]-n[size]/2))+Math.max(...all.map(n=>n[key]+n[size]/2)))/2;
+    assert.ok(Math.abs(center-view[key])<3,'center '+key+' offset '+(center-view[key]));
+  }
+ };
  const topDown=async()=>{
   assert.equal(await page.inputValue('#edgeStyle'),'orthogonal');
   assert.ok(await page.isEnabled('#edgeStyle'));
-  const b=await boxes();
+  const b=await boxes();await centered(b);
   for(let i=0;i<4;i++){
    const d=b['switch'+i],s=b['net'+i];
    assert.ok(b.border.y+b.border.h/2<d.y-d.h/2&&d.y+d.h/2<s.y-s.h/2,'gateway, device and subnet should form separate levels');
@@ -59,7 +70,7 @@ async function checkMapModes(page,width,guide){
  const radial=async()=>{
   assert.equal(await page.inputValue('#edgeStyle'),'direct');
   assert.ok(await page.isEnabled('#edgeStyle'));
-  const b=await boxes(),hub=b.border;
+  const b=await boxes(),hub=b.border;await centered(b);
   const spokes=Array.from({length:4},(_,i)=>b['switch'+i]);
   for(const key of ['x','y']){
    assert.ok(Math.min(...spokes.map(n=>n[key]))<hub[key]-40&&Math.max(...spokes.map(n=>n[key]))>hub[key]+40,'the hub should have branches on both sides');
@@ -76,7 +87,16 @@ async function checkMapModes(page,width,guide){
  assert.equal(await page.locator('#mapControlSidebar #layoutPreset').count(),1);
  await page.selectOption('#layoutPreset','hierarchy');await settle();await topDown();
  await page.selectOption('#layoutPreset','web');await settle();await radial();
- await page.click('#closeMapControls');await page.click('#toggleWorkspace');await settle();
+ await page.click('#closeMapControls');await page.click('#toggleLegend');
+ await page.locator('#map [data-node=border] .node-title').click();await settle();
+ const legend=page.locator('#mapLegendOverlay'),panel=page.locator('#details');
+ const aside=await panel.boundingBox(),key=await legend.boundingBox();
+ assert.ok(key.width>150&&key.x+key.width<=aside.x-8,'legend clears device details');
+ await page.click('#toggleDetails');await settle();
+ const closed=await legend.boundingBox();
+ assert.ok(closed.x+closed.width>key.x+key.width+200,'legend returns to the right');
+ await page.click('#toggleDetails');await page.click('#toggleLegend');
+ await page.click('#toggleWorkspace');await settle();
  assert.equal(await page.inputValue('#layoutPreset'),'web');
  await page.click('#toggleEditMode');await settle();await radial();
  await page.selectOption('#layoutPreset','hierarchy');await settle();await topDown();
@@ -327,7 +347,8 @@ async function checkTechnical(page,width,guide){
      equipment_reports:[hardware('ASR1001')]});
  for(let g=0;g<3;g++){
    const id='network'+g;
-   nodes.push({...base,kind:'subnet',id,label:'Segment'+g,network:'10.0.'+g+'.0/24'});
+   nodes.push({...base,kind:'subnet',id,label:'Segment'+g,network:'10.0.'+g+'.0/24',
+     saved_network_name:['Office LAN','Servers','Print · 10.0.2.0/24'][g]});
    edges.push({id:'sub'+g,source:g===2?'n3':'n2',target:id,relation:'directly_connected',label:'Link',confidence:'confirmed'});
    for(let j=0;j<3;j++){
      const h='h'+g+'-'+j;
@@ -337,6 +358,8 @@ async function checkTechnical(page,width,guide){
    }
  }
  snapshot.knownNodeIds=nodes.map(n=>n.id);
+ nodes[0].scope_label=nodes[0].scope_id;
+ nodes.at(-1).scope_label=null;
  nodes.find(n=>n.id==='h1-0').equipment_reports=[hardware('UCS-C220')];
  let reads=0;
  const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
@@ -351,6 +374,9 @@ async function checkTechnical(page,width,guide){
  await diagram.waitFor();
  const read=()=>diagram.textContent();
  assert.equal(await page.inputValue('#techScope'),'lab');
+ for(const control of ['#mapScopeFilter','#techScope']){
+   assert.equal(await page.locator(control+' option[value="lab"]').textContent(),'North campus');
+ }
  assert.equal(await page.inputValue('#techLabels'),'basic');
  assert.equal(await page.inputValue('#techHosts'),'all');
  assert.equal(await page.isChecked('#techJumps'),true);
@@ -362,6 +388,7 @@ async function checkTechnical(page,width,guide){
    return require('node:fs').readFileSync(await download.path());
  };
  const basic=(await save('#techSvg')).toString();
+ assert.doesNotMatch(basic,/Office LAN|Servers|Print ·/);
  assert.doesNotMatch(basic,/10\.0\.|192\.0\.|unit-|North campus|private|other-site|<script|href=|data-node|tabindex|onclick|aria-label|role=|<title|<desc/);
  assert.match(basic,/No connection/);
  assert.doesNotMatch(basic,/Cisco|ISR4331|WS-C3850|UCS-C220|AdapterVendor|ASR1001/i);
@@ -398,6 +425,7 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(detail,/AdapterVendor|C9300|C9200|ASR1001|Show version|LLDP\/CDP/);
  assert.doesNotMatch(detail,/hidden-name|other-site|parked-name|private/);
  assert.match(detail,/North campus/);
+ assert.match(detail,/Office LAN/);assert.match(detail,/10\.0\.0\.0\/24/);
  assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);
  assert.match(detail,/Gi0\/1/);
  assert.match(detail,/VLAN 283/);
@@ -494,7 +522,11 @@ async function checkTechnical(page,width,guide){
  const noHardware=(await save('#techSvg')).toString();
  assert.doesNotMatch(noHardware,/Cisco|ISR4331|WS-C3850|UCS-C220/i);
  assert.match(noHardware,/unit-0/);
- await page.uncheck('#techAddresses');
+ await page.uncheck('#techNetworks');
+ const unnamed=(await save('#techSvg')).toString();
+ assert.doesNotMatch(unnamed,/Office LAN|Servers|Print ·/);assert.match(unnamed,/10\.0\.0\.0\/24/);
+ await page.check('#techNetworks');await page.uncheck('#techAddresses');
+ assert.match(await read(),/Office LAN/);
  assert.equal(await page.inputValue('#techLabels'),'custom');assert.doesNotMatch(await read(),/10\.0\.|192\.0\./);
  await page.selectOption('#techHosts','group');
  assert.doesNotMatch(await read(),/endpoint-1-0/);
@@ -503,6 +535,8 @@ async function checkTechnical(page,width,guide){
  await page.selectOption('#techScope','south');assert.equal(await page.inputValue('#techLabels'),'basic');
  assert.equal(await page.isChecked('#techEquipment'),false);
  assert.doesNotMatch(await read(),/ASR1001/);
+ const single=await diagram.locator(':scope > g[role=button]').first().boundingBox(),area=await page.locator('#techCanvas').boundingBox();
+ assert.ok(Math.abs(single.x+single.width/2-area.x-area.width/2)<3&&Math.abs(single.y+single.height/2-area.y-area.height/2)<3,'single device centered');
  await page.selectOption('#techLabels','detailed');assert.match(await read(),/other-site/);assert.doesNotMatch(await read(),/unit-|endpoint-1/);
  assert.match(await read(),/Cisco ASR1001/);assert.doesNotMatch(await read(),/ISR4331|WS-C3850/i);
  await page.click('#techClose');assert.deepEqual(await board(),before);

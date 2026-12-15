@@ -66,6 +66,7 @@ TECHNICAL_DIALOG = r'''
  <details id="techFields"><summary>Fields for sharing</summary>
   <div class="tech-row">
    <label><input type="checkbox" id="techNames">Device names</label>
+   <label><input type="checkbox" id="techNetworks">Saved network names</label>
    <label><input type="checkbox" id="techEquipment">Make and model</label>
    <label><input type="checkbox" id="techAddresses">IPs and networks</label>
    <label><input type="checkbox" id="techInterfaces">Interfaces</label>
@@ -211,7 +212,7 @@ function mapEquipmentDetails(node){
 const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
-  const fields=['Names','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
+  const fields=['Names','Networks','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
   let scene,zoom=1,width,height,svg;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
@@ -324,7 +325,7 @@ const technicalMap=(()=>{
     return {devices,groups,edges,count:seen.size};
   }
 
-  function arrange(web){
+  function arrange(web,showing){
     const {devices,groups,edges}=scene;
     const adj=new Map([...devices,...groups].map(n=>[n.id,new Set()]));
     for(const e of edges){
@@ -443,16 +444,18 @@ const technicalMap=(()=>{
     }
     const list=[...boxes.values()];
     diagramBoxes=boxes;
-    let left=0,top=0,right=0,bottom=0;
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
     for(const b of list){
       const delta=editing.moves.get(b.parent||b.n.id);
       if(delta){b.x+=delta.x;b.y+=delta.y}
+      if(!showing(b.n.id))continue;
       left=Math.min(left,b.x-b.w/2);right=Math.max(right,b.x+b.w/2);
       top=Math.min(top,b.y-b.h/2);bottom=Math.max(bottom,b.y+b.h/2);
     }
+    if(!Number.isFinite(left))left=top=right=bottom=0;
     width=Math.max(1140,right-left+100);
     height=Math.max(540,bottom-top+214);
-    origin={x:Math.round((width-right-left)/2),y:Math.round(110-top)};
+    origin={x:Math.round((width-right-left)/2),y:Math.round((height-top-bottom)/2)};
     for(const b of list){
       b.x=Math.round(b.x+origin.x);b.y=Math.round(b.y+origin.y);
     }
@@ -669,10 +672,10 @@ const technicalMap=(()=>{
     const prior=origin;
     chooseEditing();
     const web=layout.value==='web',flags=Object.fromEntries(fields.map(k=>[k,$('tech'+k).checked]));
-    const {boxes,links:allLinks}=arrange(web);
     const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges,scene.groups);
-    const links=lens.selected&&!lens.dim?allLinks.filter(e=>lens.styles.has(e)):allLinks;
     const showing=id=>lens.dim||lens.visible(id);
+    const {boxes,links:allLinks}=arrange(web,showing);
+    const links=lens.selected&&!lens.dim?allLinks.filter(e=>lens.styles.has(e)):allLinks;
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
@@ -771,15 +774,28 @@ const technicalMap=(()=>{
         const [color,fill]=tint?[tint,tint+'18']:lens.active?['#506476','#eef2f6']:colors[index%colors.length],hidden=folded.has(n.id);
         const name=n.kind==='subnet_group'?'Unmapped hosts':'Subnet '+(index+1);
         const frame=panel&&!hidden&&n.hosts.length>0;
-        const title=flags.Addresses&&n.network?n.network:name;
+        const cidr=flags.Addresses&&n.network;
+        const saved=String(n.saved_network_name||'').trim();
+        // Saved names can include the range, especially for suggested networks.
+        const safe=flags.Addresses||!/(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-f]{0,4}:){2}/i.test(saved);
+        const networkName=flags.Networks&&safe&&saved&&saved!==n.network?saved:'';
+        const title=networkName||cidr||name;
+        const split=networkName&&cidr;
         const hostCount=lens.selected?n.hosts.filter(h=>lens.visible(h.id)).length:n.hosts.length;
         const amount=(tint?'VLAN '+[...lens.markers.get(n.id)][0]+' · ':'')+hostCount+' endpoint'+(hostCount===1?'':'s')+(hidden?' · grouped':'');
         g.append(rect(-w/2,-h/2,w,h,fill,{rx:12,stroke:color,'stroke-width':1.6,
           'stroke-dasharray':n.kind==='subnet_group'?'6 6':'none'}));
+        const header=-h/2;
         if(frame){
-          const header=-h/2;
           g.append(rect(-w/2+1,header+1,w-2,59,'#ffffff',{rx:11,'fill-opacity':.6}));
           g.append(svgEl('path',{d:'M '+(-w/2)+' '+(header+60)+' h '+w,stroke:color,'stroke-opacity':.42}));
+        }
+        if(split){
+          const first=frame?header+18:-15;
+          text(g,0,first,networkName,16,700,color,w-18);
+          text(g,0,first+18,cidr,15,500,color,w-18);
+          text(g,0,first+36,amount,13,500,tint?'#27455d':color,w-18);
+        }else if(frame){
           text(g,0,header+25,title,18,700,color,w-20);
           text(g,0,header+46,amount,14,500,tint?'#27455d':color,w-20);
         }else{
@@ -788,7 +804,7 @@ const technicalMap=(()=>{
         }
         if(n.hosts.length){
           g.setAttribute('aria-expanded',String(!hidden));
-          action(g,(hidden?'Expand ':'Collapse ')+name,()=>{
+          action(g,(hidden?'Expand ':'Collapse ')+title,()=>{
             if(hidden)folded.delete(n.id);else folded.add(n.id);
             mode.value=folded.size===0?'all':scene.groups.every(t=>!t.hosts.length||folded.has(t.id))?'group':'mixed';
             render(n.id);
@@ -1087,13 +1103,13 @@ const technicalMap=(()=>{
   }
   $('openTechnical').onclick=()=>{
     if(!mapSnapshotReady||!topology)return;
-    const choices=new Map();
+    const choices=new Map(),names=mapDisplayScopes;
     for(const n of stagedMapView(parkingView).nodes){
       const id=scopeOf(n);
-      if(!choices.has(id))choices.set(id,id==='unresolved'?'Unresolved':n.scope_label||id);
+      choices.set(id,names.get(id)||'Unresolved');
     }
     const active=$('mapScopeFilter').value;
-    for(const c of manualDevices.values())if(c.scope&&(!active||c.scope===active))choices.set(c.scope,c.scopeLabel||c.scope);
+    for(const c of manualDevices.values())if(c.scope&&(!active||c.scope===active))choices.set(c.scope,names.get(c.scope)||'Unresolved');
     scope.replaceChildren(...Array.from(choices,([id,name])=>new Option(name,id)));
     if(choices.has(active))scope.value=active;
     else if(!active&&choices.size)scope.value=Array.from(choices.keys()).find(k=>k!=='unresolved')||'unresolved';

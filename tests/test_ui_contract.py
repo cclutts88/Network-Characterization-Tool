@@ -2859,7 +2859,8 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "function setMinimapSize" in html
     assert "function setMinimapVisibility" in html
     assert "event.deltaY<0?1.12:.89" in html
-    assert "contentX=(canvas.scrollLeft+point.x)/previous" in html
+    assert "contentX=(canvas.scrollLeft+point.x-(canvas.mapInsetX||0))/zoomLevel" in html
+    assert "alignMapPoint(contentX*zoomLevel,contentY*zoomLevel,point)" in html
     assert "canvas.classList.add('panning')" in html
     assert "requestAnimationFrame(centerMap)" in html
     assert 'id="undoLayout"' in html

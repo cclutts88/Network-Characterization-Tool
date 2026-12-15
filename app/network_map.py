@@ -2585,6 +2585,19 @@ def _build_topology_uncached() -> dict:
     except sqlite3.Error as exc:
         warnings.append(f"Saved Network names could not be loaded for the map: {exc}")
     add_membership_edges(nodes, edges)
+    # Use current names for display without rewriting historical source labels.
+    mapped_scopes = {node.get("scope_id") for node in nodes.values()}
+    scope_labels = {}
+    if any(mapped_scopes):
+        try:
+            with connect_database(DB_PATH, read_only=True) as db:
+                scope_labels = {
+                    key: label if active else f"{label} (archived)"
+                    for key, label, active in db.execute("SELECT scope_id, label, active FROM network_scopes")
+                    if key in mapped_scopes and label != f"Legacy scope {key}"
+                }
+        except sqlite3.Error as exc:
+            warnings.append(f"Network Scope names could not be loaded for the map: {exc}")
     node_list = sorted(
         nodes.values(),
         key=lambda item: (
@@ -2631,6 +2644,7 @@ def _build_topology_uncached() -> dict:
         "summary": summary,
         "oui_database": oui_database_info(),
         "nodes": node_list,
+        "scope_labels": scope_labels,
         "edges": map_edges_for_display(edges),
         "warnings": warnings,
     }

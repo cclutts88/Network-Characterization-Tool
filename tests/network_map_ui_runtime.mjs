@@ -241,6 +241,19 @@ await eval(`(() => {
   ${handler("reportedConnectionInterface")}
   ${handler("connectionSpeed")}
   ${handler("mapTrafficLink")}
+  const manualDevices=new Map([['m',{scope:'lab',scopeLabel:'Old label'}]]);
+  const topology={scope_labels:{lab:'Lab'},nodes:[
+    {scope_id:'lab',scope_label:'Historical name'},
+    {scope_id:'b'.repeat(32),scope_label:'b'.repeat(32)},
+    {scope_id:'east',scope_label:null},{scope_id:'east',scope_label:'East campus'},
+    {scope_id:'west',scope_label:'West campus'},{scope_id:'west'},
+    {}
+  ]};
+  ${handler("mapScopeNames")}
+  topology.nodes.push({scope_id:'other',scope_label:'Lab'},{scope_id:'all',scope_label:'All scopes'},
+    {scope_id:'12345',scope_label:'Legacy scope 12345'});
+  const mapDisplayScopes=mapScopeNames();
+  assert.deepEqual([...mapDisplayScopes.values()],['Lab','Unnamed scope 1','East campus','West campus','Unresolved','Lab (2)','All scopes (2)','Unnamed scope 2']);
   ${handler("mapNodeScope")}
   ${handler("mapCommunicationTarget")}
   ${handler("appendEndpointContext")}
@@ -429,6 +442,7 @@ await eval(`(async () => {
 
 await eval(`(async () => {
   let topology=null,mapLoadPromise=null,finishLoad;
+  const mapDisplayScopes=new Map([['range','Range'],['transit','WAN']]);
   const networkControl={value:'',options:[],replaceChildren(...options){this.options=options;this.value=options[0].value;}};
   const $=()=>({elements:{saved_network_id:networkControl}});
   function Option(label,value){this.label=label;this.value=value;}
