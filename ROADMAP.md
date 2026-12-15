@@ -17205,7 +17205,7 @@ preferences.
     These were synthetic transactions. The original missed renewal
     remains unexplained. The Recovery message and exact-build Range
     acceptance remain open.
-- [ ] Verify the collection role in both Map views on the updated Range
+- [x] Verify the collection role in both Map views on the updated Range
   build. The 2026-12-15 VyOS collection was saved as Router. The old
   projection promoted filter text to a Firewall role. The local fix
   uses the existing configuration projection and shared icon selector.
@@ -17219,15 +17219,17 @@ preferences.
     a simulated traffic placement. It passed in isolation and alongside
     related tests. No change was made to that route or its checks.
     Final Linux suite passed 3,120 tests with 25 skips and four
-    warnings. Node ran separately. Sealed-package testing and
-    validation of this exact build on VM 301 remain open.
+    warnings. Node ran separately. On VM 301 build `da55914` the
+    retained VyOS Core Router showed as Router on the standard board,
+    in Hierarchy and in Spider web. The worker failure case still
+    needs its own Range check.
 - [ ] Review transient traffic detail conflicts during simultaneous
   writes. In an offline fixture a separate, unrelated database commit
   during verification withheld the result with HTTP 409. Reopening
   the same selection returned HTTP 200. This demonstrates a possible
   cause of the intermittent warning. Keep the original scope, revision,
   ownership and evidence checks on any future retry.
-- [ ] Confirm Technical topology line spacing on the updated Range build.
+- [x] Confirm Technical topology line spacing on the updated Range build.
   - Local development adds Compact, Standard (default) and Wide in
     both Hierarchy and Spider web. The choice lasts for the page
     session. Device positions, lock state and the standard Map stay
@@ -17245,8 +17247,10 @@ preferences.
     calculation alone and does not bound dense graph performance.
     All 26 Node scripts, the benchmark self-test and four full
     Chromium journeys passed. Linux passed 3,120 tests with 25 skips
-    and four warnings. The exact-build VM 301 check remains open.
-- [ ] Verify endpoint icons and analyst-assigned device types on VM 301.
+    and four warnings. VM 301 build `da55914` restored the original
+    retained paths after switching spacing in both layouts. The same
+    page passed parallel spacing and SVG checks with sample links.
+- [x] Verify endpoint icons and analyst-assigned device types on VM 301.
   - In Technical topology, select an individual endpoint to see its
     suggested type and reason. Windows 10, Windows 11 and macOS suggest
     a workstation. Laptop, printer and server clues have distinct icons.
@@ -17267,7 +17271,14 @@ preferences.
   - Linux passed 3,120 tests with 25 skips and four warnings. The 26
     standalone Node scripts, benchmark self-test and four Chromium
     journeys passed. Tests included manual confirmation, reset, reload,
-    scope and MAC changes, and export. VM 301 verification is pending.
+    scope and MAC changes, and export.
+  - [VM 301 report](docs/MAP_ENDPOINT_TYPES_VM301_2026-12-15.md).
+    Recovery operation `f215a4d1` completed on `da55914`. The retained
+    board showed five generic endpoints and 13 unknowns with Linux
+    labels. A temporary Laptop assignment and confirmation carried
+    across both layouts and reverted to Automatic. The two saved
+    layouts and 28 evidence identifiers stayed unchanged. Persistent
+    writes passed in an isolated rehearsal with synthetic data.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
