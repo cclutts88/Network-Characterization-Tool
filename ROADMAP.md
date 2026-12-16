@@ -17594,15 +17594,19 @@ backend and independent reviews cleared the review only. No new runtime
 path, data change or deployment. Reuse the registry, assignment history,
 collection checks and passive scope links for the proposed follow-ups.
 
-- [ ] Distinguish scoped exports from full map or report exports and
+- [x] Distinguish scoped exports from full map or report exports and
   verify hidden records and workspace metadata in the resulting files.
 - [ ] Keep the displayed history tied to the selected scope. Preserve
   draft assignments across polls and check access to older imports.
-- [ ] Carry the viewing scope across links, reloads, Hunt and Map.
-  Keep the shared collection review and evidence decisions separate.
-  Show a direct path from eligible Library records to source decisions.
+- [x] Carry explicit viewing scope across supported sidebar links,
+  reloads, Hunt and Standard Map. Keep the shared collection review
+  and evidence decisions separate.
+- [ ] Show a direct path from eligible Library records to source decisions.
+- [ ] Ask before narrowing All to one scope in Technical Map. Keep the
+  originating scope name visible when Hunt has no matching evidence.
+  Use singular wording for one retained node or link in Files & export.
 
-**Foundation checkpoint · 2026-12-16 · release validation pending**
+**Foundation checkpoint · 2026-12-16**
 
 - Standard Map → Files & export offers a compact single-scope JSON graph
   and a separate confirmed full map. The compact file uses local node IDs,
@@ -17632,10 +17636,18 @@ collection checks and passive scope links for the proposed follow-ups.
   deprecation warning. It started before the final changes. The final
   UI recheck passed 113 with the same Node wrapper skipped. All four
   end-to-end browser configurations passed on the code in `2119778`.
-  A complete rerun pinned to the release candidate and exact-build Range
-  acceptance remain open. No VM deployment.
-  Keep source decision links, Technical Map
-  selection from All, draft preservation and history switching on the list.
+- [x] [Local Range validation on VM 301](docs/NETWORK_SCOPES_VM301_2026-12-16.md).
+  Operation `f8b55f5b` installed `7b7245a` over `cc062df` after an
+  initial Recovery connection refusal before upload. Rehearsal, all ten
+  update steps, backup, account, evidence, readiness and release of the
+  pause passed. Evidence identities, three layouts and preferences matched.
+  Chrome verified scope links, reload, Back and Forward, the disabled
+  single-scope action on All, full-map cancellation and two unassigned
+  device records. Scoped CSV checks accounted for all 97 Hunt findings.
+  Overlapping populated scopes and Map download contents used fixtures.
+  The pinned suite passed 3,174 with 25 skips and one deprecation warning.
+  All 26 JavaScript checks passed. Operator, backend and independent
+  reviews cleared local Range validation only.
 
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
 
