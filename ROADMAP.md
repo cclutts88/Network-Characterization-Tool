@@ -17567,7 +17567,7 @@ preferences.
 
 ### Network Scopes throughout NCT · reviewed 2026-12-16
 
-- [ ] Use Mission Environment → Networks, Devices and Visibility for
+- [x] Use Mission Environment → Networks, Devices and Visibility for
   reviewed classifications. Internal includes mission partner networks.
   Likely internal indicates configuration support awaiting review.
   External requires a reviewed outside network. Unknown covers gaps.
@@ -17598,9 +17598,20 @@ preferences.
     the final paging guard and scoped confirmation. On the final candidate
     224 affected Python tests, 26 JavaScript checks and all four Chromium
     workflows passed. The independent local review cleared development.
-  - [ ] Validate on VM 301 in Range. Compare the same addresses in
-    Mission Environment, Communications and both maps. Check history,
-    sharing controls and unchanged authorizations and saved layouts.
+  - [x] [VM 301 Range validation](docs/NETWORK_OWNERSHIP_VM301_2026-12-16.md).
+    Recovery installed `9269cea` over `ed04c50` in operation `e029caa2`.
+    Health, backup, account, evidence, assignments, histories, layouts
+    and preferences passed. All four Range networks showed Unknown.
+    Communications matched Map for four peers and 25 records across
+    six windows. Technical sharing controls hid and restored nine labels.
+    Positive classifications and writes were checked in isolation.
+    Operator, backend and independent reviews cleared local acceptance.
+  - [ ] Investigate gaps between Map configuration parsing and scoped
+    interface observations. One collection needs a scope. The completed
+    Range assessment reported zero supported addresses and flagged
+    187 address-related lines. Reproduce with sanitized examples before
+    extending support. Preserve scope and routing context and check that
+    outside-facing links cannot create unsupported internal hints.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and
