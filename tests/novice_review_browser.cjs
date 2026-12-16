@@ -289,6 +289,78 @@ async function checkIpMenu(page,width){
  await page.unroute(unresolved,unknown);await page.unroute(options,scopes);
  console.log('Scoped IP menu, gestures, Map, passive IPs and retained scan links passed',width);
 }
+async function checkOwnership(page,width,guide){
+ const url='https://nct.invalid/settings/mission-environment#observedCoveragePanel';
+ await page.goto(url);
+ const first=page.locator('#observedRows tr').first();
+ await first.getByText('Likely internal',{exact:true}).waitFor();
+ await first.locator('button.owner-edit').click();
+ assert.equal(await page.inputValue('#ownerScope'),'lab');
+ assert.ok(await page.isDisabled('#ownerScope'));
+ assert.equal(await page.inputValue('#ownerCidr'),'192.0.2.0/24');
+ assert.match(await page.innerText('#ownerBasis'),/awaiting review/);
+ await page.selectOption('#ownerValue','internal');
+ await page.fill('#ownerReason','Confirmed by <partner>');
+ await page.click('#ownerSave');
+ await first.getByText('Internal',{exact:true}).waitFor();
+ await first.locator('button.owner-edit').click();
+ await page.click('#ownerPast summary');
+ await page.getByText(/Training.*Confirmed by <partner>/).waitFor();
+ await page.selectOption('#ownerValue','automatic');
+ await page.fill('#ownerReason','Awaiting another review');
+ await page.click('#ownerSave');
+ await first.getByText('Likely internal',{exact:true}).waitFor();
+ await page.click('#addOwner');
+ await page.selectOption('#ownerScope','other');
+ await page.fill('#ownerCidr','192.0.2.0/24');
+ await page.selectOption('#ownerValue','external');
+ await page.fill('#ownerReason','Outside partner network');
+ await page.click('#ownerSave');
+ await page.locator('#ownershipCount').filter({hasText:'2'}).waitFor();
+ assert.ok((await page.innerText('#ownershipStatus')).includes('Other · 192.0.2.0/24 · External'));
+ await page.click('#ownershipCount');
+ assert.match(await page.innerText('#ownershipList'),/Other · 192\.0\.2\.0\/24 · External/);
+ assert.match(await first.innerText(),/Likely internal/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ console.log('Scoped ownership, review history, withdrawal and same CIDR in two scopes passed',width,guide);
+ // Delay each leg of a scope change until a newer page has already rendered.
+ for(const slow of ['page','records']){
+   const pages='**/api/mission-environment?**',records='**/api/network-scopes?include_archived=true';
+   let release,notify,holdRecords=false;
+   const held=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{notify=resolve});
+   const delay=async()=>{notify();await held};
+   const servePage=async route=>{
+     const offset=Number(new URL(route.request().url()).searchParams.get('offset'));
+     if(offset===100){
+       if(slow==='page')await delay();
+       else holdRecords=true;
+     }
+     const scope={scope_id:'s'+offset,scope_label:'Office '+offset,blind_spots:[]};
+     return route.fulfill({json:{scope_total:201,scopes:[scope],can_edit:true,tools:[],
+       special_role_definitions:[],special_device_roles:[],special_role_catalog:[],
+       observed_networks:[{...scope,network:'192.0.2.0/24',network_name:'Network '+offset}]}});
+   };
+   const serveRecords=async route=>{
+     if(holdRecords){holdRecords=false;await delay()}
+     return route.fulfill({json:[]});
+   };
+   await page.route(pages,servePage);await page.route(records,serveRecords);
+   await page.reload();await page.locator('#ownerNext').waitFor();
+   await page.click('#ownerNext');await started;
+   await page.click('#ownerNext');
+   await page.locator('#observedRows').getByText('Office 200',{exact:true}).waitFor();
+   const late=page.waitForResponse(r=>r.url().includes(slow==='page'?'offset=100':'include_archived=true'));
+   release();await (await late).finished();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   assert.match(await first.innerText(),/Office 200/);
+   assert.equal(await page.innerText('#ownerPage'),'Scopes 201–201 of 201');
+   await first.locator('button.owner-edit').click();
+   assert.equal(await page.inputValue('#ownerScope'),'s200');
+   await page.click('#closeOwner');
+   await page.unroute(pages,servePage);await page.unroute(records,serveRecords);
+ }
+ console.log('Out-of-order Mission Environment and scope list responses ignored',width,guide);
+}
 async function checkViewingScope(page,width){
  const scopes=[{scope_id:'lab',label:'Lab'},{scope_id:'other',label:'Other'}];
  const inv='**/api/analysis/network/page**';
@@ -880,6 +952,7 @@ async function checkTechnical(page,width,guide){
  for(let g=0;g<3;g++){
    const id='network'+g;
    nodes.push({...base,kind:'subnet',id,label:'Segment'+g,network:'10.0.'+g+'.0/24',
+     ownership:{classification:g===0?'likely_internal':'internal',basis:g===0?'interface':'reviewed',network:'10.0.'+g+'.0/24'},
      saved_network_name:['Office LAN','Servers','Print · 10.0.2.0/24'][g]});
    edges.push({id:'sub'+g,source:g===2?'n3':'n2',target:id,relation:'directly_connected',label:'Link',confidence:'confirmed'});
    for(let j=0;j<3;j++){
@@ -901,6 +974,7 @@ async function checkTechnical(page,width,guide){
  await page.goto('https://nct.invalid/network-map');
  await page.locator('#map [data-node=n0].locked').waitFor();
  const board=()=>page.locator('#map .node,#map .edge-hit').evaluateAll(els=>els.map(el=>[el.getAttribute('transform'),el.getAttribute('d'),el.classList.contains('locked')]));
+ assert.match(await page.locator('#map [data-node=network0] .node-subtitle').textContent(),/Likely internal/);
  const before=await board(),diagram=page.locator('#techCanvas svg');
  await page.click('#openTechnical');
  assert.equal(await page.locator('#techScopeChoice option[value="lab"]').textContent(),'North campus');
@@ -925,7 +999,7 @@ async function checkTechnical(page,width,guide){
    return require('node:fs').readFileSync(await download.path());
  };
  const basic=(await save('#techSvg')).toString();
- assert.doesNotMatch(basic,/Office LAN|Servers|Print ·/);
+ assert.doesNotMatch(basic,/Office LAN|Servers|Print ·|Likely internal|Internal/);
  assert.doesNotMatch(basic,/10\.0\.|192\.0\.|unit-|North campus|private|other-site|<script|href=|data-node|tabindex|onclick|aria-label|role=|<title|<desc/);
  assert.match(basic,/No connection/);
  assert.doesNotMatch(basic,/Cisco|ISR4331|WS-C3850|UCS-C220|AdapterVendor|ASR1001/i);
@@ -957,6 +1031,7 @@ async function checkTechnical(page,width,guide){
  assert.match(await read(),/10\.0\.1\.1/);
  assert.doesNotMatch(await read(),/hidden-name|other-site|parked-name|private/);
  const detail=(await save('#techSvg')).toString();
+ assert.match(detail,/Likely internal/);
  assert.match(detail,/Cisco ISR4331-K9/);assert.match(detail,/Cisco WS-C3850/);
  assert.match(detail,/Cisco UCS-C220/);
  assert.doesNotMatch(detail,/AdapterVendor|C9300|C9200|ASR1001|Show version|LLDP\/CDP/);
@@ -1073,6 +1148,8 @@ async function checkTechnical(page,width,guide){
  const noHardware=(await save('#techSvg')).toString();
  assert.doesNotMatch(noHardware,/Cisco|ISR4331|WS-C3850|UCS-C220/i);
  assert.match(noHardware,/unit-0/);
+ await page.uncheck('#techOwnership');
+ assert.doesNotMatch((await save('#techSvg')).toString(),/Likely internal/);
  await page.uncheck('#techNetworks');
  const unnamed=(await save('#techSvg')).toString();
  assert.doesNotMatch(unnamed,/Office LAN|Servers|Print ·/);assert.match(unnamed,/10\.0\.0\.0\/24/);
@@ -1946,11 +2023,21 @@ let releaseUtilization;
 const utilizationGate=new Promise(resolve=>{releaseUtilization=resolve});
 const retirementRequests=[],passiveRequests=[],rolePosts=[];
 let adminRoles=false;
-const recordedRoles=[];
+const recordedRoles=[],ownerLog=[],ownerReviews=new Map();
 let hold,release;const pending=new Promise(resolve=>{release=resolve});
 const errors=[],analysisRequests=[],utilizationRequests=[];page.on('pageerror',err=>{errors.push(err.message);console.log('page error',err.message.slice(0,125))});
 await page.route('**/*',async route=>{
  const url=new URL(route.request().url()),path=url.pathname;
+ if(path==='/api/mission-environment/network-ownership'){
+   if(route.request().method()==='GET')return route.fulfill({json:ownerLog.filter(r=>
+     r.scope_id===url.searchParams.get('scope_id')&&r.network===url.searchParams.get('network'))});
+   const body=route.request().postDataJSON();
+   assert.ok(adminRoles);
+   assert.equal(body.expected_version,ownerReviews.get(body.scope_id)?.version||0);
+   const row={...body,actor:'Training',recorded_at:run.completed_at,version:body.expected_version+1};
+   ownerLog.unshift(row);ownerReviews.set(body.scope_id,row);
+   return route.fulfill({json:row});
+ }
  if(path==='/api/mission-environment/special-roles'&&route.request().method()==='POST'){
    assert.ok(adminRoles);
    const body=route.request().postDataJSON();
@@ -1985,7 +2072,13 @@ await page.route('**/*',async route=>{
      (allPeers?directions:[{incoming:2,outgoing:0}]).map(({incoming,outgoing},i)=>({
       peer:i?'198.51.100.'+(4+i):peer,incoming,outgoing,records:incoming+outgoing,
       import_id:'saved-1',receipt_id:'first-1',last_packet:run.completed_at}));
-    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items,view,revision:'review',source_revision:'b'.repeat(64),
+    const basis=url.searchParams.get('basis');
+    for(const item of items){
+      if(view==='groups'&&basis==='ownership')item.category=({inside:'internal',outside:'external'})[item.category]||item.category;
+      if(item.peer)item.ownership={classification:'external',network:'198.51.100.0/24',basis:'reviewed'};
+    }
+    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items,view,basis,
+     ownership:{classification:'internal',network:'192.0.2.0/24',basis:'reviewed'},revision:'review',source_revision:'b'.repeat(64),
      configuration:view==='ports'?{matches:1,interfaces:[{configuration_filename:'partner.txt',interface_name:'LAN',address:'192.0.2.254',prefix_length:24,network:'192.0.2.0/24',source_line_number:7,run_id:'saved'}]}:{},
      window_count:2,pagination:{offset:0,total:items.length,limit:6,has_more:false}}});
    }
@@ -2093,7 +2186,10 @@ await page.route('**/*',async route=>{
     address:'192.0.2.10',scope_id:'lab',scope_label:'Lab',status_label:'Some supporting evidence',
     supporting_sources:[{source_kind:'Nmap',service_name:'https',port_protocol:'443/tcp',product:'Example',source_url:'/saved'}]
  }]}],
- observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example'},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
+ ownership_reviews:[...ownerReviews.values()],
+ observed_networks:[{scope_id:'lab',scope_label:'Lab',network:'192.0.2.0/24',network_name:'Example',
+   ownership:ownerReviews.get('lab')?.classification==='internal'?{...ownerReviews.get('lab'),basis:'reviewed'}:
+    {classification:'likely_internal',network:'192.0.2.0/24',basis:'interface'}},{scope_id:'lab',scope_label:'Lab',network:'192.0.3.0/24',network_name:'LongName'.repeat(24),latest_device_at:run.completed_at}]},
  '/api/auth/me':{authentication_enabled:false},
  '/api/workspaces/shell-preferences':{server_persistence:true,preference:{snapshot:{guide_enabled:guide,appearance:{preset},guided_tutorials:{version:1,tracks:{mission_environment:{step_id:'scope-description',completed:false}}}}}},
  '/api/analysis/network/page':{hosts,host_count:hosts.length,nmap_host_count:hosts.length,source:{scope_summaries:[{display_name:'Example'}]},network_scopes:[{label:'Lab',scope_id:'lab'}],facets:{subnets:[{name:'192.0.2.0/24'}]},pagination:{total:hosts.length,limit:25,offset:0}},
@@ -2442,6 +2538,8 @@ assert.equal(page.url(),missionUrl);
 console.log('Tutorial focus, source details, Management and Scan Details passed',width,guide);
 await page.getByText('See coverage gaps',{exact:true}).click();
 await checkLayout('observedRows');
+assert.ok(await page.isHidden('#addOwner'));
+assert.equal(await page.locator('#observedRows button.owner-edit').first().innerText(),'Details');
 const review=page.locator('#observedRows a').first();
 // Reproduce the narrower network-name column seen with the Guide docked.
 if(guide)await review.evaluate(a=>a.parentElement.style.width='125px');
@@ -2699,7 +2797,7 @@ await page.locator('#passiveContextResult').getByText('198.51.100.4').first().wa
 assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
 await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
-adminRoles=true;await checkAssignmentLinks(page,width);adminRoles=false;
+adminRoles=true;await checkAssignmentLinks(page,width);await checkOwnership(page,width,guide);adminRoles=false;
 await checkIpMenu(page,width);
 await checkViewingScope(page,width);
 await checkHuntReasons(page,width);
@@ -2726,13 +2824,17 @@ await page.locator('#cmBody').getByText('1 configuration match').click();
 assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
 await page.click('#cmGroups');
 const comm=page.locator('#cmBody');
-for(const name of ['External','Internal','Unknown','Same address on both sides'])await comm.getByText(name,{exact:true}).waitFor();
-assert.match(await comm.innerText(),/active saved range in this scope/);
+for(const name of ['Outside saved ranges','In saved ranges','Unknown','Same address on both sides'])await comm.getByText(name,{exact:true}).waitFor();
+assert.match(await comm.innerText(),/active saved ranges in this scope/);
 assert.match(await comm.innerText(),/no active saved ranges for the peer/);
+await page.click('#cmOwners');
+for(const name of ['External','Internal','Unknown','Same address on both sides'])await comm.getByText(name,{exact:true}).waitFor();
+assert.match(await comm.innerText(),/Internal · Reviewed 192\.0\.2\.0\/24/);
 await checkCommunicationLinks(page,['inout','out','in','']);
 await comm.locator('.cm-node').filter({hasText:'External'}).getByText('Show addresses').click();
 await comm.getByText('198.51.100.4').waitFor();
 assert.match(await page.innerText('#cmStatus'),/External/);
+assert.match(await comm.innerText(),/External · Reviewed 198\.51\.100\.0\/24/);
 await checkCommunicationLinks(page,['in','inout','out','in']);
 if(width===1920&&guide){
  const original=page.viewportSize();
@@ -2763,7 +2865,7 @@ assert.equal(await roleDetails.locator('li code').last().innerText(),guide?'192.
 assert.equal(await roleDetails.locator('a').first().getAttribute('href'),'/settings/mission-environment#specialDeviceRolesPanel');
 await page.click('#expandCommunications');
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
-await page.click('#cmGroups');
+await page.click('#cmOwners');
 await page.locator('#cmBody').getByText('External',{exact:true}).waitFor();
 await page.keyboard.press('Escape');
 await page.locator('#communicationMap').waitFor({state:'hidden'});

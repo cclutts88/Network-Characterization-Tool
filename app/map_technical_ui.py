@@ -97,6 +97,7 @@ TECHNICAL_DIALOG = r'''
   <div class="tech-row">
    <label><input type="checkbox" id="techNames">Device names</label>
    <label><input type="checkbox" id="techNetworks">Saved network names</label>
+   <label><input type="checkbox" id="techOwnership">Network ownership</label>
    <label><input type="checkbox" id="techEquipment">Make and model</label>
    <label><input type="checkbox" id="techAddresses">IPs and networks</label>
    <label><input type="checkbox" id="techInterfaces">Interfaces</label>
@@ -243,7 +244,7 @@ function mapEquipmentDetails(node){
 const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
-  const fields=['Names','Networks','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
+  const fields=['Names','Networks','Ownership','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
   let scene,zoom=1,width,height,svg;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
@@ -796,7 +797,8 @@ const technicalMap=(()=>{
         const title=networkName||cidr||name;
         const split=networkName&&cidr;
         const hostCount=lens.selected?n.hosts.filter(h=>lens.visible(h.id)).length:n.hosts.length;
-        const amount=(tint?'VLAN '+[...lens.markers.get(n.id)][0]+' · ':'')+hostCount+' endpoint'+(hostCount===1?'':'s')+(hidden?' · grouped':'');
+        const owner=flags.Ownership&&n.ownership?ownershipLabel(n.ownership)+(n.ownership.exceptions?' (exceptions)':'')+' · ':'';
+        const amount=owner+(tint?'VLAN '+[...lens.markers.get(n.id)][0]+' · ':'')+hostCount+' endpoint'+(hostCount===1?'':'s')+(hidden?' · grouped':'');
         g.append(rect(-w/2,-h/2,w,h,fill,{rx:12,stroke:color,'stroke-width':1.6,
           'stroke-dasharray':n.kind==='subnet_group'?'6 6':'none'}));
         const header=-h/2;

@@ -280,6 +280,10 @@ def test_roles_can_read_but_only_admin_can_change(
         })
         assert changed.status_code == write_status
         if not can_edit:
+            assert client.post("/api/mission-environment/network-ownership", json={
+                "scope_id": "lab", "network": "192.0.2.0/24", "expected_version": 0,
+                "classification": "external", "reason": "Attempt review",
+            }).status_code == write_status
             denied = client.post("/api/mission-environment/special-roles", json={
                 "scope_id": "lab", "addresses": ["192.0.2.8"],
                 "role_key": "web_application_server", "reason": "Attempt confirmation",

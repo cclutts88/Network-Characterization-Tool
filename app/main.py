@@ -234,6 +234,8 @@ from app.mission_environment import (
     get_mission_environment,
     init_mission_environment_storage,
     list_mission_history,
+    network_ownership_history,
+    record_network_ownership,
     retire_special_device_role,
     resolve_collection_mission_review,
     save_special_device_role,
@@ -867,6 +869,15 @@ class MissionToolUpdateRequest(BaseModel):
     version_text: str = Field(default="", max_length=120)
     access_method: str = Field(default="", max_length=500)
     notes: str = Field(default="", max_length=1000)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class NetworkOwnershipRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_id: str = Field(min_length=1, max_length=200)
+    network: str = Field(min_length=1, max_length=64)
+    classification: Literal["internal", "external", "unknown", "automatic"]
+    expected_version: int = Field(ge=0, strict=True)
     reason: str = Field(min_length=1, max_length=500)
 
 
@@ -3033,6 +3044,23 @@ def mission_environment_scope_update(
             actor=actor, reason=payload.reason,
         )
     except (KeyError, ValueError) as exc:
+        raise _mission_environment_error(exc) from exc
+
+
+@app.post("/api/mission-environment/network-ownership")
+def mission_ownership_save(payload: NetworkOwnershipRequest, request: Request) -> dict:
+    actor = require_mission_environment_admin(request)
+    try:
+        return record_network_ownership(DB_PATH, actor=actor, **payload.model_dump())
+    except (KeyError, ValueError, MissionEnvironmentConflict) as exc:
+        raise _mission_environment_error(exc) from exc
+
+
+@app.get("/api/mission-environment/network-ownership")
+def mission_ownership_history(scope_id: str, network: str, offset: int = Query(default=0, ge=0)) -> list[dict]:
+    try:
+        return network_ownership_history(DB_PATH, scope_id, network, offset)
+    except ValueError as exc:
         raise _mission_environment_error(exc) from exc
 
 
@@ -6059,7 +6087,8 @@ def passive_inventory_page(
     direction: Literal["", "to", "from", "both"] = "",
     transport: str = Query(default="", max_length=32),
     port: int | None = Query(default=None, ge=0, le=65535),
-    group: str = Query(default="", max_length=12),
+    group: str = Query(default="", max_length=20),
+    basis: Literal["range", "ownership"] = "range",
     search: str = Query(default="", max_length=64),
     revision: str = Query(default="", max_length=64),
     limit: int = Query(default=25, ge=1, le=100),
@@ -6067,7 +6096,7 @@ def passive_inventory_page(
 ) -> dict:
     try:
         return passive_inventory(DB_PATH, scope_id=scope_id, address=address, search=search,
-                                 view=view, direction=direction, transport=transport, port=port, group=group,
+                                 view=view, direction=direction, transport=transport, port=port, group=group, basis=basis,
                                  revision=revision, limit=limit, offset=offset)
     except (KeyError, ArkimeEvidenceError) as exc:
         raise _arkime_error(exc) from exc

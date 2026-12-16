@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import connect_database, initialize_once_per_database
 from app.network_scopes import init_network_scope_storage
+from app.network_ownership import CHOICES, REVIEW_LIMIT, Ownership, review_network, review_prefix, reviews
 
 
 TOOL_DEFINITIONS = (
@@ -1985,7 +1986,7 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
     if not db_path.is_file():
         return {"tools": [_default_tool(*item) for item in TOOL_DEFINITIONS],
                 "scopes": [], "scope_total": 0, "limit": limit, "offset": offset,
-                "observed_networks": [], "observed_network_metadata": {"read_only": True},
+                "observed_networks": [], "ownership_reviews": [], "observed_network_metadata": {"read_only": True},
                 "special_role_definitions": _special_role_definition_snapshots(),
                 "special_device_roles": [], "special_role_address_candidates": [],
                 "special_role_catalog": [],
@@ -2000,7 +2001,7 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
         if "network_scopes" not in tables:
             return {"tools": [_default_tool(*item) for item in TOOL_DEFINITIONS],
                     "scopes": [], "scope_total": 0, "limit": limit, "offset": offset,
-                    "observed_networks": [], "observed_network_metadata": {"read_only": True},
+                    "observed_networks": [], "ownership_reviews": [], "observed_network_metadata": {"read_only": True},
                     "special_role_definitions": _special_role_definition_snapshots(),
                     "special_device_roles": [], "special_role_address_candidates": [],
                     "special_role_catalog": [],
@@ -2026,6 +2027,16 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
         observed_networks, observed_metadata = _observed_environment_rows(
             db, scopes=list(scopes), tables=tables,
         )
+        ownership_reviews = []
+        for scope in scopes:
+            index = Ownership(db, scope["scope_id"], tables)
+            ownership_reviews.extend(
+                {key: item[key] for key in ("scope_id", "network", "classification", "version")}
+                for item in index.reviews
+            )
+            for row in observed_networks:
+                if row["scope_id"] == scope["scope_id"]:
+                    row["ownership"] = index.resolve(row["network"])
         special_roles, role_candidates, role_catalog, role_metadata = _special_roles_snapshot(
             db, scopes=list(scopes), tables=tables,
         )
@@ -2035,7 +2046,7 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
         "scopes": [_scope_snapshot(contexts.get(scope["scope_id"]), scope)
                    for scope in scopes],
         "scope_total": total, "limit": limit, "offset": offset,
-        "observed_networks": observed_networks,
+        "observed_networks": observed_networks, "ownership_reviews": ownership_reviews,
         "observed_network_metadata": observed_metadata,
         "special_role_definitions": _special_role_definition_snapshots(),
         "special_device_roles": special_roles,
@@ -2043,6 +2054,55 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
         "special_role_catalog": role_catalog,
         "special_role_metadata": role_metadata,
     }
+
+
+def record_network_ownership(db_path: Path, *, scope_id: str, network: str,
+                             classification: str, expected_version: int,
+                             actor: str, reason: str) -> dict:
+    """Record a review without modifying the Saved Network or collection context."""
+    init_mission_environment_storage(db_path)
+    network = review_network(network)
+    classification = _enum(classification, "classification", CHOICES)
+    actor = _text(actor, "actor", 100, required=True)
+    reason = _non_secret_text(_text(reason, "reason", 500, required=True), "reason", 500)
+    if type(expected_version) is not int or expected_version < 0:
+        raise ValueError("Invalid ownership version.")
+    with connect_database(db_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        scope = db.execute("SELECT active FROM network_scopes WHERE scope_id=?", (scope_id,)).fetchone()
+        if not scope:
+            raise KeyError("Network Scope not found")
+        if not scope[0]:
+            raise ValueError("An archived Network Scope cannot be edited.")
+        current = reviews(db, scope_id, {"app_settings"})
+        previous = next((r for r in current if r["network"] == network), None)
+        if (previous["version"] if previous else 0) != expected_version:
+            raise MissionEnvironmentConflict("Ownership changed. Reload Mission Environment before saving.")
+        if not previous and len(current) >= REVIEW_LIMIT:
+            raise ValueError("This scope has reached its ownership review limit.")
+        if not previous and classification == "automatic":
+            raise ValueError("There is no review to withdraw for this network.")
+        record = {
+            "scope_id": scope_id, "network": network, "classification": classification,
+            "actor": actor, "recorded_at": _utc_now(), "reason": reason,
+            "version": expected_version + 1,
+        }
+        db.execute(
+            "INSERT INTO app_settings(key, value_json, updated_at, updated_by) VALUES (?,?,?,?)",
+            (review_prefix(scope_id, network) + f"{record['version']:012d}",
+             json.dumps(record, sort_keys=True), record["recorded_at"], actor),
+        )
+    return record
+
+
+def network_ownership_history(db_path: Path, scope_id: str, network: str, offset: int = 0) -> list[dict]:
+    prefix = review_prefix(scope_id, review_network(network))
+    with connect_database(db_path, read_only=True) as db:
+        rows = db.execute(
+            "SELECT value_json FROM app_settings WHERE key GLOB ? ORDER BY key DESC LIMIT 20 OFFSET ?",
+            (prefix + "[0-9]" * 12, offset),
+        ).fetchall()
+    return [json.loads(row[0]) for row in rows]
 
 
 def update_mission_tool(db_path: Path, tool_key: str, *, expected_version: int,

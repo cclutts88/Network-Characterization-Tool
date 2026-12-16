@@ -153,6 +153,38 @@ def test_communication_review_and_reverse_pivot_stay_scoped(saved, monkeypatch):
         assert client.get(url, params=params).status_code == 409
 
 
+def test_current_ownership_is_separate_from_saved_ranges_and_invalidates_old_pages(saved, monkeypatch):
+    import app.main as main
+    from app.mission_environment import init_mission_environment_storage, record_network_ownership
+
+    db, lab, other, _ = saved
+    init_mission_environment_storage(db)
+    monkeypatch.setattr(main, "DB_PATH", db)
+    route = "/api/analysis/passive-inventory"
+    args = dict(scope_id=lab, view="groups", address="192.0.2.1", direction="both", basis="ownership")
+    with TestClient(main.app) as client:
+        initial = client.get(route, params=args).json()
+        assert {g["category"] for g in initial["items"]} == {"unknown", "same"}
+        for network, label in [("192.0.2.0/24", "internal"), ("2001:db8::/64", "external")]:
+            record_network_ownership(db, scope_id=lab, network=network, classification=label,
+                                     expected_version=0, actor="admin", reason="Private note")
+        assert client.get(route, params={**args, "revision": initial["revision"]}).status_code == 409
+        updated = client.get(route, params=args).json()
+        assert updated["ownership"]["classification"] == "internal"
+        assert updated["basis"] == "ownership"
+        assert {g["category"] for g in updated["items"]} == {"external", "same"}
+        assert {g["category"] for g in client.get(route, params={**args, "basis": "range"}).json()["items"]} == {
+            "unknown", "same"}
+        assert client.get(route, params={**args, "scope_id": other}).json()["ownership"]["classification"] == "unknown"
+        page = {**args, "view": "peers", "group": "external", "revision": updated["revision"]}
+        peers = client.get(route, params=page).json()
+        assert "Private note" not in json.dumps(peers)
+        peer, = peers["items"]
+        assert peer["ownership"] == {"classification": "external", "basis": "reviewed", "network": "2001:db8::/64"}
+        assert (peer["incoming"], peer["outgoing"]) == (1, 1)
+        assert client.get(route, params={**page, "group": "outside"}).status_code == 422
+
+
 def test_peer_category_lookup_scales_with_peers_not_record_count(saved, monkeypatch):
     from app import passive_inventory as inventory
     db, lab, _, _ = saved

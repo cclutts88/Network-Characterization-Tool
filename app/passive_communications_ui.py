@@ -1,6 +1,8 @@
 """On-demand logical communication view shared by Analyze and Map."""
 
-COMMUNICATIONS = r'''
+from app.network_ownership_ui import OWNERSHIP_LABELS
+
+COMMUNICATIONS = OWNERSHIP_LABELS + r'''
 <style>
 #communicationMap{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(1000px,94vw);max-height:88vh;overflow:auto;padding:clamp(12px,2vw,28px);box-sizing:border-box}
 #communicationMap::backdrop{background:rgba(3,10,18,.75)}
@@ -43,6 +45,7 @@ COMMUNICATIONS = r'''
     <button id="cmClose" type="button" class="secondary">Close</button></div>
   <p id="cmScope"></p>
   <div class="cm-bar"><button type="button" id="cmPorts">Destination ports</button>
+    <button type="button" id="cmOwners">All peers by ownership</button>
     <button type="button" id="cmGroups">All peers by range</button>
     <a id="cmInventory">Review saved windows</a></div>
   <p class="meta">Arrows show reported source and destination. Router hops, successful connections and open ports require separate evidence.</p>
@@ -54,7 +57,7 @@ COMMUNICATIONS = r'''
 <script>
 const openCommunications=(()=>{
  const el=id=>document.getElementById(id),dialog=el('communicationMap'),body=el('cmBody');
- const categories={inside:'Internal',outside:'External',unknown:'Unknown',same:'Same address on both sides'};
+ const categories={inside:'In saved ranges',outside:'Outside saved ranges',internal:'Internal',external:'External',likely_internal:'Likely internal',unknown:'Unknown',same:'Same address on both sides'};
  const directionLabel=incoming=>incoming?'To selected IP':'From selected IP';
  const label=p=>directionLabel(p.direction==='to')+' · '+(p.transport||'Unknown transport')+' / '+(p.port??'port unknown');
  const count=(n,word)=>Number(n).toLocaleString()+' '+word+(n===1?'':word==='address'?'es':'s');
@@ -116,6 +119,7 @@ const openCommunications=(()=>{
    if(scan?.sources?.length)extras+='<details><summary>Scan evidence</summary><small>Saved reports may cover different times.</small>'+
     scan.sources.map((url,i)=>'<a href="'+esc(url)+'">Source '+(i+1)+'</a>').join(' · ')+'</details>';
   }
+  if(item.peer&&item.ownership)extras+='<small>'+esc(ownershipDetail(item.ownership))+'</small>';
   if(item.peer)extras+='<a href="/arkime?sessions='+encodeURIComponent(item.import_id)+'&amp;receipt='+encodeURIComponent(item.receipt_id)+
     '#arkimeConnector">Latest record</a><small>'+esc(item.last_packet)+'</small>';
   const action=port?'Group peers':group?'Show addresses':'Explore peer';
@@ -130,10 +134,12 @@ const openCommunications=(()=>{
    'Reported destination ports. For traffic from this IP the port belongs to the peer.':
    (current.direction==='both'?'All recorded ports':label(current))+(current.group?' · '+categories[current.group]:'');
   body.innerHTML=!p.total?'':context(data.configuration)+
-   (ports?'':'<small>Internal means the address matches an active saved range in this scope. External means it falls outside those ranges and may still belong to your organization.</small>')+
-   (current.group==='unknown'||data.items.some(item=>item.category==='unknown')?
+   (ports?'':current.basis==='range'?'<small>Compared with active saved ranges in this scope. An address outside those ranges may still be internal.</small>':
+    '<small>Current ownership in this scope · Internal includes mission partners. External requires review. Likely internal comes from interface evidence. Unknown is undecided.</small>')+
+   (current.basis==='range'&&(current.group==='unknown'||data.items.some(item=>item.category==='unknown'))?
     '<small>Unknown means this scope has no active saved ranges for the peer’s IP version.</small>':'')+
-   '<div class="cm-graph"><div class="cm-root"><small>Selected IP</small><strong>'+esc(current.address)+'</strong></div><div>'+
+   '<div class="cm-graph"><div class="cm-root"><small>Selected IP</small><strong>'+esc(current.address)+'</strong>'+
+   (data.ownership?'<small>'+esc(ownershipDetail(data.ownership))+'</small>':'')+'</div><div>'+
    data.items.map(node).join('')+'</div>'+
    '<svg class="cm-links" aria-hidden="true" focusable="false"><defs>'+
    '<marker id="cmArrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto-start-reverse">'+
@@ -154,14 +160,16 @@ const openCommunications=(()=>{
  }
  function navigate(next){
   if(historyStack.length>=100)historyStack.shift();
-  historyStack.push(current);load(next);
+  historyStack.push(current);load({basis:current.basis,...next});
  }
  async function load(next){
-  controller?.abort();const active=new AbortController();controller=active;current=next;
+  controller?.abort();const active=new AbortController();controller=active;next.basis||='ownership';current=next;
   observer.disconnect();body.replaceChildren();body.onclick=null;el('cmPager').hidden=true;dialog.scrollTop=0;
   el('cmBack').disabled=!historyStack.length;
   el('cmPorts').setAttribute('aria-pressed',String(next.view==='ports'));
-  el('cmGroups').setAttribute('aria-pressed',String(next.view==='groups'&&next.direction==='both'));
+  for(const [id,basis] of [['cmGroups','range'],['cmOwners','ownership']]){
+   el(id).setAttribute('aria-pressed',String(next.view==='groups'&&next.direction==='both'&&next.basis===basis));
+  }
   el('cmStatus').textContent='Reading retained records…';
   el('cmTitle').textContent='Communications · '+next.address;
   el('cmInventory').href='/analysis?'+new URLSearchParams({passiveScope:scope,passiveIP:next.address})+'#passiveInventory';
@@ -171,14 +179,17 @@ const openCommunications=(()=>{
    const response=await fetch('/api/analysis/passive-inventory?'+params,{signal:active.signal}),data=await response.json();
    if(active!==controller||!dialog.open)return;
    if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Communication review unavailable.');
-   if(data.scope.scope_id!==scope||data.address!==next.address||data.view!==next.view||
+   if(data.scope.scope_id!==scope||data.address!==next.address||data.view!==next.view||(data.basis&&data.basis!==next.basis)||
       (revision&&revision!==data.revision)||(source&&source!==data.source_revision))
     throw new Error('Selection changed. Close this view and refresh the scope.');
    revision=data.revision;render(data);
   }catch(error){if(controller===active&&!active.signal.aborted)el('cmStatus').textContent=error.message}
  }
  el('cmPorts').onclick=()=>{if(current.view!=='ports')navigate({address:current.address,view:'ports'})};
- el('cmGroups').onclick=()=>{if(current.view!=='groups'||current.direction!=='both')navigate({address:current.address,view:'groups',direction:'both'})};
+ for(const [id,basis] of [['cmGroups','range'],['cmOwners','ownership']]){
+  el(id).onclick=()=>{if(current.view!=='groups'||current.direction!=='both'||basis!==current.basis)
+   navigate({address:current.address,view:'groups',direction:'both',basis})};
+ }
  el('cmBack').onclick=()=>{if(historyStack.length)load(historyStack.pop())};
  el('cmClose').onclick=()=>dialog.close();
  dialog.onclose=()=>{controller?.abort();controller=null;observer.disconnect();body.replaceChildren();body.onclick=null};

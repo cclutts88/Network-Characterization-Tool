@@ -17573,6 +17573,34 @@ preferences.
   External requires a reviewed outside network. Unknown covers gaps.
   Keep the current scope-relative Communications comparison distinct
   from reviewed ownership. Classification cannot authorize collection.
+  - Local implementation verified 2026-12-16. Administrators can review
+    observed or manually entered IPv4 and IPv6 networks in one scope.
+    Each change records a reason, operator, time and version. Stale writes
+    are rejected. The most specific review wins. An explicit Unknown
+    blocks fallback. Withdrawal restores any broader review or hint.
+    A subnet with narrower exceptions is marked on both maps.
+  - Likely internal uses eligible private device interface prefixes in
+    the same scope. Outside-facing conflicts suppress overlapping hints.
+    A private address or Saved Network alone leaves ownership Unknown.
+    Reviews describe current context, including for older observations.
+    They do not change assignments, evidence, links or collection permissions.
+  - Communications offers ownership and saved-range groups separately
+    and rejects stale ownership when paging. Both maps show current
+    per-address detail, including different owners on a single device.
+    Technical Map includes ownership in Detailed labels and omits it
+    from Basic. An independent sharing checkbox controls custom labels.
+    Review reasons and actors stay out of Communications and Map.
+  - Local checks covered two scopes sharing a CIDR, retained evidence,
+    stale replies at both stages of paging, failed requests and retry,
+    viewer history, two palettes and four display configurations. One
+    cached map build served 22 changed reviews with unchanged edges.
+    The full offline suite passed 3,191 tests with 25 skipped before
+    the final paging guard and scoped confirmation. On the final candidate
+    224 affected Python tests, 26 JavaScript checks and all four Chromium
+    workflows passed. The independent local review cleared development.
+  - [ ] Validate on VM 301 in Range. Compare the same addresses in
+    Mission Environment, Communications and both maps. Check history,
+    sharing controls and unchanged authorizations and saved layouts.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and

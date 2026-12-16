@@ -27,6 +27,7 @@ from app.mac_enrichment import (
     reset_oui_database_cache,
 )
 from app.map_vlan import map_vlan_ports
+from app.network_ownership import annotate_map_ownership
 from app.mission_environment import list_active_special_device_roles
 from app.network_evidence_cache import (
     MAX_MAP_CONFIG_BYTES,
@@ -2676,6 +2677,6 @@ def build_topology() -> dict:
 @router.get("")
 def topology() -> dict:
     try:
-        return build_topology()
+        return annotate_map_ownership(DB_PATH, build_topology())
     except (EvidenceRetirementError, NetworkEvidenceSourceChanged) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None

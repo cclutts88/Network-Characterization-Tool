@@ -12,7 +12,8 @@ from app.arkime_evidence import ArkimeEvidenceConflict, ArkimeEvidenceError, MAX
 from app.arkime_history import MAX_HISTORY_RECEIPTS, MAX_HISTORY_SOURCES
 from app.database import connect_database
 from app.evidence_retirement import active_encounter_sql, require_retirement_authority
-from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT, DEVICE_COLLECTION
+from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT
+from app.network_ownership import Ownership
 from app.foundation_evidence import get_foundation_exact_service_states_snapshot
 
 
@@ -107,26 +108,8 @@ def _window_page(db, scope_id, address, windows, limit, offset):
     return ordered[offset:offset + limit], len(ordered)
 
 
-def _configuration_context(db, scope_id, address, tables):
-    required = {"device_interface_receipts", "device_interface_assessments",
-                "device_scope_assignments", "device_collection_authority"}
-    if not required <= tables:
-        return []
-    active, params = active_encounter_sql(DEVICE_COLLECTION, "a.run_id")
-    rows = db.execute(f"""
-        SELECT a.run_id,a.recorded_at,a.configuration_filename,r.interface_name,
-               r.address,r.prefix_length,r.source_line_number,r.receipt_id,r.routing_context
-        FROM device_interface_assessments a
-        JOIN device_scope_assignments s USING(assignment_id,scope_id,run_id,authority_revision)
-        JOIN device_collection_authority c ON c.run_id=a.run_id AND c.revision=a.authority_revision
-        JOIN device_interface_receipts r USING(assessment_id)
-        WHERE a.scope_id=? AND c.state='active' AND {active}
-          AND r.routing_context_status IN ('known','default')
-          AND NOT EXISTS (SELECT 1 FROM device_scope_assignments successor
-                          WHERE successor.supersedes_assignment_id=s.assignment_id)
-        ORDER BY a.recorded_at DESC,a.run_id,r.source_line_number,r.receipt_id LIMIT 10001
-    """, (scope_id, *params)).fetchall()
-    if len(rows) > 10000:
+def _configuration_context(rows, address):
+    if rows is None:
         return None
     selected = ipaddress.ip_address(address)
     matches = []
@@ -210,7 +193,7 @@ def _peer_classifier(ranges, address):
 
 
 def _communication_page(db, scope_id, address, view, direction, transport, port, group,
-                        ranges, limit, offset):
+                        ranges, limit, offset, owners=None):
     # A same-address receipt belongs to the destination row once. A source
     # address never inherits the destination's port as its own.
     params = [address, address, scope_id, *_PARAMS, address, address]
@@ -232,7 +215,12 @@ def _communication_page(db, scope_id, address, view, direction, transport, port,
     else:
         if direction not in ("to", "from", "both"):
             raise ArkimeEvidenceError("Choose a recorded direction.")
-        db.create_function("peer_group", 1, _peer_classifier(ranges, address), deterministic=True)
+        if owners is None:
+            classify = _peer_classifier(ranges, address)
+        else:
+            def classify(peer):
+                return "same" if peer == address else owners.resolve(peer)["classification"]
+        db.create_function("peer_group", 1, classify, deterministic=True)
         where = ""
         if direction == "both":
             if transport or port is not None:
@@ -257,7 +245,8 @@ def _communication_page(db, scope_id, address, view, direction, transport, port,
                 FROM peers GROUP BY category ORDER BY peers DESC,category
             """
         else:
-            if group not in ("inside", "outside", "unknown", "same"):
+            groups = ("internal", "likely_internal", "external") if owners else ("inside", "outside")
+            if group not in (*groups, "unknown", "same"):
                 raise ArkimeEvidenceError("Choose a peer group.")
             params.append(group)
             sql = base + """
@@ -283,7 +272,9 @@ def _communication_page(db, scope_id, address, view, direction, transport, port,
 def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
                       revision: str = "", limit: int = 25, offset: int = 0, search: str = "",
                       view: str = "inventory", direction: str = "", transport: str = "",
-                      port: int | None = None, group: str = "") -> dict:
+                      port: int | None = None, group: str = "", basis: str = "range") -> dict:
+    if basis not in ("range", "ownership"):
+        raise ArkimeEvidenceError("Choose a valid peer grouping.")
     if (type(limit) is not int or not 1 <= limit <= MAX_PAGE
             or type(offset) is not int or not 0 <= offset <= MAX_HISTORY_RECEIPTS * 2):
         raise ArkimeEvidenceError("Invalid passive inventory page.")
@@ -329,18 +320,23 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         ranges = _peer_ranges(db, scope_id, tables) if view != "inventory" else []
         context = {}
+        owners = Ownership(db, scope_id, tables, keep_interfaces=view == "ports") if view != "inventory" else None
         source = hashlib.sha256(json.dumps([dict(scope), windows], sort_keys=True).encode()).hexdigest()
-        current = (hashlib.sha256(json.dumps([source, ranges]).encode()).hexdigest()
+        current = (hashlib.sha256(json.dumps([source, ranges, owners.revision]).encode()).hexdigest()
                    if view != "inventory" else source)
         if revision and revision != current:
-            raise ArkimeEvidenceConflict("Saved windows or ranges changed. Refresh the scope to continue.")
+            raise ArkimeEvidenceConflict("Saved windows or ranges changed, or network ownership was updated. Refresh the scope to continue.")
         if view != "inventory":
             items, total = _communication_page(db, scope_id, address, view, direction, transport,
-                                               port, group, ranges, limit, offset)
+                                               port, group, ranges, limit, offset,
+                                               owners if basis == "ownership" else None)
+            if view == "peers":
+                for item in items:
+                    item["ownership"] = owners.resolve(item["peer"])
             if view == "ports":
                 _scan_context(db, scope_id, address, items, tables)
                 if total:
-                    matches = _configuration_context(db, scope_id, address, tables)
+                    matches = _configuration_context(owners.interfaces, address)
                     context = {"interfaces": (matches or [])[:5],
                                "matches": len(matches) if matches is not None else None}
         elif address:
@@ -349,6 +345,7 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
             items, total = _address_page(db, scope_id, limit, offset, search)
     return {
         "scope": dict(scope), "revision": current, "address": address, "view": view,
+        **({"ownership": owners.resolve(address), "basis": basis} if owners else {}),
         "source_revision": source, "range_count": len(ranges), "configuration": context,
         "window_count": len(windows), "sensor_count": len({w["operator_sensor"] for w in windows}),
         "record_count": count, "items": items, "read_only": True,
