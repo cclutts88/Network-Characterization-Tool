@@ -1585,3 +1585,236 @@ def test_retired_device_blocks_queued_vlan_publication_and_retry(tmp_path, monke
             db_path, vlan_job_id, request_token="retired-vlan-retry",
             requested_by="analyst",
         )
+
+
+_PF_CONFIG = """===== cat /cf/conf/config.xml =====
+
+<?xml version="1.0"?>
+<pfsense>
+<interfaces>
+<wan><enable/><if>vtnet0</if><ipaddr>10.23.0.1</ipaddr><subnet>24</subnet></wan>
+<lan><enable/><if>vtnet1</if>
+<ipaddr>10.24.0.1</ipaddr>
+<subnet>24</subnet></lan>
+<opt1><if>vtnet2</if><ipaddr>10.25.0.1</ipaddr><subnet>24</subnet></opt1>
+</interfaces>
+<filter><rule><source>
+<address>10.26.0.1</address>
+</source></rule></filter>
+</pfsense>
+"""
+_PF_STATE = """===== ifconfig =====
+vtnet0: flags=8943<UP>
+    inet 10.23.0.1 netmask 0xffffff00 broadcast 10.23.0.255
+vtnet1: flags=8943<UP>
+    inet 10.24.0.1 netmask 0xffffff00
+    inet6 fe80::1%vtnet1 prefixlen 64 scopeid 0x1
+lo0: flags=8049<UP>
+    inet 127.0.0.1 netmask 0xff000000
+"""
+
+
+@pytest.mark.parametrize("text", [_PF_STATE + _PF_CONFIG, _PF_CONFIG + _PF_STATE])
+def test_pfsense_associates_explicit_statements_only(text):
+    parsed = extract_device_interface_addresses(text)
+    wan, lan = parsed["receipts"]
+    assert parsed["coverage"]["unsupported_address_line_count"] == 0
+    assert parsed["coverage"]["xml_address_element_count"] == 1
+    assert not wan["facts"]["ownership_hint"]
+    assert lan["facts"]["ownership_hint"]
+    assert lan["facts"]["logical_interface"] == "lan"
+    assert text.splitlines()[lan["facts"]["configuration_line"] - 1] == "<ipaddr>10.24.0.1</ipaddr>"
+    assert text.splitlines()[lan["source_line_number"] - 1] == lan["source_line"]
+    assert lan["prefix_length"] == 24
+    for altered in (text.replace("    inet 10.24.", "    description: WAN backup\n    inet 10.24."),
+                    text.replace("    inet 10.24.0.1", "    inet 10.24.0.2"),
+                    text.replace("<lan><enable/>", "<lan>"),
+                    text.replace("<opt1><if>vtnet2", "<opt1><if>vtnet1")):
+        assert not any(row["facts"]["ownership_hint"]
+                       for row in extract_device_interface_addresses(altered)["receipts"])
+    for change in ("<gateway>up</gateway>", "<descr>Outside</descr>", "<disable/>"):
+        modified = text.replace("<lan>", "<lan>" + change)
+        assert not any(row["facts"]["ownership_hint"]
+                       for row in extract_device_interface_addresses(modified)["receipts"])
+
+
+def test_pfsense_partial_and_unsafe_inputs():
+    standalone = _PF_CONFIG.split("\n", 1)[1]
+    xml_only, = extract_device_interface_addresses(standalone)["receipts"]
+    assert xml_only["source_syntax"] == "pfsense_xml" and not xml_only["facts"]["ownership_hint"]
+    assert not extract_device_interface_addresses(standalone.replace(
+        "</ipaddr>\n", "</ipaddr><secret>hidden</secret>\n"))["receipts"]
+    partial = _PF_STATE.replace("0xffffff00", "255.255.255.0").split("\n", 1)[1]
+    assert len(extract_device_interface_addresses(partial)["receipts"]) == 2
+    assert not any(r["facts"]["ownership_hint"] for r in extract_device_interface_addresses(partial)["receipts"])
+    assert not extract_device_interface_addresses(partial.replace("255.255.255.0", "255.0.255.0"))["receipts"]
+    for bad in (_PF_CONFIG.replace("</pfsense>", ""), _PF_CONFIG + _PF_CONFIG,
+                _PF_CONFIG.replace("<pfsense>", '<!DOCTYPE pfsense [<!ENTITY foo "bar">]><pfsense>'),
+                _PF_CONFIG.replace("<lan>", "<lan><fib>1</fib>")):
+        parsed = extract_device_interface_addresses(_PF_STATE + bad)
+        assert parsed["coverage"]["interface_review_issue"]
+        assert not parsed["receipts"]
+    parsed = extract_device_interface_addresses(_PF_STATE + "    fib: 1\n")
+    assert not parsed["receipts"] and "routing context" in parsed["coverage"]["interface_review_issue"]
+
+
+def _legacy_pf(tmp_path, monkeypatch):
+    from app import device_observations as observations
+
+    db_path, run_id = _complete_summary(tmp_path, monkeypatch, _PF_STATE + _PF_CONFIG)
+    scope = _scope(db_path, "Old Lab")
+    # Freeze the assignment on v1, then dispatch and run on the current worker.
+    with monkeypatch.context() as patch:
+        patch.setattr(observations, "DEVICE_INTERFACE_EXTRACTOR", observations.LEGACY_INTERFACE_EXTRACTOR)
+        assignment = assign_device_scope(
+            db_path, run_id=run_id, scope_id=scope["scope_id"], actor="analyst",
+            reason="Confirmed original context", whole_collection_confirmed=True,
+        )
+    assert jobs.dispatch_next_pipeline_intake(db_path)
+    assert jobs.run_next_derived_job(db_path, tmp_path)
+    _dispatch_and_run_vlan(db_path, tmp_path, assignment["assignment_id"])
+    original = get_device_interface_receipts(db_path, run_id)
+    assert original["recheck_available"] and original["receipts"] == []
+    assert original["assessment"]["coverage"]["unsupported_address_line_count"] == 1
+    return db_path, run_id, original
+
+
+def _check_pf_views(db_path, scope_id):
+    from app.mission_environment import get_mission_environment
+    from app.network_ownership import Ownership, annotate_map_ownership
+    from app.passive_inventory import _configuration_context
+
+    rows = get_mission_environment(db_path)["observed_networks"]
+    graph = annotate_map_ownership(db_path, {"nodes": [
+        {"network": row["network"], "scope_id": scope_id} for row in rows
+    ]})
+    expected = {"10.23.0.0/24": "unknown", "10.24.0.0/24": "likely_internal"}
+    for view in (rows, graph["nodes"]):
+        assert {r["network"]: r["ownership"]["classification"] for r in view} == expected
+    with connect_database(db_path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        index = Ownership(db, scope_id, tables, keep_interfaces=True)
+        assert index.resolve("10.24.0.2")["classification"] == "likely_internal"
+        context, = _configuration_context(index.interfaces, "10.24.0.2")
+        assert context["interface_name"] == "vtnet1" and "source_line" not in context
+        assert not Ownership(db, "other", tables, keep_interfaces=True).interfaces
+
+
+def test_scoped_pf_new_assessment(tmp_path, monkeypatch):
+    db_path, run_id = _complete_summary(tmp_path, monkeypatch, _PF_STATE + _PF_CONFIG)
+    scope = _scope(db_path, "New Lab")
+    _assign_and_process(db_path, tmp_path, run_id, scope)
+    data = get_device_interface_receipts(db_path, run_id)
+    assert data["pagination"]["total"] == 2 and not data["recheck_available"]
+    _check_pf_views(db_path, scope["scope_id"])
+    from app.mission_environment import get_mission_environment
+
+    _dispatch_and_run_vlan(db_path, tmp_path, data["assignment"]["assignment_id"])
+    retire_evidence(db_path, source_family=DEVICE_COLLECTION, encounter_id=run_id,
+                    actor="analyst", reason="No longer current", adapter=adapter_for_source(DEVICE_COLLECTION))
+    assert not get_mission_environment(db_path)["observed_networks"]
+
+
+def test_pf_recheck_immutable_scoped_and_explicit(tmp_path, monkeypatch):
+    from app.mission_environment import get_mission_environment
+
+    db_path, run_id, original = _legacy_pf(tmp_path, monkeypatch)
+    monkeypatch.setattr(main_module, "DB_PATH", db_path)
+    monkeypatch.setattr(main_module, "DATA_DIR", tmp_path)
+    url = f"/api/device-configs/{run_id}/scope-observations/recheck"
+    params = {"assessment_id": original["assessment"]["assessment_id"]}
+    assert not get_mission_environment(db_path)["observed_networks"]
+    with TestClient(app) as client:
+        from app.evidence_maintenance import evidence_maintenance
+
+        with evidence_maintenance(db_path):
+            assert client.post(url, params=params).status_code == 409
+        assert client.post(url, params={"assessment_id": "stale"}).status_code == 409
+        response = client.post(url, params=params)
+        assert response.status_code == 200, response.text
+        assert client.post(url, params=params).status_code == 409
+    page = get_device_interface_receipts(db_path, run_id, limit=1)
+    assert page["assessment"] == original["assessment"] and not page["recheck_available"]
+    assert page["recheck"]["result_id"] == response.json()["result_id"]
+    assert page["pagination"]["has_more"] and page["pagination"]["total"] == 2
+    assert page["receipts"][0]["receipt_id"] != get_device_interface_receipts(
+        db_path, run_id, offset=1)["receipts"][0]["receipt_id"]
+    _check_pf_views(db_path, original["assignment"]["scope_id"])
+    correct_device_scope(db_path, expected_assignment_id=original["assignment"]["assignment_id"],
+                         destination_scope_id=_scope(db_path, "Other Lab")["scope_id"], actor="analyst",
+                         reason="Reviewed scope correction", whole_collection_confirmed=True)
+    assert not get_mission_environment(db_path)["observed_networks"]
+    with TestClient(app) as client:
+        assert client.post(url, params=params).status_code == 409
+
+
+def test_pf_recheck_rejects_changed_file(tmp_path, monkeypatch):
+    from app.interface_recheck import recheck_interfaces
+
+    db_path, run_id, original = _legacy_pf(tmp_path, monkeypatch)
+    (tmp_path / "device-configs" / run_id / "uploaded-router.txt").write_text("changed")
+    with pytest.raises(ValueError, match="exact-content verification"):
+        recheck_interfaces(db_path, tmp_path, run_id, original["assessment"]["assessment_id"], "local")
+    assert get_device_interface_receipts(db_path, run_id) == original
+
+
+def test_pf_recheck_retirement_before_publication(tmp_path, monkeypatch):
+    from app import interface_recheck as review
+
+    db_path, run_id, original = _legacy_pf(tmp_path, monkeypatch)
+    publish = review.publish_derived_result
+
+    def retire_then_publish(*args, **kwargs):
+        retire_evidence(db_path, source_family=DEVICE_COLLECTION, encounter_id=run_id,
+                        actor="analyst", reason="Incorrect evidence",
+                        adapter=adapter_for_source(DEVICE_COLLECTION))
+        return publish(*args, **kwargs)
+
+    monkeypatch.setattr(review, "publish_derived_result", retire_then_publish)
+    with pytest.raises(DeviceObservationConflict):
+        review.recheck_interfaces(db_path, tmp_path, run_id, original["assessment"]["assessment_id"], "local")
+    with connect_database(db_path, read_only=True) as db:
+        assert not db.execute("SELECT 1 FROM derived_results WHERE family='scoped_interface_recheck'").fetchone()
+    assert not get_device_interface_receipts(db_path, run_id)["recheck_available"]
+
+
+@pytest.mark.parametrize("separate", [False, True])
+def test_pfsense_overlapping_private_wan_always_blocks_hint(separate):
+    # The WAN exists only in the configuration. It overlaps the corroborated LAN.
+    state = _PF_STATE.replace("    inet 10.23.0.1 netmask 0xffffff00 broadcast 10.23.0.255\n", "")
+    wan = "<ipaddr>10.24.0.129</ipaddr>"
+    if separate:
+        wan = "\n" + wan + "\n"
+    xml = _PF_CONFIG.replace("<ipaddr>10.23.0.1</ipaddr><subnet>24</subnet>",
+                             "<secret>private</secret>" + wan + "<subnet>25</subnet>")
+    parsed = extract_device_interface_addresses(state + xml)
+    assert len(parsed["receipts"]) == (2 if separate else 1)
+    assert not any(item["facts"]["ownership_hint"] for item in parsed["receipts"])
+    assert "<secret>" not in json.dumps(parsed)
+
+
+@pytest.mark.parametrize("save_first", [False, True])
+def test_archived_scope_keeps_existing_rechecks_readable_only(tmp_path, monkeypatch, save_first):
+    from app.mission_environment import get_mission_environment
+
+    db_path, run_id, original = _legacy_pf(tmp_path, monkeypatch)
+    monkeypatch.setattr(main_module, "DB_PATH", db_path)
+    monkeypatch.setattr(main_module, "DATA_DIR", tmp_path)
+    path = f"/api/device-configs/{run_id}/scope-observations"
+    params = {"assessment_id": original["assessment"]["assessment_id"]}
+    with TestClient(app) as client:
+        if save_first:
+            assert client.post(path + "/recheck", params=params).status_code == 200
+        before = client.get(path + "/receipts").json()
+        archive_network_scope(db_path, original["assignment"]["scope_id"], expected_version=1,
+                              archived_by="scope-admin", reason="Retain history for review")
+        after = client.get(path + "/receipts").json()
+        assert client.post(path + "/recheck", params=params).status_code == 409
+    assert not after["recheck_available"] and not after["assignment"]["scope_active"]
+    assert after["recheck"] == before["recheck"]
+    assert after["receipts"] == before["receipts"]
+    assert len(after["receipts"]) == (2 if save_first else 0)
+    assert not get_mission_environment(db_path)["observed_networks"]
+    history = get_mission_environment(db_path, include_archived=True)["observed_networks"]
+    assert len(history) == (2 if save_first else 0)

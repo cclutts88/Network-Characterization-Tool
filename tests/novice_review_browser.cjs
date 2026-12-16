@@ -135,7 +135,7 @@ async function checkAssignmentLinks(page,width){
  assert.deepEqual(writes.splice(0),['POST https://nct.invalid'+savePath]);
  // Receipts for the old assignment must not replace a newer correction draft.
  const previous={...deviceRows[0],device_scope_assignment:version,device_observation_state:'completed'};
- await mock(historyUrl,r=>r.fulfill({json:[previous]}));
+ await mock(historyUrl,r=>r.fulfill({json:[previous,deviceRows[1]]}));
  let sendReceipts;
  const heldReceipts=new Promise(resolve=>sendReceipts=resolve);
  await mock('**/scope-observations/receipts?**',async r=>{
@@ -155,6 +155,51 @@ async function checkAssignmentLinks(page,width){
  assert.equal(await normal.getByLabel('Reason for scope decision').inputValue(),'Preserve this correction');
  await normal.getByText('Cancel',{exact:true}).click();
  assert.equal(await normal.getByText('View scoped address receipts').isEnabled(),true);
+ let rechecked=false,rejectFirst=true,releaseRecheck,failRead=false;
+ const delayRecheck=new Promise(resolve=>releaseRecheck=resolve);
+ await mock('**/scope-observations/receipts?**',r=>{
+   if(failRead){failRead=false;return r.fulfill({status:503,json:{detail:'Unavailable'}})}
+   return r.fulfill({json:{
+   assignment:version,assessment:{assessment_id:'old',coverage:{}},recheck_available:!rechecked,
+   source:{filename:'saved.txt',source_url:'/fixture'},meaning:'Saved evidence.',
+   pagination:{total:rechecked?1:0,offset:0,has_more:false},
+   recheck:rechecked?{actor:'local',generated_at:recorded_at,coverage:{xml_address_element_count:4}}:null,
+   receipts:rechecked?[{interface_name:'igb1',address:'192.0.2.1',prefix_length:24,address_family:'ipv4',
+     routing_context_status:'default',source_line_number:2,source_line:'inet 192.0.2.1 netmask 0xffffff00',
+     facts:{logical_interface:'lan',configuration_line:9}}]:[]
+ }})});
+ await mock('**/scope-observations/recheck?assessment_id=old',async r=>{
+   if(rejectFirst){
+     rejectFirst=false;
+     await delayRecheck;
+     return r.fulfill({status:409,json:{detail:'Maintenance in progress'}});
+   }
+   rechecked=true;failRead=true;
+   await r.fulfill({json:{created:true}});
+ });
+ await normal.getByText('View scoped address receipts').click();
+ const action=normal.getByRole('button',{name:'Recheck saved interfaces'});
+ await action.waitFor();
+ assert.match(await normal.innerText(),/without contacting the device/);
+ if(await page.locator('#nct-guide-title').isVisible()){
+   await action.hover();
+   await page.locator('#nct-guide-title').filter({hasText:/Recheck saved interfaces/i}).waitFor();
+ }
+ await action.click();
+ const poll=await page.waitForResponse(r=>r.url().includes('/api/device-configs?limit='));
+ await poll.finished();
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ assert.equal(await action.isDisabled(),true);
+ releaseRecheck();
+ await normal.getByText(/Maintenance in progress/).waitFor();
+ await normal.getByText('Refresh scoped address receipts',{exact:true}).click();
+ await normal.getByRole('button',{name:'Recheck saved interfaces',disabled:false}).click();
+ await normal.getByText('Retry scoped address receipts',{exact:true}).click();
+ await normal.getByText('LAN · Matches configuration line 9').waitFor();
+ assert.match(await normal.innerText(),/Original assessment preserved/);
+ assert.equal(await action.count(),0);
+ assert.deepEqual(writes.splice(0),Array(2).fill('POST https://nct.invalid/api/device-configs/eligible/scope-observations/recheck?assessment_id=old'));
+ console.log('Explicit saved interface recheck passed',width);
  await visit('/analysis#xmlImport');
  const card=page.locator('[data-observation-card="recent-upload"]');
  await card.locator('select').selectOption('lab');

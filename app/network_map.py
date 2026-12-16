@@ -28,6 +28,7 @@ from app.mac_enrichment import (
 )
 from app.map_vlan import map_vlan_ports
 from app.network_ownership import annotate_map_ownership
+from app.pfsense_interfaces import prefix_from_netmask
 from app.mission_environment import list_active_special_device_roles
 from app.network_evidence_cache import (
     MAX_MAP_CONFIG_BYTES,
@@ -118,19 +119,6 @@ def valid_interface_address(value: object) -> str | None:
     except ValueError:
         return None
     return str(parsed) if parsed.version == 4 else None
-
-
-def prefix_from_netmask(value: str) -> int | None:
-    value = value.strip().lower()
-    try:
-        if value.startswith("0x"):
-            bits = f"{int(value, 16):032b}"
-            if "01" in bits:
-                return None
-            return bits.count("1")
-        return ipaddress.IPv4Network(f"0.0.0.0/{value}").prefixlen
-    except (ValueError, ipaddress.NetmaskValueError):
-        return None
 
 
 def source_record(kind: str, label: str, timestamp: str | None, url: str | None = None) -> dict:

@@ -743,6 +743,11 @@ def test_device_receipt_view_finishes_loading_and_explains_missing_addresses():
     assert "each row keeps its own source line" in html
     assert "An address missing here is not proof that it was removed." in html
     assert "Refresh scoped address receipts" in html
+    guide = how_nct_works_page().body.decode()
+    for surface in (html, SHELL_SCRIPT, guide):
+        assert "Recheck saved interfaces" in surface
+    assert "preserves the original assessment and scope" in guide
+    assert "Outside-facing links stay out" in guide
     assert "approve the Nmap fallback, finish without Nmap, or cancel the run" in SHELL_SCRIPT
     assert "reports assumed targets separately from confirmed responsive hosts" in SHELL_SCRIPT
     assert "A held run also prevents maintenance or an upgrade from starting" in SHELL_SCRIPT

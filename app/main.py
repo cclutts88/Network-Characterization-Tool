@@ -4031,6 +4031,19 @@ def device_scope_observation_correct(
         raise _device_observation_error(exc) from exc
 
 
+@app.post("/api/device-configs/{run_id}/scope-observations/recheck")
+def device_interface_recheck(
+    run_id: str, request: Request, assessment_id: str = Query(min_length=1, max_length=200),
+) -> dict:
+    from app.interface_recheck import recheck_interfaces
+
+    actor = require_nmap_assignment_mutator(request)
+    try:
+        return recheck_interfaces(DB_PATH, DATA_DIR, run_id, assessment_id, actor)
+    except (KeyError, ValueError) as exc:
+        raise _device_observation_error(exc) from exc
+
+
 @app.get("/api/device-configs/{run_id}/scope-observations/receipts")
 def device_scope_observation_receipts(
     run_id: str,

@@ -116,7 +116,10 @@ def _configuration_context(rows, address):
     for row in rows:
         network = ipaddress.ip_network(f"{row['address']}/{row['prefix_length']}", strict=False)
         if selected in network and network.prefixlen:
-            matches.append({**dict(row), "network": str(network), "exact": row["address"] == address})
+            fields = ("run_id", "recorded_at", "configuration_filename", "interface_name",
+                      "address", "prefix_length", "source_line_number", "receipt_id", "routing_context")
+            matches.append({**{k: row[k] for k in fields}, "network": str(network),
+                            "exact": row["address"] == address})
     return matches
 
 

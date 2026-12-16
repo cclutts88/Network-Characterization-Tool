@@ -17606,12 +17606,38 @@ preferences.
     six windows. Technical sharing controls hid and restored nine labels.
     Positive classifications and writes were checked in isolation.
     Operator, backend and independent reviews cleared local acceptance.
-  - [ ] Investigate gaps between Map configuration parsing and scoped
-    interface observations. One collection needs a scope. The completed
-    Range assessment reported zero supported addresses and flagged
-    187 address-related lines. Reproduce with sanitized examples before
-    extending support. Preserve scope and routing context and check that
-    outside-facing links cannot create unsupported internal hints.
+  - [x] Local investigation and correction, December 17, 2026.
+    The Map understood FreeBSD interface blocks. Scoped extraction only
+    understood Cisco, Juniper and VyOS statements. The 187 unsupported
+    lines in the previously assigned Range file were XML address references.
+    A read-only in-memory check matched six IPv4 interface reports to
+    pfSense XML and found four candidates for tentative hints before
+    downstream ownership checks. No live scope or ownership changes.
+    The other collection still needs an operator scope decision.
+    - [x] [Scoped interface receipts](docs/DEVICE_OBSERVATIONS.md) now
+      use the shared netmask decoder and a versioned parser in the existing
+      worker. Keep v1 assignments frozen and preserve routing context.
+      Explicitly exclude upstream and overlapping WAN networks, including
+      compact XML. Reuse ownership resolution in Mission Environment,
+      Communications and both maps.
+    - [x] Collection History → View scoped address receipts → Recheck
+      saved interfaces. The original assessment is immutable and unique
+      per assignment. A separate linked derived result records the operator
+      decision and verified source without replacing the original, changing
+      scope or processing historical evidence on reads. Guard maintenance,
+      competing saves, retirement, corrections and archived history.
+    - [x] Development verification. The initial full run exceeded the
+      5-second prepared-history check by 0.15 seconds. With the threshold
+      unchanged, the rerun passed 3,198 tests with 25 skipped before the
+      final archive and compact-WAN fixes. The final focused suite passed
+      233 tests. All 26 JavaScript checks and four offline browser runs
+      passed. Concurrent saves returned one success and one conflict,
+      with one verified result and clean SQLite integrity and foreign keys.
+      Operator, backend and independent reviews cleared local development.
+    - [ ] VM 301 acceptance. Deploy through Recovery when requested.
+      Verify the prior zero result still displays before any explicit
+      recheck, compare saved receipts and ownership across views and
+      confirm the unassigned collection stays unassigned.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and

@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
-import re
 import sqlite3
 
 from app.database import connect_database
 from app.evidence_retirement import active_encounter_sql
 from app.evidence_retirement_sources import DEVICE_COLLECTION
+from app.pfsense_interfaces import outside_interface
 
 
 REVIEW_LIMIT = 1000
@@ -67,8 +67,10 @@ def interface_rows(db, scope_id, tables):
     if not required <= tables:
         return []
     active, params = active_encounter_sql(DEVICE_COLLECTION, "a.run_id")
+    columns = {r[1] for r in db.execute("PRAGMA table_info(device_interface_receipts)")}
+    hint = "COALESCE(json_extract(r.facts_json,'$.ownership_hint'),1)" if "facts_json" in columns else "1"
     rows = db.execute(f"""
-        SELECT a.run_id,a.recorded_at,a.configuration_filename,r.interface_name,
+        SELECT {hint} AS ownership_hint, a.run_id,a.recorded_at,a.configuration_filename,r.interface_name,
                r.address,r.prefix_length,r.source_line_number,r.receipt_id,r.routing_context
         FROM device_interface_assessments a
         JOIN device_scope_assignments s USING(assignment_id,scope_id,run_id,authority_revision)
@@ -94,7 +96,7 @@ def _supported_networks(rows):
             continue
         if not any(network.version == block.version and network.subnet_of(block) for block in _PRIVATE):
             continue
-        if re.search(r"wan|outside|external|internet|untrust|uplink", row["interface_name"], re.I):
+        if not row["ownership_hint"] or outside_interface(row["interface_name"]):
             excluded.add(network)
         else:
             candidates.add(network)
@@ -124,6 +126,15 @@ class Ownership:
     def __init__(self, db, scope_id, tables, *, keep_interfaces=False):
         self.reviews = reviews(db, scope_id, tables)
         rows = interface_rows(db, scope_id, tables)
+        from app.interface_recheck import rechecked_interfaces
+
+        extra = rechecked_interfaces(db, scope_id, tables, 10000 - len(rows)) if rows is not None else None
+        self.rechecked = extra or []
+        if extra is None:
+            rows = None
+        elif extra:
+            rows.extend(extra)
+            rows.sort(key=lambda row: row["recorded_at"], reverse=True)
         self.interfaces = rows if keep_interfaces else []
         self.limited = rows is None
         hints = _supported_networks(rows)

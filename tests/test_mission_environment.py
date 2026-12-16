@@ -1147,7 +1147,7 @@ def test_mission_environment_read_is_one_sqlite_snapshot(tmp_path, monkeypatch):
     original = mission_environment._observed_environment_rows
     wrote = False
 
-    def interleaved_writer(db, *, scopes, tables):
+    def interleaved_writer(db, *, scopes, tables, ownership):
         nonlocal wrote
         if not wrote:
             wrote = True
@@ -1156,7 +1156,7 @@ def test_mission_environment_read_is_one_sqlite_snapshot(tmp_path, monkeypatch):
                 role_key="dns_server", custom_role="", device_label="DNS",
                 actor="admin", reason="Concurrent role declaration",
             )
-        return original(db, scopes=scopes, tables=tables)
+        return original(db, scopes=scopes, tables=tables, ownership=ownership)
 
     monkeypatch.setattr(
         mission_environment, "_observed_environment_rows", interleaved_writer

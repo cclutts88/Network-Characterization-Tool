@@ -33,6 +33,7 @@ await eval(`(async () => {
     throw new Error('Unexpected URL '+url);
   };
   ${handler("pipelineActive")}
+  ${source.match(/^function preserveReceiptPanels\([\s\S]*?^\}/m)[0]}
   ${handler("refreshLoadedHistory")}
   ${handler("loadHistory")}
   await loadHistory(false);
@@ -162,7 +163,7 @@ await eval(`(() => {
 })()`);
 
 await eval(`(async () => {
-  const node=(tag,text='')=>({tag,textContent:text,children:[],disabled:false,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=[...items]}});
+  const node=(tag,text='')=>({tag,dataset:{},textContent:text,children:[],disabled:false,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=[...items]}});
   const element=(tag,_className,text='')=>node(tag,text);
   const document={createElement:tag=>node(tag)};
   const host=node('div'),button=node('button','View scoped address receipts'),requested=[];
@@ -174,6 +175,7 @@ await eval(`(async () => {
   const receiptReads=new WeakMap();
   host.querySelector=()=>null;
   host.dataset={};
+  ${source.match(/^function appendInterfaceReview\([\s\S]*?^\}/m)[0]}
   ${source.match(/^async function loadDeviceReceipts\([\s\S]*?^\}/m)[0]}
   const texts=value=>[value.textContent,...value.children.flatMap(texts)];
   const buttons=value=>value.children.flatMap(child=>[...(child.tag==='button'?[child]:[]),...buttons(child)]);

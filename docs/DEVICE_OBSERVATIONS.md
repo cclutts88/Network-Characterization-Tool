@@ -43,6 +43,50 @@ Cisco-style, Juniper set-style and VyOS set-style configurations. Other syntax r
 visible in bounded coverage metadata as unsupported rather than being guessed. Multiple
 addresses, secondary addresses, IPv4 and IPv6 are separate immutable receipts.
 
+### pfSense and FreeBSD interface reports (development)
+
+New assignments use `device-interface-addresses:2`. Existing assignment intents,
+including work still waiting or queued, keep their frozen extractor. The same
+authority, source verification, worker, assignment and publication checks apply.
+
+Version 2 accepts FreeBSD `ifconfig` interface blocks and direct pfSense XML
+interface fields, including labeled sections in either order. Matching port,
+address and prefix yield one receipt with a second source-line reference. A
+standalone report can supply an address. XML-only receipts require a line that
+can be displayed without quoting neighboring fields. Rule and alias references
+never establish interface addresses. Malformed or ambiguous XML, DTDs, untrusted
+masks and unresolved routing contexts cannot establish a hint.
+
+Only a unique enabled mapping corroborated by both reports can suggest **Likely
+internal** for private space. Upstream descriptions, WANs and configured gateways
+exclude hints. Overlapping outside prefixes in the same configuration block
+hints even if the outside XML line cannot safely be displayed. An administrator's
+explicit ownership review retains precedence. A hint grants no collection authority.
+
+### Recheck saved interfaces
+
+In Collection History, open **View scoped address receipts**. Analysts and
+administrators can choose **Recheck saved interfaces** on a current, empty
+version 1 assessment in an active scope. This action supports files up to
+8 MiB and at most 1,024 pfSense or FreeBSD receipts. It verifies the local and
+canonical copies twice, without device contact. An empty or unsupported result
+leaves the original unchanged. A successful recheck keeps the original job and
+zero-address assessment intact. It appends a versioned derived result with the
+reviewer, time, scope, assignment, original assessment and artifact observation.
+Concurrent requests can publish only one result. No page load triggers extraction.
+
+The supplement contributes to scoped receipts, Networks, Devices and Visibility,
+Communications and ownership on both maps. It does not rebuild topology or
+relabel the original summary, hostname inventory or special-role evidence.
+Scope corrections and retirement remove the previous result from current views.
+Archiving a scope preserves its saved receipts and prevents additional rechecks.
+
+For a disposable example, run the scoped device tests in
+`tests/test_device_observations.py` and the offline browser journey in
+`tests/novice_review_browser.cjs`. Check the original count, both matching
+source lines, no ownership hint for a private WAN, and no second write when
+refreshing the result.
+
 ## Evidence meaning and time
 
 A receipt means **the retained configuration reported this address on this interface**.

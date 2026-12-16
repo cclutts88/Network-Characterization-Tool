@@ -24,7 +24,8 @@ from app.evidence_retirement import require_active_encounter
 from app.evidence_retirement_sources import DEVICE_COLLECTION
 
 
-DEVICE_INTERFACE_EXTRACTOR = "device-interface-addresses:1"
+LEGACY_INTERFACE_EXTRACTOR = "device-interface-addresses:1"
+DEVICE_INTERFACE_EXTRACTOR = "device-interface-addresses:2"
 DEVICE_INTERFACE_JOB_TYPE = "device_interface_observations"
 DEVICE_INTERFACE_TARGET_FAMILY = "scoped_device_interface_observations"
 DEVICE_INTERFACE_SCHEMA_VERSION = 1
@@ -293,12 +294,18 @@ def assignment_contract_on_connection(
     ).fetchone()
     if scope is None or not bool(scope[1]):
         raise DeviceObservationConflict("Assigned Network Scope is missing or archived")
+    # Pending jobs and VLAN contracts retain the version frozen at assignment.
+    from app.pipeline_intake import DEVICE_OBSERVATION_INTENT, admission_intent_on_connection
+    intent = admission_intent_on_connection(db, intent_kind=DEVICE_OBSERVATION_INTENT, source_id=assignment_id)
+    version = intent["contract"].get("extractor_version") if intent else DEVICE_INTERFACE_EXTRACTOR
+    if version not in (DEVICE_INTERFACE_EXTRACTOR, LEGACY_INTERFACE_EXTRACTOR):
+        raise DeviceObservationConflict("Unknown interface extraction version")
     return {
         "assignment": _assignment_row(row),
         "scope_label": scope[0],
         "intent_kind": intent_kind,
         "authority": authority,
-        "extractor_version": DEVICE_INTERFACE_EXTRACTOR,
+        "extractor_version": version,
         "target_family": DEVICE_INTERFACE_TARGET_FAMILY,
         "target_payload_schema_version": DEVICE_INTERFACE_SCHEMA_VERSION,
     }
@@ -589,9 +596,15 @@ def _unquote_token(value: str) -> str:
     return value.strip("'\"")
 
 
-def extract_device_interface_addresses(text: str) -> dict:
+def extract_device_interface_addresses(text: str, *, version: str = DEVICE_INTERFACE_EXTRACTOR) -> dict:
     """Extract explicit supported interface-address statements without inferring absence."""
+    from app.pfsense_interfaces import read_pfsense
+
+    if version not in (DEVICE_INTERFACE_EXTRACTOR, LEGACY_INTERFACE_EXTRACTOR):
+        raise ValueError("Unknown interface extraction version")
     lines = text.splitlines()
+    skip, generic, extra, issue = (read_pfsense(lines) if version != LEGACY_INTERFACE_EXTRACTOR
+                                  else (None, 0, [], None))
     receipts: list[dict] = []
     recognized_lines: set[int] = set()
     context_by_interface: dict[str, list[tuple[str, int, str]]] = {}
@@ -617,6 +630,8 @@ def extract_device_interface_addresses(text: str) -> dict:
         return None, "default"
 
     for line_number, raw in enumerate(lines, 1):
+        if skip and skip[line_number - 1]:
+            continue
         stripped = raw.strip()
         match = re.match(r"set routing-instances (\S+) interface (\S+)$", stripped)
         if match:
@@ -654,17 +669,22 @@ def extract_device_interface_addresses(text: str) -> dict:
         })
         recognized_lines.add(line_number)
 
+    for name, (address, length), number, syntax, facts in extra:
+        add(line_number=number, raw=lines[number - 1], interface_name=name,
+            address=f"{address}/{length}", mask=None, syntax=syntax,
+            context=None, context_status="default", attributes=facts)
+
     # Cisco-style interface blocks. Routing context may appear after an address, so
     # determine it for the whole block before recording address lines.
     index = 0
     while index < len(lines):
         header = re.match(r"^interface\s+(\S+)\s*$", lines[index].strip())
-        if not header:
+        if not header or (skip and skip[index]):
             index += 1
             continue
         name = header.group(1)
         end = index + 1
-        while end < len(lines):
+        while end < len(lines) and not (skip and skip[end]):
             candidate = lines[end]
             if re.match(r"^interface\s+\S+\s*$", candidate.strip()):
                 break
@@ -713,6 +733,8 @@ def extract_device_interface_addresses(text: str) -> dict:
         index = end
 
     for line_number, raw in enumerate(lines, 1):
+        if skip and skip[line_number - 1]:
+            continue
         stripped = raw.strip()
         match = re.match(
             r"^set interfaces (\S+) unit (\S+) family (inet6?|inet) address (\S+)(?:\s+.*)?$",
@@ -739,7 +761,7 @@ def extract_device_interface_addresses(text: str) -> dict:
     unsupported = []
     unsupported_context = list(context_issues)
     for line_number, raw in enumerate(lines, 1):
-        if line_number in recognized_lines:
+        if line_number in recognized_lines or (skip and skip[line_number - 1]):
             continue
         stripped = raw.strip()
         if "address" in raw.lower() and _IP_TOKEN.search(raw):
@@ -767,7 +789,9 @@ def extract_device_interface_addresses(text: str) -> dict:
     return {
         "receipts": receipts,
         "coverage": {
-            "contract": DEVICE_INTERFACE_EXTRACTOR,
+            "contract": version,
+            **({"xml_address_element_count": generic, "interface_review_issue": issue}
+               if version != LEGACY_INTERFACE_EXTRACTOR else {}),
             "source_line_count": len(lines),
             "reported_address_count": len(receipts),
             "unsupported_address_line_count": len(unsupported),
@@ -785,12 +809,9 @@ def extract_device_interface_addresses(text: str) -> dict:
     }
 
 
-def publish_device_interface_assessment(
-    db_path: Path, *, assignment_id: str, summary_result_id: str,
-    snapshot: dict, extracted: dict,
-    transaction_guard=None, transaction_finalize=None,
-) -> dict:
-    init_device_observation_storage(db_path)
+def validate_interface_context(extracted: dict) -> None:
+    if "routing context" in (extracted["coverage"].get("interface_review_issue") or ""):
+        raise DeviceObservationConflict("Unresolved interface routing context")
     context_keys = set()
     for item in extracted["receipts"]:
         status = item["routing_context_status"]
@@ -809,9 +830,21 @@ def publish_device_interface_assessment(
             "The configuration contains routing context syntax that is unresolved; "
             "keep it unassigned"
         )
+
+
+def publish_device_interface_assessment(
+    db_path: Path, *, assignment_id: str, summary_result_id: str,
+    snapshot: dict, extracted: dict,
+    transaction_guard=None, transaction_finalize=None,
+) -> dict:
+    init_device_observation_storage(db_path)
+    validate_interface_context(extracted)
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
         contract = assignment_contract_on_connection(db, assignment_id)
+        version = contract["extractor_version"]
+        if extracted["coverage"]["contract"] != version:
+            raise DeviceObservationConflict("The interface extractor version changed")
         assignment = contract["assignment"]
         if contract["authority"] != snapshot["authority"]:
             raise DeviceObservationConflict("Device evidence authority changed while processing")
@@ -835,7 +868,7 @@ def publish_device_interface_assessment(
             transaction_guard(db)
         coverage_json = _canonical_json(extracted["coverage"])
         assessment_id = "device_assessment_" + _digest(
-            assignment_id, summary_result_id, DEVICE_INTERFACE_EXTRACTOR,
+            assignment_id, summary_result_id, version,
             snapshot["observation_id"], snapshot["sha256"],
         )
         prepared_receipts = []
@@ -863,7 +896,7 @@ def publish_device_interface_assessment(
         expected = (
             snapshot["run_id"], assignment["authority_revision"], assignment["scope_id"],
             snapshot["observation_id"], snapshot["sha256"], snapshot["size_bytes"],
-            snapshot["filename"], summary_result_id, DEVICE_INTERFACE_EXTRACTOR,
+            snapshot["filename"], summary_result_id, version,
             coverage_json,
         )
         created = prior is None
@@ -992,12 +1025,16 @@ def get_device_interface_receipts(
 ) -> dict:
     if not 1 <= limit <= 250 or offset < 0:
         raise ValueError("Invalid device receipt page")
+    from app.interface_recheck import recheck_status, result_rows
+
     status = get_device_observation_status(db_path, run_id)
     assessment = status.get("assessment")
     if assessment is None:
         raise KeyError("Normalized device observations are not available")
     with connect_database(db_path, read_only=True) as db:
         db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        available, saved = False, None
         total = db.execute(
             "SELECT COUNT(*) FROM device_interface_receipts WHERE assessment_id = ?",
             (assessment["assessment_id"],),
@@ -1008,6 +1045,11 @@ def get_device_interface_receipts(
                ORDER BY source_line_number, receipt_id LIMIT ? OFFSET ?""",
             (assessment["assessment_id"], limit, offset),
         ).fetchall()
+        if not total and assessment["coverage"]["contract"] == LEGACY_INTERFACE_EXTRACTOR:
+            available, saved = recheck_status(db, run_id, assessment["assessment_id"])
+            if saved:
+                total = len(saved["payload"]["receipts"])
+                rows = list(result_rows(saved))[offset:offset + limit]
     return {
         "run_id": run_id,
         "meaning": "This retained configuration reported these interface addresses.",
@@ -1017,6 +1059,11 @@ def get_device_interface_receipts(
         },
         "assignment": status["assignment"],
         "assessment": assessment,
+        "recheck_available": available,
+        "recheck": None if not saved else {
+            "result_id": saved["result_id"], "generated_at": saved["generated_at"],
+            "actor": saved["payload"]["actor"], "coverage": saved["payload"]["coverage"],
+        },
         "source": {
             "filename": assessment["configuration_filename"],
             "sha256": assessment["configuration_sha256"],
@@ -1025,7 +1072,7 @@ def get_device_interface_receipts(
                 f"{assessment['configuration_filename']}"
             ),
         },
-        "receipts": [{
+        "receipts": rows if saved else [{
             "receipt_id": row["receipt_id"],
             "interface_name": row["interface_name"],
             "address": row["address"],

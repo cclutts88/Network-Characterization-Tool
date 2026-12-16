@@ -67,6 +67,7 @@ from app.pipeline_intake import (
 )
 from app.device_observations import (
     DEVICE_INTERFACE_EXTRACTOR,
+    LEGACY_INTERFACE_EXTRACTOR,
     DEVICE_INTERFACE_JOB_TYPE,
     DEVICE_INTERFACE_SCHEMA_VERSION,
     DEVICE_INTERFACE_TARGET_FAMILY,
@@ -1291,7 +1292,7 @@ def _device_observation_snapshot(
         "source_sha256": configuration["sha256"],
         "source_size_bytes": int(configuration["size_bytes"]),
         "target_family": DEVICE_INTERFACE_TARGET_FAMILY,
-        "target_analysis_version": DEVICE_INTERFACE_EXTRACTOR,
+        "target_analysis_version": contract["extractor_version"],
         "target_payload_schema_version": DEVICE_INTERFACE_SCHEMA_VERSION,
         "target_parameters_json": "{}",
         "target_computation_key": None,
@@ -2109,7 +2110,7 @@ def execute_claimed_device_observation_job(
         row["job_type"] != DEVICE_INTERFACE_JOB_TYPE
         or row["source_status"] != "active"
         or row["target_family"] != DEVICE_INTERFACE_TARGET_FAMILY
-        or row["target_analysis_version"] != DEVICE_INTERFACE_EXTRACTOR
+        or row["target_analysis_version"] not in (DEVICE_INTERFACE_EXTRACTOR, LEGACY_INTERFACE_EXTRACTOR)
         or int(row["target_payload_schema_version"]) != DEVICE_INTERFACE_SCHEMA_VERSION
         or row["target_parameters_json"] != "{}"
         or row["target_computation_key"] is not None
@@ -2134,7 +2135,7 @@ def execute_claimed_device_observation_job(
     ):
         raise DerivedJobConflict("The selected device configuration changed")
     extracted = extract_device_interface_addresses(
-        snapshot["content"].decode("utf-8", errors="replace")
+        snapshot["content"].decode("utf-8", errors="replace"), version=row["target_analysis_version"]
     )
     repeated = capture_device_interface_source(db_path, row["source_run_id"], data_dir)
     if repeated != snapshot:

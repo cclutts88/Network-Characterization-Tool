@@ -17,6 +17,8 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import connect_database, initialize_once_per_database
+from app.evidence_retirement import active_encounter_sql
+from app.evidence_retirement_sources import DEVICE_COLLECTION
 from app.network_scopes import init_network_scope_storage
 from app.network_ownership import CHOICES, REVIEW_LIMIT, Ownership, review_network, review_prefix, reviews
 
@@ -385,6 +387,7 @@ def _observed_environment_rows(
     *,
     scopes: list[sqlite3.Row],
     tables: set[str],
+    ownership: dict,
 ) -> tuple[list[dict], dict]:
     """Summarize retained metadata without contacting or reprocessing a source."""
     if not scopes:
@@ -529,6 +532,15 @@ def _observed_environment_rows(
             " WHERE successor.supersedes_assignment_id = dsa.assignment_id)"
             if "device_scope_assignments" in tables else ""
         )
+        device_params = ()
+        if "device_collection_authority" in tables:
+            current_assignment_join += (
+                " JOIN device_collection_authority authority ON authority.run_id=a.run_id"
+                " AND authority.revision=a.authority_revision AND authority.state='active'"
+            )
+        if "evidence_retirement_events" in tables:
+            active, device_params = active_encounter_sql(DEVICE_COLLECTION, "a.run_id")
+            current_assignment_where += f" AND {active}"
         device_rows = db.execute(
             f"""SELECT a.scope_id, a.run_id, a.recorded_at, r.address,
                        r.prefix_length, r.address_family,
@@ -541,8 +553,12 @@ def _observed_environment_rows(
                  WHERE a.scope_id IN ({placeholders})
                   {current_assignment_where}
                  ORDER BY a.scope_id, a.recorded_at DESC, r.address LIMIT ?""",
-            (*scope_ids, OBSERVATION_QUERY_LIMIT + 1),
+            (*scope_ids, *device_params, OBSERVATION_QUERY_LIMIT + 1),
         ).fetchall()
+        for index in ownership.values():
+            if index.limited:
+                truncated = True
+            device_rows.extend(index.rechecked)
         if len(device_rows) > OBSERVATION_QUERY_LIMIT:
             truncated = True
             device_rows = device_rows[:OBSERVATION_QUERY_LIMIT]
@@ -2024,12 +2040,13 @@ def get_mission_environment(db_path: Path, *, limit: int = 50, offset: int = 0,
                 f"SELECT * FROM mission_scope_contexts WHERE scope_id IN ({placeholders})",
                 tuple(row["scope_id"] for row in scopes),
             ).fetchall()}
+        ownership = {s["scope_id"]: Ownership(db, s["scope_id"], tables) for s in scopes}
         observed_networks, observed_metadata = _observed_environment_rows(
-            db, scopes=list(scopes), tables=tables,
+            db, scopes=list(scopes), tables=tables, ownership=ownership,
         )
         ownership_reviews = []
         for scope in scopes:
-            index = Ownership(db, scope["scope_id"], tables)
+            index = ownership[scope["scope_id"]]
             ownership_reviews.extend(
                 {key: item[key] for key in ("scope_id", "network", "classification", "version")}
                 for item in index.reviews
