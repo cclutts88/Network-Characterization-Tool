@@ -17393,6 +17393,16 @@ preferences.
     and VLAN history. All 77 focused Python checks, two Map runtime
     checks and four isolated browser configurations passed. The local
     guide also explains the Hunt and Reach changes in c99dde5.
+- [x] Prevent browser scrolling inside the zoomed Technical Map.
+  - The first VM 301 installation of 3ed2c42 preserved the baseline
+    but live Chrome shifted an expanded heading vertically by 68 px
+    in Hierarchy and about 205 px in Spider web. The browser moved
+    the canvas independently of the Map transform.
+  - The December 16 regression reproduced 698 px of native scroll.
+    The fix clips the drawing to its viewport and uses the Map camera
+    to reveal offscreen Tab targets. The overview is included in the
+    focus check. All four browser configurations, both runtime checks,
+    77 focused Python tests and the scale check passed locally.
 - [ ] Verify Technical Map navigation on VM 301 after a separate update.
   Recheck grouped starts, selected endpoints, zoom, Back, Overview,
   VLAN Focus and unchanged saved layouts. The Hunt package excludes

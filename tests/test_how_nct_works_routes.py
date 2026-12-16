@@ -188,6 +188,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Technical topology" in html and "make and model" in html
     assert "Start grouped" in html and "Back to view" in html
     assert "The overview stays out of shared diagrams" in html
+    assert "Press Tab to bring an offscreen device or subnet heading into view" in html
     assert "Line jumps" in html and "Fields for sharing" in html
     assert "Select a count to inspect each connection" in html
     assert "The count adds no device or network hop" in html

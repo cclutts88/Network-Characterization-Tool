@@ -656,6 +656,40 @@ async function checkTechnical(page,width,guide){
  await page.click('#techBack');assert.equal(await camera(),groupedCamera);
  assert.equal(await page.inputValue('#techHosts'),'group');
  await page.uncheck('#techOverview');
+ // A focused SVG group can cause Chromium to scroll an overflow:hidden
+ // canvas independently of our camera, especially near the lower edge.
+ for(const label of ['hierarchy','web']){
+   await page.selectOption('#techLayout',label);
+   for(let i=0;i<4;i++)await page.click('#techPlus');
+   const branch=diagram.locator('g[aria-expanded=false]').first();
+   const beforeOpen=await headingCenter(branch.locator('rect').first());
+   const zoomBefore=await page.innerText('#techFit');
+   await branch.press('Enter');
+   const panel=diagram.locator('g[aria-expanded=true]').first();
+   await panel.evaluate(g=>g.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'}));
+   const nativeOffset=await page.locator('#techCanvas').evaluate(el=>[el.scrollLeft,el.scrollTop]);
+   assert.deepEqual(nativeOffset,[0,0],label+' must use only the Map camera to pan');
+   const afterOpen=await headingCenter(panel.locator('rect').nth(1));
+   assert.ok(beforeOpen.every((v,i)=>Math.abs(afterOpen[i]-v)<2),label+' keeps the zoomed heading in place');
+   assert.equal(await page.innerText('#techFit'),zoomBefore);
+   await page.click('#techBack');
+   const afterBack=await headingCenter(branch.locator('rect').first());
+   assert.ok(beforeOpen.every((v,i)=>Math.abs(afterBack[i]-v)<2),label+' restores the grouped heading');
+   if(label==='web')await page.check('#techOverview');
+   await page.locator('#techCanvas').focus();
+   for(let k=0;k<6;k++){
+     await page.keyboard.press('Tab');
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+     assert.ok(await page.locator('#techCanvas').evaluate(c=>{
+       const rect=c.getBoundingClientRect(),el=document.activeElement,r=el.getBoundingClientRect();
+       const x=r.x+r.width/2,y=r.y+r.height/2;
+       const mini=document.getElementById('techLocator'),m=mini.getBoundingClientRect();
+       const clear=mini.hidden||x>m.right||y<m.top;
+       return clear&&c.contains(el)&&x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom&&!c.scrollLeft&&!c.scrollTop;
+     }),label+' keeps keyboard focus visible using the camera');
+   }
+   if(label==='web')await page.uncheck('#techOverview');
+ }
  await page.check('#techStartGrouped');
  await page.click('#techClose');await page.click('#openTechnical');
  assert.equal(await page.inputValue('#techHosts'),'group');

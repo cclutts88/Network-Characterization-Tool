@@ -25,7 +25,9 @@ TECHNICAL_DIALOG = r'''
 #technicalMap input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 #techScope{max-width:210px}
 #techStage{display:flex;gap:10px;flex:1 0 300px;min-height:0;position:relative}
-#techCanvas{min-width:0;flex:1;position:relative;overflow:hidden;background:#fff;border-radius:8px;touch-action:none;cursor:grab;overscroll-behavior:contain}
+/* Only the Map transform can pan this viewport. A hidden overflow
+   container also scrolls when Chrome reveals a focused SVG group. */
+#techCanvas{min-width:0;flex:1;position:relative;overflow:clip;background:#fff;border-radius:8px;touch-action:none;cursor:grab;overscroll-behavior:contain}
 #techCanvas svg{position:absolute;left:0;top:0}
 #techCanvas.dragging,#techCanvas.dragging *{cursor:grabbing!important}
 #techCanvas .tech-selected>rect:first-child{stroke:var(--accent);stroke-width:3}
@@ -1145,7 +1147,24 @@ const technicalMap=(()=>{
   canvas.onpointerup=e=>finish(e);
   canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
   canvas.onpointerleave=e=>{if(gesture&&!gesture.drag)finish(e,true)};
+  // Move the camera only for keyboard traversal. Restoring focus after
+  // expanding a group must leave the analyst's chosen anchor in place.
+  function revealTabStop(){
+    const el=document.activeElement;
+    if(!dialog.open||!svg?.contains(el))return;
+    const box=elements.get(el);
+    const bounds=canvas.getBoundingClientRect(),rect=el.getBoundingClientRect();
+    const point=box&&isNet(box.n)?headerPoint(box):box;
+    const x=point?point.x*zoom+xPan:rect.left+rect.width/2-bounds.left;
+    const y=point?point.y*zoom+yPan:rect.top+rect.height/2-bounds.top;
+    const overlay=locator.hidden?null:locator.getBoundingClientRect();
+    const covered=overlay&&bounds.left+x<overlay.right+24&&bounds.top+y>overlay.top-24;
+    if(!covered&&x>=24&&x<=bounds.width-24&&y>=24&&y<=bounds.height-24)return;
+    autoFit=false;
+    xPan+=bounds.width/2-x;yPan+=bounds.height/2-y;paint();
+  }
   dialog.addEventListener('keydown',e=>{
+    if(e.key==='Tab')requestAnimationFrame(revealTabStop);
     if(!dialog.open||!(e.ctrlKey||e.metaKey)||!['z','y'].includes(e.key.toLowerCase()))return;
     e.preventDefault();e.stopPropagation();
     $(e.shiftKey||e.key.toLowerCase()==='y'?'techRedo':'techUndo').click();
