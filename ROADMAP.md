@@ -17628,8 +17628,13 @@ collection checks and passive scope links for the proposed follow-ups.
   stale scope and preservation of the declaration-only flag. The skipped
   Python wrapper invokes the Node test that passed separately.
   Operator, backend and independent reviews cleared a local checkpoint.
-  Full application suite and exact-build Range acceptance
-  remain open. No VM deployment. Keep source decision links, Technical Map
+  The full offline Python suite passed 3,172 with 25 skips and one
+  deprecation warning. It started before the final changes. The final
+  UI recheck passed 113 with the same Node wrapper skipped. All four
+  end-to-end browser configurations passed on the code in `2119778`.
+  A complete rerun pinned to the release candidate and exact-build Range
+  acceptance remain open. No VM deployment.
+  Keep source decision links, Technical Map
   selection from All, draft preservation and history switching on the list.
 
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
