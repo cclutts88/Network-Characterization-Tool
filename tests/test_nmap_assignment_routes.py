@@ -21,7 +21,11 @@ def configure(monkeypatch, tmp_path, *, role=None, username="operator"):
     import app.main as main
 
     db = tmp_path / "nct.db"
+    # The upload response reads topology and its evidence-retirement ledger.
+    # Use the same isolated registry for those reads as for the assignment.
     monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr("app.network_map.DB_PATH", db)
+    monkeypatch.setattr("app.poc.DB_PATH", db)
     monkeypatch.setattr(main, "auth_enabled", lambda: role is not None)
     if role is not None:
         monkeypatch.setattr(

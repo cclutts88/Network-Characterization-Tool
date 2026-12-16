@@ -17561,7 +17561,7 @@ preferences.
   nine of 13 cards were clipped on expansion. Fit restored visibility
   but left the changed coordinates. Both saved layouts remain intact.
 
-### Review Network Scopes throughout NCT · queued after Map · 2026-12-13
+### Network Scopes throughout NCT · reviewed 2026-12-16
 
 - [ ] Use Mission Environment → Networks, Devices and Visibility for
   reviewed classifications. Internal includes mission partner networks.
@@ -17570,18 +17570,37 @@ preferences.
   Keep the current scope-relative Communications comparison distinct
   from reviewed ownership. Classification cannot authorize collection.
 
-- [ ] After the Map usability work, walk through how operators create,
+- [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and
   correct an assignment. Record where defaults come from and when a
   selection carries over, resets or requires an explicit choice.
-- [ ] Trace the same workflow through collection, Evidence Library,
+- [x] Trace the same workflow through collection, Evidence Library,
   Arkime, both Current Network inventories, Hunt, Map and exports.
   Check what scope is visible before each action and distinguish a
   view filter from an assignment that changes how evidence is used.
-- [ ] Test unassigned evidence, overlapping IPs in two scopes, saved
+- [x] Test unassigned evidence, overlapping IPs in two scopes, saved
   links, reloads and corrections. Verify that original assignments
   remain traceable and that switching views cannot reassign evidence.
   Use the findings to recommend consistent controls across NCT.
+
+[Workflow review and verification](docs/NETWORK_SCOPES_REVIEW_2026-12-16.md).
+Read-only VM 301 checks found two unassigned device records. Isolated
+browser checks reproduced stale active inventory links, Standard Map JSON
+including both scopes, a late history response and draft loss during
+upload polling. The browser recorded no writes. Eight UI checks passed.
+The focused Python run passed 166 of 175. Aligning the test databases
+fixed all nine failures on a 12/12 assignment route rerun. Operator,
+backend and independent reviews cleared the review only. No new runtime
+path, data change or deployment. Reuse the registry, assignment history,
+collection checks and passive scope links for the proposed follow-ups.
+
+- [ ] Distinguish scoped exports from full map or report exports and
+  verify hidden records and workspace metadata in the resulting files.
+- [ ] Keep the displayed history tied to the selected scope. Preserve
+  draft assignments across polls and check access to older imports.
+- [ ] Carry the viewing scope across links, reloads, Hunt and Map.
+  Keep the shared collection review and evidence decisions separate.
+  Show a direct path from eligible Library records to source decisions.
 
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
 

@@ -37,15 +37,13 @@ Pre-registry scope IDs are retained byte-for-byte as inactive legacy records wit
 immutable migration event. The migration does not rebuild or modify entity/receipt
 tables and is idempotent. Legacy scopes cannot silently accept new evidence.
 
-The internal [evidence assignment contract](EVIDENCE_SCOPE_ASSIGNMENTS.md) now records
-whole-artifact observation assignments and immutable correction chains. It retains
-the original assignment and provides immutable links for original and replacement
-assessments. Route and ingestion wiring remain disabled until assessment, receipt and
-assignment-link creation can commit atomically under a rechecked current assignment.
-Mixed-scope artifacts still require a separately reviewed partition model; host-by-host
-scope must never be inferred from CIDRs or Saved Networks.
+Registry management is part of Mission Environment. The former
+`/settings/network-scopes` route redirects there. Creating an entry, recording
+the active collection review and assigning a retained observation are separate actions.
 
-Remaining work includes assignment/correction routes and UI with their own reviewed
-role authorization, atomic ingestion linking, mixed-scope partitioning, read models
-and production migration. Existing scope-management routes already enforce the
-reviewed administrator/local-operator policy.
+The [evidence assignment contract](EVIDENCE_SCOPE_ASSIGNMENTS.md) describes
+manual Nmap upload assignment, correction history and local processing.
+Device collections have their own scope decisions. Mixed-scope artifacts still
+require a separately reviewed partition model. Do not infer identity from a CIDR
+or Saved Network. The [December 2026 workflow review](NETWORK_SCOPES_REVIEW_2026-12-16.md)
+traces the available decisions, view filters and exports across NCT.
