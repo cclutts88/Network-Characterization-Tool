@@ -17596,14 +17596,14 @@ collection checks and passive scope links for the proposed follow-ups.
 
 - [x] Distinguish scoped exports from full map or report exports and
   verify hidden records and workspace metadata in the resulting files.
-- [ ] Keep the displayed history tied to the selected scope. Preserve
+- [x] Keep the displayed history tied to the selected scope. Preserve
   draft assignments across polls and check access to older imports.
 - [x] Carry explicit viewing scope across supported sidebar links,
   reloads, Hunt and Standard Map. Keep the shared collection review
   and evidence decisions separate.
-- [ ] Show a direct path from eligible Library records to source decisions.
+- [x] Show a direct path from eligible Library records to source decisions.
 - [ ] Ask before narrowing All to one scope in Technical Map.
-- [ ] Validate the originating scope name on empty Hunt views and singular
+- [x] Validate the originating scope name on empty Hunt views and singular
   Map export counts alongside assignment and history changes on VM 301.
 
 **Foundation checkpoint · 2026-12-16**
@@ -17649,7 +17649,7 @@ collection checks and passive scope links for the proposed follow-ups.
   All 26 JavaScript checks passed. Operator, backend and independent
   reviews cleared local Range validation only.
 
-**Foundation follow-up · 2026-12-16 · Local Range validation pending**
+**Foundation follow-up · 2026-12-16 · Validated on local Range VM 301**
 
 - Evidence Library → **Assign scope** opens one retained manual XML upload
   by observation ID or one verified, analyzed device collection by run ID.
@@ -17676,7 +17676,19 @@ collection checks and passive scope links for the proposed follow-ups.
   access, archived scopes and retired evidence, delayed replies, save conflicts,
   a failed refresh after a successful save and a late address report.
   Browser writes used intercepted fixtures. Operator, backend and independent
-  review cleared this foundation checkpoint. No change to VM 301 or main.
+  review cleared the foundation checkpoint.
+- [x] [Scope assignments and history on VM 301](docs/SCOPE_ASSIGNMENTS_VM301_2026-12-16.md).
+  Recovery operation `8a4e4a45` installed `ba3c2a4` over `7b7245a`.
+  The rehearsal, backup comparison, evidence check, administrator
+  verification, restart and readiness passed. Chrome showed the named
+  empty Hunt scope and singular Map count. Both eligible device links
+  opened the exact collection. Cancel left decisions unchanged. Switching
+  scopes and clearing the editor showed the corresponding history.
+  Evidence, assignments, scope histories and saved layouts matched after
+  browser use. VM 301 had no manual XML uploads. Successful writes,
+  delayed replies, polling and older XML drafts were tested in isolation.
+  Operator, backend and independent reviews cleared local Range validation.
+  No promotion to main.
 
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
 
