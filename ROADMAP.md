@@ -17556,7 +17556,11 @@ preferences.
   this scoped validation. The original failure cause remains unproven.
 - [ ] Investigate HTTP 503 during final sign-in. Reconnecting showed
   the same completed operation. Test slow restarts and lost responses
-  without repeating verification or Apply.
+  without repeating verification or Apply. Recurred on `6caf3d33`.
+- [ ] Reproduce a refused Recovery connection after acknowledged startup
+  and before upload. Check for an overlap between idle shutdown and launch
+  in isolation. The cause is unconfirmed. On `6caf3d33`, reopening after
+  a fresh idle and baseline check succeeded.
 - [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
   nine of 13 cards were clipped on expansion. Fit restored visibility
   but left the changed coordinates. Both saved layouts remain intact.
@@ -17603,7 +17607,7 @@ collection checks and passive scope links for the proposed follow-ups.
   and evidence decisions separate.
 - [x] Show a direct path from eligible Library records to source decisions.
 - [x] Ask before narrowing All to one scope in Technical Map (foundation).
-- [ ] Verify Technical Map scope choice on VM 301 with the scoped IP menu.
+- [x] Verify Technical Map scope choice on VM 301 with the scoped IP menu.
 - [x] Validate the originating scope name on empty Hunt views and singular
   Map export counts alongside assignment and history changes on VM 301.
 
@@ -17691,7 +17695,7 @@ collection checks and passive scope links for the proposed follow-ups.
   Operator, backend and independent reviews cleared local Range validation.
   No promotion to main.
 
-### Scoped IP quick menu · foundation verified, Range pending · 2026-12-16
+### Scoped IP quick menu · validated on local Range VM 301 · 2026-12-16
 
 - [x] Hold the secondary mouse button over an IP to open a radial
   menu. Point and release to choose. Release in the center or press
@@ -17737,7 +17741,16 @@ collection checks and passive scope links for the proposed follow-ups.
   denied evidence, real new-tab navigation, cancellation, pagination,
   scope selection and both layouts. Operator, backend and independent
   reviews cleared the foundation checkpoint. No live collection.
-- [ ] Validate this revision on VM 301 before Range acceptance.
+- [x] [VM 301 validation](docs/IP_QUICK_ACCESS_VM301_2026-12-16.md).
+  Recovery operation `6caf3d33` installed `ed04c50` over `ba3c2a4`.
+  All ten steps, backup comparison, evidence, account, restart and
+  readiness passed. Chrome confirmed the chooser, direct scoped entry,
+  six shortcuts and older scan continuation. No spillover to WAN Transit.
+  Live Chrome covered keyboard access, long press cancellation and the
+  original short right-click. Directional release passed in isolation.
+  Evidence, assignments, scope histories, preferences and three layouts
+  matched after browser checks. Operator, backend and independent reviews
+  cleared local Range validation only. No promotion to main.
 
 ### Bring previously scanned IPs into Hostname Evidence
 
