@@ -11,6 +11,8 @@ import uuid
 
 from app.database import connect_database, initialize_once_per_database
 from app.entities import init_entity_storage
+from app.evidence_retirement import require_active_encounter
+from app.evidence_retirement_sources import NMAP_IMPORT
 from app.network_scopes import utc_now
 from app.pipeline_intake import (
     init_pipeline_intake_storage,
@@ -183,6 +185,17 @@ def _scope_is_active(db: sqlite3.Connection, scope_id: str) -> bool:
     return True
 
 
+def _require_assignable_observation(db: sqlite3.Connection, observation_id: str) -> None:
+    # Check within the same write transaction as the decision and intake intent.
+    row = db.execute(
+        "SELECT source_kind FROM artifact_observations WHERE observation_id = ?", (observation_id,)
+    ).fetchone()
+    if row is None:
+        raise ValueError("Artifact observation does not exist")
+    if row[0] == "nmap_import":
+        require_active_encounter(db, source_family=NMAP_IMPORT, encounter_id=observation_id)
+
+
 def assign_artifact_scope(
     db_path: Path, *, artifact_observation_id: str, scope_id: str,
     actor: str, reason: str, whole_artifact_confirmed: bool,
@@ -198,10 +211,7 @@ def assign_artifact_scope(
     init_pipeline_intake_storage(db_path)
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute(
-            "SELECT 1 FROM artifact_observations WHERE observation_id = ?", (observation_id,)
-        ).fetchone():
-            raise ValueError("Artifact observation does not exist")
+        _require_assignable_observation(db, observation_id)
         _scope_is_active(db, scope_id)
         if db.execute(
             "SELECT 1 FROM artifact_scope_assignments WHERE artifact_observation_id = ?",
@@ -254,6 +264,7 @@ def correct_artifact_scope(
         ).fetchone()
         if previous is None:
             raise EvidenceScopeConflict("Expected assignment does not exist")
+        _require_assignable_observation(db, previous["artifact_observation_id"])
         if db.execute(
             "SELECT 1 FROM artifact_scope_assignments WHERE supersedes_assignment_id = ?",
             (expected_id,),

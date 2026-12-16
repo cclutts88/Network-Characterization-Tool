@@ -1238,6 +1238,14 @@ def test_correction_is_append_only_and_stale_assignment_cannot_publish(tmp_path,
         tmp_path, monkeypatch,
         "interface Ethernet0\n ip address 192.0.2.1 255.255.255.0\n",
     )
+    from app.evidence_library import list_evidence, rebuild_device_index
+    root = tmp_path / "device-configs"
+    rebuild_device_index(db_path, root)
+    row, = list_evidence(db_path, root, kind="device", scope="__unknown__")["items"]
+    assert row["assignment_url"] == f"/device-config?assignmentRun={run_id}#deviceHistory"
+    review = f"/api/device-configs/{run_id}/scope-review"
+    client = TestClient(app)
+    assert client.get(review).json()["assignments"] == []
     first, second = _scope(db_path, "First context"), _scope(db_path, "Second context")
     original = assign_device_scope(
         db_path, run_id=run_id, scope_id=first["scope_id"], actor="analyst",
@@ -1250,6 +1258,12 @@ def test_correction_is_append_only_and_stale_assignment_cannot_publish(tmp_path,
     )
     assert corrected["revision"] == 2
     assert corrected["supersedes_assignment_id"] == original["assignment_id"]
+    previous = db_path.read_bytes()
+    result = client.get(review).json()
+    assert result["run_id"] == run_id and "artifacts" not in result
+    assert result["device_scope_assignment"]["assignment_id"] == corrected["assignment_id"]
+    assert [entry["scope_label"] for entry in result["assignments"]] == ["Second context", "First context"]
+    assert db_path.read_bytes() == previous
     # The older intent is retained, but admission fails closed because its assignment
     # is no longer current. The correction remains independently recoverable.
     assert jobs.dispatch_next_pipeline_intake(db_path) is True
@@ -1511,6 +1525,13 @@ def test_retired_device_blocks_queued_interface_publication_and_retry(tmp_path, 
         actor="analyst", reason="wrong scoped device evidence",
         adapter=adapter_for_source(DEVICE_COLLECTION),
     )
+    assert TestClient(app).get(f"/api/device-configs/{run_id}/scope-review").status_code == 404
+    with pytest.raises(RetiredEvidenceDependency):
+        correct_device_scope(
+            db_path, expected_assignment_id=assignment["assignment_id"],
+            destination_scope_id=_scope(db_path, "Another scope")["scope_id"],
+            actor="analyst", reason="Stale form", whole_collection_confirmed=True,
+        )
 
     assert jobs.run_next_derived_job(db_path, tmp_path) is True
     with connect_database(db_path, read_only=True) as db:

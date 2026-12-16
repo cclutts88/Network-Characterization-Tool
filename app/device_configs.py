@@ -5296,9 +5296,8 @@ def download_artifact(run_id: str, filename: str) -> FileResponse:
     return FileResponse(path, media_type=media_type, filename=f"{run_id}-{filename}")
 
 
-@router.get("/{run_id}")
-def collection_detail(run_id: str) -> dict:
-    """Load one full manifest and its evidence-file metadata on demand."""
+def _retained_collection_manifest(run_id: str) -> tuple[Path, dict]:
+    """Resolve and validate one retained collection without enumerating its files."""
     try:
         run_dir = device_collection_directory(run_id)
     except ValueError:
@@ -5331,6 +5330,40 @@ def collection_detail(run_id: str) -> dict:
         raise HTTPException(
             status_code=503, detail="Device evidence authority is unavailable."
         ) from exc
+    return run_dir, value
+
+
+@router.get("/{run_id}/scope-review")
+def collection_scope_review(run_id: str) -> dict:
+    """Return just this encounter and its correction chain, even outside recent history."""
+    from app.device_observations import device_assignment_history
+
+    _, manifest = _retained_collection_manifest(run_id)
+    if manifest.get("run_id") != run_id:
+        raise HTTPException(status_code=409, detail="Collection identity changed. Refresh the Library.")
+    try:
+        with connect_database(DB_PATH, read_only=True) as db:
+            db.execute("BEGIN")
+            require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=run_id)
+            history = device_assignment_history(db, run_id)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=409, detail="Scope review is unavailable. Check collection history and saved analysis.",
+        ) from exc
+    return {
+        **{key: manifest.get(key) for key in (
+            "run_id", "device_name", "device_address", "source_filename", "created_at",
+            "operator", "preferred_scope_id", "preferred_scope_label", "profile_preferred_scope_id",
+        )},
+        "assignments": history,
+        "device_scope_assignment": history[0] if history else None,
+    }
+
+
+@router.get("/{run_id}")
+def collection_detail(run_id: str) -> dict:
+    """Load one full manifest and its evidence-file metadata on demand."""
+    run_dir, value = _retained_collection_manifest(run_id)
     value.pop("key_path", None)
     value["artifacts"] = artifact_records(run_id, run_dir)
     return value

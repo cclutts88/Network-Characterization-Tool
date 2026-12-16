@@ -24,6 +24,7 @@ def test_authenticated_read_only_catalog_and_protected_device_download(store,mon
     before=p.read_bytes()
     result=client.get('/api/evidence-library?kind=device').json()
     assert result['total']==1
+    assert not result['can_assign'] and not result['items'][0]['assignment_url']
     assert p.read_bytes()==before
     page=client.get('/evidence-library')
     assert page.status_code==200 and '</form>' in page.text

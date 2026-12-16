@@ -6,6 +6,7 @@ import pytest
 
 from app.artifacts import register_artifact_bytes
 from app.database import connect_database
+from app.evidence_retirement import init_evidence_retirement_storage
 from app.entities import record_assessment
 from app.evidence_scope_assignments import (
     EvidenceScopeConflict,
@@ -26,6 +27,7 @@ def observation(db, *, content=b"evidence", source_ref="upload:one"):
 
 
 def scope(db, label):
+    init_evidence_retirement_storage(db)
     return create_network_scope(db, label=label, created_by="tester")
 
 
@@ -35,6 +37,39 @@ def assign(db, item, destination, *, actor="alice", reason="Confirmed lab contex
         scope_id=destination["scope_id"], actor=actor, reason=reason,
         whole_artifact_confirmed=True,
     )
+
+
+def test_retirement_invalidates_both_forms_before_writing_a_decision(tmp_path):
+    from app.evidence_retirement import RetiredEvidenceDependency, retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, adapter_for_source
+
+    db = tmp_path / "nct.db"
+    from app.pipeline_intake import NMAP_INGESTION_POLICY_VERSION
+
+    pending, assigned = [
+        register_artifact_bytes(
+            db_path=db, content=b"same evidence", source_kind="nmap_import",
+            source_ref=ref, actor="analyst", pipeline_policy_version=NMAP_INGESTION_POLICY_VERSION,
+        )
+        for ref in ("upload:one", "upload:two")
+    ]
+    first, second = scope(db, "Original"), scope(db, "Destination")
+    root = assign(db, assigned, first)
+    for item in (pending, assigned):
+        retire_evidence(
+            db, source_family=NMAP_IMPORT, encounter_id=item["observation_id"],
+            actor="analyst", reason="Withdraw duplicate", adapter=adapter_for_source(NMAP_IMPORT),
+        )
+    with pytest.raises(RetiredEvidenceDependency):
+        assign(db, pending, second)
+    with pytest.raises(RetiredEvidenceDependency):
+        correct_artifact_scope(
+            db, expected_assignment_id=root["assignment_id"], destination_scope_id=second["scope_id"],
+            actor="analyst", reason="Stale review", whole_artifact_confirmed=True,
+        )
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM artifact_scope_assignments").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM pipeline_admission_intents").fetchone()[0] == 1
 
 
 def test_assignment_is_observation_specific_and_does_not_ingest(tmp_path):

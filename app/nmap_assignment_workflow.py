@@ -6,6 +6,8 @@ from pathlib import Path
 import sqlite3
 
 from app.database import connect_database
+from app.evidence_retirement import active_encounter_sql, require_active_encounter
+from app.evidence_retirement_sources import NMAP_IMPORT
 from app.nmap_evidence import NMAP_ENDPOINT_PARSER
 from app.pipeline_intake import MANUAL_NMAP_INTENT, admission_intent_on_connection
 
@@ -177,17 +179,21 @@ def _status_on_connection(db: sqlite3.Connection, observation_id: str) -> dict:
 def get_manual_nmap_assignment_status(db_path: Path, observation_id: str) -> dict:
     """Read one observation's durable assignment and processing history without writes."""
     with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        require_active_encounter(db, source_family=NMAP_IMPORT, encounter_id=observation_id)
         return _status_on_connection(db, observation_id)
 
 
 def list_manual_nmap_assignment_statuses(db_path: Path, limit: int = 50) -> list[dict]:
     """List recent manual observations by encounter, never collapsed by content hash."""
     with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        active, params = active_encounter_sql(NMAP_IMPORT, "o.observation_id")
         rows = db.execute(
-            """SELECT observation_id FROM artifact_observations
-               WHERE source_kind = 'nmap_import'
-               ORDER BY observed_at DESC, observation_id DESC LIMIT ?""",
-            (limit,),
+            f"""SELECT observation_id FROM artifact_observations o
+                WHERE source_kind = 'nmap_import' AND {active}
+                ORDER BY observed_at DESC, observation_id DESC LIMIT ?""",
+            (*params, limit),
         ).fetchall()
         return [_status_on_connection(db, row[0]) for row in rows]
 
@@ -206,8 +212,9 @@ def manual_nmap_assignment_for_processing(
                  AND observation.source_kind = 'nmap_import'""",
             (assignment_id,),
         ).fetchone()
-    if row is None:
-        raise KeyError("Eligible manual Nmap assignment does not exist")
+        if row is None:
+            raise KeyError("Eligible manual Nmap assignment does not exist")
+        require_active_encounter(db, source_family=NMAP_IMPORT, encounter_id=row[0])
     return {"assignment_id": assignment_id, "artifact_observation_id": row[0]}
 
 

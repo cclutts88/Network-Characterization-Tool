@@ -2206,6 +2206,9 @@ def evidence_library_catalog(
             retirement_runtime_config().mode == "required"
             and retirement_runtime_status().ready
         )
+        result["can_assign"] = not auth_enabled() or bool(
+            signed_in and signed_in.get("role") in {"analyst", "admin"}
+        )
         result["can_retire"] = bool(
             guard_ready
             and auth_enabled()
@@ -5828,10 +5831,24 @@ def _hunt_filters(
     )
 
 
+def _scoped_hunt_overview(view_id: str, scope: str) -> dict:
+    overview = hunt_overview(_latest_hunt_view(view_id))
+    # A navigation target may have no findings. Resolve only its registered
+    # name, without adding it to the source's set of populated scopes.
+    if scope and not any(item["scope_id"] == scope for item in overview["network_scopes"]):
+        with connect_database(DB_PATH, read_only=True) as db:
+            record = get_network_scope(DB_PATH, scope, connection=db)
+        if record:
+            overview["empty_scope"] = {
+                "scope_id": scope, "label": record["label"], "active": record["active"],
+            }
+    return overview
+
+
 @app.get("/api/hunting/network/overview")
-def analyze_hunting_network_overview() -> dict:
+def analyze_hunting_network_overview(scope: str = "") -> dict:
     try:
-        return hunt_overview(_latest_hunt_view("network"))
+        return _scoped_hunt_overview("network", scope)
     except HuntProjectionError as exc:
         _hunt_projection_error(exc)
 
@@ -7584,9 +7601,9 @@ def compare_hunting_scans(before: str, after: str) -> dict:
 
 
 @app.get("/api/hunting/{run_id}/overview")
-def analyze_hunting_scan_overview(run_id: str) -> dict:
+def analyze_hunting_scan_overview(run_id: str, scope: str = "") -> dict:
     try:
-        return hunt_overview(_latest_hunt_view(run_id))
+        return _scoped_hunt_overview(run_id, scope)
     except HuntProjectionError as exc:
         _hunt_projection_error(exc)
 

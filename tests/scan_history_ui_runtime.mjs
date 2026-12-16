@@ -293,6 +293,8 @@ await eval(`(async () => {
   const assignmentForm=()=>'';
   const assignmentHistory=()=>'';
   const bindNmapAssignmentActions=()=>{};
+  const targetedObservation=()=>null;
+  const syncAssignmentCards=html=>{$('nmapAssignmentList').innerHTML=html};
   const setStatus=()=>{};
   const clearTimeout=()=>{};
   let scheduled=0,scheduledCallback=null,loads=0;

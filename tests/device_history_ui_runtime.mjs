@@ -13,7 +13,9 @@ await eval(`(async () => {
   const newest=Array.from({length:25},(_,index)=>({run_id:'new-'+index,summary_processing_state:'completed'}));
   const olderRunning={run_id:'older-active',summary_processing_state:'running'};
   const olderCompleted={...olderRunning,summary_processing_state:'completed'};
-  let historyRecords=[...newest],historyOffset=25,historyBusy=false,historyPipelineTimer=null;
+  const deviceDecisionHosts=new WeakMap();
+  ${handler("editingDeviceHistory")}
+  let historyDecisionRevision=0,historyRecords=[...newest],historyOffset=25,historyBusy=false,historyPipelineTimer=null;
   let scheduledCallback=null,rendered=[],requested=[];
   const controls=new Map();
   const $=id=>{if(!controls.has(id))controls.set(id,{disabled:false,textContent:'',classList:{toggle:()=>{}}});return controls.get(id)};
@@ -169,7 +171,10 @@ await eval(`(async () => {
   const fetch=async url=>{requested.push(url);const offset=Number(new URL(url,'http://nct.local').searchParams.get('offset')),items=Array.from({length:Math.min(100,205-offset)},(_,position)=>receipt(offset+position+1));return{ok:true,json:async()=>({pagination:{total:205,offset,limit:100,has_more:offset+items.length<205},assignment:{scope_label:'Paged Lab'},meaning:'This retained configuration reported these interface addresses.',source:{source_url:'/source',filename:'router.txt'},receipts:items})}};
   const apiError=()=>'';
   const notice=message=>{throw new Error(message)};
-  ${handler("loadDeviceReceipts")}
+  const receiptReads=new WeakMap();
+  host.querySelector=()=>null;
+  host.dataset={};
+  ${source.match(/^async function loadDeviceReceipts\([\s\S]*?^\}/m)[0]}
   const texts=value=>[value.textContent,...value.children.flatMap(texts)];
   const buttons=value=>value.children.flatMap(child=>[...(child.tag==='button'?[child]:[]),...buttons(child)]);
   await loadDeviceReceipts(run,host,button);

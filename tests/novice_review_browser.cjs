@@ -1,6 +1,178 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkAssignmentLinks(page,width){
+ const visit=path=>page.goto('https://nct.invalid'+path);
+ const writes=[],watch=r=>{if(r.method()!=='GET')writes.push(r.method()+' '+r.url())};
+ page.on('request',watch);
+ const routes=[],mock=async(pattern,handler)=>{routes.push([pattern,handler]);await page.route(pattern,handler)};
+ const recorded_at='2026-01-01T12:00:00Z';
+ let release,started;
+ const hold=new Promise(r=>release=r),pending=new Promise(r=>started=r);
+ await mock('**/api/network-scopes/*/history',async route=>{
+   const id=route.request().url().split('/').at(-2);
+   if(id==='lab'){started();await hold}
+   await route.fulfill({json:[{event:id+' event',new_version:1,actor:'local',recorded_at,reason:'review'},
+     {event:'updated',new_version:2,before:{label:'Old name'},after:{label:id},actor:'local',recorded_at,reason:'renamed'}]});
+ });
+ await visit('/settings/mission-environment#missionScopePanel');
+ const manage=page.locator('#scopeIdentityList button'),events=page.locator('#scopeIdentityHistory');
+ await manage.first().click();await pending;
+ assert.match(await events.innerText(),/Loading history/);
+ await manage.last().click();
+ await events.getByText('other event',{exact:false}).waitFor();
+ const delayed=page.waitForResponse(r=>r.url().endsWith('/lab/history'));
+ release();await (await delayed).finished();
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ assert.equal(await page.inputValue('#identityScopeLabel'),'Other');
+ assert.match(await events.innerText(),/other event/);
+ assert.match(await events.locator('li').first().innerText(),/Old name → other/);
+ await page.click('#clearIdentityScope');
+ assert.doesNotMatch(await events.innerText(),/other event/);
+
+ const upload={observation_id:'old-upload',original_filename:'same.xml',observed_at:recorded_at,
+   sha256:'a'.repeat(64),actor:'local',assignments:[]};
+ const latest={...upload,observation_id:'recent-upload'};
+ const version={revision:1,assignment_id:'decision-1',scope_id:'lab',scope_label:'Lab',scope_active:true,
+   assigned_at:recorded_at,actor:'operator',reason:'First decision',processing_complete:true};
+ let polls=0,changed=false;
+ await mock('**/api/nmap-observations/assignments**',route=>{
+   polls++;
+   if(polls>1)return route.fulfill({json:Array.from({length:50},(_,i)=>({...upload,observation_id:'incoming-'+i}))});
+   return route.fulfill({json:[latest,{...upload,observation_id:'busy',processing_state:'running'}]});
+ });
+ await mock('**/api/nmap-observations/*/scope-assignment',route=>route.fulfill({json:route.request().url().includes('old-upload')?
+   (changed?{...upload,current_assignment:version,assignments:[version]}:upload):latest}));
+ const links=['/analysis?assignmentObservation=old-upload#xmlImport','/device-config?assignmentRun=old-run#deviceHistory'];
+ await mock('**/api/evidence-library?**',route=>route.fulfill({json:{total:2,can_assign:true,items:links.map((assignment_url,i)=>({
+   title:i?'Saved device':'same.xml',kind:i?'device':'import',scope_id:i?'lab':'',assignment_url
+ }))}}));
+ await mock('**/api/device-configs/*/scope-review',route=>route.fulfill({json:{run_id:'old-run',device_name:'Saved device',
+   device_scope_assignment:{...version,scope_label:'Other',scope_id:'other'},assignments:[{...version,revision:2,scope_label:'Other',reason:'Reviewed correction'},version]}}));
+ await visit('/evidence-library');
+ await page.getByRole('link',{name:'Assign scope',exact:true}).click();
+ const exact=page.locator('[data-observation-card="old-upload"]');
+ await exact.locator('select').waitFor();
+ assert.equal(await exact.locator('select').inputValue(),'');
+ assert.equal(polls,0);
+ changed=true;await page.click('#refreshNmapAssignments');
+ await exact.locator('.assignment-history').waitFor();
+ assert.match(await exact.innerText(),/First decision/);
+ assert.equal(await exact.locator('.initial-assignment').count(),0);
+ await visit('/analysis?assignmentObservation=gone#xmlImport');
+ await page.locator('#nmapAssignmentStatus.bad').waitFor();
+ assert.equal(await page.locator('.assignment-card').count(),0);
+ await visit('/evidence-library');
+ await page.getByRole('link',{name:'Review scope',exact:true}).click();
+ const review=page.locator('#linkedDeviceAssignment');
+ await review.getByText('Change Network Scope').click();
+ assert.match(await review.innerText(),/Reviewed correction[\s\S]*First decision/);
+ assert.equal(await review.locator('select').inputValue(),'');
+ assert.equal(await review.locator('option[value="other"]').count(),0);
+ assert.deepEqual(writes,[]);
+ let finish;
+ const saving=new Promise(resolve=>finish=resolve);
+ const correction='/api/device-scope-assignments/decision-1/corrections';
+ await mock('**'+correction,async r=>{
+   assert.deepEqual(r.request().postDataJSON(),{destination_scope_id:'lab',reason:'Draft correction',whole_collection_confirmed:true});
+   await saving;
+   return r.fulfill({status:409,json:{detail:'Changed in another session'}});
+ });
+ await review.locator('select').selectOption('lab');
+ await review.getByLabel('Reason for scope decision').fill('Draft correction');
+ await review.locator('input[type=checkbox]').check();
+ const posting=page.waitForRequest(r=>r.url().endsWith(correction));
+ await review.getByText('Save scope decision').click();await posting;
+ assert.match(await review.innerText(),/Saving scope decision/);
+ assert.equal(await review.locator('[data-device-decision] :is(select,input,button):enabled').count(),0);
+ finish();await review.getByText('Changed in another session',{exact:false}).waitFor();
+ assert.equal(await review.getByText('Cancel',{exact:true}).isEnabled(),true);
+ assert.equal(await review.getByLabel('Reason for scope decision').inputValue(),'Draft correction');
+ assert.deepEqual(writes.splice(0),['POST https://nct.invalid'+correction]);
+ await visit('/device-config?assignmentRun=gone#deviceHistory');
+ await review.locator('.bad').waitFor();
+ assert.equal(await page.locator('#deviceHistory select:visible').count(),0);
+ // Hold an older Device History poll across a successful decision, then
+ // fail the replacement read. Neither may restore the stale assignment form.
+ let resume,reads=0;
+ const holdPoll=new Promise(r=>resume=r);
+ const historyUrl='**/api/device-configs?limit=*';
+ const deviceRows=[{run_id:'eligible',device_address:'192.0.2.1',operation:'manual_upload',
+   status:'uploaded',created_at:recorded_at,summary_processing_state:'completed'},
+   {run_id:'processing',device_address:'192.0.2.1',operation:'manual_upload',
+    status:'uploaded',created_at:recorded_at,summary_processing_state:'running'}];
+ await mock(historyUrl,async route=>{
+   const index=++reads;
+   if(index===2)await holdPoll;
+   if(index===3)return route.fulfill({status:503,json:{detail:'Refresh failed'}});
+   return route.fulfill({json:deviceRows});
+ });
+ const savePath='/api/device-configs/eligible/scope-observations';
+ await mock('**'+savePath,r=>r.fulfill({status:201,json:{assignment:version,state:'queued'}}));
+ await visit('/device-config#deviceHistory');
+ const normal=page.locator('[data-run-id="eligible"]');
+ await page.locator('#historyList .device-summary').first().click();
+ await normal.locator('summary').click();
+ await page.waitForRequest(r=>r.url().includes('/api/device-configs?limit='));
+ await normal.getByText('Assign Network Scope',{exact:true}).click();
+ await normal.locator('select').selectOption('lab');
+ await normal.getByLabel('Reason for scope decision').fill('Reviewed collection');
+ await normal.locator('input[type=checkbox]').check();
+ await normal.getByText('Save scope decision').click();
+ await normal.locator('[data-saved-decision]').waitFor();
+ resume();
+ await page.getByText('Refresh failed',{exact:false}).first().waitFor();
+ assert.equal(reads,3);
+ assert.equal(await normal.locator('[data-device-decision]').count(),0);
+ assert.match(await normal.innerText(),/Network Scope saved/);
+ assert.equal(await normal.locator('[data-device-scope-assignment]:enabled').count(),0);
+ await page.fill('#historySearch','no records match this text');
+ assert.equal(await normal.count(),0);
+ await page.fill('#historySearch','');
+ assert.match(await normal.textContent(),/Network Scope saved/);
+ assert.equal(await normal.locator('[data-device-scope-assignment]:enabled').count(),0);
+ assert.equal(await normal.getByText('Delete result',{exact:true}).count(),0);
+ assert.deepEqual(writes.splice(0),['POST https://nct.invalid'+savePath]);
+ // Receipts for the old assignment must not replace a newer correction draft.
+ const previous={...deviceRows[0],device_scope_assignment:version,device_observation_state:'completed'};
+ await mock(historyUrl,r=>r.fulfill({json:[previous]}));
+ let sendReceipts;
+ const heldReceipts=new Promise(resolve=>sendReceipts=resolve);
+ await mock('**/scope-observations/receipts?**',async r=>{
+   await heldReceipts;
+   await r.fulfill({json:{assignment:version,pagination:{total:0,offset:0},receipts:[],coverage:{}}});
+ });
+ await page.reload();
+ await page.locator('#historyList .device-summary').first().click();
+ await normal.locator('summary').click();
+ const fetching=page.waitForRequest(r=>r.url().includes('/scope-observations/receipts?'));
+ await normal.getByText('View scoped address receipts').click();await fetching;
+ await normal.getByText('Change Network Scope').click();
+ await normal.getByLabel('Reason for scope decision').fill('Preserve this correction');
+ const receipts=page.waitForResponse(r=>r.url().includes('/scope-observations/receipts?'));
+ sendReceipts();await (await receipts).finished();
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ assert.equal(await normal.getByLabel('Reason for scope decision').inputValue(),'Preserve this correction');
+ await normal.getByText('Cancel',{exact:true}).click();
+ assert.equal(await normal.getByText('View scoped address receipts').isEnabled(),true);
+ await visit('/analysis#xmlImport');
+ const card=page.locator('[data-observation-card="recent-upload"]');
+ await card.locator('select').selectOption('lab');
+ await card.locator('[type=checkbox]').check();
+ const reason=card.locator('[name=reason]');
+ await reason.fill('Draft decision');
+ const polled=page.waitForResponse(r=>r.url().includes('/nmap-observations/assignments?'));
+ await (await polled).finished();
+ await page.waitForFunction(()=>document.querySelector('#nmapAssignmentStatus').classList.contains('good')&&document.querySelectorAll('[data-observation-card]').length===51);
+ assert.equal(await card.locator('select').inputValue(),'lab');
+ assert.equal(await reason.inputValue(),'Draft decision');
+ assert.equal(await card.locator('[type=checkbox]').isChecked(),true);
+ assert.equal(await reason.evaluate(n=>n===document.activeElement),true);
+ assert.deepEqual(writes,[]);
+ page.off('request',watch);
+ for(const pair of routes)await page.unroute(...pair);
+ console.log('Scope history, exact Library assignments and polling drafts passed',width);
+}
 async function checkViewingScope(page,width){
  const scopes=[{scope_id:'lab',label:'Lab'},{scope_id:'other',label:'Other'}];
  const inv='**/api/analysis/network/page**';
@@ -106,6 +278,7 @@ async function checkViewingScope(page,width){
  assert.equal(compact.export_kind,'single_scope');
  assert.equal(compact.topology.scope_id,'other');
  assert.equal(compact.topology.nodes.length,1);
+ assert.match(await page.innerText('#mapExportSummary'),/1 retained node · 0 links/);
  assert.doesNotMatch(JSON.stringify(compact),/192\.0\.2\.10|Branch LAN|manual_positions|presentation|"lab"/);
  const decision=accept=>page.once('dialog',async d=>{assert.match(d.message(),/all scopes/);await (accept?d.accept():d.dismiss())});
  let count=0;const track=()=>count++;
@@ -135,7 +308,8 @@ async function checkHuntReasons(page,width){
    const url=new URL(route.request().url()),exposure=url.searchParams.get('exposure');
    const source={scope_summaries:[],display_name:'Test inventory'};
    const searchsploit={match_count:1,exposure_facets:[{classification:'internal_only',label:'Internal only',match_count:1}]};
-   if(url.pathname.endsWith('/overview'))return route.fulfill({json:{source,network_scopes:[{scope_id:'lab',label:'Lab'}],hunt_revision:'a'.repeat(64),searchsploit,findings:[],hosts:[],finding_count:3}});
+   if(url.pathname.endsWith('/overview'))return route.fulfill({json:{source,empty_scope:url.searchParams.get('scope')==='other'?{scope_id:'other',label:'Other'}:null,network_scopes:[{scope_id:'lab',label:'Lab'}],hunt_revision:'a'.repeat(64),searchsploit,findings:[],hosts:[],finding_count:3}});
+   if(url.searchParams.get('scope')==='other')return route.fulfill({json:{findings:[],hosts:[],pagination:{total_host_groups:0,total_findings:0,offset:0,limit:25}}});
    queries.push(exposure);
    const findings=[item,transfer,observed].filter(n=>!exposure||n.reach_assessment?.classification===exposure);
    return route.fulfill({json:{findings,hosts:[],searchsploit:{matches:[{...item,exposure:item.reach_assessment,candidates:[]}]},
@@ -202,6 +376,10 @@ async function checkHuntReasons(page,width){
  assert.equal(await page.inputValue('#huntScopeFilter'),'lab');
  const cancelFull=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/all scopes/);await d.dismiss()});
  await page.click('#exportHuntJson');await cancelFull;
+ const empty=page.waitForRequest(r=>r.url().includes('/network/page?')&&new URL(r.url()).searchParams.get('scope')==='other');
+ await page.goto('https://nct.invalid/hunting?huntScope=other#huntOverview');await empty;
+ assert.equal(await page.inputValue('#huntScopeFilter'),'other');
+ assert.match(await page.locator('#huntScopeFilter option:checked').textContent(),/Other · No findings/);
  await page.unroute(api,serve);
  console.log('Hunt dataset badge, inference details and Reach filter',width,measure);
 }
@@ -1587,7 +1765,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
 const stateId='b'.repeat(32);
-const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-analysis':'device','/reachability':'reachability'};
+const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-config':'configuration','/device-analysis':'device','/reachability':'reachability'};
 pages['/network-map']='map';pages['/hunting']='hunting';
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
@@ -2374,6 +2552,7 @@ await page.locator('#passiveContextResult').getByText('198.51.100.4').first().wa
 assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
 await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
+adminRoles=true;await checkAssignmentLinks(page,width);adminRoles=false;
 await checkViewingScope(page,width);
 await checkHuntReasons(page,width);
 await go('/network-map');

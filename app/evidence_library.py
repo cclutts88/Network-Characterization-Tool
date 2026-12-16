@@ -456,7 +456,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
                     WHERE j.type='text'),'')
                 ELSE network END||' '||source_id),lower(?))>0""")
             args.append(q)
-        cte = f"WITH sources AS ({union}), catalog AS (SELECT e.id,e.kind,e.source_id,e.saved_at,e.title,e.actor,e.network,COALESCE({assignment},e.scope_id) scope_id,e.status,e.observation_id,e.file_keys FROM sources e)"
+        cte = f"WITH sources(id,kind,source_id,saved_at,title,actor,network,scope_id,status,observation_id,file_keys) AS ({union}), catalog AS (SELECT e.id,e.kind,e.source_id,e.saved_at,e.title,e.actor,e.network,COALESCE({assignment},e.scope_id) scope_id,e.status,e.observation_id,e.file_keys FROM sources e)"
         conditions = " WHERE "+' AND '.join(clauses) if clauses else ""
         retirement_args = [
             *scan_active_parameters,
@@ -508,6 +508,7 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
         row['encounter_id'] = (
             row['observation_id'] if row['kind'] == 'import' else row['source_id']
         )
+        row['assignment_url'] = ''
         row['retire_eligible'] = bool(row['encounter_id'])
         row['scope_name'] = scopes.get(row['scope_id'],row['scope_id']) or 'Unknown / unassigned'
         row['actor'] = row['actor'] or 'Unknown'
@@ -546,6 +547,14 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
                     assignments=[tuple(r) for r in fresh.execute('SELECT * FROM device_scope_assignments WHERE run_id=? ORDER BY authority_revision,revision',(row['source_id'],))] if 'device_scope_assignments' in tables else []
                     if (dict(a) if a else None,assignments)!=snapshots[row['source_id']]:
                         raise ValueError('Source context changed; refresh catalog')
+                    if a and 'device_scope_assignments' in tables and manifest.get('operation') != PFSENSE_STATE_UPLOAD:
+                        from app.device_observations import reviewable_device_authority
+                        try:
+                            reviewable_device_authority(fresh, row['source_id'])
+                        except (KeyError, ValueError):
+                            pass  # The collection may still be waiting for reusable analysis.
+                        else:
+                            row['assignment_url'] = f'/device-config?assignmentRun={sid}#deviceHistory'
             except (ValueError, OSError):
                 row['status'] = 'Unavailable / authority requires review'
                 row['detail_url'] = row['analysis_url'] = row['download_url'] = ''
@@ -572,6 +581,9 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
         elif row['kind']=='import':
             row['detail_url'] = f'/api/imports/{sid}'
             row['analysis_url'] = ''  # Shared bytes do not establish selected encounter context.
+            if row['observation_id'] and 'xml' in keys:
+                observation = quote(row['observation_id'], safe='')
+                row['assignment_url'] = f'/analysis?assignmentObservation={observation}#xmlImport'
             row['download_url'] = '' if row['status'].startswith('Incomplete import record') else f'/api/imports/{sid}/raw'
         elif row['kind']=='arkime_sessions':
             row['detail_url'] = f'/api/arkime/imports/{sid}'

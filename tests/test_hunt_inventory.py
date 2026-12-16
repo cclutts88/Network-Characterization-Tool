@@ -119,6 +119,23 @@ def _model() -> dict:
     }
 
 
+def test_empty_hunt_scope_uses_registered_name_without_adding_findings(tmp_path, monkeypatch):
+    from app import main
+    from app.network_scopes import create_network_scope
+
+    db = tmp_path / "scopes.db"
+    record = create_network_scope(db, label="WAN Transit", created_by="operator")
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "_latest_hunt_view", lambda view: _model())
+    selected = record["scope_id"]
+    baseline = main.analyze_hunting_network_overview()
+    assert main.analyze_hunting_network_overview(scope="missing") == baseline
+    for result in (main.analyze_hunting_network_overview(scope=selected),
+                   main.analyze_hunting_scan_overview("saved", scope=selected)):
+        assert result.pop("empty_scope") == {"scope_id": selected, "label": "WAN Transit", "active": True}
+        assert result == baseline
+
+
 def test_reach_is_scoped_to_service_and_unknown_is_distinct_from_absent():
     model = _model()
     one = model["findings"][0]

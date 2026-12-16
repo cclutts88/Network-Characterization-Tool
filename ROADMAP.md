@@ -17602,9 +17602,9 @@ collection checks and passive scope links for the proposed follow-ups.
   reloads, Hunt and Standard Map. Keep the shared collection review
   and evidence decisions separate.
 - [ ] Show a direct path from eligible Library records to source decisions.
-- [ ] Ask before narrowing All to one scope in Technical Map. Keep the
-  originating scope name visible when Hunt has no matching evidence.
-  Use singular wording for one retained node or link in Files & export.
+- [ ] Ask before narrowing All to one scope in Technical Map.
+- [ ] Validate the originating scope name on empty Hunt views and singular
+  Map export counts alongside assignment and history changes on VM 301.
 
 **Foundation checkpoint · 2026-12-16**
 
@@ -17648,6 +17648,35 @@ collection checks and passive scope links for the proposed follow-ups.
   The pinned suite passed 3,174 with 25 skips and one deprecation warning.
   All 26 JavaScript checks passed. Operator, backend and independent
   reviews cleared local Range validation only.
+
+**Foundation follow-up · 2026-12-16 · Local Range validation pending**
+
+- Evidence Library → **Assign scope** opens one retained manual XML upload
+  by observation ID or one verified, analyzed device collection by run ID.
+  **Review scope** shows prior decisions. The source form still requires
+  a reason and confirmation for the entire upload or collection. Merely
+  opening the form leaves evidence and processing unchanged. Viewers
+  have no assignment links. Stale links do not substitute a recent item.
+- Mission Environment shows the selected scope's newest changes first,
+  including old and new names. Slow replies cannot replace newer history.
+  Reloading the registry preserves the version the operator actually saw.
+- XML Import keeps eligible drafts in memory during polling, including a
+  record displaced by 50 newer uploads. Device History protects pending
+  edits and preserves a successful decision across a failed refresh and
+  search redraw. Both sources recheck retirement in the write transaction.
+- Hunt uses the registered name for an empty linked scope and keeps the
+  filter applied. Map export counts use singular or plural as appropriate.
+  The choice when entering Technical Map from All remains separate.
+- Reused the existing editors, registry, collection checks and append-only
+  decisions. Added one read-only collection review route. No new storage,
+  workers, schema or changes to the collection default.
+- Offline verification passed 3,178 Python tests with 25 skips and
+  four deprecation warnings. All 26 JavaScript checks and four Chromium
+  configurations passed. Tested identical bytes, older records, view-only
+  access, archived scopes and retired evidence, delayed replies, save conflicts,
+  a failed refresh after a successful save and a late address report.
+  Browser writes used intercepted fixtures. Operator, backend and independent
+  review cleared this foundation checkpoint. No change to VM 301 or main.
 
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
 

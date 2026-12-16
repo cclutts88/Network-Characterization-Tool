@@ -20,6 +20,8 @@ from app.device_collection_authority import (
 from app.device_limits import MAX_RETAINED_COLLECTION_BYTES
 from app.derived_results import init_derived_result_storage
 from app.network_scopes import init_network_scope_storage, utc_now
+from app.evidence_retirement import require_active_encounter
+from app.evidence_retirement_sources import DEVICE_COLLECTION
 
 
 DEVICE_INTERFACE_EXTRACTOR = "device-interface-addresses:1"
@@ -245,6 +247,31 @@ def _completed_summary_result(db: sqlite3.Connection, run_id: str) -> str:
     return row[0]
 
 
+def reviewable_device_authority(db: sqlite3.Connection, run_id: str) -> int:
+    """Use the same collection and completed-summary checks as a scope decision."""
+    _, authority = _authority_contract(db, run_id)
+    _completed_summary_result(db, run_id)
+    return int(authority["authority_revision"])
+
+
+def device_assignment_history(db: sqlite3.Connection, run_id: str) -> list[dict]:
+    revision = reviewable_device_authority(db, run_id)
+    db.row_factory = sqlite3.Row
+    rows = db.execute(
+        """SELECT a.*, s.label, s.active
+           FROM device_scope_assignments a
+           LEFT JOIN network_scopes s ON s.scope_id = a.scope_id
+           WHERE a.run_id = ? AND a.authority_revision = ?
+           ORDER BY a.revision DESC""",
+        (run_id, revision),
+    )
+    return [
+        {**_assignment_row(row), "scope_label": row["label"] or "Unknown scope",
+         "scope_active": bool(row["active"])}
+        for row in rows
+    ]
+
+
 def assignment_contract_on_connection(
     db: sqlite3.Connection, assignment_id: str,
 ) -> dict:
@@ -298,8 +325,8 @@ def assign_device_scope(
     init_device_vlan_observation_storage(db_path)
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
-        _intent_kind, authority = _authority_contract(db, run_id)
-        _completed_summary_result(db, run_id)
+        require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=run_id)
+        authority_revision = reviewable_device_authority(db, run_id)
         if _current_assignment(db, run_id) is not None:
             raise DeviceObservationConflict("Device collection is already assigned")
         scope = db.execute(
@@ -315,7 +342,7 @@ def assign_device_scope(
                    assignment_id, run_id, authority_revision, scope_id, revision,
                    event_kind, supersedes_assignment_id, actor, reason, assigned_at
                ) VALUES (?, ?, ?, ?, 1, 'assigned', NULL, ?, ?, ?)""",
-            (assignment_id, run_id, int(authority["authority_revision"]), scope_id,
+            (assignment_id, run_id, authority_revision, scope_id,
              actor, reason, utc_now()),
         )
         record_device_observation_intent(db, assignment_id)
@@ -356,9 +383,8 @@ def correct_device_scope(
             raise DeviceObservationConflict("Device scope assignment changed in another session")
         if previous["scope_id"] == destination_scope_id:
             raise ValueError("Correction must select a different Network Scope")
-        _intent_kind, authority = _authority_contract(db, previous["run_id"])
-        _completed_summary_result(db, previous["run_id"])
-        if int(authority["authority_revision"]) != int(previous["authority_revision"]):
+        require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=previous["run_id"])
+        if reviewable_device_authority(db, previous["run_id"]) != int(previous["authority_revision"]):
             raise DeviceObservationConflict("Device collection authority changed")
         scope = db.execute(
             "SELECT active FROM network_scopes WHERE scope_id = ?", (destination_scope_id,)

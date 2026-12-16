@@ -9,6 +9,7 @@ import pytest
 import app.assigned_nmap_ingestion as coordinator
 from app.artifacts import register_artifact_bytes
 from app.database import connect_database
+from app.evidence_retirement import init_evidence_retirement_storage
 from app.entities import prepare_assessment, record_assessment
 from app.evidence_scope_assignments import assign_artifact_scope, correct_artifact_scope
 from app.network_scopes import archive_network_scope, create_network_scope
@@ -31,6 +32,7 @@ def artifact(db, *, content=NMAP, source_ref="upload:one"):
 
 
 def scope(db, label):
+    init_evidence_retirement_storage(db)
     return create_network_scope(db, label=label, created_by="tester")
 
 

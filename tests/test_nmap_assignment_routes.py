@@ -121,6 +121,12 @@ def test_status_and_recent_list_are_observation_level_and_hide_filesystem_paths(
         first = upload(client, "first.xml")
         second = upload(client, "second.xml")
         assert first["sha256"] == second["sha256"]
+        library = client.get("/api/evidence-library?kind=import").json()
+        assert library["can_assign"]
+        assert {row["assignment_url"] for row in library["items"]} == {
+            f"/analysis?assignmentObservation={item['artifact_observation_id']}#xmlImport"
+            for item in (first, second)
+        }
         for item in (first, second):
             response = client.post(
                 f"/api/nmap-observations/{item['artifact_observation_id']}/scope-assignment",
@@ -134,6 +140,46 @@ def test_status_and_recent_list_are_observation_level_and_hide_filesystem_paths(
     assert len({item["observation_id"] for item in matching}) == 2
     assert {item["original_filename"] for item in matching} == {"first.xml", "second.xml"}
     assert "canonical_path" not in str(listed)
+
+
+def test_library_can_open_an_upload_beyond_the_recent_fifty(tmp_path, monkeypatch):
+    main, db = configure(monkeypatch, tmp_path)
+    with TestClient(main.app) as client:
+        old = upload(client)["artifact_observation_id"]
+        for i in range(50):
+            register_artifact_bytes(
+                db_path=db, content=XML, source_kind="nmap_import", source_ref=f"fixture:{i}",
+                original_filename="evidence.xml", actor="local", observed_at="2099-01-01T00:00:00+00:00",
+            )
+        recent = client.get("/api/nmap-observations/assignments?limit=50").json()
+        assert len(recent) == 50 and all(row["observation_id"] != old for row in recent)
+        catalog = client.get("/api/evidence-library?kind=import&limit=50").json()
+        older = client.get("/api/evidence-library", params={
+            "kind": "import", "limit": 50, "after": catalog["next_cursor"],
+        }).json()
+        row, = older["items"]
+        assert row["assignment_url"] == f"/analysis?assignmentObservation={old}#xmlImport"
+        exact = client.get(f"/api/nmap-observations/{old}/scope-assignment").json()
+        assert exact["observation_id"] == old and exact["assignments"] == []
+
+
+def test_linked_xml_is_unavailable_after_retirement_even_with_matching_bytes(tmp_path, monkeypatch):
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, adapter_for_source
+
+    main, db = configure(monkeypatch, tmp_path)
+    with TestClient(main.app) as client:
+        old = upload(client)["artifact_observation_id"]
+        current = upload(client)["artifact_observation_id"]
+        retire_evidence(
+            db, source_family=NMAP_IMPORT, encounter_id=old, actor="analyst",
+            reason="Withdraw this encounter", adapter=adapter_for_source(NMAP_IMPORT),
+        )
+        url = f"/api/nmap-observations/{old}/scope-assignment"
+        assert client.get(url).status_code in (404, 422)
+        assert client.post(url, json=assignment_payload(make_scope(db))).status_code in (404, 422)
+        rows = client.get("/api/nmap-observations/assignments").json()
+        assert [row["observation_id"] for row in rows] == [current]
 
 
 def test_scope_options_are_read_only_minimal_and_exclude_archived(tmp_path, monkeypatch):

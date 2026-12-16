@@ -51,6 +51,11 @@ const renderNetworkChangeScope = Function(
 function sourceFunction(name, asynchronous = false) {
   const match = source.match(new RegExp(`^\\s*${asynchronous ? "async " : ""}function ${name}\\(.*$`, "m"));
   assert.ok(match, `Could not find ${name} in app/analysis_ui.py`);
+  if (match[0].trimEnd().endsWith("{")) {
+    const end = source.indexOf("\n  }", match.index);
+    assert.ok(end > match.index);
+    return source.slice(match.index, end + 4).trim();
+  }
   return match[0].trim();
 }
 
@@ -181,10 +186,12 @@ await eval([
 await eval([
   "(async () => {",
   "let sourceRevision=0,location={hash:'#xmlImport'},nmapAssignmentRequest=0,nmapAssignmentPoll=null,activeAssignmentScopes=[],rendered=0,cleared=0;",
-  "const nodes={nmapAssignmentList:{innerHTML:''}},$=id=>nodes[id],setStatus=()=>{},clearTimeout=()=>{cleared+=1};",
+  "const nodes={nmapAssignmentList:{innerHTML:''},xmlForm:{},recentAssignments:{}},$=id=>nodes[id],setStatus=()=>{},clearTimeout=()=>{cleared+=1};",
   "let pending=[];let fetch=url=>new Promise(resolve=>pending.push(()=>resolve({ok:true,json:async()=>url.includes('assignment-scopes')?[]:[]})));",
   "const renderNmapAssignments=()=>{rendered+=1;return true};",
   sourceFunction("currentAnalysisTask"),
+  sourceFunction("assignmentJson", true),
+  sourceFunction("targetedObservation"),
   sourceFunction("loadNmapAssignments", true),
   sourceFunction("stopHiddenAnalysisWork"),
   "const departed=loadNmapAssignments();assert.equal(pending.length,2);",
