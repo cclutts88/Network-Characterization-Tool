@@ -32,6 +32,7 @@ def evidence_library_page():
 <p class="hint" data-library-help="meaning">Each matching scan, import, upload or collection counts as one retained encounter. The same device can appear many times. Dates filter by save time in UTC. Open Files and context for the source. The recorded state does not prove file integrity, current device health, or complete network coverage. Unknown means no usable value was recorded.</p>
 <div id="libraryLoading" class="library-loading" role="progressbar" aria-label="Loading evidence" hidden></div>
 <p id="libraryStatus" role="status" aria-live="polite" class="library-message">Loading retained evidence…</p>
+<button type="button" id="libraryUnassigned" hidden></button>
 <p id="libraryCoverage" class="hint" data-library-help="coverage"></p>
 <p class="hint library-scroll-hint">Scroll the table right to reach Files and context. With the table focused, use the arrow keys.</p>
 <div class="table-wrap" data-nct-table-mode="static" tabindex="0" role="region" aria-label="Retained evidence results"><table aria-label="Retained evidence"><thead><tr><th>Saved (UTC)</th><th>Type / evidence</th><th>Network / device</th><th>Network Scope</th><th>Analyst</th><th>Recorded state</th><th>Open</th></tr></thead><tbody id="libraryRows"></tbody></table></div>
@@ -51,15 +52,19 @@ function formatSummary(record){
   return labels.length?'<br><span class="hint">Files · '+esc(labels.join(' · '))+'</span>':'';
 }
 function controls(){el('libraryPrevious').disabled=busy||!stack.length;el('libraryNext').disabled=busy||!next;}
-async function load(){const mine=++revision;busy=true;controls();el('libraryLoading').hidden=false;el('libraryRows').replaceChildren();el('libraryStatus').textContent='Loading retained evidence…';
+async function load(){el('libraryUnassigned').hidden=true;const mine=++revision;busy=true;controls();el('libraryLoading').hidden=false;el('libraryRows').replaceChildren();el('libraryStatus').textContent='Loading retained evidence…';
 const params=new URLSearchParams({q:el('librarySearch').value,kind:el('libraryType').value,file_format:el('libraryFormat').value,scope:el('libraryScope').value,analyst:el('libraryAnalyst').value,start:el('libraryFrom').value,end:el('libraryThrough').value,limit:'25',after:cursor});
 try{const response=await fetch('/api/evidence-library?'+params),data=await response.json();if(!response.ok)throw Error(data.detail||'Evidence could not be loaded');if(mine!==revision)return;
 records=data.items;canRetire=data.can_retire===true;el('retirementAudit').hidden=!canRetire;next=data.next_cursor||'';const selected=el('libraryScope').value;el('libraryScope').innerHTML='<option value="">All scopes</option><option value="__unknown__">Unknown / unassigned</option>'+(data.scopes||[]).map(s=>`<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');el('libraryScope').value=selected;
+const unknown=Number(data.unassigned_count||0);
+el('libraryUnassigned').hidden=Boolean(selected)||!unknown;
+el('libraryUnassigned').textContent='Review unknown / unassigned · '+unknown;
 el('libraryCoverage').textContent=data.device_coverage;el('libraryStatus').textContent=`${data.total} matching retained encounter${data.total===1?'':'s'}. ${records.length} on this page.`;el('libraryPage').textContent=`Page ${page} · newest saved first`;
 el('libraryRows').innerHTML=records.map((r,i)=>`<tr><td>${esc(r.saved_at)}</td><td>${esc(labels[r.kind])}<br><strong>${esc(r.title)}</strong>${formatSummary(r)}</td><td>${esc(r.network)}</td><td>${esc(r.scope_name)}</td><td>${esc(r.actor)}</td><td>${esc(r.status)}</td><td><div class="library-actions"><button type="button" data-library-record="${i}" aria-expanded="false">Files and context</button>${r.analysis_url?`<a href="${esc(r.analysis_url)}">Open analysis</a>`:''}</div></td></tr><tr id="libraryDetail${i}" hidden><td colspan="7"><div class="library-detail" data-library-help="source"></div></td></tr>`).join('')||'<tr><td colspan="7">No records match these filters. For a file extension, clear the search text and choose File format. Clear filters to see all retained evidence.</td></tr>';
 }catch(error){if(mine===revision){next='';el('libraryStatus').textContent=error.message;el('libraryCoverage').textContent='No evidence was changed. Check System Health or try again.';}}finally{if(mine===revision){busy=false;el('libraryLoading').hidden=true;controls();}}}
 el('libraryFilters').onsubmit=e=>{e.preventDefault();cursor='';stack=[];page=1;load();};
-function filtersEdited(){revision++;cursor='';next='';stack=[];page=1;busy=false;records=[];el('libraryLoading').hidden=true;el('libraryRows').replaceChildren();el('libraryStatus').textContent='Filters changed. Select Apply filters to load matching evidence.';el('libraryPage').textContent='';controls();}
+el('libraryUnassigned').onclick=()=>{el('libraryScope').value='__unknown__';el('libraryFilters').requestSubmit()};
+function filtersEdited(){el('libraryUnassigned').hidden=true;revision++;cursor='';next='';stack=[];page=1;busy=false;records=[];el('libraryLoading').hidden=true;el('libraryRows').replaceChildren();el('libraryStatus').textContent='Filters changed. Select Apply filters to load matching evidence.';el('libraryPage').textContent='';controls();}
 el('libraryFilters').addEventListener('input',filtersEdited);
 el('libraryFilters').addEventListener('change',filtersEdited);
 el('libraryReset').onclick=()=>{el('libraryFilters').reset();cursor='';stack=[];page=1;load();};

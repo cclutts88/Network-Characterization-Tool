@@ -795,7 +795,7 @@ def correlate_hunting_identity(
                 hosts.append(host)
                 hosts_by_key[host_key] = host
                 for value in addresses:
-                    hosts_by_ip[value] = host
+                    hosts_by_ip[scoped_address(host, value)] = host
             else:
                 host["has_configuration_evidence"] = True
                 host["evidence_origin"] = "nmap_and_configuration"
@@ -810,6 +810,8 @@ def correlate_hunting_identity(
             for category, basis in _configuration_categories(node):
                 configuration_findings.append({
                     "host_key": host["host_key"],
+                    "scope_id": host.get("scope_id"),
+                    "scope_label": host.get("scope_label"),
                     "ip": host.get("ip"),
                     "hostname": host.get("hostname"),
                     "mac": host.get("mac"),

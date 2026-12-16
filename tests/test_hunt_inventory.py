@@ -339,6 +339,58 @@ def test_network_page_and_export_routes_require_and_enforce_exact_revision(monke
     assert focused_json.json()["hunt"]["hunt_revision"] == REVISION
 
 
+@pytest.mark.parametrize("source", ["network", "run-demo"])
+def test_scope_is_exact_before_paging_and_csv_and_never_implies_scoped_full_json(monkeypatch, source):
+    model = _model()
+    for row in model["findings"]:
+        row["scope_label"] = "Other" if row["scope_id"] == "scope-b" else "Lab"
+    for row in model["hosts"]:
+        row["scope_id"] = row["host_key"].split(":")[0]
+    monkeypatch.setattr("app.main._latest_hunt_view", lambda _view: model)
+    client = TestClient(app)
+    base = f"/api/hunting/{source}"
+    options = client.get(f"{base}/overview").json()["network_scopes"]
+    assert [item["label"] for item in options] == ["Lab", "Other"]
+    query = f"revision={REVISION}&scope=scope-b"
+    page = client.get(f"{base}/page?{query}&limit=1").json()
+    assert page["pagination"]["total_host_groups"] == 1
+    assert [item["port"] for item in page["findings"]] == [443]
+    assert [item["scope_id"] for item in page["hosts"]] == ["scope-b"]
+    assert not client.get(f"{base}/page?{query}&search=ssh").json()["findings"]
+    assert not client.get(f"{base}/page?revision={REVISION}&scope=missing").json()["findings"]
+    csv = client.get(f"{base}/export.csv?{query}")
+    assert csv.headers["x-nct-export-rows"] == "1"
+    assert "scope-b" in csv.text and "scope-a" not in csv.text
+    assert client.get(f"{base}/export.json?{query}").status_code == 422
+
+
+def test_configuration_findings_preserve_scoped_identity_for_overlapping_devices():
+    from app.hunting import correlate_hunting_identity
+
+    model = _model()
+    model["hosts"] = [{
+        "ip": "192.0.2.1", "host_key": "primary", "scope_id": "a", "scope_label": "Office",
+    }]
+    model["findings"] = []
+    devices = [
+        {"id": f"{key}-router", "kind": "device", "scope_id": key, "scope_label": name,
+         "role": "router", "ip": "192.0.2.1", "sources": [{"kind": "device_configuration"}]}
+        for key, name in (("a", "Office"), ("b", "Partner"))
+    ]
+    result = correlate_hunting_identity(model, {"nodes": devices}, include_configuration_devices=True)
+    result["hunt_revision"] = REVISION
+    assert len(result["hosts"]) == 2
+    assert {h["evidence_origin"] for h in result["hosts"]} == {"nmap_and_configuration", "configuration_only"}
+    for key, label in (("a", "Office"), ("b", "Partner")):
+        filters = HuntFilters(scope=key)
+        page = page_hunt_inventory(result, filters=filters, limit=1)
+        assert page["findings"] and {r["scope_label"] for r in page["findings"]} == {label}
+        assert len(page["hosts"]) == 1 and page["hosts"][0]["scope_id"] == key
+        body, count = hunt_findings_csv(result, filters=filters)
+        assert count and f",{label},{key}," in body.decode()
+    assert not page_hunt_inventory(result, filters=HuntFilters(scope="unresolved"), limit=1)["findings"]
+
+
 def test_exact_hunt_revision_changes_with_each_authoritative_input(monkeypatch):
     import app.main as module
 

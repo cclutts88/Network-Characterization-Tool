@@ -677,7 +677,32 @@ SHELL_SCRIPT = r"""
     function currentTask(){const params=new URLSearchParams(location.search);if(!location.hash&&location.pathname==='/hunting'&&params.get('run'))return allTasks.find(task=>task.href==='/hunting#huntOverview')||null;if(!location.hash&&location.pathname==='/analysis'&&params.get('compare'))return allTasks.find(task=>task.href==='/analysis#networkChangesPanel')||null;if(!location.hash&&location.pathname==='/device-analysis'&&params.get('focus')){const target=params.get('focus')==='routing'?'routingEvidenceSection':'policyEvidenceSection';return allTasks.find(task=>task.href===`/device-analysis#${target}`)||null;}const exact=allTasks.find(task=>{const url=new URL(task.href,location.origin);return url.pathname===location.pathname&&url.hash===location.hash;});if(exact)return exact;return allTasks.find(task=>new URL(task.href,location.origin).pathname===location.pathname)||null;}
     function setActiveTaskPanel(target){for(const panel of document.querySelectorAll('details.nct-active-task-panel')){panel.classList.remove('nct-active-task-panel');const summary=panel.querySelector(':scope>summary');if(summary){summary.removeAttribute('aria-disabled');if(summary.dataset.nctOriginalTitle){summary.title=summary.dataset.nctOriginalTitle;delete summary.dataset.nctOriginalTitle}else summary.removeAttribute('title')}}const panel=target?.tagName==='DETAILS'?target:target?.closest('details');if(!panel||panel.closest('#nct-sidebar'))return;panel.open=true;panel.classList.add('nct-active-task-panel');const summary=panel.querySelector(':scope>summary');if(summary){if(summary.title)summary.dataset.nctOriginalTitle=summary.title;summary.title='This active workspace stays open. Optional sections inside it can still be expanded or collapsed.';summary.setAttribute('aria-disabled','true');if(!summary.dataset.nctTaskLock){summary.addEventListener('click',event=>{if(panel.classList.contains('nct-active-task-panel')){event.preventDefault();panel.open=true}});panel.addEventListener('toggle',()=>{if(panel.classList.contains('nct-active-task-panel')&&!panel.open)panel.open=true});summary.dataset.nctTaskLock='1'}}}
     function revealTarget(task){if(!task)return;const targetHash=new URL(task.href,location.origin).hash;if(!targetHash)return;const target=document.getElementById(targetHash.slice(1));if(!target)return;if(target.tagName==='DETAILS')target.open=true;const containing=target.closest('details');if(containing)containing.open=true;setActiveTaskPanel(target);}
-    function updateContext(){const task=currentTask();for(const link of sidebar.querySelectorAll('[data-task-href]'))link.removeAttribute('aria-current');for(const detail of sidebar.querySelectorAll('.nct-nav-group')){detail.classList.remove('nct-parent-active');detail.open=false;}if(!task)return;if(!location.hash){const taskUrl=new URL(task.href,location.origin);history.replaceState(null,'',location.pathname+location.search+taskUrl.hash);}const link=[...sidebar.querySelectorAll('[data-task-href]')].find(item=>item.dataset.taskHref===task.href);link?.setAttribute('aria-current','page');let ancestor=link?.parentElement;while(ancestor&&ancestor!==sidebar){if(ancestor.matches?.('.nct-nav-group')){ancestor.open=true;ancestor.classList.add('nct-parent-active');}ancestor=ancestor.parentElement;}const breadcrumbParts=[task.group,...task.parents.map(titleCase)].filter((label,index,labels)=>label&&label!==labels[index-1]);context.querySelector('.nct-breadcrumb').textContent=breadcrumbParts.join(' / ');const savedScan=task.href==='/analysis#xmlImport'&&new URLSearchParams(location.search).get('run');
+    // Carry an explicit read filter only between supported inventory workspaces.
+    // Leave collection, assignment, and same-page task navigation untouched.
+    const scopeLinks=new Map([
+      ['/analysis#networkOverview','inventoryScope'],['/analysis#passiveInventory','passiveScope'],
+      ['/network-map#mapWorkspace','mapScope'],['/network-map#mapFilesPanel','mapScope'],
+      ['/hunting#huntOverview','huntScope']
+    ]);
+    function updateViewingLinks(){
+      const key=scopeLinks.get(currentTask()?.href);
+      const id=key&&new URLSearchParams(location.search).get(key);
+      for(const link of sidebar.querySelectorAll('[data-task-href]')){
+        const original=link.dataset.taskHref,param=scopeLinks.get(original);
+        if(!param)continue;
+        const target=new URL(original,location.origin);
+        if(target.pathname===location.pathname)continue;
+        if(id)target.searchParams.set(param,id);
+        link.href=target.pathname+target.search+target.hash;
+      }
+    }
+    document.addEventListener('change',event=>{
+      if(['mapScopeFilter','mapFileScope','networkScopeFilter','passiveScope','huntScopeFilter'].includes(event.target.id))updateViewingLinks();
+    });
+    document.addEventListener('click',event=>{
+      if(event.target.closest?.('[data-clear-inventory]'))updateViewingLinks();
+    });
+    function updateContext(){const task=currentTask();updateViewingLinks();for(const link of sidebar.querySelectorAll('[data-task-href]'))link.removeAttribute('aria-current');for(const detail of sidebar.querySelectorAll('.nct-nav-group')){detail.classList.remove('nct-parent-active');detail.open=false;}if(!task)return;if(!location.hash){const taskUrl=new URL(task.href,location.origin);history.replaceState(null,'',location.pathname+location.search+taskUrl.hash);}const link=[...sidebar.querySelectorAll('[data-task-href]')].find(item=>item.dataset.taskHref===task.href);link?.setAttribute('aria-current','page');let ancestor=link?.parentElement;while(ancestor&&ancestor!==sidebar){if(ancestor.matches?.('.nct-nav-group')){ancestor.open=true;ancestor.classList.add('nct-parent-active');}ancestor=ancestor.parentElement;}const breadcrumbParts=[task.group,...task.parents.map(titleCase)].filter((label,index,labels)=>label&&label!==labels[index-1]);context.querySelector('.nct-breadcrumb').textContent=breadcrumbParts.join(' / ');const savedScan=task.href==='/analysis#xmlImport'&&new URLSearchParams(location.search).get('run');
       context.querySelector('h1').textContent=savedScan?'Review a saved scan':titleCase(task.title);
       context.querySelector('p').textContent=savedScan?'Check the selected scan, collection date and source outcome. Return to Scan History for other runs or Host Inventory for the matching hosts.':task.description;revealTarget(task);window.NCTTaskFocus?.(task);window.NCTGuide?.showTask(task);window.dispatchEvent(new CustomEvent('nct:taskchange',{detail:{href:task.href}}));}
     const syncTaskScroll=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const target=location.hash&&document.getElementById(location.hash.slice(1));if(target)target.scrollIntoView({block:'start'});else window.scrollTo(0,0)}));
@@ -850,7 +875,8 @@ SHELL_SCRIPT = r"""
       toggleWorkspace:['Expanded workspace','Use the full browser area when the map needs more room. The same button moves into the expanded map so it remains available as the exit control.','Expansion changes available screen space only and does not rebuild or rescan the network.'],
       fileNavigator:['Retained map evidence','Open the stored source files that support the map instead of collecting the network again.','Keeping file review separate from the canvas preserves source traceability without obscuring the topology.'],
       exportMapSvg:['Export map image','Download the currently visible map as a portable vector image for reporting or review.','The export captures the presentation; it does not include or change the complete retained evidence record.'],
-      exportMapJson:['Export map data','Download the retained topology together with the current layout and presentation state.','This preserves a portable technical record of what the map represents and how it was arranged.']
+      exportMapJson:['Export this scope','Choose one named scope to download its retained nodes and links, including hidden nodes.','The scoped file omits ambiguous objects, annotations, layout and nested evidence.'],
+      exportMapFull:['Full map · all scopes','Confirm to include the complete topology, hidden objects and workspace details.','Check the contents before sharing a full map.']
     };
     const actionGuideHints={
       '/hunting':{
@@ -860,7 +886,7 @@ SHELL_SCRIPT = r"""
         systemPageNext:['Next Hunt page','Shows the next bounded page of the current Hunt view.','The complete filtered result stays loaded; only the visible rows change.'],
         manageExploitReferences:['Manage offline exploit references','Opens the local Exploit-DB reference workspace. Use it to upload an air-gapped archive, update a connected system, or reactivate an earlier saved version.','Reference maintenance changes future candidate matching; it does not rescan the network, contact a device, alter retained evidence, or confirm a vulnerability.'],
         refreshNetwork:['Refresh Hunt evidence','Reloads retained hosts, services, and saved offline candidate assessments. The visible elapsed time confirms NCT is still working on larger data sets. Only one network-wide Hunt load remains active in this browser.','This is a read-only local action: it does not scan, contact a device, rerun SearchSploit, or change retained evidence. If the wait times out, Retry starts a fresh view request; a previous successful view stays visibly identified by its last load time.'],
-        exportHuntJson:['Export Hunt JSON','Downloads the full current Hunt snapshot as structured data and records the filters applied when it was exported.','Exporting does not change findings or source evidence.'],
+        exportHuntJson:['Full Hunt JSON','Includes the entire source across all scopes. Choose filtered findings CSV to restrict the file to one scope.','Exporting does not change findings or source evidence.'],
         exportHuntCsv:['Export Hunt CSV','Downloads every finding that matches the current filters, including matches on other pages.','The file reflects the current filters and does not alter retained evidence.'],
         compare:['Compare Hunt evidence','Compares selected retained evidence within Hunt. It does not collect the network again.','Differences remain traceable to their source snapshots.'],
         hunt:['Run Hunt query','Applies the current filters and analytic criteria to retained evidence. It does not send network traffic.','The result narrows evidence for analyst review without changing it.']
@@ -1113,7 +1139,7 @@ SHELL_SCRIPT = r"""
         groupVisibility:['Expand or collapse endpoints','Toggles whether endpoints for the selected subnet are shown.','This changes presentation only and does not change scan evidence.'],
         toggleGroup:['Expand or collapse endpoint group','Toggles the selected subnet group between its summary and endpoint view.','This changes presentation only.'],
         exportMapSvg:guideHints.exportMapSvg,
-        exportMapJson:guideHints.exportMapJson
+        exportMapJson:guideHints.exportMapJson,exportMapFull:guideHints.exportMapFull
       }
     };
     const actionTextGuideHints={

@@ -182,7 +182,7 @@ def network_map_page() -> HTMLResponse:
       <section class="panel map-panel"><section id="reachFocusPanel" class="reach-focus-panel" hidden><div><h2 id="reachFocusTitle">Reach path focus</h2><p id="reachFocusSummary"></p></div><button id="exitReachFocus" class="secondary" type="button">Exit Reach view</button><div id="reachPathKey" class="reach-path-key"></div><details><summary>Outcome and supporting evidence</summary><div id="reachFocusEvidence" class="reach-focus-evidence"></div><div id="reachFocusCaveats"></div></details></section><div class="map-toolbar"><input id="search" type="search" placeholder="Find an IP, hostname, MAC, OS, service, port, or Saved Network"><button id="refresh">Refresh map</button><button id="expandAll" class="secondary">Expand all</button><button id="collapseAll" class="secondary">Collapse all</button><label for="endpointSort" class="sr-only">Grouped endpoint sort and breakdown</label><select id="endpointSort"><option value="ip">Sort by IP</option><option value="hostname">Group / sort by hostname</option><option value="os">Group / sort by OS</option></select><button id="resetLayout" class="secondary">Reset layout</button><button id="clear" class="secondary">Clear filter</button></div><details class="evidence-files-drawer"><summary>Evidence files</summary><div class="evidence-files-body"><p class="meta">Browse retained scan, import, and device-configuration artifacts without mixing file access into the map-editing controls.</p><label for="fileNavigator" class="sr-only">Stored files</label><select id="fileNavigator"><option value="">Browse stored files…</option></select><div id="fileBrowser" class="file-browser" hidden></div></div></details><div id="notice" role="status" aria-live="polite">Loading saved topology evidence…</div><div class="legend" id="mapLegendItems"></div><div class="map-shell"><div id="expandedWorkspaceControls" class="expanded-workspace-controls" hidden></div><div class="zoom-controls" aria-label="Map scaling controls"><span class="label">Map scale</span><button id="zoomOut" class="secondary" aria-label="Zoom out">−</button><button id="zoomReset" class="secondary" aria-label="Reset zoom"><span id="zoomValue">100%</span></button><button id="zoomIn" class="secondary" aria-label="Zoom in">+</button><button id="zoomFit" class="secondary">Fit devices</button><span id="detailLevel" class="status-pill">Full detail</span><span id="selectionStatus" class="status-pill selection-status" hidden></span></div><section id="selectedObjectSummary" class="selected-object-summary" aria-label="Selected object summary" hidden></section><div id="wanBoundaryMarker" class="wan-boundary-marker" role="status" hidden><strong>WAN</strong><span id="wanBoundaryInterface"></span></div><div class="canvas" id="mapCanvas"><svg id="map" role="img" aria-label="Spider-web network topology generated from saved analyzer evidence"></svg></div><div class="minimap" id="minimap"><svg id="miniMap" role="img" aria-label="Minimap overview of the mission workspace"></svg></div></div><div id="warnings" class="warnings"></div></section>
       <aside class="panel" id="details" data-guide-context="map-object-details" tabindex="0"><h2>Device details</h2><div class="details-empty">Select a connection, device, subnet, or host on the map.</div></aside>
     </div>
-    <section class="panel map-task-panel" id="mapFilesPanel"><div class="map-task-intro"><h2>Retained map files and exports</h2><p class="meta">Browse retained map evidence or export the current map presentation without mixing file management into the map canvas.</p></div><p id="mapFilesStatus" class="status warn" role="status" aria-live="polite">Loading current map data for export…</p><button id="retryMapLoad" class="secondary" type="button" hidden>Retry map data</button><div id="exportControlGrid" class="map-control-grid"></div></section>
+    <section class="panel map-task-panel" id="mapFilesPanel"><div class="map-task-intro"><h2>Retained map files and exports</h2><p class="meta">Browse retained map evidence or export the current map presentation without mixing file management into the map canvas.</p></div><p id="mapFilesStatus" class="status warn" role="status" aria-live="polite">Loading current map data for export…</p><button id="retryMapLoad" class="secondary" type="button" hidden>Retry map data</button><div class="map-control-grid"><div style="grid-column:1/-1"><label for="mapFileScope">Viewing scope · also changes the board</label><select id="mapFileScope" autocomplete="off"><option value="">All scopes</option></select><p id="mapExportSummary" role="status"></p><p class="meta">Scoped JSON includes all unambiguous retained nodes and links in one scope, even those hidden on the board. It omits evidence details, annotations, manual cards and layout. SVG follows the board and may include analyst markup.</p></div></div><div id="exportControlGrid" class="map-control-grid"></div></section>
   </main>
   <dialog id="unsavedLayoutDialog" class="unsaved-layout-dialog"><form method="dialog"><h2>Unsaved map changes</h2><p id="unsavedLayoutPrompt">Choose what to do with the current map edits.</p><label for="unsavedNewLayoutName">Name for a new personal layout</label><input id="unsavedNewLayoutName" maxlength="120" placeholder="New layout name"><div class="unsaved-layout-actions"><button id="unsavedOverwrite" type="button">Save changes</button><button id="unsavedSaveAsNew" type="button">Save as new</button><button id="unsavedDiscard" class="secondary" type="button">Discard changes</button><button id="unsavedStay" class="secondary stay" type="button">Stay on Map</button></div></form></dialog>
 {MANUAL_MAP}
@@ -199,7 +199,7 @@ const wanBoundaryMarkerNode=$('wanBoundaryMarker'),wanBoundaryRail=document.crea
   document.querySelector('#selectionTools')?.insertAdjacentHTML('afterend','<div id="edgeTools" class="edge-tools" hidden><span id="edgeSelectionLabel" class="edge-selection-label">Connection selected</span><label for="edgeRouteStyle">Style</label><select id="edgeRouteStyle"><option value="inherit">Use map default</option><option value="direct">Direct</option><option value="orthogonal">Right-angle</option><option value="curved">Curved</option></select><label for="edgeDirection">Route</label><select id="edgeDirection"><option value="auto">Auto</option><option value="vertical">Vertical first</option><option value="horizontal">Horizontal first</option></select><button id="centerEdgeBend" class="secondary">Center bend</button><button id="clearEdgeSelection" class="secondary">Done</button></div>');
   document.querySelector('#edgeTools')?.insertAdjacentHTML('afterend','<div id="annotationTools" class="annotation-tools" hidden><label for="annotationText">Annotation text</label><input id="annotationText" type="text" maxlength="120" placeholder="Annotation text"><span class="meta annotation-edit-hint">Double-click map text to edit. Enter saves; Escape cancels.</span><label for="selectedAnnotationColor">Color</label><input id="selectedAnnotationColor" type="color" value="#57d6bf"><label for="annotationShape">Shape</label><select id="annotationShape"><option value="rectangle">Box</option><option value="ellipse">Ellipse</option><option value="label">Text</option></select><label for="annotationRotation">Rotation</label><input id="annotationRotation" type="number" min="-180" max="180" step="1" value="0" title="Rotate the whole grouped shape"><button id="mergeAnnotations" class="secondary" title="Group the selected box or ellipse with every touching shape while retaining each outline">Group touching shapes</button><button id="deleteAnnotation" class="secondary" title="Delete or Backspace" aria-keyshortcuts="Delete Backspace">Delete</button><button id="clearAnnotationSelection" class="secondary">Done</button></div>');
 document.querySelector('.map-toolbar #search')?.insertAdjacentHTML('afterend','<span class="search-nav"><span id="searchResultCount" class="meta">0 results</span><button id="searchPrevious" class="secondary" aria-label="Previous search result" title="Previous search result">↑</button><button id="searchNext" class="secondary" aria-label="Next search result" title="Next search result">↓</button><button id="toggleIsolate" class="secondary" aria-pressed="false" title="Hide devices, hosts, and connections that do not match the current search">Isolate</button></span>');
-document.querySelector('.map-toolbar #clear')?.insertAdjacentHTML('afterend','<button id="exportMapSvg" class="secondary" title="Download the current visible map as a portable vector image" disabled>Export map SVG</button><button id="exportMapJson" class="secondary" title="Download retained topology plus the current layout and presentation state" disabled>Export map data</button>');
+document.querySelector('.map-toolbar #clear')?.insertAdjacentHTML('afterend','<button id="exportMapSvg" class="secondary" title="Download the current visible map as a portable vector image" disabled>Export map SVG</button><button id="exportMapJson" class="secondary" title="Download the selected scope as a compact graph" disabled>Export this scope · JSON</button><button id="exportMapFull" class="secondary" disabled>Full map · all scopes JSON</button>');
 document.querySelector('.map-toolbar #resetLayout')?.insertAdjacentHTML('beforebegin','<button id="undoLayout" class="secondary" disabled>Undo</button><button id="redoLayout" class="secondary" disabled>Redo</button><label for="layoutPreset" class="sr-only">Map layout</label><select id="layoutPreset" aria-label="Map layout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option><option value="grid">Grid</option></select>');
 document.querySelector('.map-toolbar #resetLayout')?.insertAdjacentHTML('beforebegin','<button id="toggleEditMode" class="secondary" aria-pressed="false">Enter edit mode</button>');
 document.querySelector('.map-toolbar #layoutPreset')?.insertAdjacentHTML('afterend','<input id="layoutName" class="layout-name" placeholder="Layout name" aria-label="Layout name"><select id="savedLayouts" aria-label="Personal and shared layouts"><option value="">Personal and shared layouts…</option></select><button id="setDefaultLayout" class="secondary" disabled aria-label="Set selected layout as default" title="Set selected layout as the one that opens first">☆</button><button id="saveLayout" class="secondary">Save layout</button><button id="loadLayout" class="secondary" disabled>Load</button><button id="deleteLayout" class="secondary" disabled>Delete</button><button id="shareLayout" class="secondary" disabled hidden>Publish layout</button>');
@@ -227,10 +227,10 @@ document.querySelector('.zoom-controls').insertAdjacentHTML('afterbegin','<div c
 $('layoutPreset').insertAdjacentHTML('afterend','<button type="button" id="openPresets" class="secondary" disabled>Map presets</button><button type="button" id="arrangeUnlocked" class="secondary map-edit-only">Arrange unlocked</button>');
 $('saveLayout').textContent='Save as new';$('saveLayout').title='Create a new personal layout. Saving changes to the loaded layout uses the separate Save changes action.';
 const markup=document.querySelector('.markup-actions');if(markup)$('layoutControlGrid').append(markup);
-$('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Network Scope</label><select id="mapScopeFilter"><option value="">All scopes</option></select></div>');
+$('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Network Scope</label><select id="mapScopeFilter" autocomplete="off"><option value="">All scopes</option></select></div>');
 ['expandAll','collapseAll','endpointSort','overlayMode','edgeStyle','gatewayGrouping','wanGatewayPresentation','transitVisibility','lineMagnet'].forEach(id=>moveMapControl(id,'featureControlGrid'));
 $('wanGatewayPresentation')?.insertAdjacentHTML('afterend','<p class="map-control-note"><strong>Display only:</strong> Portal and Top anchor change how an already designated gateway is drawn. Use WAN Designation to choose the gateway used by Reach.</p>');
-['exportMapSvg','exportMapJson'].forEach(id=>moveMapControl(id,'exportControlGrid'));
+['exportMapJson','exportMapSvg','exportMapFull'].forEach(id=>moveMapControl(id,'exportControlGrid'));
 const evidenceDrawer=document.querySelector('.evidence-files-drawer');if(evidenceDrawer)$('exportControlGrid').append(evidenceDrawer);$('presentationControlSlot').append($('selectionTools'),$('edgeTools'),$('annotationTools'),$('hiddenObjectsPanel'),$('parkingLot'));
 const legend=document.querySelector('.legend');if(legend)$('mapLegendOverlay').append(legend);
 function updateLayoutWorkspaceStatus(){const active=activeNamedLayout(),draft=$('layoutName').value.trim(),parked=parkedNodeIds.size,hidden=hiddenNodeIds.size,missing=parked+hidden,status=$('mapLayoutCompleteness'),base=active?.name||(!cleanLayoutSnapshot&&draft)||'Unsaved working layout';$('currentLayoutName').textContent=`${base}${workingLayoutDirty?' · unsaved changes':''}`;$('parkingCountCompact').textContent=String(parked);$('hiddenCountCompact').textContent=String(hidden);$('mapMissingCount').textContent=String(missing);status.classList.toggle('has-gaps',missing>0);status.title=missing?`${parked} parked and ${hidden} hidden objects are not currently shown on the canvas.`:'Every retained map object is currently represented on the canvas.';}
@@ -244,8 +244,55 @@ const mapControlCornerStorageKey='nct-map-controls-corner-v1',mapControlCorners=
 function svgEl(name,attrs={}) { const element=document.createElementNS(svgNS,name); for(const [key,value] of Object.entries(attrs)) element.setAttribute(key,String(value)); return element; }
 function short(value,length=27) { value=String(value||''); return value.length>length?value.slice(0,length-1)+'…':value; }
 function mapEntries(value) { return Object.fromEntries([...(value||new Map()).entries()]); }
-function setMapExportReady(ready,message,kind=ready?'good':'warn') { $('openTechnical').disabled=!ready; $('exportMapSvg').disabled=!ready;$('exportMapJson').disabled=!ready;const status=$('mapFilesStatus');status.textContent=message;status.className=`status ${kind}`; }
-function exportMapData() { if(!mapSnapshotReady||!topology){setMapExportReady(false,'Map data is not ready. NCT is still loading and validating the retained topology.','warn');return;} NCTExport.json('NCT-Map',{exported_at:new Date().toISOString(),topology,presentation:{layout_mode:layoutMode,overlay_mode:overlayMode,edge_style:edgeStyle,gateway_grouping:gatewayGrouping,wan_gateway_presentation:wanGatewayPresentation,workspace_area_scale:workspaceAreaScale,zoom_level:zoomLevel,positions:mapEntries(currentPositions),manual_positions:mapEntries(manualPositions),grouped_sizes:mapEntries(groupedSizes),endpoint_modes:mapEntries(endpointModes),endpoint_sort_modes:mapEntries(endpointSortModes),edge_routes:mapEntries(edgeRoutes),annotations:mapEntries(annotations),manual_devices:mapEntries(manualDevices),locked_node_ids:[...lockedNodeIds],hidden_node_ids:[...hiddenNodeIds],parked_node_ids:[...parkedNodeIds],wan_anchor:wanAnchor,external_wan_gateway_id:externalWanGatewayId}});setMapExportReady(true,'Map data download started.','good'); }
+function setMapExportReady(ready,message,kind=ready?'good':'warn') { $('openTechnical').disabled=!ready; $('exportMapSvg').disabled=!ready;updateMapExportSummary(ready);const status=$('mapFilesStatus');status.textContent=message;status.className=`status ${kind}`; }
+// The board can combine capture overlays, manual cards and multi-scope objects.
+// Construct a minimal graph from retained evidence only. Never copy nested records.
+function scopedMapGraph(source,scopeId,label){
+  if(!source||!scopeId||scopeId==='unresolved')return null;
+  const duplicate=new Set(),seen=new Set(),ids=new Map(),nodes=[],edges=[];
+  for(const node of source.nodes){
+    if(seen.has(node.id))duplicate.add(node.id);
+    seen.add(node.id);
+  }
+  const consistent=item=>[item.scope_ids,item.capture_scope_ids].every(list=>
+    list==null||(Array.isArray(list)&&list.every(id=>id===scopeId)))&&
+    [item.scope_id,item.collection_scope_id,item.scope?.scope_id].every(id=>id==null||id===scopeId);
+  for(const node of source.nodes){
+    if(!node.id||duplicate.has(node.id)||node.scope_id!==scopeId||!consistent(node))continue;
+    const id='node-'+(nodes.length+1),record={id,scope_id:scopeId};
+    if(node.declaration_only)record.declaration_only=true;
+    ids.set(node.id,id);
+    for(const key of ['kind','type','label','ip','address','network','hostname']){
+      if(typeof node[key]==='string')record[key]=node[key];
+    }
+    nodes.push(record);
+  }
+  for(const edge of source.edges){
+    if(!ids.has(edge.source)||!ids.has(edge.target)||!consistent(edge))continue;
+    const record={source:ids.get(edge.source),target:ids.get(edge.target)};
+    for(const key of ['kind','relation'])if(typeof edge[key]==='string')record[key]=edge[key];
+    edges.push(record);
+  }
+  return {scope_id:scopeId,scope_label:label,nodes,edges};
+}
+function selectedMapGraph(){
+  const scope=$('mapScopeFilter').value;
+  return mapDisplayScopes.has(scope)?scopedMapGraph(topology,scope,mapDisplayScopes.get(scope)):null;
+}
+function updateMapExportSummary(ready=mapSnapshotReady){
+  const graph=ready?selectedMapGraph():null;
+  $('exportMapJson').disabled=!graph?.nodes.length;
+  $('exportMapFull').disabled=!ready;
+  $('mapExportSummary').textContent=!ready?'Waiting for a verified map.':!graph?
+    'Choose one named scope for a scoped JSON file.':graph.scope_label+' · '+graph.nodes.length+' retained nodes · '+graph.edges.length+' links';
+}
+function exportMapData() {
+  const graph=mapSnapshotReady?selectedMapGraph():null;
+  if(!graph?.nodes.length){updateMapExportSummary();return}
+  NCTExport.json('NCT-Map-Scope',{exported_at:new Date().toISOString(),export_kind:'single_scope',topology:graph});
+  setMapExportReady(true,'Scoped JSON download started for '+graph.scope_label+'.');
+}
+function exportFullMapData() { if(!mapSnapshotReady||!topology){setMapExportReady(false,'Map data is not ready. NCT is still loading and validating the retained topology.','warn');return;} const names=[...mapDisplayScopes.values()];if(!confirm('Download the full map for all scopes?\n'+names.length+' scope(s) · '+topology.nodes.length+' retained nodes · '+topology.edges.length+' links\n'+names.slice(0,8).join(', ')+(names.length>8?' …':'')+'\nIncludes hidden records, manual cards, annotations and saved positions regardless of the viewing filter.'))return; NCTExport.json('NCT-Map-All-Scopes',{exported_at:new Date().toISOString(),export_kind:'full_map',topology,presentation:{layout_mode:layoutMode,overlay_mode:overlayMode,edge_style:edgeStyle,gateway_grouping:gatewayGrouping,wan_gateway_presentation:wanGatewayPresentation,workspace_area_scale:workspaceAreaScale,zoom_level:zoomLevel,positions:mapEntries(currentPositions),manual_positions:mapEntries(manualPositions),grouped_sizes:mapEntries(groupedSizes),endpoint_modes:mapEntries(endpointModes),endpoint_sort_modes:mapEntries(endpointSortModes),edge_routes:mapEntries(edgeRoutes),annotations:mapEntries(annotations),manual_devices:mapEntries(manualDevices),locked_node_ids:[...lockedNodeIds],hidden_node_ids:[...hiddenNodeIds],parked_node_ids:[...parkedNodeIds],wan_anchor:wanAnchor,external_wan_gateway_id:externalWanGatewayId}});setMapExportReady(true,'Map data download started.','good'); }
 function exportMapImage() { if(!mapSnapshotReady||!topology){setMapExportReady(false,'Map data is not ready. NCT is still loading and validating the retained topology.','warn');return;} const source=$('map'),clone=source.cloneNode(true),sourceNodes=[source,...source.querySelectorAll('*')],cloneNodes=[clone,...clone.querySelectorAll('*')],properties=['fill','stroke','stroke-width','stroke-dasharray','stroke-linecap','stroke-linejoin','opacity','font-family','font-size','font-weight','paint-order'];sourceNodes.forEach((node,index)=>{const copy=cloneNodes[index];if(!copy)return;const style=getComputedStyle(node);if(style.display==='none')copy.style.display='none';for(const property of properties){const value=style.getPropertyValue(property);if(value)copy.style.setProperty(property,value)}});clone.querySelectorAll('.edge-hit,.edge-route-handle,.group-resize-handle,.lasso-box,.line-label-hidden,.line-count.split').forEach(node=>node.remove());clone.setAttribute('xmlns',svgNS);const viewBox=clone.getAttribute('viewBox')||`0 0 ${mapSize.width} ${mapSize.height}`,parts=viewBox.split(/\s+/).map(Number),background=document.createElementNS(svgNS,'rect');background.setAttribute('x',String(parts[0]||0));background.setAttribute('y',String(parts[1]||0));background.setAttribute('width',String(parts[2]||mapSize.width));background.setAttribute('height',String(parts[3]||mapSize.height));background.setAttribute('fill','#09151d');clone.insertBefore(background,clone.firstChild);NCTExport.download('NCT-Map','svg',new XMLSerializer().serializeToString(clone),'image/svg+xml;charset=utf-8');setMapExportReady(true,'Map SVG download started.','good'); }
 const reachPathColors={active:'#57d6bf',active_failover:'#35d0f2',equal_cost:'#73bfff',standby:'#f4c95d',fallback:'#c49aff',possible_alternate:'#ff9f68',blocked:'#ff7b7b',unavailable:'#788b96'},reachPathLabels={active:'Active',active_failover:'Active failover',equal_cost:'Equal cost',standby:'Standby',fallback:'Fallback',possible_alternate:'Possible alternate',blocked:'Blocked',unavailable:'Unavailable'};
 const reachPathPalette=['#57d6bf','#73bfff','#f4c95d','#c49aff','#ff9f68','#ff7b7b','#35d0f2','#9ad86a'];
@@ -292,11 +339,15 @@ function mapScopeNames(){
   return names;
 }
 function refreshMapScopes() {
-  const control=$('mapScopeFilter'),selected=control.value,scopes=mapScopeNames();
+  const control=$('mapScopeFilter'),selected=new URLSearchParams(location.search).get('mapScope'),scopes=mapScopeNames();
   mapDisplayScopes=scopes;
   const options=[...scopes].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,label])=>new Option(label,id));
   control.replaceChildren(new Option('All scopes',''),...options);
-  if(scopes.has(selected))control.value=selected;
+  if(selected&&!scopes.has(selected))control.add(new Option('Selected scope unavailable',selected));
+  control.value=selected||'';
+  $('mapFileScope').replaceChildren(...Array.from(control.options,o=>new Option(o.text,o.value)));
+  $('mapFileScope').value=control.value;
+  updateMapExportSummary();
 }
 function mapTopologyForScope() {
   const selected=$('mapScopeFilter').value;
@@ -1556,6 +1607,8 @@ $('refresh').onclick=loadMap;
 $('retryMapLoad').onclick=loadMap;
 $('exportMapSvg').onclick=exportMapImage;
 $('exportMapJson').onclick=exportMapData;
+$('exportMapFull').onclick=exportFullMapData;
+$('mapFileScope').onchange=()=>{$('mapScopeFilter').value=$('mapFileScope').value;$('mapScopeFilter').onchange()};
 $('search').oninput=()=>{searchIndex=-1;renderMap();};
 $('clear').onclick=()=>{$('search').value='';searchIndex=-1;isolateMatches=false;renderMap();};
 $('searchPrevious').onclick=()=>navigateSearch(-1);$('searchNext').onclick=()=>navigateSearch(1);$('toggleIsolate').onclick=()=>{isolateMatches=!isolateMatches;applyFilter();updateWanUplinkGeometry();};
@@ -1578,7 +1631,23 @@ $('arrangeUnlocked').onclick=()=>{
 };
   const performResetLayout=()=>{const before=capturePresentation();manualPositions.clear();groupedSizes.clear();edgeRoutes.clear();annotations.clear();manualDevices.clear();endpointTypes.clear();refreshMapScopes();lockedNodeIds.clear();hiddenNodeIds.clear();parkedNodeIds.clear();layoutBaselineNodeIds.clear();for(const id of topologyParkingUnitIds())layoutBaselineNodeIds.add(id);protectLockedLayout=false;selectedEdgeId=null;selectedAnnotationId=null;if(!externalWanGatewayId)wanAnchor=null;renderMap();requestAnimationFrame(centerMap);commitHistorySnapshot(before,'reset layout');};
   $('resetLayout').onclick=()=>{if(layoutSaveBlocks('resetting the layout'))return;if(workingLayoutDirty){openUnsavedLayoutDialog('Resetting clears manual cards, notes, positions, locks and routes from this working layout. Use Arrange unlocked to keep cards and locks.',performResetLayout);return;}if(confirm('Reset this working layout and clear manual cards, notes, positions, locks and routes? Use Arrange unlocked to keep cards and locks.'))performResetLayout();};
-$('mapScopeFilter').onchange=()=>{vlanFocus.board.reset();if(typeof clearMapCaptureComparison==='function')clearMapCaptureComparison();selectedNodeIds.clear();selectedId=null;inspectedEdgeId=null;emptyDetails();renderMap();requestAnimationFrame(fitMap);};
+$('mapScopeFilter').onchange=()=>{
+  const url=new URL(location.href),value=$('mapScopeFilter').value;
+  if(value)url.searchParams.set('mapScope',value);else url.searchParams.delete('mapScope');
+  history.replaceState(history.state,'',url);
+  applyMapScope();
+};
+window.addEventListener('popstate',()=>{
+  if(!mapSnapshotReady)return;
+  const scope=new URLSearchParams(location.search).get('mapScope')||'';
+  if(scope===$('mapScopeFilter').value&&scope===$('mapFileScope').value)return;
+  refreshMapScopes();
+  applyMapScope();
+});
+function applyMapScope(){
+  $('mapFileScope').value=$('mapScopeFilter').value;
+  updateMapExportSummary();
+  vlanFocus.board.reset();if(typeof clearMapCaptureComparison==='function')clearMapCaptureComparison();selectedNodeIds.clear();selectedId=null;inspectedEdgeId=null;emptyDetails();renderMap();requestAnimationFrame(fitMap);};
 $('overlayMode').onchange=event=>{const before=capturePresentation();overlayMode=event.target.value;renderMap();updateOverlayLegend();commitHistorySnapshot(before,'analytical overlay');};
   $('edgeStyle').onchange=event=>{const before=capturePresentation();edgeStyle=event.target.value;legacyLines=false;rememberLineChoice();renderMap();commitHistorySnapshot(before,'connection line style');};
   $('gatewayGrouping').onchange=event=>{const before=capturePresentation();gatewayGrouping=event.target.value==='separate'?'separate':'joined';renderMap();commitHistorySnapshot(before,gatewayGrouping==='joined'?'join gateway groups':'separate gateway groups');};

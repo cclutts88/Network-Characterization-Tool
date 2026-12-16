@@ -17602,6 +17602,36 @@ collection checks and passive scope links for the proposed follow-ups.
   Keep the shared collection review and evidence decisions separate.
   Show a direct path from eligible Library records to source decisions.
 
+**Foundation checkpoint · 2026-12-16 · release validation pending**
+
+- Standard Map → Files & export offers a compact single-scope JSON graph
+  and a separate confirmed full map. The compact file uses local node IDs,
+  explicit fields and links whose endpoints both qualify. It omits nested
+  sources, ambiguous identities, manual cards and workspace state. Hidden
+  retained nodes in that scope still qualify. SVG may include markup.
+- Host Inventory, Hunt and Standard Map keep explicit scope links on reload.
+  Sidebar links carry the viewing ID between these workspaces, including
+  links to Passive Inventory. Collection review and assignment stay separate.
+  Hunt filters before paging and CSV. Hunt JSON and Reach report JSON
+  identify the full source and require confirmation in the UI.
+- Device configuration findings now inherit the correlated host scope.
+  Bumped network model and Hunt revision contracts. Evidence Library counts
+  unknown encounters with the same filter and retirement predicate as its
+  existing catalog query. The shortcut opens the matching records.
+- Reused existing retained topology, inventory selectors, Hunt projection,
+  sidebar and downloads. No new storage, jobs, collection or evidence writes.
+  Tested overlapping IPs, cache revision behavior, unavailable scopes,
+  failed switches, recovery, cancellation and hidden metadata. The focused
+  run passed 279 with one skip. All 25 JavaScript files and four isolated
+  browser configurations passed. Final heading and guidance changes received
+  focused rechecks, including Back and Forward navigation, a 146-character
+  stale scope and preservation of the declaration-only flag. The skipped
+  Python wrapper invokes the Node test that passed separately.
+  Operator, backend and independent reviews cleared a local checkpoint.
+  Full application suite and exact-build Range acceptance
+  remain open. No VM deployment. Keep source decision links, Technical Map
+  selection from All, draft preservation and history switching on the list.
+
 ### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
 
 - [ ] Hold the secondary mouse button over an IP to open a radial

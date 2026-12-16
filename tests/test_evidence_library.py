@@ -467,6 +467,20 @@ def test_device_retirement_between_catalog_snapshot_and_actions_suppresses_links
     assert not row['download_url']
 
 
+def test_unassigned_count_obeys_filters_and_retirement_before_paging(store):
+    p, root = store
+    for run in ("a", "b", "c"):
+        scan(p, run)
+    with sqlite3.connect(p) as db:
+        db.execute("INSERT INTO scan_run_scope_contexts VALUES ('a','scope')")
+    page = lib.list_evidence(p, root, limit=1)
+    assert page["total"] == 3 and page["unassigned_count"] == 2
+    assert lib.list_evidence(p, root, scope="scope")["unassigned_count"] == 0
+    assert lib.list_evidence(p, root, scope="__unknown__")["total"] == 2
+    retire_for_catalog(p, NMAP_SCAN_RUN, "b")
+    assert lib.list_evidence(p, root)["unassigned_count"] == 1
+
+
 def test_file_formats_select_encounters_before_paging_and_keep_safe_links(store):
     from app.poc import ARTIFACT_FILES
     p, root = store

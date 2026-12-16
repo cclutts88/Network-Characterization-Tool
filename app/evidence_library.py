@@ -424,14 +424,17 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
         else:
             device_active_parameters = ()
         if not parts:
-            return {"items": [], "total": 0, "limit": limit, "offset": offset, "device_coverage": coverage}
+            return {"items": [], "total": 0, "unassigned_count": 0, "limit": limit, "offset": offset, "device_coverage": coverage}
         # Latest explicit observation assignment overrides unknown; preferences never assign scope.
         union = ' UNION ALL '.join(parts)
         assignment = "(SELECT s.scope_id FROM artifact_scope_assignments s WHERE e.kind='import' AND s.artifact_observation_id=e.observation_id ORDER BY s.revision DESC LIMIT 1)" if "artifact_scope_assignments" in tables else "NULL"
         clauses, args = [], []
         native_scopes = _CURRENT_VYOS_SCOPES.format(encounter="catalog.source_id") if "hostname_vyos_bindings" in tables else ""
+        unassigned = "scope_id=''" + (
+            f" AND (kind!='hostname' OR NOT EXISTS({native_scopes}))" if native_scopes else ""
+        )
         if scope == '__unknown__':
-            clauses.append("scope_id=''" + (f" AND (kind!='hostname' OR NOT EXISTS({native_scopes}))" if native_scopes else ""))
+            clauses.append(unassigned)
         elif scope:
             clauses.append(f"(scope_id=? OR (kind='hostname' AND ? IN ({native_scopes})))" if native_scopes else "scope_id=?")
             args.extend([scope, scope] if native_scopes else [scope])
@@ -463,10 +466,11 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
             *hostname_active_parameters,
             *device_active_parameters,
         ]
-        total = db.execute(
-            cte+" SELECT count(*) FROM catalog"+conditions,
+        # Count retained encounters before paging, under the same filters and retirement rules.
+        total, unassigned_count = db.execute(
+            cte + f" SELECT count(*), count(*) FILTER (WHERE {unassigned}) FROM catalog" + conditions,
             [*retirement_args, *args],
-        ).fetchone()[0]
+        ).fetchone()
         page_conditions, page_args = conditions, list(args)
         if after:
             cursor = json.loads(after)
@@ -591,4 +595,4 @@ def list_evidence(db_path, root, *, hostname_root=None, q="", kind="", file_form
                     "label": "Accountability capture (PCAP)",
                     "url": f"/api/hostnames/evidence/{sid}/accountability",
                 })
-    return {"items":rows,"total":total,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}
+    return {"items":rows,"total":total,"unassigned_count":unassigned_count,"limit":limit,"offset":offset,"next_cursor":next_cursor,"scopes":[{'id':k,'label':v} for k,v in scopes.items()],"device_coverage":coverage}

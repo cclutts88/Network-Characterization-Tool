@@ -18,6 +18,11 @@ def how_nct_works_page(*, app_version: str = "development",
 <section><h2>Review an existing network</h2>
 <p>Start with <a href="/settings/mission-environment#observedCoveragePanel">Networks, Devices and Visibility</a>. Check scope, observation dates and gaps. Open <a href="/analysis#networkOverview">Host Inventory</a> and expand Evidence and history on a host. Use the <a href="/evidence-library">Evidence Library</a> to trace a source.</p>
 <p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p>
+<details><summary>How do viewing scopes affect exports?</summary><div>
+<p>Select a Network Scope to focus Host Inventory, Hunt findings or Standard Map. The sidebar carries the explicit choice between those workspaces. Each analyst can review a different environment. Changing a view leaves the shared Mission Environment collection review and evidence assignments intact.</p>
+<p>In Map → Files &amp; export, choose a named scope for <strong>Export this scope · JSON</strong>. It contains retained nodes and links, including hidden nodes, and omits ambiguous records, source details, manual cards and layout. <strong>Full map</strong> includes all scopes and workspace details. Review labels and any visible SVG markup before sharing.</p>
+<p>Use filtered findings CSV in Hunt to export one scope. Full Hunt JSON includes the entire source. Reach report JSON includes all saved services even when you focus on one. In Evidence Library choose <strong>Review unknown / unassigned</strong> to filter matching encounters. Review each source before assigning it.</p>
+</div></details>
 <details><summary>Why the totals differ across views</summary><div>
 <p>One device can appear in several scans, have two addresses and generate many saved records. Compare the scope, dates and unit before treating a difference as missing evidence.</p>
 <ul>

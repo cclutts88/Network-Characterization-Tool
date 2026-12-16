@@ -5507,7 +5507,7 @@ _HUNT_VIEW_CACHE = NetworkEvidenceCache(
     max_in_flight=2,
     max_snapshot_workers=2,
 )
-_HUNT_VIEW_CONTRACT_VERSION = 1
+_HUNT_VIEW_CONTRACT_VERSION = 2
 _HUNT_VIEW_MAX_HOSTS = 50_000
 _HUNT_VIEW_MAX_FINDINGS = 200_000
 _HUNT_VIEW_MAX_CANDIDATES = 200_000
@@ -5797,6 +5797,7 @@ def _hunt_filters(
     *,
     search: str = "",
     os: str = "",
+    scope: str = "",
     subnet: str = "",
     device_type: str = "",
     dataset: str = "",
@@ -5812,6 +5813,7 @@ def _hunt_filters(
     return HuntFilters(
         search=search,
         os=os,
+        scope=scope,
         subnet=subnet,
         device_type=device_type,
         dataset=dataset,
@@ -5840,6 +5842,7 @@ def analyze_hunting_network_page(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -5860,7 +5863,7 @@ def analyze_hunting_network_page(
             offset=offset,
             expected_revision=revision,
             filters=_hunt_filters(
-                search=search, os=os, subnet=subnet, device_type=device_type,
+                search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
                 dataset=dataset, protocol=protocol, capability=capability,
                 nonstandard=nonstandard, matched_only=matched_only, cve=cve,
                 cve_year=cve_year, cve_status=cve_status, exposure=exposure,
@@ -5919,6 +5922,7 @@ def _hunt_json_response(
 def export_hunting_network_csv(
     revision: str = Query(min_length=64, max_length=64),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -5933,7 +5937,7 @@ def export_hunting_network_csv(
     exposure: str = Query(default="", max_length=100),
 ) -> Response:
     return _hunt_csv_response("network", revision, _hunt_filters(
-        search=search, os=os, subnet=subnet, device_type=device_type,
+        search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
         dataset=dataset, protocol=protocol, capability=capability,
         nonstandard=nonstandard, matched_only=matched_only, cve=cve,
         cve_year=cve_year, cve_status=cve_status, exposure=exposure,
@@ -5945,6 +5949,7 @@ def export_hunting_network_json(
     request: Request,
     revision: str = Query(min_length=64, max_length=64),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -5959,7 +5964,7 @@ def export_hunting_network_json(
     exposure: str = Query(default="", max_length=100),
 ) -> Response:
     return _hunt_json_response(request, "network", revision, _hunt_filters(
-        search=search, os=os, subnet=subnet, device_type=device_type,
+        search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
         dataset=dataset, protocol=protocol, capability=capability,
         nonstandard=nonstandard, matched_only=matched_only, cve=cve,
         cve_year=cve_year, cve_status=cve_status, exposure=exposure,
@@ -7593,6 +7598,7 @@ def analyze_hunting_scan_page(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -7613,7 +7619,7 @@ def analyze_hunting_scan_page(
             offset=offset,
             expected_revision=revision,
             filters=_hunt_filters(
-                search=search, os=os, subnet=subnet, device_type=device_type,
+                search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
                 dataset=dataset, protocol=protocol, capability=capability,
                 nonstandard=nonstandard, matched_only=matched_only, cve=cve,
                 cve_year=cve_year, cve_status=cve_status, exposure=exposure,
@@ -7628,6 +7634,7 @@ def export_hunting_scan_csv(
     run_id: str,
     revision: str = Query(min_length=64, max_length=64),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -7642,7 +7649,7 @@ def export_hunting_scan_csv(
     exposure: str = Query(default="", max_length=100),
 ) -> Response:
     return _hunt_csv_response(run_id, revision, _hunt_filters(
-        search=search, os=os, subnet=subnet, device_type=device_type,
+        search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
         dataset=dataset, protocol=protocol, capability=capability,
         nonstandard=nonstandard, matched_only=matched_only, cve=cve,
         cve_year=cve_year, cve_status=cve_status, exposure=exposure,
@@ -7655,6 +7662,7 @@ def export_hunting_scan_json(
     run_id: str,
     revision: str = Query(min_length=64, max_length=64),
     search: str = Query(default="", max_length=200),
+    scope: str = Query(default="", max_length=200),
     os: str = Query(default="", max_length=200),
     subnet: str = Query(default="", max_length=200),
     device_type: str = Query(default="", max_length=200),
@@ -7669,7 +7677,7 @@ def export_hunting_scan_json(
     exposure: str = Query(default="", max_length=100),
 ) -> Response:
     return _hunt_json_response(request, run_id, revision, _hunt_filters(
-        search=search, os=os, subnet=subnet, device_type=device_type,
+        search=search, os=os, scope=scope, subnet=subnet, device_type=device_type,
         dataset=dataset, protocol=protocol, capability=capability,
         nonstandard=nonstandard, matched_only=matched_only, cve=cve,
         cve_year=cve_year, cve_status=cve_status, exposure=exposure,

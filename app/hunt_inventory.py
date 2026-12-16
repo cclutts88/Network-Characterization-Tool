@@ -45,10 +45,12 @@ class HuntFilters:
     cve_year: str = ""
     cve_status: str = ""
     exposure: str = ""
+    scope: str = ""
 
     def canonical(self) -> dict[str, Any]:
         return {
             "search": self.search.strip(),
+            "scope": self.scope,
             "os": self.os.strip(),
             "subnet": self.subnet.strip(),
             "device_type": self.device_type.strip(),
@@ -90,6 +92,25 @@ def finding_match_key(item: dict) -> str:
         str(item.get(key) if item.get(key) is not None else "").strip().casefold()
         for key in ("host_key", "protocol", "port", "product", "version")
     )
+
+
+def _scope_id(item: dict) -> str:
+    return str(item.get("scope_id") or (item.get("scope") or {}).get("scope_id") or "unresolved")
+
+
+def _scope_options(findings: list[dict]) -> list[dict]:
+    labels: dict[str, str] = {}
+    for item in findings:
+        key = _scope_id(item)
+        label = item.get("scope_label") or (item.get("scope") or {}).get("label")
+        if not labels.get(key):
+            labels[key] = str(label or "")
+    options = []
+    for key, label in labels.items():
+        if key == "unresolved":
+            label = "Unresolved"
+        options.append({"scope_id": key, "label": label or f"Unnamed scope {len(options) + 1}"})
+    return sorted(options, key=lambda option: (option["label"].casefold(), option["scope_id"]))
 
 
 def _host_identity(item: dict) -> tuple:
@@ -201,6 +222,8 @@ def _candidate_matches_cve_filters(candidate: dict, selected: dict) -> bool:
 
 
 def _finding_matches(item: dict, filters: HuntFilters, indexes: dict) -> bool:
+    if filters.scope and _scope_id(item) != filters.scope:
+        return False
     selected = filters.canonical()
     host_key = str(item.get("host_key") or "")
     states = item.get("evidence_states") or item.get("capability_states") or []
@@ -262,6 +285,7 @@ def hunt_overview(model: dict, *, expected_revision: str | None = None) -> dict:
         "searchsploit": searchsploit,
         "hunt_revision": revision,
         "projection_contract_version": HUNT_PROJECTION_CONTRACT_VERSION,
+        "network_scopes": _scope_options(model.get("findings") or []),
         "status": "hunting_overview_complete",
     })
     _enforce_response_bytes(result, "Hunt overview")
@@ -288,8 +312,9 @@ def page_hunt_inventory(
     }
     visible_hosts = [
         host for host in (model.get("hosts") or [])
-        if _host_identity(host) in visible_identities
-        or str(host.get("host_key") or "") in visible_host_keys
+        if (not active_filters.scope or _scope_id(host) == active_filters.scope)
+        and (_host_identity(host) in visible_identities
+             or str(host.get("host_key") or "") in visible_host_keys)
     ]
     visible_match_keys = {finding_match_key(item) for item in visible_findings}
     visible_matches = [
@@ -361,7 +386,8 @@ def hunt_findings_csv(
             item.get("port"), item.get("service"), item.get("product"),
             item.get("version"), "; ".join(item.get("evidence_states") or []),
             "; ".join(item.get("match_basis") or []), item.get("last_observed"),
-            item.get("scope_label") or "Unresolved", item.get("scope_id"),
+            item.get("scope_label") or (item.get("scope") or {}).get("label") or "Unresolved",
+            item.get("scope_id") or (item.get("scope") or {}).get("scope_id"),
             (item.get("analyst_hostname") or {}).get("review_url"),
         )])
     body = output.getvalue().encode("utf-8-sig")
@@ -381,6 +407,8 @@ def compatible_hunt_json(
     source_url: str,
 ) -> bytes:
     _revision(model, expected_revision)
+    if filters and filters.scope:
+        raise HuntProjectionError("Full Hunt JSON covers all scopes. Use CSV for a single scope.")
     if len(model.get("findings") or []) > HUNT_EXPORT_MAX_ROWS:
         raise HuntProjectionLimitExceeded(
             "This Hunt export exceeds 20,000 findings; narrow the source view before exporting"

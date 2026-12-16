@@ -14,6 +14,35 @@ function handler(name, asyncFunction = false, raw = false) {
 }
 
 await eval(`(() => {
+  ${handler("scopedMapGraph",false,true)}
+  const source={
+    nodes:[
+      {id:'private-source-1',kind:'host',scope_id:'a',declaration_only:true,ip:'192.0.2.1',services:[{scope_id:'private',ip:'private'}]},
+      {id:'net',kind:'subnet',scope_id:'a',network:'192.0.2.0/24',sources:['private']},
+      {id:'hidden',kind:'host',scope_id:'private',ip:'192.0.2.1'},
+      {id:'mixed',scope_id:'a',capture_scope_ids:['a','private']},
+      {id:'conflict',scope_id:'a',collection_scope_id:'private'},
+      {id:'duplicate',scope_id:'a'},{id:'duplicate',scope_id:'private'},
+      {id:'legacy',label:'private'}
+    ],
+    edges:[
+      {source:'private-source-1',target:'net',relation:'membership',label:'private'},
+      {source:'hidden',target:'net'},{source:'mixed',target:'net'},
+      {source:'private-source-1',target:'net',scope_id:'private'}
+    ],
+    summary:{private:1},warnings:['private']
+  };
+  const graph=scopedMapGraph(source,'a','Office');
+  assert.equal(graph.nodes.length,2);
+  assert.equal(graph.nodes[0].declaration_only,true);
+  assert.deepEqual(graph.edges,[{source:'node-1',target:'node-2',relation:'membership'}]);
+  assert.doesNotMatch(JSON.stringify(graph),/private|duplicate|legacy|mixed|conflict/);
+  assert.equal(scopedMapGraph(source,'unresolved',''),null);
+  assert.equal(scopedMapGraph(source,'',''),null);
+  assert.equal(source.nodes[0].id,'private-source-1');
+})()`);
+
+await eval(`(() => {
   let summaryTop=0,canvasTop=58;
   const properties=new Map(),expandedTopHistory=[];
   const shell={

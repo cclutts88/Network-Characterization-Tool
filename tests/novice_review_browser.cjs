@@ -1,6 +1,128 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkViewingScope(page,width){
+ const scopes=[{scope_id:'lab',label:'Lab'},{scope_id:'other',label:'Other'}];
+ const inv='**/api/analysis/network/page**';
+ let rejectSwitch=false;
+ const inventory=route=>{
+   const selected=new URL(route.request().url()).searchParams.get('scope');
+   if(rejectSwitch)return route.fulfill({status:503,json:{detail:'Scope temporarily unavailable'}});
+   const hosts=scopes.filter(s=>!selected||s.scope_id===selected).map(s=>({
+     host_key:s.scope_id+'-1',scope_id:s.scope_id,scope_label:s.label,hostname:s.label+'-station',ip:'192.0.2.1'
+   }));
+   return route.fulfill({json:{hosts,host_count:hosts.length,nmap_host_count:hosts.length,
+     source:{scope_summaries:[]},network_scopes:scopes,facets:{subnets:[]},pagination:{total:hosts.length,offset:0,limit:25}}});
+ };
+ await page.route(inv,inventory);
+ await page.goto('https://nct.invalid/analysis?inventoryScope=lab&inventoryIP=192.0.2.1#networkOverview');
+ await page.locator('.network-host-row').first().waitFor();
+ assert.equal(await page.inputValue('#networkSearch'),'=192.0.2.1');
+ await page.selectOption('#networkScopeFilter','other');
+ await page.locator('#networkHostRows').getByText('Other',{exact:false}).first().waitFor();
+ assert.equal(new URL(page.url()).searchParams.get('inventoryScope'),'other');
+ const nav=href=>page.locator('[data-task-href="'+href+'"]').first().getAttribute('href');
+ assert.equal(await nav('/network-map#mapWorkspace'),'/network-map?mapScope=other#mapWorkspace');
+ assert.equal(await nav('/hunting#huntOverview'),'/hunting?huntScope=other#huntOverview');
+ assert.equal(new URL(page.url()).searchParams.has('inventoryIP'),false);
+ await page.reload();
+ await page.locator('.network-host-row').first().waitFor();
+ assert.equal(await page.inputValue('#networkScopeFilter'),'other');
+ assert.equal(await page.inputValue('#networkSearch'),'');
+ rejectSwitch=true;
+ await page.selectOption('#networkScopeFilter','lab');
+ await page.locator('#networkStatus').getByText('Scope temporarily unavailable').waitFor();
+ assert.equal(await page.locator('.network-host-row').count(),0);
+ assert.equal(await page.innerText('#networkExportCount'),'');
+ assert.match(await page.textContent('#networkOutliersSummary'),/^Least Frequency Analysis/);
+ assert.equal(await page.isDisabled('#exportNetworkEndpoints'),true);
+ rejectSwitch=false;
+ await page.selectOption('#networkScopeFilter','other');
+ await page.locator('.network-host-row').first().waitFor();
+ assert.equal(await page.isEnabled('#exportNetworkEndpoints'),true);
+ const switchPanel=hash=>page.locator('a[data-task-href="/analysis#'+hash+'"]').first().evaluate(a=>a.click());
+ await switchPanel('passiveInventory');
+ await page.locator('#passiveScope option[value="lab"]').waitFor({state:'attached'});
+ await switchPanel('networkOverview');
+ await page.selectOption('#networkScopeFilter','lab');
+ await page.locator('#networkHostRows').getByText('Lab',{exact:false}).first().waitFor();
+ await page.goBack();await page.goBack();
+ await page.locator('#networkHostRows').getByText('Other',{exact:false}).first().waitFor();
+ assert.equal(await page.inputValue('#networkScopeFilter'),'other');
+ await page.goForward();await page.goForward();
+ await page.locator('#networkHostRows').getByText('Lab',{exact:false}).first().waitFor();
+ assert.equal(await page.inputValue('#networkScopeFilter'),'lab');
+ const longId='scope_'+'a'.repeat(140);
+ const longRequest=page.waitForRequest(r=>r.url().includes('/network/page?')&&new URL(r.url()).searchParams.get('scope')===longId);
+ await page.goto('https://nct.invalid/analysis?inventoryScope='+longId+'#networkOverview');
+ await longRequest;
+ await page.locator('#networkPageSummary').getByText('0 matching rows').waitFor();
+ assert.equal(await page.inputValue('#networkScopeFilter'),longId);
+ await page.unroute(inv,inventory);
+ const library='**/api/evidence-library?**',filters=[];
+ const catalog=route=>{
+   const scope=new URL(route.request().url()).searchParams.get('scope');filters.push(scope);
+   return route.fulfill({json:{total:scope?2:3,unassigned_count:2,scopes:[],items:[],device_coverage:'test'}});
+ };
+ await page.route(library,catalog);
+ await page.goto('https://nct.invalid/evidence-library');
+ await page.locator('#libraryUnassigned').waitFor();
+ assert.match(await page.innerText('#libraryUnassigned'),/2$/);
+ await page.click('#libraryUnassigned');
+ await page.locator('#libraryStatus').getByText('2 matching',{exact:false}).waitFor();
+ assert.deepEqual(filters,['','__unknown__']);
+ await page.unroute(library,catalog);
+ await page.goto('https://nct.invalid/network-map');
+ await page.click('#toggleMapControls');
+ await page.selectOption('#mapScopeFilter','other');
+ assert.equal(new URL(page.url()).searchParams.get('mapScope'),'other');
+ assert.equal(await nav('/analysis#networkOverview'),'/analysis?inventoryScope=other#networkOverview');
+ await page.reload();
+ await page.waitForSelector('#mapScopeFilter option[value="other"]',{state:'attached'});
+ assert.equal(await page.inputValue('#mapScopeFilter'),'other');
+ await page.locator('a[data-task-href="/network-map#mapFilesPanel"]').first().evaluate(a=>a.click());
+ await page.locator('#exportMapJson:enabled').waitFor();
+ assert.equal(await page.inputValue('#mapFileScope'),'other');
+ const download=async id=>{
+   const [file]=await Promise.all([page.waitForEvent('download'),page.click(id)]);
+   return JSON.parse(fs.readFileSync(await file.path(),'utf8'));
+ };
+ await page.selectOption('#mapFileScope','lab');
+ await page.goBack();
+ await page.waitForFunction(()=>location.hash==='#mapWorkspace'&&document.getElementById('mapScopeFilter').value==='other');
+ assert.equal(await page.inputValue('#mapFileScope'),'other');
+ await page.goForward();
+ await page.waitForFunction(()=>location.hash==='#mapFilesPanel'&&document.getElementById('mapScopeFilter').value==='lab');
+ assert.equal((await download('#exportMapJson')).topology.scope_id,'lab');
+ await page.locator('a[data-task-href="/network-map#mapWorkspace"]').first().evaluate(a=>a.click());
+ await page.locator('#mapScopeFilter').evaluate(el=>{el.value='other';el.dispatchEvent(new Event('change',{bubbles:true}))});
+ await page.goBack();
+ await page.waitForFunction(()=>location.hash==='#mapFilesPanel'&&document.getElementById('mapFileScope').value==='lab');
+ assert.equal((await download('#exportMapJson')).topology.scope_id,'lab');
+ await page.goForward();
+ await page.waitForFunction(()=>location.hash==='#mapWorkspace'&&document.getElementById('mapScopeFilter').value==='other');
+ await page.locator('a[data-task-href="/network-map#mapFilesPanel"]').first().evaluate(a=>a.click());
+ const compact=await download('#exportMapJson');
+ assert.equal(compact.export_kind,'single_scope');
+ assert.equal(compact.topology.scope_id,'other');
+ assert.equal(compact.topology.nodes.length,1);
+ assert.doesNotMatch(JSON.stringify(compact),/192\.0\.2\.10|Branch LAN|manual_positions|presentation|"lab"/);
+ const decision=accept=>page.once('dialog',async d=>{assert.match(d.message(),/all scopes/);await (accept?d.accept():d.dismiss())});
+ let count=0;const track=()=>count++;
+ page.on('download',track);decision(false);await page.click('#exportMapFull');
+ decision(true);const full=await download('#exportMapFull');
+ assert.equal(count,1);page.off('download',track);
+ assert.equal(full.export_kind,'full_map');assert.ok(full.presentation.manual_positions);
+ assert.ok(full.topology.nodes.some(n=>n.scope_id==='lab'));
+ await page.selectOption('#mapFileScope','');
+ assert.equal(await page.isDisabled('#exportMapJson'),true);
+ assert.equal(new URL(page.url()).searchParams.has('mapScope'),false);
+ await page.goto('https://nct.invalid/network-map?mapScope=missing#mapFilesPanel');
+ await page.locator('#exportMapFull:enabled').waitFor();
+ assert.equal(await page.inputValue('#mapFileScope'),'missing');
+ assert.equal(await page.isDisabled('#exportMapJson'),true);
+ console.log('Scoped downloads, cancellation, missing scope and reload passed',width);
+}
 async function checkHuntReasons(page,width){
  // Exercise the retained page and filter workflow without contacting any host.
    const item={host_key:'test',scope_id:'lab',ip:'192.0.2.1',category:'Remote Access & Administration',port:22,protocol:'tcp',
@@ -13,7 +135,7 @@ async function checkHuntReasons(page,width){
    const url=new URL(route.request().url()),exposure=url.searchParams.get('exposure');
    const source={scope_summaries:[],display_name:'Test inventory'};
    const searchsploit={match_count:1,exposure_facets:[{classification:'internal_only',label:'Internal only',match_count:1}]};
-   if(url.pathname.endsWith('/overview'))return route.fulfill({json:{source,hunt_revision:'a'.repeat(64),searchsploit,findings:[],hosts:[],finding_count:3}});
+   if(url.pathname.endsWith('/overview'))return route.fulfill({json:{source,network_scopes:[{scope_id:'lab',label:'Lab'}],hunt_revision:'a'.repeat(64),searchsploit,findings:[],hosts:[],finding_count:3}});
    queries.push(exposure);
    const findings=[item,transfer,observed].filter(n=>!exposure||n.reach_assessment?.classification===exposure);
    return route.fulfill({json:{findings,hosts:[],searchsploit:{matches:[{...item,exposure:item.reach_assessment,candidates:[]}]},
@@ -72,6 +194,14 @@ async function checkHuntReasons(page,width){
  await exposure.selectOption('');
  await summary.locator('.finding-transport-cell').nth(1).waitFor();
  assert.equal(queries.at(-1),null);
+ const scoped=page.waitForRequest(r=>r.url().includes('/network/page?')&&new URL(r.url()).searchParams.get('scope')==='lab');
+ await page.selectOption('#huntScopeFilter','lab');await scoped;
+ await page.locator('#findingRows .finding-row').first().waitFor();
+ assert.equal(new URL(page.url()).searchParams.get('huntScope'),'lab');
+ await page.reload();await page.locator('#findingRows .finding-row').first().waitFor();
+ assert.equal(await page.inputValue('#huntScopeFilter'),'lab');
+ const cancelFull=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/all scopes/);await d.dismiss()});
+ await page.click('#exportHuntJson');await cancelFull;
  await page.unroute(api,serve);
  console.log('Hunt dataset badge, inference details and Reach filter',width,measure);
 }
@@ -1843,6 +1973,8 @@ assert.doesNotMatch(await page.innerText('#reportStatus'),/wider inventory|Expos
 await page.check('#reportCandidates');
 await waitText('#reportFilterCount','No paths match these filters');
 assert.match(await page.innerText('#reportFilterCount'),/0 of 1.*uncheck/);
+const cancelReport=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/all services/);await d.dismiss()});
+await page.click('#exportReport');await cancelReport;
 await page.uncheck('#reportCandidates');
 await waitText('#reportFilterCount','1 of 1');
 await row('stale').click();
@@ -2242,6 +2374,7 @@ await page.locator('#passiveContextResult').getByText('198.51.100.4').first().wa
 assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
 await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
+await checkViewingScope(page,width);
 await checkHuntReasons(page,width);
 await go('/network-map');
 await page.locator('[aria-label$="to individual endpoint view"]').first().click();

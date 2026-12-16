@@ -228,7 +228,12 @@ await eval(`(() => {
   ]);
   const $=id=>controls.get(id);
   const document={querySelectorAll:selector=>selector==='.report-source'?[sourceA,sourceB]:[]};
-  const exposureReport={evaluated_path_count:3};
+  let huntReportFocus=null;
+  const exposureReport={evaluated_path_count:3,services:[
+    {service_key:'allowed',scope_id:'lab',ip:'192.0.2.1',protocol:'tcp',port:443}
+  ]};
+  allowedCandidate.dataset.serviceKey='allowed';
+  ${source.match(/^function focusedReportKeys\(report\)\{\{[\s\S]*?^\}\}/m)[0].replaceAll("{{", "{").replaceAll("}}", "}")}
   ${handler("applyReportFilters")}
   applyReportFilters();
   assert.equal(allowedCandidate.classList.contains('hidden'),false);
@@ -240,4 +245,11 @@ await eval(`(() => {
   assert.equal(sourceB.classList.contains('hidden'),true);
   assert.equal(sourceA.count.textContent,'1 shown');
   assert.equal(controls.get('reportFilterCount').textContent,'1 of 3 evaluated paths shown.');
+  huntReportFocus={scope:'other',ip:'192.0.2.1',protocol:'tcp',port:443};
+  applyReportFilters();
+  assert.equal(allowedCandidate.classList.contains('hidden'),true);
+  assert.match(controls.get('reportFilterCount').textContent,/no matching service/);
+  huntReportFocus.scope='lab';
+  applyReportFilters();
+  assert.equal(allowedCandidate.classList.contains('hidden'),false);
 })()`);
