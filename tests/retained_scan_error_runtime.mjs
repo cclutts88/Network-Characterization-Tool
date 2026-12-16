@@ -6,7 +6,7 @@ const nodes=new Map();
 const el=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'stale source data',title:'old source',textContent:'',hidden:true,classList:{remove(){el(id).hidden=false;},add(){el(id).hidden=true;}},insertAdjacentHTML(_,html){this.innerHTML+=html;},scrollIntoView(){}});return nodes.get(id);};
 let resolve;
 const calls=[];
-const context={sourceRevision:0,$:el,esc:x=>x,encodeURIComponent,currentAnalysis:{old:true},currentContext:{old:true},currentLabel:'old',
+const context={URLSearchParams,location:{search:''},sourceRevision:0,$:el,esc:x=>x,encodeURIComponent,currentAnalysis:{old:true},currentContext:{old:true},currentLabel:'old',
   setStatus(id,text){el(id).textContent=text;},responseError:x=>x.detail.message,
   fetch(url,options){calls.push({url,options});return new Promise(r=>resolve=r);},
   scanRef:x=>({primary:x.display_name,secondary:'saved source',detail:'exact source'}),

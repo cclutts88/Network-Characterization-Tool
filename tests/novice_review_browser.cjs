@@ -173,6 +173,122 @@ async function checkAssignmentLinks(page,width){
  for(const pair of routes)await page.unroute(...pair);
  console.log('Scope history, exact Library assignments and polling drafts passed',width);
 }
+async function checkIpMenu(page,width){
+ const base='https://nct.invalid',ip='192.0.2.10',shortcut='.ip-shortcut[data-ip="'+ip+'"]';
+ const ring=page.locator('#ipQuick[open]'),action=name=>ring.locator('[data-action="'+name+'"]');
+ const capture=()=>page.evaluate(()=>{window.open=(url,target,features)=>{window.shortcut={url,target,features}}});
+ const link=async()=>{
+   const {url,target,features}=await page.evaluate(()=>window.shortcut);
+   assert.equal(target,'_blank');assert.equal(features,'noopener');return new URL(url,base);
+ };
+ const press=async locator=>{
+   await locator.scrollIntoViewIfNeeded();
+   const box=await locator.boundingBox();
+   await page.mouse.move(box.x+6,box.y+box.height/2);
+   await page.mouse.down({button:'right'});await ring.waitFor();
+ };
+ const release=()=>page.mouse.up({button:'right'});
+ const inventory=base+'/analysis?inventoryScope=lab&inventoryIP='+ip+'#networkOverview';
+ await page.goto(inventory);
+ const btn=page.locator('#networkHostRows '+shortcut).first();
+ await btn.press('Enter');
+ assert.equal(await ring.locator('.ip-action').count(),6);
+ assert.equal(await ring.locator('#ipQuickScope').innerText(),'Lab');
+ await page.keyboard.press('Escape');await ring.waitFor({state:'hidden'});
+ await press(page.locator('.host-title').first());await release();
+ assert.equal(await ring.isVisible(),false);
+ const mapPage='https://nct.invalid/network-map?**';
+ const isolated=r=>r.fulfill({contentType:'text/html',body:'<p>Isolated Map tab</p>'});
+ await page.context().route(mapPage,isolated);
+ await press(page.locator('.host-title').first());
+ const opening=page.waitForEvent('popup');
+ await action('map').hover();await release();
+ const popup=await opening;
+ await popup.getByText('Isolated Map tab').waitFor();
+ assert.equal(await popup.evaluate(()=>window.opener===null),true);
+ const map=new URL(popup.url());
+ await popup.close();await page.context().unroute(mapPage,isolated);
+ assert.equal(map.searchParams.get('mapScope'),'lab');assert.equal(map.searchParams.get('mapIP'),ip);
+ assert.equal(await page.inputValue('#networkSearch'),'='+ip);
+ await page.goto(map.href);
+ const selected=page.locator('#map [data-node="ip:lab:192.0.2.10"].search-match');
+ await selected.waitFor();await page.locator('#selectedObjectSummary '+shortcut+',#details '+shortcut+':visible').first().waitFor();
+ assert.equal(await page.inputValue('#mapScopeFilter'),'lab');
+ await selected.click({button:'right'});await page.locator('#mapContextMenu').waitFor();
+ await page.keyboard.press('Escape');
+ await press(selected);await page.keyboard.press('Escape');await release();
+ assert.equal(await page.isVisible('#mapContextMenu'),false);
+ await openTechnical(page,'lab');
+ const tech=page.locator('#techCanvas g[aria-label*="Inspect"]').first();
+ await press(tech);await release();
+ assert.equal(await page.isVisible('#technicalMap'),true);
+ await tech.press('Enter');await page.locator('#techInfo '+shortcut).first().click();
+ await action('communications').click();await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
+ await page.click('#cmClose');await page.click('#techClose');
+ await page.click('#clear');assert.ok(!new URL(page.url()).searchParams.has('mapIP'));
+ await page.goto(base+'/analysis?passiveScope=lab#passiveInventory');
+ const passive=page.locator('#passiveRows '+shortcut);
+ await capture();
+ await press(page.locator('#passiveRows code').first());
+ await ring.getByRole('button',{name:'Close'}).hover();await release();
+ assert.equal(await ring.isVisible(),false);
+ assert.equal(await page.evaluate(()=>window.shortcut),undefined);
+ await passive.click();await action('analyze').click();
+ assert.equal((await link()).href,inventory);
+ await passive.click();await action('hunt').click();
+ assert.equal((await link()).searchParams.get('huntIP'),ip);
+ await passive.click();await action('cves').click();
+ const cves=await link();
+ assert.equal(cves.searchParams.get('huntScope'),'lab');assert.equal(cves.searchParams.get('huntCVEs'),'1');
+ const latest='**/api/retained-host-scan?**';
+ let mode='blocked',reads=0;
+ const scans=route=>{
+   reads++;
+   const u=new URL(route.request().url());
+   assert.equal(u.searchParams.get('scope'),'lab');assert.equal(u.searchParams.get('ip'),ip);
+   assert.equal(route.request().method(),'GET');
+   if(mode==='older'&&u.searchParams.get('offset')==='0')return route.fulfill({json:{revision:'test',next_offset:12}});
+   if(mode==='older'){
+     assert.equal(u.searchParams.get('revision'),'test');assert.equal(u.searchParams.get('offset'),'12');
+     return route.fulfill({json:{match:null}});
+   }
+   return route.fulfill(mode==='blocked'?{status:403,json:{}}:{json:{match:mode==='missing'?null:{ip,scope_id:'lab',date:'2030-01-01',run_id:'example'}}});
+ };
+ await page.route(latest,scans);
+ for(const state of ['blocked','missing','older','ready']){
+   mode=state;await passive.click();await action('latest').click();
+   if(state==='ready')break;
+   if(state==='older'){
+     const more=ring.getByRole('button',{name:'Check older scans'});
+     await more.waitFor();assert.equal(reads,3);await more.click();
+   }
+   await ring.getByText(state==='blocked'?/Saved scans unavailable/:/No completed/).waitFor();
+   assert.equal(await ring.locator('a').count(),0);await page.keyboard.press('Escape');
+ }
+ const url=await ring.locator('a').getAttribute('href');await page.unroute(latest,scans);
+ const result='**/api/scan-runs/example/analysis';
+ let scope='lab';
+ const report=r=>r.fulfill({json:{current_network_scope:{scope_id:scope,scope_label:'Test'},metadata:{status:'completed'},
+   analysis:{hosts:[ip,'192.0.2.100'].map(ip=>({ip,state:'up',os_group:'Unclassified',ports:[]})),host_count:2}}});
+ await page.route(result,report);await page.goto(base+url);
+ await page.locator('.host-row.evidence-focus').waitFor();
+ assert.equal(await page.locator('.host-row:visible').count(),1);
+ scope='other';await page.reload();await page.locator('#analysisStatus').getByText(/no longer matches/).waitFor();
+ assert.equal(await page.locator('.host-row').count(),0);
+ await page.unroute(result,report);
+ const unresolved='**/api/analysis/network/page**',options='**/api/nmap-assignment-scopes';
+ const unknown=r=>r.fulfill({json:{hosts:[{ip}],source:{},network_scopes:[],pagination:{total:1,offset:0,limit:25}}});
+ const scopes=r=>r.fulfill({json:[{scope_id:'other',label:'Other campus'}]});
+ await page.route(unresolved,unknown);await page.route(options,scopes);
+ await page.goto(base+'/analysis#networkOverview');await btn.click();
+ const select=ring.locator('select');
+ await select.locator('option[value=other]').waitFor({state:'attached'});
+ assert.equal(await select.inputValue(),'');await select.selectOption('other');
+ assert.equal(await ring.locator('#ipQuickScope').innerText(),'Other campus');
+ await page.keyboard.press('Escape');
+ await page.unroute(unresolved,unknown);await page.unroute(options,scopes);
+ console.log('Scoped IP menu, gestures, Map, passive IPs and retained scan links passed',width);
+}
 async function checkViewingScope(page,width){
  const scopes=[{scope_id:'lab',label:'Lab'},{scope_id:'other',label:'Other'}];
  const inv='**/api/analysis/network/page**';
@@ -380,6 +496,16 @@ async function checkHuntReasons(page,width){
  await page.goto('https://nct.invalid/hunting?huntScope=other#huntOverview');await empty;
  assert.equal(await page.inputValue('#huntScopeFilter'),'other');
  assert.match(await page.locator('#huntScopeFilter option:checked').textContent(),/Other · No findings/);
+ for(const candidates of [true,false]){
+   const request=page.waitForRequest(r=>r.url().includes('/api/hunting/network/page?'));
+   await page.goto('https://nct.invalid/hunting?huntScope=lab&huntIP=192.0.2.1'+(candidates?'&huntCVEs=1':'')+'#systemsPanel');
+   const params=new URL((await request).url()).searchParams;
+   assert.equal(params.get('scope'),'lab');assert.equal(params.get('search'),'=192.0.2.1');
+   assert.equal(params.get('cve_status'),candidates?'with_cve':null);
+   await page.locator('#systemsPanel .ip-shortcut:visible').first().click();
+   assert.equal(await page.innerText('#ipQuickAddress'),'192.0.2.1');
+   await page.keyboard.press('Escape');
+ }
  await page.unroute(api,serve);
  console.log('Hunt dataset badge, inference details and Reach filter',width,measure);
 }
@@ -408,6 +534,21 @@ async function checkCommunicationLinks(page,directions){
  assert.ok(result.rows.every(r=>r.atHost&&r.atCard),JSON.stringify(result));
  assert.equal(new Set(result.rows.map(r=>r.y)).size,directions.length);
  assert.ok(await page.locator('#communicationMap').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+}
+async function openTechnical(page,id){
+ const active=await page.inputValue('#mapScopeFilter');
+ await page.click('#openTechnical');
+ if(!active){
+   await page.locator('#techScopeChooser[open]').waitFor();
+   assert.equal(await page.inputValue('#techScopeChoice'),'');
+   assert.equal(await page.isDisabled('#techOpenChoice'),true);
+   assert.equal(await page.isVisible('#technicalMap'),false);
+   await page.selectOption('#techScopeChoice',id);
+   await page.click('#techOpenChoice');
+ }
+ await page.locator('#technicalMap[open]').waitFor();
+ assert.equal(await page.inputValue('#techScope'),active||id);
+ assert.equal(await page.inputValue('#mapScopeFilter'),active);
 }
 async function checkMapModes(page,width,guide){
  const base={scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -470,7 +611,7 @@ async function checkMapModes(page,width,guide){
  await page.selectOption('#layoutPreset','web');await settle();await radial();
  await page.click('#closeMapControls');await page.click('#toggleLegend');
  await page.locator('#map [data-node=border] .node-title').click();await settle();
- await page.locator('.zoom-controls #openTechnical').click();
+ await openTechnical(page,'lab');
  assert.equal(await page.inputValue('#techLayout'),'web');
  assert.equal(await page.inputValue('#techScope'),'lab');
  assert.match(await page.innerText('#techInfo'),/Border/);
@@ -548,7 +689,7 @@ async function checkVlans(page,width,guide){
  assert.match(await page.locator('#map [data-vlan-state=verified]').getAttribute('style'),/0, 116, 118|007476/);
  await page.click('#mapVlanReset');assert.deepEqual(await positions(),before);
  assert.deepEqual(await states(),[]);
- await page.click('#toggleMapControls');await page.click('#openTechnical');
+ await page.click('#toggleMapControls');await openTechnical(page,'north');
  const diagram=page.locator('#techCanvas svg');
  await page.selectOption('#techLabels','basic');
  await diagram.locator('g[aria-label="Inspect Router 1 on Map"]').press('Enter');
@@ -650,7 +791,7 @@ async function checkEndpointTypes(page,width,guide){
  const open=async()=>{
    await page.goto('https://nct.invalid/network-map');
    await page.locator('#map [data-node="net-blue"]').waitFor();
-   await page.click('#openTechnical');await page.selectOption('#techScope','blue');
+   await openTechnical(page,'blue');
    await page.selectOption('#techLabels','detailed');
  };
  const inspect=async(i,name,status)=>{
@@ -663,8 +804,8 @@ async function checkEndpointTypes(page,width,guide){
  await inspect(6,'Unknown','Unknown');
  await page.selectOption('#techType','printer');await page.click('#techTypeApply');
  await inspect(6,'Printer','Manual');
- await page.click('#techClose');await page.click('#openTechnical');
- await page.selectOption('#techScope','blue');await page.selectOption('#techLabels','detailed');
+ await page.click('#techClose');await openTechnical(page,'blue');
+ await page.selectOption('#techLabels','detailed');
  await inspect(6,'Unknown','Unknown');
  await inspect(1,'Generic endpoint','Unknown');
  await inspect(2,'Server','Inferred');
@@ -762,6 +903,11 @@ async function checkTechnical(page,width,guide){
  const board=()=>page.locator('#map .node,#map .edge-hit').evaluateAll(els=>els.map(el=>[el.getAttribute('transform'),el.getAttribute('d'),el.classList.contains('locked')]));
  const before=await board(),diagram=page.locator('#techCanvas svg');
  await page.click('#openTechnical');
+ assert.equal(await page.locator('#techScopeChoice option[value="lab"]').textContent(),'North campus');
+ await page.keyboard.press('Escape');
+ assert.deepEqual(await board(),before);
+ assert.equal(await page.inputValue('#mapScopeFilter'),'');
+ await openTechnical(page,'lab');
  await diagram.waitFor();
  const read=()=>diagram.textContent();
  assert.equal(await page.inputValue('#techScope'),'lab');
@@ -999,7 +1145,7 @@ async function checkTechnical(page,width,guide){
    if(label==='web')await page.uncheck('#techOverview');
  }
  await page.check('#techStartGrouped');
- await page.click('#techClose');await page.click('#openTechnical');
+ await page.click('#techClose');await openTechnical(page,'lab');
  assert.equal(await page.inputValue('#techHosts'),'group');
  await page.uncheck('#techStartGrouped');
  await page.selectOption('#techHosts','all');
@@ -1048,7 +1194,7 @@ async function checkTechnical(page,width,guide){
  snapshot.manualDevices=[['manual-A',{device:'Private-name',address:'hostname-only',scope:'lab',scopeLabel:'North campus',kind:'router',
    model:'Private-model QX100',
    links:[{id:'network0',network:'10.0.0.0/24',confidence:'Theorized'}],confidence:'private-confidence',x:175,y:190}]];
- await page.reload();await page.locator('#map .manual-device').waitFor();await page.click('#openTechnical');
+ await page.reload();await page.locator('#map .manual-device').waitFor();await openTechnical(page,'lab');
  assert.match(await read(),/Manual · Unverified/);
  assert.doesNotMatch((await save('#techSvg')).toString(),/private-|hostname-only/i);
  await page.selectOption('#techLabels','custom');await page.check('#techAddresses');
@@ -1064,14 +1210,15 @@ async function checkTechnical(page,width,guide){
  await page.click('#techFull');
  await page.locator('#details').waitFor({state:'visible'});
  assert.match(await page.innerText('#details'),/Cisco ISR4331-K9 · Show version, LLDP\/CDP/);
- await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
+ await page.goto('https://nct.invalid/network-map?mapScope=lab');await openTechnical(page,'lab');await page.selectOption('#techLabels','detailed');
  await page.locator('#techCanvas g[aria-label="Inspect unit-3 on Map"]').press('Enter');
  assert.match(await page.innerText('#techInfo'),/Conflicting equipment reports/);
  snapshot.manualDevices=[];nodes.length=0;edges.length=0;
- await page.reload();await page.click('#openTechnical');await page.selectOption('#techLabels','detailed');
- assert.match(await read(),/No placed objects/);
- for(const id of ['#techSvg','#techPrint','#techPng'])assert.ok(await page.isDisabled(id));
- await page.click('#techClose');
+ await page.reload();await page.click('#openTechnical');
+ assert.match(await page.innerText('#techChooseHint'),/No visible objects/);
+ assert.ok(await page.isDisabled('#techOpenChoice'));
+ await page.click('#techCancelChoice');
+ assert.equal(await page.isVisible('#technicalMap'),false);
  await page.unroute(layouts,list);await page.unroute(api,serve);
  console.log('Technical topology, both layouts, scope, SVG, PNG, individual hosts, grouping, line jumps and Undo passed',width,guide);
 }
@@ -2553,6 +2700,7 @@ assert.match(await page.innerText('#passiveContextSubtitle'),/192\.0\.2\.10/);
 await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
 adminRoles=true;await checkAssignmentLinks(page,width);adminRoles=false;
+await checkIpMenu(page,width);
 await checkViewingScope(page,width);
 await checkHuntReasons(page,width);
 await go('/network-map');

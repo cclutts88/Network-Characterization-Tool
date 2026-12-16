@@ -506,6 +506,58 @@ def list_prepared_scan_group_metadata(db_path: Path) -> list[dict]:
     return prepared
 
 
+def latest_prepared_host_scan(
+    db_path: Path, data_dir: Path, scope: str, ip: str, *, offset: int = 0, revision: str = "",
+) -> dict:
+    """Walk prepared history newest first, keeping each request bounded and read-only."""
+    from app.host_identities import retained_nmap_run_scopes
+
+    groups = list_prepared_scan_group_metadata(db_path)
+    scopes = retained_nmap_run_scopes(
+        db_path, [m["run_id"] for group in groups for m in group["manifests"]],
+    )
+    eligible = [
+        group for group in groups if all(
+            scopes.get(m["run_id"], {}).get("scope_id") == scope for m in group["manifests"]
+        )
+    ]
+    stamp = hashlib.sha256(_canonical_json([
+        scope, ip, [group["group"] for group in eligible],
+    ]).encode()).hexdigest()
+    if (offset or revision) and stamp != revision:
+        raise RetainedScanAnalysisUnavailable("history_changed", "Saved history changed. Try again.")
+    if offset >= len(eligible):
+        return {"match": None}
+    # Check prepared host payloads one child at a time. Only open and verify
+    # both copies of the XML for a matching group before offering its link.
+    batch = eligible[offset:offset + 12]
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        def contains_host(manifest: dict) -> bool:
+            retained, _ = _prepared_child(db, manifest)
+            return any(host.get("ip") == ip for host in retained["payload"]["hosts"])
+
+        for group in batch:
+            if not any(contains_host(m) for m in group["manifests"]):
+                continue
+            run_id = group["selection_run_id"]
+            saved = load_prepared_scan_group(db_path, data_dir, run_id)
+            ids = [m["run_id"] for m in saved["manifests"]]
+            current = retained_nmap_run_scopes(db_path, ids)
+            if (saved["group"] != group["group"]
+                    or any(current.get(key, {}).get("scope_id") != scope for key in ids)
+                    or not any(h.get("ip") == ip for h in saved["analysis"]["hosts"])):
+                raise RetainedScanAnalysisUnavailable("history_changed", "Saved history changed. Try again.")
+            return {"match": {
+                "run_id": run_id, "ip": ip, "scope_id": scope,
+                "date": saved["group"].get("completed_at") or saved["group"].get("created_at"),
+            }}
+    next_offset = offset + len(batch)
+    if next_offset < len(eligible):
+        return {"next_offset": next_offset, "revision": stamp}
+    return {"match": None}
+
+
 def list_prepared_scan_groups(
     db_path: Path, data_dir: Path, *, limit: int = 25, offset: int = 0,
 ) -> dict:

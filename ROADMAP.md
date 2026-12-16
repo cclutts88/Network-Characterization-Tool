@@ -17602,7 +17602,8 @@ collection checks and passive scope links for the proposed follow-ups.
   reloads, Hunt and Standard Map. Keep the shared collection review
   and evidence decisions separate.
 - [x] Show a direct path from eligible Library records to source decisions.
-- [ ] Ask before narrowing All to one scope in Technical Map.
+- [x] Ask before narrowing All to one scope in Technical Map (foundation).
+- [ ] Verify Technical Map scope choice on VM 301 with the scoped IP menu.
 - [x] Validate the originating scope name on empty Hunt views and singular
   Map export counts alongside assignment and history changes on VM 301.
 
@@ -17690,27 +17691,54 @@ collection checks and passive scope links for the proposed follow-ups.
   Operator, backend and independent reviews cleared local Range validation.
   No promotion to main.
 
-### Scoped IP quick menu · queued after Network Scopes review · 2026-12-13
+### Scoped IP quick menu · foundation verified, Range pending · 2026-12-16
 
-- [ ] Hold the secondary mouse button over an IP to open a radial
+- [x] Hold the secondary mouse button over an IP to open a radial
   menu. Point and release to choose. Release in the center or press
   Escape to cancel. Preserve the existing quick right-click menu,
   Map drag and pan. Provide keyboard and visible button access.
-- [ ] Offer Map, Hunt, CVEs, Latest Nmap, Analyze and Communications.
+- [x] Offer Map, Hunt, CVEs, Latest Nmap, Analyze and Communications.
   Center and highlight the endpoint on Map. Filter the other views
   to the same IP within the originating Network Scope. Keep the
   sensor, window or source selection visible when applicable.
   Preserve a way back to the original view and filters.
-- [ ] Reuse the scoped inventory and evidence links. Resolve the
+- [x] Reuse the scoped inventory and evidence links. Resolve the
   latest retained scan that contains the IP in that scope, identify
   its date and link the exact host result. Keep saved CVE candidates
   distinct from verified findings. Show unavailable evidence clearly.
   Opening a shortcut must never start a scan, collect new data,
   change the active collection scope or assign evidence.
-- [ ] Exercise duplicate IPs in different scopes, missing scope,
+- [x] Exercise duplicate IPs in different scopes, missing scope,
   passive-only hosts, missing evidence and restricted access.
   Ask for the scope when ambiguous. Never silently open an
   unfiltered page or fall back to another scope.
+
+- [x] Foundation implementation and isolated checks on 2026-12-16.
+  From All scopes, Technical Map asks for a Network Scope before
+  displaying a diagram. A selected scope opens directly. Cancel,
+  Escape and returning to Standard preserve the board and scope.
+- Hold the right mouse button over an IP or Map object, point and
+  release. Release at the center or over Close to cancel. Tab to
+  the round button beside an IP and press Enter for keyboard access.
+  Available in Host Inventory, Passive Inventory, saved Nmap host
+  rows, Hunt, Standard Map and Technical Map. Unknown scope requires
+  a deliberate choice for the lookup. This does not assign evidence.
+- Map highlights the matching endpoint. Analyze and Hunt use exact
+  address filters. CVEs limits Hunt to saved candidates with a CVE
+  reference. These shortcuts open separate tabs and leave the source
+  in place. Communications reuses the saved scope view. Latest Nmap
+  uses existing prepared history, current assignments and verified
+  saved results. It checks up to 12 completed scan groups at a time,
+  with an explicit option to check older groups. Imports and passive
+  observations alone do not qualify as completed scan runs.
+- Offline verification passed 3,181 Python tests (25 skipped,
+  four deprecation warnings), 26 JavaScript checks and four Chromium configurations.
+  Covered exact and repeated IPs, changed or missing scope, missing and
+  denied evidence, real new-tab navigation, cancellation, pagination,
+  scope selection and both layouts. Operator, backend and independent
+  reviews cleared the foundation checkpoint. No live collection.
+- [ ] Validate this revision on VM 301 before Range acceptance.
+
 ### Bring previously scanned IPs into Hostname Evidence
 
 - Queued 2026-11-22 after VM 301 showed three entries in the legacy

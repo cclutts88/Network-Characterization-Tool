@@ -57,7 +57,18 @@ TECHNICAL_DIALOG = r'''
 #technicalMap #techLocator{position:absolute;bottom:12px;left:12px;width:min(210px,30%);height:min(138px,27%);padding:4px;border:1px solid #7893a7;border-radius:8px;background:#fff;box-shadow:0 2px 10px #122d4430;cursor:crosshair}
 #techLocator svg{display:block;width:100%;height:100%}
 #techLocator[hidden]{display:none}
+#techScopeChooser{width:min(26rem,90vw);color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1.3rem}
+#techScopeChooser::backdrop{background:#0009}
+#techScopeChooser h2{margin:0}
+#techScopeChoice{display:block;width:100%;margin:.4rem 0 1rem}
+#techScopeChooser footer{display:flex;justify-content:flex-end;gap:.6rem}
 </style>
+<dialog id="techScopeChooser" aria-labelledby="techChooseTitle">
+ <h2 id="techChooseTitle">Choose a Network Scope</h2>
+ <p id="techChooseHint">Technical Map shows one scope at a time. Standard Map will stay on All scopes.</p>
+ <label>Network Scope<select id="techScopeChoice" autofocus aria-describedby="techChooseHint"></select></label>
+ <footer><button type="button" class="secondary" id="techCancelChoice">Cancel</button><button type="button" id="techOpenChoice" disabled>Open Technical Map</button></footer>
+</dialog>
 <dialog id="technicalMap" aria-labelledby="techTitle">
  <header><h2 id="techTitle" class="sr-only">Technical topology</h2>
   <div class="map-view-switch" role="group" aria-label="Map view"><button class="secondary" id="techClose" title="Return to Standard Map">Standard</button><span aria-current="true">Technical</span></div>
@@ -839,6 +850,7 @@ const technicalMap=(()=>{
         label.setAttribute('stroke',n.kind==='host'&&$('techBoxes').checked?colors[index%colors.length][1]:'#fff');
         label.setAttribute('stroke-width','5');label.setAttribute('paint-order','stroke');
       }
+      globalThis.NCTQuick?.bind(g,n.ip,mapNodeScope(n),mapDisplayScopes.get(n.scope_id));
       action(g,'Inspect '+(name||alias)+' on Map',()=>inspect(n));
     }
     // Keep the key separate from the network drawing.
@@ -1216,7 +1228,8 @@ const technicalMap=(()=>{
     }
     render();
   }
-  $('openTechnical').onclick=()=>{
+  const chooser=$('techScopeChooser'),choice=$('techScopeChoice'),proceed=$('techOpenChoice');
+  function openTechnicalMap(requested){
     if(!mapSnapshotReady||!topology)return;
     const choices=new Map(),names=mapDisplayScopes;
     for(const n of stagedMapView(parkingView).nodes){
@@ -1225,20 +1238,31 @@ const technicalMap=(()=>{
     }
     const active=$('mapScopeFilter').value;
     for(const c of manualDevices.values())if(c.scope&&(!active||c.scope===active))choices.set(c.scope,names.get(c.scope)||'Unresolved');
-    scope.replaceChildren(...Array.from(choices,([id,name])=>new Option(name,id)));
-    if(choices.has(active))scope.value=active;
-    else if(!active&&choices.size){
-      const selectedScope=mapNodeScope(viewNodes.get(selectedId));
-      scope.value=choices.has(selectedScope)?selectedScope:Array.from(choices.keys()).find(k=>k!=='unresolved')||'unresolved';
+    const options=()=>[...choices].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>new Option(name,id));
+    const target=active||requested;
+    if(!choices.has(target)){
+      const available=!active&&choices.size>0;
+      $('techChooseHint').textContent=available?'Technical Map shows one scope at a time. Standard Map will stay on All scopes.':'No visible objects in this view. Return to Standard Map and check your scope and filters.';
+      choice.replaceChildren(new Option(available?'Select a scope':'No scope available',''),...(available?options():[]));
+      choice.disabled=!available;proceed.disabled=true;
+      if(!chooser.open)chooser.showModal();
+      return;
     }
+    if(chooser.open)chooser.close();
+    scope.replaceChildren(...options());scope.value=target;
     vlanFocus.tech.reset();vlanFocus.tech.panel.open=false;
     labels.value='basic';preset();$('techFields').open=false;
     layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
     temporaryTypes=new WeakMap();
-    dialog.showModal();load(selectedId);
-    const initial=diagramBoxes.get(selectedId);
+    const focus=scopeOf(viewNodes.get(selectedId))===target?selectedId:null;
+    dialog.showModal();load(focus);
+    const initial=diagramBoxes.get(focus);
     if(initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
   };
+  $('openTechnical').onclick=()=>openTechnicalMap('');
+  choice.onchange=()=>{proceed.disabled=!choice.value};
+  proceed.onclick=()=>openTechnicalMap(choice.value);
+  $('techCancelChoice').onclick=()=>chooser.close();
   scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
   function resetLabelFocus(){
     if(vlanFocus.tech.on.checked)clearViews();

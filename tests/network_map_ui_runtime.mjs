@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+const location={search:""};
 
 const source = fs.readFileSync(new URL("../app/network_map_ui.py", import.meta.url), "utf8");
 

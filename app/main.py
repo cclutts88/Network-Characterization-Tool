@@ -357,6 +357,7 @@ from app.retained_scan_analysis import (
     RetainedScanAnalysisUnavailable,
     load_prepared_scan_group,
     list_prepared_scan_group_metadata,
+    latest_prepared_host_scan,
     list_prepared_scan_groups,
 )
 from app.device_analysis_ui import device_analysis_page
@@ -5063,6 +5064,20 @@ async def import_xml(request: Request, file: Annotated[UploadFile, File()]) -> d
         "analysis": response_analysis,
     }
 
+@app.get("/api/retained-host-scan")
+def retained_host_scan(ip: str, scope: str, offset: int = 0, revision: str = "") -> dict:
+    try:
+        address = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Choose one IP address") from exc
+    if not scope.strip() or scope == "unresolved" or "%" in address or offset < 0:
+        raise HTTPException(status_code=422, detail="Choose one Network Scope and IP address")
+    try:
+        return latest_prepared_host_scan(DB_PATH, DATA_DIR, scope, address, offset=offset, revision=revision)
+    except (ValueError, KeyError, OSError) as exc:
+        raise HTTPException(status_code=409, detail="Saved scan history could not be verified. Retry.") from exc
+
+
 @app.get("/api/scan-runs/{run_id}/analysis")
 def analyze_scan_run(run_id: str) -> dict:
     try:
@@ -5077,12 +5092,14 @@ def analyze_scan_run(run_id: str) -> dict:
     manifest = next(item for item in group if item["run_id"] == run_id)
     analysis = retained["analysis"]
     description = retained["group"]
-    current_annotations = _read_current_scan_annotations(analysis, _shared_run_scope(group))
+    network_scope = _shared_run_scope(group)
+    current_annotations = _read_current_scan_annotations(analysis, network_scope)
     return {
         "run_id": run_id,
         "display_name": manifest.get("display_name") or f"Scan {run_id[:8]}",
         "comparison_name": _comparison_name(group, description),
         "metadata": {**manifest, "group": description},
+        "current_network_scope": network_scope,
         "analysis": analysis,
         "saved_result_provenance": retained["provenance"],
         "current_annotations": current_annotations,

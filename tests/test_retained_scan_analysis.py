@@ -92,6 +92,59 @@ def queue_only(monkeypatch):
     monkeypatch.setattr(jobs, "start_derived_job_worker", lambda *args, **kwargs: None)
 
 
+def test_latest_retained_host_requires_exact_scoped_prepared_match(tmp_path, monkeypatch):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.main.DATA_DIR", data)
+    scopes = {}
+    for key, scope, content in [
+        ("a", "lab", XML), ("b", "other", XML), ("c", "lab", XML.replace(b"192.0.2.10", b"192.0.2.100")),
+    ]:
+        run_id = key * 32
+        _, path = make_run(db, data, run_id, content)
+        prepare(db, run_id, path, "prepare-" + key)
+        scopes[run_id] = {"scope_id": scope, "scope_label": scope.title()}
+    monkeypatch.setattr("app.host_identities.retained_nmap_run_scopes",
+                        lambda db, ids: {key: scopes[key] for key in ids})
+    with TestClient(app) as client:
+        route = "/api/retained-host-scan?ip=192.0.2.10&scope="
+        result = client.get(route + "lab").json()["match"]
+        assert result["run_id"] == "a" * 32
+        assert result["date"] and result["scope_id"] == "lab"
+        assert client.get(route + "other").json()["match"]["run_id"] == "b" * 32
+        assert client.get(route + "unresolved").status_code == 422
+        assert client.get(route + "lab&offset=12&revision=stale").status_code == 409
+        assert client.get(route + "unknown").json() == {"match": None}
+        scopes["a" * 32]["scope_id"] = "other"
+        assert client.get(route + "lab").json() == {"match": None}
+
+
+def test_host_history_miss_stops_at_page_boundary_and_rechecks_scope(tmp_path, monkeypatch):
+    from app import retained_scan_analysis as history
+
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    init_poc_storage(db)
+    eligible = [{"group": {"group_id": str(i)}, "manifests": [{"run_id": str(i)}]} for i in range(13)]
+    monkeypatch.setattr(history, "list_prepared_scan_group_metadata", lambda db: eligible)
+    monkeypatch.setattr("app.host_identities.retained_nmap_run_scopes",
+                        lambda db, ids: {key: {"scope_id": "lab"} for key in ids})
+    opened = []
+
+    def child(db, manifest):
+        opened.append(manifest["run_id"])
+        return {"payload": {"hosts": [{"ip": "192.0.2.100"}]}}, {}
+
+    monkeypatch.setattr(history, "_prepared_child", child)
+    args = (db, data, "lab", "192.0.2.10")
+    first = history.latest_prepared_host_scan(*args)
+    assert first["next_offset"] == len(opened) == 12
+    assert history.latest_prepared_host_scan(*args, offset=12, revision=first["revision"]) == {"match": None}
+    assert len(opened) == 13
+    eligible.pop()
+    with pytest.raises(RetainedScanAnalysisUnavailable, match="changed"):
+        history.latest_prepared_host_scan(*args, offset=12, revision=first["revision"])
+
+
 def test_prepared_result_reopens_read_only_with_exact_provenance(tmp_path):
     db, data = tmp_path / "nct.db", tmp_path / "data"
     manifest, path = make_run(db, data, "a" * 32)

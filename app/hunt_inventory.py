@@ -238,8 +238,13 @@ def _finding_matches(item: dict, filters: HuntFilters, indexes: dict) -> bool:
             for candidate in (match.get("candidates") or [])
         ):
             return False
+    term = selected["search"].strip().casefold()
+    matches_search = (
+        str(item.get("ip") or "").casefold() == term[1:] and len(term) > 1
+        if term.startswith("=") else not term or term in _search_text(item)
+    )
     return all((
-        not selected["search"] or selected["search"].casefold() in _search_text(item),
+        matches_search,
         not selected["os"] or str(item.get("os_filter") or "Unclassified") == selected["os"],
         not selected["subnet"] or str(item.get("subnet") or "Unmapped") == selected["subnet"],
         not selected["device_type"] or str(item.get("device_type") or "Unclassified") == selected["device_type"],

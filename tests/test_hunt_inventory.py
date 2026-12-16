@@ -160,6 +160,19 @@ def test_reach_is_scoped_to_service_and_unknown_is_distinct_from_absent():
     )["findings"]
 
 
+def test_quick_ip_and_saved_cve_shortcuts_are_exact_before_paging():
+    model = _model()
+    model["findings"].append(_finding("prefix", "10.0.0.10", 123))
+    for scope, status, ports in [
+        ("scope-a", "", [80, 22]), ("scope-b", "", [443]),
+        ("scope-a", "with_cve", [80]), ("scope-b", "with_cve", []),
+    ]:
+        filters = HuntFilters(scope=scope, search="=10.0.0.1", cve_status=status)
+        page = page_hunt_inventory(model, filters=filters, limit=1, offset=0, expected_revision=REVISION)
+        assert [item["port"] for item in page["findings"]] == ports
+        assert page["pagination"]["total_host_groups"] == int(bool(ports))
+
+
 def test_overview_omits_complete_arrays_but_preserves_facets_and_revision():
     result = hunt_overview(_model())
     assert result["hosts"] == []
