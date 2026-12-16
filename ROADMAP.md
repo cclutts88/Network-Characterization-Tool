@@ -17403,10 +17403,13 @@ preferences.
     to reveal offscreen Tab targets. The overview is included in the
     focus check. All four browser configurations, both runtime checks,
     77 focused Python tests and the scale check passed locally.
-- [ ] Verify Technical Map navigation on VM 301 after a separate update.
-  Recheck grouped starts, selected endpoints, zoom, Back, Overview,
-  VLAN Focus and unchanged saved layouts. The Hunt package excludes
-  these navigation and guide edits.
+- [x] Verify Technical Map navigation on VM 301.
+  - December 16 Chrome retest on cc062df preserved 119% Hierarchy
+    and 114% Spider web zoom. Both headings moved under one pixel.
+    Overview, Back, keyboard focus, grouped starts, endpoint selection
+    and VLAN history reset passed. All four baseline snapshots matched.
+    VLAN-specific paths and export isolation used synthetic fixtures.
+    Independent review cleared the [VM 301 checks and limits](docs/MAP_NAVIGATION_VM301_2026-12-16.md).
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
