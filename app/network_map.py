@@ -26,6 +26,7 @@ from app.mac_enrichment import (
     parse_neighbor_text,
     reset_oui_database_cache,
 )
+from app.map_link_reviews import annotate_reviews
 from app.map_vlan import map_vlan_ports
 from app.network_ownership import annotate_map_ownership
 from app.pfsense_interfaces import prefix_from_netmask
@@ -2667,6 +2668,6 @@ def build_topology() -> dict:
 @router.get("")
 def topology() -> dict:
     try:
-        return annotate_map_ownership(DB_PATH, build_topology())
+        return annotate_reviews(DB_PATH, annotate_map_ownership(DB_PATH, build_topology()))
     except (EvidenceRetirementError, NetworkEvidenceSourceChanged) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None

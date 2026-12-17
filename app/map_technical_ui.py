@@ -703,13 +703,18 @@ const technicalMap=(()=>{
     chooseEditing();
     const web=layout.value==='web',flags=Object.fromEntries(fields.map(k=>[k,$('tech'+k).checked]));
     const unresolved=scope.value==='unresolved',logical=$('techLogical').checked;
-    const inferred=e=>unresolved||e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation);
+    const inferred=e=>unresolved||(reviewStyle(e)?reviewStyle(e).dash!=='none':
+      e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation));
     const included=e=>logical||e.relation==='manual_subnet'||e.relation==='subnet_membership'||!inferred(e);
     const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges.filter(included),scene.groups);
     const showing=id=>lens.dim||lens.visible(id);
     const {boxes,links:allLinks}=arrange(web,showing);
-    const eligible=allLinks.filter(e=>included(e)&&(!lens.selected||lens.dim||lens.styles.has(e)));
-    const links=lens.active?eligible:consolidateMapLinks(eligible,[...scene.devices,...scene.groups]);
+    // Keep a reviewed transit long enough to match its independently
+    // identified neighbor. Hiding logical lines must not erase a dispute.
+    const eligible=allLinks.filter(e=>(included(e)||(!lens.active&&e.link_review))&&
+      (!lens.selected||lens.dim||lens.styles.has(e)));
+    const links=lens.active?eligible:consolidateMapLinks(eligible,[...scene.devices,...scene.groups])
+      .filter(e=>included(e)||e.relation==='topology_neighbor');
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
@@ -728,16 +733,19 @@ const technicalMap=(()=>{
     const edge=(d,color,dash='none')=>svg.appendChild(svgEl('path',{d,fill:'none',stroke:color,
       'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round','stroke-dasharray':dash}));
     const ports=mapEvidenceIndex().ports;
-    const captions=[],drawnLinks=[];
+    const captions=[],drawnLinks=[],reviewKeys=new Map();
+    reviewPaths.clear();
     makeVisio=null;
     links.forEach((e,i)=>{
       const a=boxes.get(e.source),b=boxes.get(e.target);
       const member=e.relation==='subnet_membership',manual=e.relation==='manual_subnet';
       const uncertain=inferred(e);
       const vlanStyle=lens.styles.get(e);
-      const color=vlanStyle?vlanStyle.stroke:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
-      const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:member?'5 6':uncertain?'11 6':'none');
-      const drawn={path,source:e.source,target:e.target,points:paths[i]};
+      const review=lens.active?null:reviewStyle(e);
+      if(review)reviewKeys.set(review.label,review);
+      const color=vlanStyle?vlanStyle.stroke:review?review.ink:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
+      const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:review?review.dash:member?'5 6':uncertain?'11 6':'none');
+      const drawn={path,source:e.source,target:e.target,points:paths[i],review};
       drawnLinks.push(drawn);
       if(vlanStyle){
         path.setAttribute('stroke-width',vlanStyle.trunk?5:3);
@@ -753,13 +761,15 @@ const technicalMap=(()=>{
         path.setAttribute('stroke','#94a3b0');path.setAttribute('stroke-dasharray','2 7');
         path.setAttribute('opacity',lens.selected ? .12 : .55);return;
       }
-      if(e.linkEvidence){
+      const transit=reviewTransit(e);
+      if(e.linkEvidence||transit){
+        reviewPaths.set(transit?.link_review.link_key||e.id,{edge:e,path});
         // A wider pointer target keeps a dashed link selectable when zoomed out.
         const hit=svgEl('path',{d:draw[i],fill:'none',stroke:'transparent','stroke-width':14,
           'vector-effect':'non-scaling-stroke',class:'tech-link-hit','aria-hidden':'true'});
         hit.style.cursor='pointer';hit.onclick=()=>inspectLink(e,path);
         svg.insertBefore(hit,path);
-        action(path,'Inspect connection evidence ('+e.linkEvidence.length+')',hit.onclick);
+        action(path,'Inspect connection evidence ('+(e.linkEvidence?.length||1)+')',hit.onclick);
         path.style.cursor='pointer';
       }
       if(member)return;
@@ -786,6 +796,7 @@ const technicalMap=(()=>{
         if(flags.VlanLabels&&vlan&&/^[0-9]{1,4}$/.test(vlan))parts.push('VLAN '+vlan);
       }
       if(vlanStyle)parts.splice(0,parts.length,lens.selected?vlanStyle.title.replace('VLAN '+lens.selected+' · ',''):vlanStyle.title);
+      if(review)parts.unshift(review.detail);
       if(parts.length)captions.push({path,drawn,label:parts.join(' · '),color,trunk:vlanStyle?.trunk});
     });
     const emptyFocus=lens.selected&&!lens.included.size&&!lens.dim;
@@ -797,8 +808,8 @@ const technicalMap=(()=>{
     }
     for(const {path,drawn,label,color,trunk} of captions){
       const length=path.getTotalLength();
-      placement:for(const caption of trunk?[label,'TRUNK']:[label]){
-        const w=Math.min(176,16+caption.length*7.5);
+      placement:for(const caption of trunk?[label,'TRUNK']:drawn.review?[label,drawn.review.detail,drawn.review.label]:[label]){
+        const w=Math.min(drawn.review?278:176,16+caption.length*7.5);
         for(const ratio of [.5,.33,.67,.16,.84,.25,.75,.41,.59]){
           const p=path.getPointAtLength(length*ratio);
           if(occupied.some(b=>Math.abs(b.x-p.x)<(b.w+w)/2+3&&Math.abs(b.y-p.y)<b.h/2+11))continue;
@@ -914,6 +925,12 @@ const technicalMap=(()=>{
       edge('M 920 '+(y-20)+' v 7 M 920 '+(y-3)+' v 17 M 898 '+y+' h 14 a 8 8 0 0 1 16 0 h 14','#425e75');
       text(svg,953,y+5,'No connection',15,500,'#51657b',170,'start');
     }
+    let keyX=36;
+    for(const {label,ink,dash} of reviewKeys.values()){
+      edge('M '+keyX+' '+(y+24)+' h 36',ink,dash);
+      text(svg,keyX+47,y+29,label,14,600,ink,170,'start');
+      keyX+=230;
+    }
     canvas.replaceChildren(svg);
     // A dimmed link gives context on the main canvas. Never highlight it
     // as part of a selected VLAN in the overview.
@@ -951,16 +968,16 @@ const technicalMap=(()=>{
           frame:net&&box.panel&&!folded.has(id)&&n.hosts.length>0,
           fill:fill?.length===9?'#F3F7FA':fill,pattern:net&&n.kind==='subnet_group'?2:1});
       }
-      const wires=drawnLinks.map(({source,target,path,points,caption})=>{
+      const wires=drawnLinks.map(({source,target,path,points,caption,review})=>{
         if(!ids.has(source)||!ids.has(target))throw Error('Missing endpoint');
         const dash=path.getAttribute('stroke-dasharray');
         return {from:ids.get(source),to:ids.get(target),points:points.slice(2).split(' L ').map(p=>p.split(' ').map(Number)),
-          caption,color:path.hasAttribute('opacity')?'#CED6DC':path.getAttribute('stroke'),
+          caption:caption||(review?{text:review.detail,center:true}:null),color:path.hasAttribute('opacity')?'#CED6DC':path.getAttribute('stroke'),
           weight:Number(path.getAttribute('stroke-width')),pattern:dash==='none'?1:dash==='12 7 2 7'?4:/^[235] /.test(dash)?3:2};
       });
       const [heading,summary,subtitle]=[...svg.querySelectorAll(':scope > text')].slice(0,3).map(t=>t.textContent);
       const legend=lens.active?'Solid = verified    ·    Dashed = configured    ·    Red = blocked or mismatch    ·    Dotted = incomplete or learned':
-        ['Solid = confirmed',logical?'Dashed = inferred or logical':'','Subnet membership by box or dotted link','Orange connector = manual'].filter(Boolean).join('    ·    ');
+        ['Solid = confirmed',logical?'Dashed = inferred or logical':'','Subnet membership by box or dotted link','Ochre = manual',reviewKeys.size?'Orange = analyst confirmed, red = disputed or needs review':''].filter(Boolean).join('    ·    ');
       return visioDrawing({nodes,links:wires,width,height,heading,subtitle:subtitle+'   ·   '+summary,legend});
     };
     if(target)target.focus({preventScroll:true});
@@ -1025,6 +1042,7 @@ const technicalMap=(()=>{
     }
     if(heading)heading.after(panel);else info.prepend(panel);
   }
+  const reviewPaths=new Map();
   function inspectLink(edge,path){
     dismiss();linkPath=path;inspector.hidden=false;
     path.classList.add('tech-selected');
@@ -1032,6 +1050,7 @@ const technicalMap=(()=>{
     const nodes=new Map([...scene.devices,...scene.groups].map(n=>[n.id,n]));
     info.innerHTML='<h2>Connection details</h2><p>'+esc(nodes.get(edge.source).label)+' ↔ '+
       esc(nodes.get(edge.target).label)+'</p>'+linkEvidenceSummary(edge,nodes);
+    mountLinkReview(info,edge);
     info.focus({preventScroll:true});inspector.scrollTop=0;
   }
   function inspect(n){
@@ -1439,7 +1458,21 @@ const technicalMap=(()=>{
   dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=makeVisio=null;folded.clear()};
   const resize=new ResizeObserver(()=>{if(dialog.open&&svg){if(autoFit)fit();else paint()}});
   resize.observe(canvas);
-  return {vlanChanged(){
+  return {reviewChanged(key){
+    if(!dialog.open||!scene)return;
+    const selected=linkPath&&[...reviewPaths].find(([,item])=>item.path===linkPath)?.[0];
+    // Redraw the export as well as the canvas, but don't replace another
+    // connection's form if the analyst moved on while the save was in flight.
+    const keepDraft=selected&&selected!==key;
+    if(keepDraft)linkPath=null;
+    scene=project();render(null,true);
+    const next=selected&&reviewPaths.get(selected);
+    if(next&&keepDraft){
+      linkPath=next.path;linkPath.classList.add('tech-selected');
+    }else if(next)inspectLink(next.edge,next.path);
+    else if(keepDraft)dismiss();
+    else if(selected===key)note.textContent='Decision saved. Enable logical links to see inferred or disputed connections.';
+  },vlanChanged(){
     clearViews();
     if(vlanFocus.tech.on.checked){
       $('techVlanLabels').checked=true;

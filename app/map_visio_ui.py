@@ -141,8 +141,8 @@ const visioDrawing=(()=>{
         const [x,y]=local(p);
         return row(i+1,cell('X',x,'Width*'+fmt(x/length))+cell('Y',y),i?'LineTo':'MoveTo');
       });
-      const [tx,ty]=link.caption?local(link.caption.at):[length/2,0];
-      const caption=link.caption?label([link.caption.text],2,.26,tx,ty,13*scale,link.color,true,true,-angle):'';
+      const [tx,ty]=link.caption&&!link.caption.center?local(link.caption.at):[length/2,0];
+      const caption=link.caption?label([link.caption.text],Math.max(2,Math.min(3,link.caption.text.length*.08)),.26,tx,ty,13*scale,link.color,true,true,-angle):'';
       const geom='<Section N="Geometry" IX="0">'+cells({NoFill:1,NoLine:0})+line.join('')+'</Section>';
       wires.push(shape(id,'Link',cell('PinX',(a.x+b.x)/2,'(BeginX+EndX)*0.5')+
         cell('PinY',(a.y+b.y)/2,'(BeginY+EndY)*0.5')+

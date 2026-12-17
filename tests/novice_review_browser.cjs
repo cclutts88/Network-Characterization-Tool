@@ -1437,6 +1437,153 @@ async function checkTechnical(page,width,guide){
  await page.unroute(layouts,list);await page.unroute(api,serve);
  console.log('Technical topology, both layouts, scope, SVG, PNG, individual hosts, grouping, line jumps and Undo passed',width,guide);
 }
+async function checkLinkReviews(page,width){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts',reviews='**/api/network-map/link-reviews*';
+ const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const nodes=['Edge','Core'].map((label,i)=>({...base,id:'unit'+i,label,kind:i?'device':'gateway',ip:'192.0.2.'+(i+1)}));
+ const port=(id,device_id,address)=>({...base,id,kind:'interface',device_id,interface:id,label:id,addresses:[address],
+   detail_source:{url:'/api/device-configs/verified/records',label:'Fixture'}});
+ nodes.push(port('em0','unit0','192.0.2.1/30'),port('eth0','unit1','192.0.2.2/30'));
+ let review={link_key:'a'.repeat(64),fingerprint:'b'.repeat(64),state:'inferred',revision:0};
+ const events=[];
+ let release,submitted,neighbor=false,extra=false;
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]}});
+ const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,summary:{},warnings:[],edges:[
+   {id:'pair',source:'unit0',target:'unit1',relation:'transit_segment',network:'192.0.2.0/30',label:'192.0.2.0/30',
+    source_interface_id:'em0',target_interface_id:'eth0',source_interface_address:'192.0.2.1',target_interface_address:'192.0.2.2',
+    source_interface_name:'em0',target_interface_name:'eth0',confidence:'inferred',link_review:review},
+    ...(extra?[{id:'alternate',source:'unit0',target:'unit1',relation:'transit_segment',network:'192.0.2.4/30',
+      label:'192.0.2.4/30',source_interface_name:'em1',target_interface_name:'eth1',
+      source_interface_address:'192.0.2.5',target_interface_address:'192.0.2.6',confidence:'inferred',
+      link_review:{...review,link_key:'d'.repeat(64),state:'inferred',revision:0}}]:[]),
+    ...(neighbor?[{id:'neighbor',source:'em0',target:'unit1',relation:'topology_neighbor',confidence:'confirmed',
+      connection_observations:[{protocol:'LLDP',source_interface:'em0',target_interface:'eth0',peer_address:'192.0.2.2'}]}]:[])
+ ]}});
+ const decide=async route=>{
+   if(route.request().method()==='GET')return route.fulfill({json:events});
+   const body=route.request().postDataJSON();
+   assert.equal(body.revision,review.revision);
+   if(body.preview)return route.fulfill({json:{preview:true,actor:'Analyst-7'}});
+   review={...review,state:body.decision==='revoked'?'inferred':body.decision,medium:body.medium,revision:review.revision+1};
+   if(body.decision==='revoked')delete review.medium;
+   events.unshift({...body,actor:'Analyst-7',recorded_at:'Today',ends:[]});
+   if(submitted){submitted();await new Promise(done=>{release=done})}
+   return route.fulfill({json:{preview:false,review}});
+ };
+ await page.route(api,serve);await page.route(layouts,list);await page.route(reviews,decide);
+ await page.goto('https://nct.invalid/network-map?mapScope=lab');
+ const edge=page.locator('#map .edge-hit[data-edge-relation=transit_segment]');
+ const select=async()=>{
+   await edge.press('Enter');
+   if(await page.isVisible('#openSelectedDetails'))await page.click('#openSelectedDetails');
+ };
+ const change=async(pane,decision,expected)=>{
+   const reviewPane=page.locator(pane+' .link-review');
+   await reviewPane.locator('.review-editor summary').click();
+   await reviewPane.locator('[name=decision]').selectOption(decision);
+   if(decision==='confirmed')await reviewPane.locator('[name=medium]').selectOption('virtual');
+   await reviewPane.locator('[name=basis]').fill('Private-source');
+   await reviewPane.locator('[name=notes]').fill('Private-comment <sample>');
+   const n=events.length;
+   await reviewPane.getByRole('button',{name:'Review changes'}).click();
+   await reviewPane.getByText(/Ready to save as Analyst-7/).waitFor({timeout:5000});
+   assert.equal(events.length,n);
+   await reviewPane.locator('button[type=submit]').click();
+   if(expected)await reviewPane.locator('.review-status').filter({hasText:expected}).waitFor({timeout:5000});
+   if(expected)assert.equal(events.length,n+1);
+ };
+ const read=async id=>{
+   const [file]=await Promise.all([page.waitForEvent('download'),page.locator(id).evaluate(el=>el.click())]);
+   const data=fs.readFileSync(await file.path()).toString('utf8');
+   assert.doesNotMatch(data,/Private-source|Private-comment|Analyst-7/);
+   return data;
+ };
+ await select();
+ await change('#details','confirmed','Analyst confirmed');
+ assert.equal(await page.locator('#map path.edge.transit').evaluate(e=>getComputedStyle(e).strokeDasharray),'none');
+ assert.match(await read('#exportMapSvg'),/Analyst confirmed/);
+ const scoped=JSON.parse(await read('#exportMapJson'));
+ assert.deepEqual(scoped.topology.edges[0].link_review,{state:'confirmed',medium:'virtual'});
+ await page.reload();await select();
+ await page.click('#details .review-history summary');
+ await page.locator('#details .review-history article').first().waitFor({timeout:5000});
+ assert.match(await page.innerText('#details .review-history'),/Private-comment <sample>/);
+ assert.equal(await page.locator('#details sample').count(),0);
+ await openTechnical(page,'lab');
+ const line=page.locator('#techCanvas path[aria-label^="Inspect connection evidence"]');
+ await page.uncheck('#techLogical');assert.equal(await line.count(),1);
+ await page.check('#techLogical');
+ for(const layout of ['web','hierarchy']){
+   await page.selectOption('#techLayout',layout);
+   assert.equal(await line.getAttribute('stroke-dasharray'),'none');
+   assert.match(await read('#techSvg'),/Analyst confirmed/);
+   assert.match(await read('#techVisio'),/Analyst confirmed/);
+ }
+ const both=await read('#techBundle');
+ assert.match(both,/Analyst confirmed/);assert.match(both,/%PDF/);
+ assert.match(await read('#techPng'),/PNG/);
+ await page.locator('#techInterfaces').evaluate(el=>{el.checked=true;el.dispatchEvent(new Event('change',{bubbles:true}))});
+ const labelled=await read('#techSvg');
+ assert.match(labelled,/em0/);
+ assert.match(await read('#techVisio'),/em0/);
+ await line.press('Enter');
+ const saving=new Promise(done=>{submitted=done});
+ await change('#techInfo','disputed',null);
+ await saving;await page.click('#techDismiss');submitted=null;release();
+ await page.locator('#techCanvas path[stroke-dasharray="9 6"][role=button]').waitFor({state:'attached',timeout:5000});
+ assert.ok(await page.isHidden('#techInspector'));
+ assert.match(await page.locator('#details .review-status').textContent(),/Disputed/);
+ assert.equal(await line.getAttribute('stroke-dasharray'),'9 6');
+ assert.match(await read('#techSvg'),/Disputed/);
+ await page.click('#techClose');
+ neighbor=true;
+ await page.reload();await edge.or(page.locator('#map .edge-hit[data-edge-relation=topology_neighbor]')).first().waitFor({state:'attached'});
+ await openTechnical(page,'lab');
+ await page.uncheck('#techLogical');
+ assert.equal(await line.count(),1);
+ assert.equal(await line.getAttribute('stroke-dasharray'),'9 6');
+ assert.match(await read('#techVisio'),/Disputed/);
+ await page.click('#techClose');
+ neighbor=false;
+ await page.reload();await select();await change('#details','revoked','No active');
+ await change('#details','confirmed','Analyst confirmed');
+ await change('#details','revoked','No active');
+ page.once('dialog',d=>d.accept());
+ const full=JSON.parse(await read('#exportMapFull'));
+ assert.equal(full.topology.edges[0].link_review.medium,null);
+ assert.equal(full.topology.edges[0].link_review.state,'inferred');
+ assert.equal(await page.locator('#map [data-review]').count(),0);
+ assert.equal(await page.locator('#mapLegendItems [data-legend=transit]').count(),1);
+ const waiting=new Promise(done=>{submitted=done});
+ const editor=page.locator('#details .review-editor');
+ await editor.locator('summary').click();
+ await editor.locator('[name=medium]').selectOption('physical');
+ await editor.locator('[name=basis]').fill('Other source');
+ await editor.locator('button[type=submit]').click();
+ await editor.getByText(/Ready to save/).waitFor();
+ await editor.locator('button[type=submit]').click();await waiting;
+ await page.evaluate(()=>{
+   topology=structuredClone(topology);
+   Object.assign(topology.edges[0].link_review,{revision:99,state:'needs_review',fingerprint:'c'.repeat(64)});
+ });
+ release();
+ await editor.getByText(/displayed map changed/).waitFor({timeout:5000});
+ assert.equal(await page.evaluate(()=>topology.edges[0].link_review.revision),99);
+ extra=true;await page.reload();await edge.first().waitFor({state:'attached'});
+ await openTechnical(page,'lab');
+ const deferred=new Promise(done=>{submitted=done});
+ await line.first().press('Enter');
+ await change('#techInfo','disputed',null);await deferred;
+ await line.last().press('Enter');
+ await page.click('#techInfo .review-editor summary');
+ await page.fill('#techInfo [name=basis]','Draft for the second link');
+ submitted=null;release();
+ await page.locator('#techCanvas path[stroke-dasharray="9 6"][role=button]').waitFor({state:'attached',timeout:5000});
+ assert.equal(await page.inputValue('#techInfo [name=basis]'),'Draft for the second link');
+ await page.click('#techClose');
+ await page.unroute(api,serve);await page.unroute(layouts,list);await page.unroute(reviews,decide);
+ console.log('Connection preview, confirm, dispute, revoke, history, scoped JSON, SVG and Visio bundle passed',width);
+}
 async function checkConnectionEvidence(page,width){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -3454,6 +3601,7 @@ await checkSubnetExpansion(page,width,guide);
 await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkEndpointTypes(page,width,guide);
+await checkLinkReviews(page,width);
 await checkConnectionEvidence(page,width);
 await checkSeparateCrossings(page,width);
 await checkSharedLines(page,width,guide);

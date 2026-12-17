@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const location={search:""};
 
-const source = fs.readFileSync(new URL("../app/network_map_ui.py", import.meta.url), "utf8");
+const source = ["network_map_ui", "map_link_review_ui"].map(name =>
+  fs.readFileSync(new URL("../app/"+name+".py", import.meta.url), "utf8")).join("\n");
 
 function handler(name, asyncFunction = false, raw = false) {
   const prefix = asyncFunction ? "async function" : "function";
@@ -256,6 +257,8 @@ await eval(`(() => {
 })()`);
 
 await eval(`(() => {
+  ${handler("reviewTransit",false,true)}
+  ${handler("reviewStyle",false,true)}
   let detailsSuppressed=true,toggleForce=null,syncForce=null;
   let focused=false,focusOptions=null;
   const missionRole={focus(options){focused=true;focusOptions=options}};

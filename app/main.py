@@ -8214,11 +8214,33 @@ def reachability():
 
 from app.network_map import build_topology as build_map_topology, router as network_map_router
 from app.network_map_ui import network_map_page
+from app.map_link_reviews import LinkReview, review_connection, review_history
 from app.map_capture_evidence import (
     Placement, SessionComparison, capture_placements, compare_capture_sessions, save_capture_placement,
     TrafficComparison, TrafficPlacement, read_comparison_traffic, read_placement_traffic,
 )
 app.include_router(network_map_router)
+
+
+@app.get("/api/network-map/link-reviews")
+def map_link_history(link_key: str = Query(pattern="^[a-f0-9]{64}$")) -> list[dict]:
+    return review_history(DB_PATH, link_key)
+
+
+@app.post("/api/network-map/link-reviews")
+def map_review_link(payload: LinkReview, request: Request) -> dict:
+    from app.network_map import build_topology
+
+    actor = require_saved_analysis_operator(request)
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/").split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="Cross-origin changes are not allowed")
+    try:
+        return review_connection(DB_PATH, build_topology, payload, actor, request.cookies.get(SESSION_COOKIE))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (ValueError, NetworkEvidenceSourceChanged, EvidenceRetirementError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/network-map/capture-placements")

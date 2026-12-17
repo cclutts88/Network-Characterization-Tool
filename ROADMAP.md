@@ -17622,6 +17622,17 @@ preferences.
   verified additional roles, distinct counts and the blue neighbor key.
   Recovery, saved evidence and layouts passed their checks. See the
   [installed Map role and legend checks](docs/MAP_ROLE_LABELS_VM301_2026-12-17.md).
+- [x] Review scoped transit connections in Standard and Technical Map.
+  Reuse configured transit interfaces, the signed-in operator, the existing
+  settings revision pattern, maintenance checks and export renderers.
+  One review and history API binds decisions to the scope, subnet and
+  interfaces across layouts. Apply decisions after the evidence cache to
+  preserve original reports, VLAN eligibility and Reach. Show confirmation,
+  dispute and changed evidence in diagrams and exports. Keep reviewer,
+  verification source and notes in NCT. Local checks passed in both Map
+  runtime suites and four browser configurations. The focused Linux run
+  passed 268 tests with three skipped.
+- [ ] Verify transit review previews and exports on VM 301.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

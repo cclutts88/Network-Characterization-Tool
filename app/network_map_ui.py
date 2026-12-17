@@ -6,6 +6,7 @@ from .passive_communications_ui import COMMUNICATIONS
 from .ip_quick_ui import IP_QUICK
 from .manual_map_ui import MANUAL_MAP
 from .map_lines_ui import LINE_DIALOG, LINE_SCRIPT
+from .map_link_review_ui import REVIEW_SCRIPT, REVIEW_STYLE
 from .map_vlan_ui import VLAN_SCRIPT
 from .map_technical_ui import TECHNICAL_DIALOG, TECHNICAL_SCRIPT
 from .map_visio_ui import VISIO_SCRIPT
@@ -273,6 +274,8 @@ function scopedMapGraph(source,scopeId,label){
     if(!ids.has(edge.source)||!ids.has(edge.target)||!consistent(edge))continue;
     const record={source:ids.get(edge.source),target:ids.get(edge.target)};
     for(const key of ['kind','relation'])if(typeof edge[key]==='string')record[key]=edge[key];
+    const review=edge.link_review;
+    if(review&&review.state!=='inferred')record.link_review={state:review.state,medium:review.medium||null};
     edges.push(record);
   }
   return {scope_id:scopeId,scope_label:label,nodes,edges};
@@ -1322,9 +1325,15 @@ function renderLegend(view) {
   const marked=nodes.flatMap(n=>[n,...(n.grouped_hosts||[])]).filter(n=>n.mission_partner_identified);
   const badge=missionRoleBadge(marked.flatMap(n=>n.mission_special_roles||[]));
   if(badge)entries.push(`<span data-legend="mission-special" title="${esc(badge.detail)}" aria-label="${esc(badge.detail)}"><i class="mission-legend-marker">${esc(badge.text)}</i>Mission Partner Identified special-device role</span>`);
-  if(edges.some(edge=>edge.relation==='transit_segment'&&edge.confidence==='inferred'))entries.push('<span data-legend="transit" title="Two configured interfaces share a transit subnet. A direct cable is unconfirmed."><i class="line dashed" style="border-color:var(--interface)"></i>Inferred transit link · shared subnet</span>');
+  const reviews=new Map();
+  for(const edge of edges){
+    const style=reviewStyle(edge);
+    if(style)reviews.set(style.label,style);
+  }
+  for(const {label,color,dash} of reviews.values())entries.push(`<span data-legend="review"><i class="line${dash==='none'?'':' dashed'}" style="border-color:${color}"></i>${label}</span>`);
+  if(edges.some(edge=>!reviewStyle(edge)&&edge.relation==='transit_segment'&&edge.confidence==='inferred'))entries.push('<span data-legend="transit" title="Two configured interfaces share a transit subnet. A direct cable is unconfirmed."><i class="line dashed" style="border-color:var(--interface)"></i>Inferred transit link · shared subnet</span>');
   if(edges.some(edge=>edge.relation==='transit_segment'&&edge.confidence!=='inferred'))entries.push('<span data-legend="transit"><i class="line" style="border-color:var(--interface)"></i>Shared transit subnet</span>');
-  if(edges.some(edge=>edge.relation==='topology_neighbor'))entries.push('<span data-legend="identity"><i class="line" style="border-color:var(--device)"></i>LLDP/CDP neighbor report</span>');
+  if(edges.some(edge=>edge.relation==='topology_neighbor'&&!reviewStyle(edge)))entries.push('<span data-legend="identity"><i class="line" style="border-color:var(--device)"></i>LLDP/CDP neighbor report</span>');
   if(edges.some(edge=>edge.confidence==='inferred'&&edge.relation!=='transit_segment'))entries.push('<span data-legend="inferred"><i class="line dashed"></i>Inferred relationship</span>');
   const visibleHosts=nodes.flatMap(node=>node.kind==='host'?[node]:(node.grouped_hosts||[])),osFamilies=new Set(visibleHosts.map(endpointOsFamily)),osKeys={windows:['#142b45','#5cc8ff','Windows host'],linux:['#16382e','#61d095','Linux host'],macos:['#30284a','#c99cff','macOS host'],network:['#432d20','#ff9f68','Network OS'],other:['#3c341b','#f4c95d','Other OS'],unknown:['#101a29','#516678','Unknown OS']};
   for(const key of ['windows','linux','macos','network','other','unknown'])if(osFamilies.has(key)){const [background,border,label]=osKeys[key];entries.push(`<span data-legend="os-${key}"><i class="os-box" style="background:${background};border-color:${border}"></i>${label}</span>`);}
@@ -1483,6 +1492,7 @@ function showConnectionDetails(connection) {
     ${alternatives.length?`<details class="connection-path"><summary>Other connections between these devices</summary>
       <ul class="list">${alternatives.map(([id,item])=>`<li><button type="button" class="secondary" data-other-connection="${esc(id)}">${esc(item.edge.label||item.edge.relation)}</button></li>`).join('')}</ul>
     </details>`:''}`;
+  mountLinkReview($('details'),edge);
   for(const button of $('details').querySelectorAll('[data-other-connection]')) {
     button.onclick=()=>{selectEdge(button.dataset.otherConnection);$('details').focus({preventScroll:true});};
   }
@@ -1598,7 +1608,13 @@ function renderMap() {
       if(!positions.has(edge.source)||!positions.has(edge.target))continue;
       const edgeId=edgeRouteKey(edge),connectionStyle=effectiveConnectionStyle(edge);
       const isTransit=edge.relation==='transit_segment',isTopology=edge.relation==='topology_neighbor',path=svgEl('path',{class:`edge${edge.confidence==='inferred'?' inferred':''}${isTransit?' transit':''}${isTopology?' topology':''}${selectedEdgeId===edgeId?' selected':''}`,'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||''}),hit=svgEl('path',{class:'edge-hit',tabindex:0,role:'button','aria-label':`Connection between ${viewNodes.get(edge.source)?.label||edge.source} and ${viewNodes.get(edge.target)?.label||edge.target} · ${edge.label||edge.relation}`,'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||'','data-edge-label':edge.label||edge.relation,'data-edge-style':connectionStyle});
-      const tooltip=svgEl('title');tooltip.textContent=`${edge.label} · ${edge.confidence}${edge.evidence?' · '+edge.evidence:''}`;path.append(tooltip);hit.onpointerdown=event=>event.stopPropagation();hit.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};
+      const review=reviewStyle(edge);
+      if(review&&!lens.active&&!reachFocus){
+        path.style.stroke=review.color;path.style.strokeDasharray=review.dash;
+        path.dataset.review=reviewTransit(edge).link_review.state;
+        hit.setAttribute('aria-label',hit.getAttribute('aria-label')+' · '+review.detail);
+      }
+      const tooltip=svgEl('title');tooltip.textContent=(review?review.detail+' · ':'')+`${edge.label} · ${edge.confidence}${edge.evidence?' · '+edge.evidence:''}`;path.append(tooltip);hit.onpointerdown=event=>event.stopPropagation();hit.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};
       hit.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();selectEdge(edgeId);}};
       svg.append(path,hit);
       const source=viewNodes.get(edge.source),target=viewNodes.get(edge.target);
@@ -1609,6 +1625,7 @@ function renderMap() {
       let label=null,labelLines=[];
       const vlanStyle=lens.styles.get(edge);
       if(vlanStyle||(!speedOverlay&&(edge.interface_label||isTransit||isTopology)&&!edge.hide_label)){labelLines=vlanStyle?[vlanStyle.title]:connectionLabelLines(edge)}
+      if(review&&!lens.active&&!speedOverlay&&!reachFocus)labelLines=[review.detail,...labelLines];
       if(labelLines.length){label=svgEl('text',{'text-anchor':'middle',class:'edge-label',...endpointAttributes});labelLines.forEach((value,index)=>{const line=svgEl('tspan',{dy:index?13:0,class:index>1?'edge-label-line edge-label-detail':'edge-label-line'});line.textContent=short(value,index>1?38:32);label.append(line);});const labelTip=svgEl('title');labelTip.textContent=edge.evidence?`${edge.label} · ${edge.evidence}`:edge.label;label.append(labelTip);label.onpointerdown=event=>event.stopPropagation();label.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};svg.append(label)}
       visibleConnections.set(edgeId,{edge,path,hit,source,target,left,right,
         labels:[label,sourceEndpointLabel,targetEndpointLabel].filter(Boolean)});
@@ -1775,10 +1792,12 @@ function renderSelectedObjectSummary(node,connection=null) {
       ['End A speed',connectionSpeed(left)||'Unknown'],
       ['End B speed',connectionSpeed(right)||'Unknown'],
     ];
+    const review=reviewStyle(edge);
+    if(reviewTransit(edge))fields.unshift(['Connection review',review?.detail||'Open full details to confirm or dispute']);
     if(edge.linkEvidence){
       const kinds={arp_neighbor:'ARP',next_hop:'Next hop',transit_segment:'Transit',topology_neighbor:'Neighbor',subnet_membership:'Membership',directly_connected:'Interface'};
       const labels=[...new Set(edge.linkEvidence.map(e=>kinds[e.relation]))];
-      fields.splice(2,2,['Speed A ↔ B',fields[2][1]+' ↔ '+fields[3][1]],
+      fields.splice(-2,2,['Speed A ↔ B',fields.at(-2)[1]+' ↔ '+fields.at(-1)[1]],
         ['Evidence ('+edge.linkEvidence.length+')',labels.join(' · ')]);
     }
   }else{
@@ -2352,7 +2371,7 @@ if(mapCaptureLayer.root){
 </body></html>'''.replace('{COMMUNICATIONS}', COMMUNICATIONS + IP_QUICK).replace('{MANUAL_MAP}', MANUAL_MAP)
         .replace('{TECHNICAL_DIALOG}', TECHNICAL_DIALOG).replace('{TECHNICAL_SCRIPT}', VISIO_SCRIPT + TECHNICAL_SCRIPT)
         .replace('{VLAN_SCRIPT}', VLAN_SCRIPT)
-        .replace('{LINE_DIALOG}', LINE_DIALOG).replace('{LINE_SCRIPT}', LINE_SCRIPT)
+        .replace('{LINE_DIALOG}', REVIEW_STYLE + LINE_DIALOG).replace('{LINE_SCRIPT}', REVIEW_SCRIPT + LINE_SCRIPT)
         .replace('{EXPANSION_SCRIPT}', EXPANSION_SCRIPT)
         .replace('{PRESET_DIALOG}', PRESET_DIALOG).replace('{PRESET_SCRIPT}', PRESET_SCRIPT)
     )
