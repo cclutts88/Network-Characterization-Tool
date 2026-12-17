@@ -1030,14 +1030,72 @@ class Host:
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             return {"available": False, "observed_at": observed}
 
-    def launch(self, actor):
+    @contextlib.contextmanager
+    def console_guard(self, *, wait=True):
+        # Both the service and the separate --access-code process can launch.
+        # /ready must remain independent while the launcher waits for health.
+        descriptor = os.open(self.root / "console.lock",
+                             os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(descriptor, "r+b") as guard:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("Unexpected recovery console lock file")
+            try:
+                fcntl.flock(guard, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            except BlockingIOError:
+                yield None
+                return
+            guard.seek(0)
+            yield guard
+
+    def checked_console(self):
         console = self.engine.inspect(self.config["console_container"])
         if console["Image"] != self.config["console_image_id"]:
             raise ValueError("Recovery console image does not match its installed identity")
-        self.engine.command("start", self.config["console_container"])
-        self.wait_url(self.config["console_url"] + "/health", lambda value: value.get("contract") == CONTRACT)
-        self.last_access = time.monotonic()
-        return {"url": self.config["console_url"] + "/#handoff=" + self.token(actor)}
+        return console
+
+    def launch(self, actor):
+        with self.console_guard() as guard:
+            self.checked_console()
+            self.last_access = time.monotonic()
+            guard.truncate(0)
+            guard.write(secrets.token_bytes(16))
+            guard.flush()
+            self.engine.command("start", self.config["console_container"])
+            self.wait_url(self.config["console_url"] + "/health", lambda value: value.get("contract") == CONTRACT)
+            self.last_access = time.monotonic()
+            return {"url": self.config["console_url"] + "/#handoff=" + self.token(actor)}
+
+    def exchange_handoff(self, code):
+        # The CLI handoff protects the console until the service takes over.
+        with self.console_guard():
+            actor = self.identity(code, "handoff", consume=True)
+            self.last_access = time.monotonic()
+            return {"token": self.token(actor, "session", 3600), "actor": actor}
+
+    def stop_console(self, *, close_generation=None):
+        with self.console_guard(wait=False) as guard:
+            if guard is None:
+                return
+            if close_generation is not None and close_generation != guard.read():
+                return
+            if close_generation is None and time.monotonic() - self.last_access <= 900:
+                return
+            if not self.checked_console()["State"]["Running"]:
+                return
+            if self.mutex.locked() or self.worker_guard.locked() or self.read()["phase"] not in {
+                "idle", "validated", "complete", "restored", "failed"
+            }:
+                return
+            if close_generation is None:
+                # A separate CLI launch has its own monotonic access clock.
+                with self.db() as db:
+                    if db.execute("SELECT 1 FROM tokens WHERE kind='handoff' AND expires>? LIMIT 1",
+                                  (time.time(),)).fetchone():
+                        return
+                if time.monotonic() - self.last_access <= 900:
+                    return
+            self.engine.command("stop", self.config["console_container"])
 
     def wait_url(self, url, accept):
         for _ in range(40):
@@ -2506,8 +2564,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/ready" and self.command == "GET":
             return {"contract": CONTRACT, "status": "ready"}
         if self.path == "/exchange" and self.command == "POST":
-            actor = host.identity(self.json_body().get("code", ""), "handoff", consume=True)
-            return {"token": host.token(actor, "session", 3600), "actor": actor}
+            return host.exchange_handoff(self.json_body().get("code", ""))
         actor = host.identity(self.headers.get("Authorization", "").removeprefix("Bearer "))
         host.last_access = time.monotonic()
         if self.command == "GET" and self.path == "/status":
@@ -2598,11 +2655,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST" and self.path == "/close":
             if host.read()["phase"] not in {"idle", "validated", "complete", "restored", "failed"}:
                 raise ValueError("Keep the console open until recovery is resolved")
-            def close():
-                time.sleep(3)
-                if not host.mutex.locked() and not host.worker_guard.locked() and host.read()["phase"] in {"idle", "validated", "complete", "restored", "failed"}:
-                    host.engine.command("stop", host.config["console_container"])
-            threading.Thread(target=close, daemon=True).start()
+            with host.console_guard(wait=False) as guard:
+                if guard is not None:
+                    generation = guard.read()
+
+                    def close():
+                        time.sleep(3)
+                        host.stop_console(close_generation=generation)
+
+                    threading.Thread(target=close, daemon=True).start()
             return {"url": host.config["application_url"]}
         raise ValueError("Unsupported management operation")
 
@@ -2635,9 +2696,9 @@ def main():
         fcntl.flock(service_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     host = Host(config, reconcile=not args.access_code)
     if args.access_code:
-        host.launch("host-recovery")
+        handoff = host.launch("host-recovery")
         print("Recovery URL: " + config["console_url"])
-        print("One-use recovery code (expires in 2 minutes): " + host.token("host-recovery"))
+        print("One-use recovery code (expires in 2 minutes): " + handoff["url"].split("#handoff=")[1])
         return
     servers = []
     for key, launch_only in (("launch_socket", True), ("control_socket", False)):
@@ -2661,16 +2722,12 @@ def main():
             if (unhealthy or state == "interrupted") and state in {"idle", "complete", "restored", "interrupted", "awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in"}:
                 # GUI is available, but independent host-issued authentication remains
                 # mandatory when the application cannot provide a signed-in handoff.
-                console = host.engine.inspect(config["console_container"])
-                if console["Image"] != config["console_image_id"]:
-                    raise ValueError("Recovery console identity changed")
-                if not console["State"]["Running"]:
-                    host.engine.command("start", config["console_container"])
-            elif state in {"idle", "validated", "complete", "restored", "failed"} and time.monotonic() - host.last_access > 900 and not host.mutex.locked() and not host.worker_guard.locked():
-                console = host.engine.inspect(config["console_container"])
-                if console["State"]["Running"]:
-                    host.engine.command("stop", config["console_container"])
-        except (ValueError, OSError, subprocess.SubprocessError):
+                with host.console_guard(wait=False) as guard:
+                    if guard is not None and not host.checked_console()["State"]["Running"]:
+                        host.engine.command("start", config["console_container"])
+            elif time.monotonic() - host.last_access > 900:
+                host.stop_console()
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             pass
 
 

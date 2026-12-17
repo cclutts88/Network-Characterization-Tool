@@ -17557,9 +17557,9 @@ preferences.
 - [ ] Investigate HTTP 503 during final sign-in. Reconnecting showed
   the same completed operation. Test slow restarts and lost responses
   without repeating verification or Apply. Recurred on `6caf3d33`.
-- [ ] Reproduce a refused Recovery connection after acknowledged startup
-  and before upload. Check for an overlap between idle shutdown and launch
-  in isolation. The cause is unconfirmed. On `6caf3d33`, reopening after
+- [x] Reproduced a refused Recovery connection after acknowledged startup
+  and before upload in isolation. The exact cause on VM 301 is unconfirmed
+  without host logs. On `6caf3d33`, reopening after
   a fresh idle and baseline check succeeded. Recurred before upload on
   17 December. The same supported reopen worked for `4f68d77d`.
   - [x] App development. Updates checks browser connectivity after the
@@ -17571,6 +17571,20 @@ preferences.
     focused checks, all 26 JavaScript suites, four offline journeys and
     ten Chromium launch scenarios. Operator, backend and independent
     review cleared the app. No new database, queue or management access.
+  - [x] Host development, 17 December. A loopback listener with controlled
+    timing reproduced a refusal when idle shutdown ran between readiness
+    and acknowledgment. The prepared helper stayed reachable under the
+    same timing. Service and CLI use a shared file lock, launch generation
+    and existing one-use handoffs. Idle cleanup skips pending startup and
+    exchange. A delayed close skips a newer launch. No evidence schema,
+    background loop, Docker permissions or idle interval changed.
+    Local host checks passed 65 tests. The saved-history timing check took
+    5.58 seconds during Docker rehearsal, then passed in isolation and in
+    the full rerun with the five-second limit unchanged. The final suite
+    passed 3,205 tests with 25 skipped. Independent review cleared the fix.
+  - [ ] Package the separate host upgrade against the verified live source,
+    rehearse rollback and validate the host change on VM 301. The app-only
+    archive does not replace the helper.
   - [ ] Verify the installed app on VM 301 with the existing helper.
 - [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
   nine of 13 cards were clipped on expansion. Fit restored visibility

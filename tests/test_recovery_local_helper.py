@@ -373,3 +373,79 @@ def test_docker_management_response_limit_fails_before_json_truncation(monkeypat
         module.Docker().inventory()
     with pytest.raises(ValueError, match="Invalid bounded"):
         module.Docker().api("GET", "/containers/json?all=true", max_response_bytes=65 * 1024**2)
+
+
+def test_console_launch_protects_startup_idle_and_delayed_close(tmp_path):
+    from unittest.mock import Mock
+
+    engine = Mock()
+    engine.inspect.return_value = {"State": {"Running": True}, "Image": IMAGE}
+    config = dict(state_dir=str(tmp_path/"state"), data_dir=str(tmp_path/"data"),
+                  console_container="console", console_image_id=IMAGE, console_url="https://console")
+    service = module.Host(config, engine)
+    cli = module.Host(config, engine)
+    service.last_access -= 901
+    with service.console_guard() as guard:
+        previous = guard.read()
+
+    def during_start(url, accept):
+        assert url.endswith("/health") and accept({"contract": module.CONTRACT})
+        service.stop_console()
+        service.stop_console(close_generation=previous)
+
+    cli.wait_url = during_start
+    code = cli.launch("host-recovery")["url"].split("#handoff=")[1]
+    service.stop_console()  # CLI handoff is still outstanding.
+    service.stop_console(close_generation=previous)
+    engine.command.assert_called_once_with("start", "console")
+    identity = service.identity
+
+    def cleanup_after_consume(*args, **kwargs):
+        actor = identity(*args, **kwargs)
+        service.stop_console()
+        return actor
+
+    service.identity = cleanup_after_consume
+    session = service.exchange_handoff(code)
+    service.identity = identity
+    assert identity(session["token"]) == "host-recovery"
+    with pytest.raises(PermissionError):
+        service.exchange_handoff(code)
+    service.stop_console()
+    engine.command.assert_called_once_with("start", "console")
+    service.last_access -= 901
+    service.stop_console()
+    engine.command.assert_called_with("stop", "console")
+    engine.command.reset_mock()
+    service.wait_url = during_start
+    code = service.launch("operator")["url"].split("#handoff=")[1]
+    service.identity(code, "handoff", consume=True)
+    service.stop_console()
+    service.stop_console(close_generation=previous)
+    with service.console_guard() as guard:
+        current = guard.read()
+    with service.worker_guard:
+        service.stop_console(close_generation=current)
+    engine.command.assert_called_once_with("start", "console")
+    service.stop_console(close_generation=current)
+    engine.command.assert_called_with("stop", "console")
+    engine.inspect.return_value["Image"] = "unexpected"
+    with pytest.raises(ValueError, match="installed identity"):
+        service.stop_console(close_generation=current)
+    with pytest.raises(ValueError, match="installed identity"):
+        service.launch("operator")
+
+
+def test_console_guard_rejects_linked_files(tmp_path):
+    service = host(tmp_path, Engine())
+    target = tmp_path / "other"
+    target.write_bytes(b"preserve")
+    lock = tmp_path / "console.lock"
+    lock.symlink_to(target)
+    with pytest.raises(OSError), service.console_guard():
+        pytest.fail("followed symbolic link")
+    lock.unlink()
+    lock.hardlink_to(target)
+    with pytest.raises(ValueError, match="lock file"), service.console_guard():
+        pytest.fail("accepted multiple hard links")
+    assert target.read_bytes() == b"preserve"
