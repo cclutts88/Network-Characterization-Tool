@@ -2293,6 +2293,9 @@ def test_every_analysis_stage_has_a_local_export_path_including_map():
     assert 'id="exportReachResult"' in reach
     assert "function exportReachResult()" in reach
     assert 'id="exportMapSvg"' in map_html
+    assert 'id="previewVisio"' in map_html
+    assert 'id="techVisio"' in map_html
+    assert "NCTExport.download('NCT-Topology','vsdx',blob)" in map_html
     assert 'id="exportMapJson"' in map_html
     assert 'id="mapFilesStatus"' in map_html
     assert 'id="retryMapLoad"' in map_html

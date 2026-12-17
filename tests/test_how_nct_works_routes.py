@@ -192,6 +192,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "The overview stays out of shared diagrams" in html
     assert "Press Tab to bring an offscreen device or subnet heading into view" in html
     assert "Line jumps" in html and "Fields for sharing" in html
+    assert "Preview Visio export" in html and "Download Visio" in html and ".vsdx" in html
     assert "Select a count to inspect each connection" in html
     assert "The count adds no device or network hop" in html
     assert "NCT withholds the summary and tells the analyst" in html

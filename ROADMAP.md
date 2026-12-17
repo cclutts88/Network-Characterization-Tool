@@ -17410,6 +17410,28 @@ preferences.
     and VLAN history reset passed. All four baseline snapshots matched.
     VLAN-specific paths and export isolation used synthetic fixtures.
     Independent review cleared the [VM 301 checks and limits](docs/MAP_NAVIGATION_VM301_2026-12-16.md).
+- [x] Local development, 17 December. Export editable Microsoft Visio
+  drawings for partner handoff. Files & export opens the same Technical
+  preview used for direct download. Reuse its named scope, rendered
+  sharing labels, grouping, placement, logical links, VLAN styles, routes
+  and existing download helper. The browser writes native .vsdx XML and
+  ZIP parts only on request. No second topology query, server processing,
+  external service, saved evidence, board mutation or new runtime dependency.
+  The file includes the full diagram and dimmed items. It uses simplified
+  vector symbols and editable connectors without the SVG jump decorations.
+  - Both full runs passed 3,205 tests with 26 skipped. The Node-dependent
+    package check ran separately on Windows. All 26 JavaScript suites,
+    four browser configurations and 127 focused checks passed. After the
+    final connection-row XML cleanup the focused checks, package test and
+    two targeted browser configurations passed. Operator, backend and
+    independent reviews cleared local development.
+  - Seven synthetic drawings passed ZIP, XML and connector geometry checks
+    and opened in libvisio and LibreOffice Draw. A separate 50-device,
+    250-endpoint drawing retained 250 host labels in Draw.
+- [ ] Verify the installed Visio export on VM 301 and open the drawings
+  in Microsoft Visio. Check for repair prompts, edit labels, move shapes,
+  check attached lines, save and reopen both layouts. Verify disclosure
+  choices again before any partner release.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.

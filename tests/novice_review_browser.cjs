@@ -493,6 +493,11 @@ async function checkViewingScope(page,width){
    return JSON.parse(fs.readFileSync(await file.path(),'utf8'));
  };
  await page.selectOption('#mapFileScope','lab');
+ await page.click('#previewVisio');
+ await page.locator('#technicalMap[open] #techVisio:enabled').waitFor();
+ assert.equal(await page.inputValue('#techScope'),'lab');
+ assert.ok(await page.locator('#techFields').evaluate(el=>el.open));
+ await page.click('#techClose');
  await page.goBack();
  await page.waitForFunction(()=>location.hash==='#mapWorkspace'&&document.getElementById('mapScopeFilter').value==='other');
  assert.equal(await page.inputValue('#mapFileScope'),'other');
@@ -828,6 +833,10 @@ async function checkVlans(page,width,guide){
    return require('node:fs').readFileSync(await dl.path(),'utf8')};
  const svg=await save();
  assert.match(svg,/VLAN 30/);assert.doesNotMatch(svg,/Distribution|Partial|client20|private-other|\/reports\/|Private port/);
+ const [drawing]=await Promise.all([page.waitForEvent('download'),page.click('#techVisio')]);
+ assert.match(drawing.suggestedFilename(),/\.vsdx$/);
+ const visio=fs.readFileSync(await drawing.path(),'utf8');
+ assert.match(visio,/VLAN 30/);assert.doesNotMatch(visio,/Distribution|Partial|client20|private-other|\/reports\/|Private port/);
  await page.selectOption('#techLayout','web');
  await page.selectOption('#techVlanMode','review');assert.equal(await paths.count(),6);
  assert.match(await diagram.textContent(),/client30/);assert.doesNotMatch(await diagram.textContent(),/client20/);
@@ -1043,6 +1052,17 @@ async function checkTechnical(page,width,guide){
    const [download]=await Promise.all([page.waitForEvent('download'),page.click(id)]);
    return require('node:fs').readFileSync(await download.path());
  };
+ const vsdx=async()=>{
+   const data=await save('#techVisio');
+   assert.equal(data.readUInt32LE(),0x04034b50);
+   const raw=data.toString('utf8');
+   assert.match(raw,/visio\/pages\/page1.xml/);
+   assert.match(raw,/FromCell="BeginX"/);assert.match(raw,/FromCell="EndX"/);
+   assert.doesNotMatch(raw,/private-|hidden-name|parked-name|other-site|wrong-device-port|\/reports\/|data-node|<script|TargetMode=/i);
+   return raw;
+ };
+ const anonymous=await vsdx();
+ assert.doesNotMatch(anonymous,/10\.0\.|192\.0\.|unit-|North campus|Cisco|Office LAN|DNS server/);
  const basic=(await save('#techSvg')).toString();
  assert.doesNotMatch(basic,/Office LAN|Servers|Print ·|Likely internal|Internal/);
  assert.doesNotMatch(basic,/10\.0\.|192\.0\.|unit-|North campus|private|other-site|<script|href=|data-node|tabindex|onclick|aria-label|role=|<title|<desc/);
@@ -1075,6 +1095,8 @@ async function checkTechnical(page,width,guide){
  assert.match(await read(),/DNS server/);
  assert.match(await read(),/10\.0\.1\.1/);
  assert.doesNotMatch(await read(),/hidden-name|other-site|parked-name|private/);
+ const fullVisio=await vsdx();
+ for(const s of ['unit-0','Cisco ISR4331-K9','DNS server','North campus','Office LAN','Likely internal','10.0.1.1'])assert.ok(fullVisio.includes(s),s);
  const detail=(await save('#techSvg')).toString();
  assert.match(detail,/Likely internal/);
  assert.match(detail,/Cisco ISR4331-K9/);assert.match(detail,/Cisco WS-C3850/);
@@ -1090,6 +1112,8 @@ async function checkTechnical(page,width,guide){
  await page.uncheck('#techLogical');
  assert.equal(await logical.count(),0);
  assert.deepEqual(await placed(),beforeHide);
+ const wiredVisio=await vsdx();
+ assert.ok((wiredVisio.match(/FromCell="BeginX"/g)||[]).length<(fullVisio.match(/FromCell="BeginX"/g)||[]).length);
  const physical=(await save('#techSvg')).toString();
  assert.match(physical,/Logical links hidden/);
  assert.doesNotMatch(physical,/#875189|Inferred or logical/);
@@ -1133,6 +1157,7 @@ async function checkTechnical(page,width,guide){
    const tracks=()=>diagram.locator(':scope > path[stroke-dasharray]').evaluateAll(ps=>ps.slice(0,7).map(p=>p.getAttribute('d')));
    const coords=()=>diagram.locator(':scope > g').evaluateAll(gs=>gs.map(g=>g.getAttribute('transform')));
    const standard=await tracks(),positions=await coords();
+   assert.ok((await vsdx()).includes(value==='web'?'Spider web':'Hierarchy'));
    await page.selectOption('#techSpacing','10');
    const compact=await tracks();
    await page.selectOption('#techSpacing','34');
@@ -1190,6 +1215,7 @@ async function checkTechnical(page,width,guide){
  }
  await page.click('#techFields summary');
  await page.uncheck('#techEquipment');
+ assert.doesNotMatch(await vsdx(),/Cisco|ISR4331|WS-C3850|UCS-C220/i);
  const noHardware=(await save('#techSvg')).toString();
  assert.doesNotMatch(noHardware,/Cisco|ISR4331|WS-C3850|UCS-C220/i);
  assert.match(noHardware,/unit-0/);
@@ -1202,6 +1228,9 @@ async function checkTechnical(page,width,guide){
  assert.match(await read(),/Office LAN/);
  assert.equal(await page.inputValue('#techLabels'),'custom');assert.doesNotMatch(await read(),/10\.0\.|192\.0\./);
  await page.selectOption('#techHosts','group');
+ const groupedVisio=await vsdx();
+ assert.doesNotMatch(groupedVisio,/endpoint-1-0|10\.0\.|192\.0\./);
+ assert.match(groupedVisio,/Office LAN/);
  assert.doesNotMatch(await read(),/endpoint-1-0/);
  assert.equal(await page.isVisible('#techLocator'),false);
  await page.check('#techOverview');

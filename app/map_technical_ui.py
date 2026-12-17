@@ -105,7 +105,7 @@ TECHNICAL_DIALOG = r'''
    <label><input type="checkbox" id="techRoles">Declared roles</label>
    <label><input type="checkbox" id="techScopeName">Scope name</label>
   </div>
-  <p>Exports show the selected device icons. Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window.</p>
+  <p>Exports show the selected device icons. Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window. Visio uses editable shapes, text and connectors. It includes dimmed items. Line jumps and icons can look different in Visio.</p>
  </details>
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
@@ -116,11 +116,12 @@ TECHNICAL_DIALOG = r'''
    <div id="techInfo" tabindex="-1"></div>
   </section>
  </div>
- <footer><span id="techNote">Drag to pan or move icons. Scroll to zoom. Select an endpoint to review or change its type. Positions last on this page.</span>
+ <footer><span id="techNote" role="status">Drag to pan or move icons. Scroll to zoom. Select an endpoint to review or change its type. Positions last on this page.</span>
   <span class="tech-spacer"></span>
   <button class="secondary" id="techPrint">Print / PDF</button>
   <button class="secondary" id="techPng">Download PNG</button>
   <button id="techSvg">Download SVG</button>
+  <button id="techVisio" type="button" title="Editable Microsoft Visio drawing (.vsdx) of this entire scope view" disabled>Download Visio</button>
  </footer>
 </dialog>
 '''
@@ -245,7 +246,7 @@ const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
   const fields=['Names','Networks','Ownership','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
-  let scene,zoom=1,width,height,svg;
+  let scene,zoom=1,width,height,svg,makeVisio;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
   const shapes={
@@ -705,7 +706,8 @@ const technicalMap=(()=>{
     const edge=(d,color,dash='none')=>svg.appendChild(svgEl('path',{d,fill:'none',stroke:color,
       'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round','stroke-dasharray':dash}));
     const ports=mapEvidenceIndex().ports;
-    const captions=[];
+    const captions=[],drawnLinks=[];
+    makeVisio=null;
     links.forEach((e,i)=>{
       const a=boxes.get(e.source),b=boxes.get(e.target);
       const member=e.relation==='subnet_membership',manual=e.relation==='manual_subnet';
@@ -713,6 +715,8 @@ const technicalMap=(()=>{
       const vlanStyle=lens.styles.get(e);
       const color=vlanStyle?vlanStyle.stroke:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
       const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:member?'5 6':uncertain?'11 6':'none');
+      const drawn={path,source:e.source,target:e.target,points:paths[i]};
+      drawnLinks.push(drawn);
       if(vlanStyle){
         path.setAttribute('stroke-width',vlanStyle.trunk?5:3);
         path.setAttribute('stroke-linecap','butt');
@@ -751,7 +755,7 @@ const technicalMap=(()=>{
         if(flags.VlanLabels&&vlan&&/^[0-9]{1,4}$/.test(vlan))parts.push('VLAN '+vlan);
       }
       if(vlanStyle)parts.splice(0,parts.length,lens.selected?vlanStyle.title.replace('VLAN '+lens.selected+' · ',''):vlanStyle.title);
-      if(parts.length)captions.push({path,label:parts.join(' · '),color,trunk:vlanStyle?.trunk});
+      if(parts.length)captions.push({path,drawn,label:parts.join(' · '),color,trunk:vlanStyle?.trunk});
     });
     const emptyFocus=lens.selected&&!lens.included.size&&!lens.dim;
     if(!boxes.size||emptyFocus)text(svg,width/2,height/2,emptyFocus?'No matching VLAN connections':'No placed objects in this scope',19,600,'#51657b',620);
@@ -760,7 +764,7 @@ const technicalMap=(()=>{
       for(const m of d.matchAll(/L ([\d.e+-]+) ([\d.e+-]+) A [\d.e+-]+ [\d.e+-]+ 0 0 [01] ([\d.e+-]+) ([\d.e+-]+)/gi))
         occupied.push({x:(+m[1]+ +m[3])/2,y:(+m[2]+ +m[4])/2,w:42,h:42});
     }
-    for(const {path,label,color,trunk} of captions){
+    for(const {path,drawn,label,color,trunk} of captions){
       const length=path.getTotalLength();
       placement:for(const caption of trunk?[label,'TRUNK']:[label]){
         const w=Math.min(176,16+caption.length*7.5);
@@ -769,7 +773,9 @@ const technicalMap=(()=>{
           if(occupied.some(b=>Math.abs(b.x-p.x)<(b.w+w)/2+3&&Math.abs(b.y-p.y)<b.h/2+11))continue;
           occupied.push({x:p.x,y:p.y,w,h:20});
           svg.append(rect(p.x-w/2,p.y-10,w,20,'#fff',{rx:4}));
-          text(svg,p.x,p.y+5,caption,14,600,color,w-6);break placement;
+          text(svg,p.x,p.y+5,caption,14,600,color,w-6);
+          drawn.caption={at:[p.x,p.y],text:svg.lastElementChild.textContent};
+          break placement;
         }
       }
     }
@@ -885,6 +891,43 @@ const technicalMap=(()=>{
     $('techStatus').textContent=count;
     note.textContent=lens.selected?vlanFocus.tech.status.textContent:hint;
     for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size||!!emptyFocus;
+    $('techVisio').disabled=$('techSvg').disabled||unresolved||!mapDisplayScopes.has(scope.value);
+    $('techVisio').title=unresolved?'Choose a named scope for Visio':'Editable Microsoft Visio drawing (.vsdx) of this entire scope view';
+    // Keep the original route before decorative crossing jumps. Hand only
+    // already displayed text, geometry and colors to the file writer.
+    if(unresolved)note.textContent='Choose a named Network Scope to download a Visio drawing.';
+    if(!$('techVisio').disabled)makeVisio=()=>{
+      const nodes=[],ids=new Map();
+      for(const [id,box] of boxes){
+        const {element:g,n,x,y,w,h}=box;
+        if(!g)continue;
+        const net=isNet(n),frame=g.firstElementChild;
+        const labels=[...g.querySelectorAll(':scope > text')];
+        const size=Math.max(9,Math.min(net?14:13,...labels.map(t=>{
+          pen.font=t.getAttribute('font-weight')+' '+t.getAttribute('font-size')+'px Arial';
+          const length=pen.measureText(t.textContent).width;
+          return length>0?(w-10)*Number(t.getAttribute('font-size'))/length:14;
+        })));
+        const color=net?frame.getAttribute('stroke'):g.querySelector(':scope > circle')?.getAttribute('fill');
+        const fill=net?frame.getAttribute('fill'):null;
+        ids.set(id,nodes.length);
+        nodes.push({kind:net?'subnet':symbol(n),x,y,w,h,wLabel:w,size,
+          lines:labels.map(t=>t.textContent),dim:g.hasAttribute('opacity'),color,
+          frame:net&&box.panel&&!folded.has(id)&&n.hosts.length>0,
+          fill:fill?.length===9?'#F3F7FA':fill,pattern:net&&n.kind==='subnet_group'?2:1});
+      }
+      const wires=drawnLinks.map(({source,target,path,points,caption})=>{
+        if(!ids.has(source)||!ids.has(target))throw Error('Missing endpoint');
+        const dash=path.getAttribute('stroke-dasharray');
+        return {from:ids.get(source),to:ids.get(target),points:points.slice(2).split(' L ').map(p=>p.split(' ').map(Number)),
+          caption,color:path.hasAttribute('opacity')?'#CED6DC':path.getAttribute('stroke'),
+          weight:Number(path.getAttribute('stroke-width')),pattern:dash==='none'?1:dash==='12 7 2 7'?4:/^[235] /.test(dash)?3:2};
+      });
+      const [heading,summary,subtitle]=[...svg.querySelectorAll(':scope > text')].slice(0,3).map(t=>t.textContent);
+      const legend=lens.active?'Solid = verified    ·    Dashed = configured    ·    Red = blocked or mismatch    ·    Dotted = incomplete or learned':
+        ['Solid = confirmed',logical?'Dashed = inferred or logical':'','Subnet membership by box or dotted link','Orange connector = manual'].filter(Boolean).join('    ·    ');
+      return visioDrawing({nodes,links:wires,width,height,heading,subtitle:subtitle+'   ·   '+summary,legend});
+    };
     if(target)target.focus({preventScroll:true});
   }
 
@@ -1231,7 +1274,9 @@ const technicalMap=(()=>{
     render();
   }
   const chooser=$('techScopeChooser'),choice=$('techScopeChoice'),proceed=$('techOpenChoice');
-  function openTechnicalMap(requested){
+  let sharingPreview=false;
+  function openTechnicalMap(requested,preview=false){
+    sharingPreview=preview;
     if(!mapSnapshotReady||!topology)return;
     const choices=new Map(),names=mapDisplayScopes;
     for(const n of stagedMapView(parkingView).nodes){
@@ -1257,13 +1302,15 @@ const technicalMap=(()=>{
     layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
     temporaryTypes=new WeakMap();
     const focus=scopeOf(viewNodes.get(selectedId))===target?selectedId:null;
+    if(preview)$('techFields').open=true;
     dialog.showModal();load(focus);
     const initial=diagramBoxes.get(focus);
-    if(initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
+    if(!preview&&initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
   };
   $('openTechnical').onclick=()=>openTechnicalMap('');
+  $('previewVisio').onclick=()=>openTechnicalMap('',true);
   choice.onchange=()=>{proceed.disabled=!choice.value};
-  proceed.onclick=()=>openTechnicalMap(choice.value);
+  proceed.onclick=()=>openTechnicalMap(choice.value,sharingPreview);
   $('techCancelChoice').onclick=()=>chooser.close();
   scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
   function resetLabelFocus(){
@@ -1289,9 +1336,19 @@ const technicalMap=(()=>{
   $('techMinus').onclick=()=>changeZoom(.8);
   $('techClose').onclick=()=>dialog.close();
   $('techSvg').onclick=()=>NCTExport.download('NCT-Technical','svg',serialize(),'image/svg+xml;charset=utf-8');
+  $('techVisio').onclick=()=>{
+    if(!makeVisio||!dialog.open||!mapSnapshotReady)return;
+    try{
+      const blob=makeVisio();
+      NCTExport.download('NCT-Topology','vsdx',blob);
+      note.textContent='Visio download started. Review the full drawing in Visio before sharing.';
+    }catch{
+      note.textContent='Could not create this Visio drawing. Check for overlapping devices or try grouping endpoints.';
+    }
+  };
   $('techPng').onclick=png;
   $('techPrint').onclick=printDiagram;
-  dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=null;folded.clear()};
+  dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=makeVisio=null;folded.clear()};
   const resize=new ResizeObserver(()=>{if(dialog.open&&svg){if(autoFit)fit();else paint()}});
   resize.observe(canvas);
   return {vlanChanged(){

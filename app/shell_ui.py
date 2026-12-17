@@ -874,6 +874,7 @@ SHELL_SCRIPT = r"""
       savedLayouts:['Saved layouts','Choose from personal arrangements and any layouts published for the team. Loading a layout restores its positions and display choices without changing evidence.','Personal layouts support individual workflows; published layouts provide a consistent shared view.'],
       toggleWorkspace:['Expanded workspace','Use the full browser area when the map needs more room. The same button moves into the expanded map so it remains available as the exit control.','Expansion changes available screen space only and does not rebuild or rescan the network.'],
       fileNavigator:['Retained map evidence','Open the stored source files that support the map instead of collecting the network again.','Keeping file review separate from the canvas preserves source traceability without obscuring the topology.'],
+      previewVisio:['Preview Visio export','Review the Technical Map for one scope, then choose Download Visio.','Use Fields for sharing to limit labels before creating the editable .vsdx file.'],
       exportMapSvg:['Export map image','Download the currently visible map as a portable vector image for reporting or review.','The export captures the presentation; it does not include or change the complete retained evidence record.'],
       exportMapJson:['Export this scope','Choose one named scope to download its retained nodes and links, including hidden nodes.','The scoped file omits ambiguous objects, annotations, layout and nested evidence.'],
       exportMapFull:['Full map · all scopes','Confirm to include the complete topology, hidden objects and workspace details.','Check the contents before sharing a full map.']
@@ -1138,6 +1139,7 @@ SHELL_SCRIPT = r"""
         hideObjectControl:['Hide this object','Removes the selected object from the canvas until it is restored from Hidden Objects.','The object remains in retained topology and is counted off canvas.'],
         groupVisibility:['Expand or collapse endpoints','Toggles whether endpoints for the selected subnet are shown.','This changes presentation only and does not change scan evidence.'],
         toggleGroup:['Expand or collapse endpoint group','Toggles the selected subnet group between its summary and endpoint view.','This changes presentation only.'],
+        previewVisio:guideHints.previewVisio,
         exportMapSvg:guideHints.exportMapSvg,
         exportMapJson:guideHints.exportMapJson,exportMapFull:guideHints.exportMapFull
       }
