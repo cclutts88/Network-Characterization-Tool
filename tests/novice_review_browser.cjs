@@ -218,6 +218,48 @@ async function checkAssignmentLinks(page,width){
  for(const pair of routes)await page.unroute(...pair);
  console.log('Scope history, exact Library assignments and polling drafts passed',width);
 }
+async function checkWorkstationPivot(page,width){
+ const network='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]};
+ const nodes=[{...base,id:'lanA',label:'First',kind:'subnet',network:'192.0.2.0/25'},
+   {...base,id:'lanB',label:'Second',kind:'subnet',network:'192.0.2.128/25'},
+   {...base,id:'elsewhere',label:'Elsewhere',kind:'host',scope_id:'other',scope_label:'Other',ip:'192.0.2.99'}],edges=[];
+ for(let i=1;i<=100;i++){
+   const id='work'+i;
+   nodes.push({...base,id,kind:'host',label:'Workstation '+i,ip:'192.0.2.'+(i===100?170:i)});
+   edges.push({id:'e'+i,source:id,target:i===100?'lanB':'lanA',relation:'subnet_membership',label:'Member'});
+ }
+ const graph=route=>route.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}});
+ let style='grouped',releaseLayout;
+ const waitForTopology=new Promise(resolve=>{releaseLayout=resolve});
+ const list=async route=>{
+   if(style==='individual')await waitForTopology;
+   return route.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
+   {layout_id:'desk',name:'Desk',owner:'tester',is_default:true,version:1,snapshot:{layoutMode:'hierarchy',lineFormat:1,endpointStyles:[['lanA',style]]}}]}});
+ };
+ await page.route(network,graph);await page.route(layouts,list);
+ const url='https://nct.invalid/network-map?mapScope=lab&mapIP=192.0.2.99';
+ await page.goto(url);
+ await page.locator('#map [data-node=lanA] [data-group-host=work99].selected').waitFor();
+ await page.waitForFunction(()=>{
+   const row=document.querySelector('#map [data-group-host=work99].selected')?.getBoundingClientRect();
+   const area=document.querySelector('#mapCanvas').getBoundingClientRect();
+   return row&&row.width>0&&row.top>=area.top&&row.bottom<=area.bottom&&row.left>=area.left&&row.right<=area.right;
+ });
+ assert.equal(await page.locator('#map .node.grouped').count(),1);
+ assert.equal(await page.locator('#map [data-node=work99],#map [data-node=elsewhere]').count(),0);
+ await page.click('#clear');
+ assert.equal(await page.locator('#map .node.grouped').count(),0);
+ style='individual';
+ await page.goto(url);
+ await page.locator('#map [data-node=lanA]').waitFor();
+ assert.equal(await page.locator('#map [data-group-host=work99]').count(),0);
+ releaseLayout();
+ await page.locator('#map [data-node=work99].selected.search-match').waitFor();
+ assert.equal(await page.locator('#map .node.grouped').count(),0);
+ await page.unroute(network,graph);await page.unroute(layouts,list);
+ console.log('Scoped workstation grouped row, adjacent subnet, Clear and Individual passed',width);
+}
 async function checkIpMenu(page,width){
  const base='https://nct.invalid',ip='192.0.2.10',shortcut='.ip-shortcut[data-ip="'+ip+'"]';
  const ring=page.locator('#ipQuick[open]'),action=name=>ring.locator('[data-action="'+name+'"]');
@@ -256,7 +298,10 @@ async function checkIpMenu(page,width){
  assert.equal(map.searchParams.get('mapScope'),'lab');assert.equal(map.searchParams.get('mapIP'),ip);
  assert.equal(await page.inputValue('#networkSearch'),'='+ip);
  await page.goto(map.href);
- const selected=page.locator('#map [data-node="ip:lab:192.0.2.10"].search-match');
+ const selected=page.locator('#map .group-host-row.selected[data-group-host="ip:lab:192.0.2.10"]');
+ await selected.waitFor();
+ assert.equal(await page.locator('#map .node.grouped').count(),1);
+ assert.equal(await page.locator('#map [data-node="ip:lab:192.0.2.10"]').count(),0);
  await selected.waitFor();await page.locator('#selectedObjectSummary '+shortcut+',#details '+shortcut+':visible').first().waitFor();
  assert.equal(await page.inputValue('#mapScopeFilter'),'lab');
  await selected.click({button:'right'});await page.locator('#mapContextMenu').waitFor();
@@ -2137,6 +2182,12 @@ await page.route('**/*',async route=>{
    const id=url.searchParams.get('scope_id'),address=url.searchParams.get('address')||'';
    passiveRequests.push([id,address]);
    const view=url.searchParams.get('view');
+   if(view==='compare')return route.fulfill({json:{
+    scope:{scope_id:id,label:id},address,view,revision:'scans',source_revision:'b'.repeat(64),
+    window_count:2,sensor_count:1,record_count:4,comparisons:{review:1,scan_only:1,both:0,unconfirmed:0},
+    items:[{transport:'tcp',port:443,records:2,last_packet:run.completed_at,comparison:'review',import_id:'saved-1',receipt_id:'latest',scan:{reported:'closed',ended:run.created_at,sources:['/saved']}},
+     {transport:'udp',port:53,records:0,comparison:'scan_only',scan:{reported:'open'}}],
+    pagination:{offset:0,total:2,has_more:false}}});
    if(view){
     const peer=address==='192.0.2.10'?'198.51.100.4':'192.0.2.12';
     const category=address==='192.0.2.10'?'outside':'inside';
@@ -2168,7 +2219,7 @@ await page.route('**/*',async route=>{
     calculated_export_completeness:'partial',records:2,first_packet:run.created_at,last_packet:run.completed_at,
     first_receipt:'first-'+index,last_receipt:'last-'+index})):
     [id==='lab'?'192.0.2.10':'192.0.2.99','2001:db8:1234:5678:abcd:1234:5678:9abc'].map(address=>({
-     address,windows:id==='other'||address.startsWith('2001:')?1:2,first_packet:run.created_at,last_packet:run.completed_at}));
+     address,observed_ports:[{port:443,transport:'tcp',records:2}],observed_port_count:1,windows:id==='other'||address.startsWith('2001:')?1:2,first_packet:run.created_at,last_packet:run.completed_at}));
    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items:rows,revision:'b'.repeat(64),
     window_count:id==='other'?1:2,sensor_count:1,record_count:id==='other'?2:4,pagination:{offset:0,total:rows.length,has_more:false}}});
  }
@@ -2785,6 +2836,16 @@ await go('/analysis?passiveScope=lab#passiveInventory');
 await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 assert.equal(await page.locator('#networkOverview').isVisible(),false);
 await checkLayout('passiveRows');
+assert.match(await page.innerText('#passiveRows'),/443\/tcp/);
+await page.locator('#passiveRows [data-compare]').first().click();
+await page.locator('#passiveRows').getByText('Review difference').waitFor();
+assert.match(await page.innerText('#passiveRows'),/closed/);
+assert.match(await page.innerText('#passiveRows'),/Open in scan only/);
+assert.equal(await page.locator('#passiveRows a').first().getAttribute('href'),'/arkime?sessions=saved-1&receipt=latest#arkimeConnector');
+assert.equal(await page.locator('#passiveRows a').last().getAttribute('href'),'/saved');
+await checkLayout('passiveRows');
+await page.click('#passiveBack');
+await page.locator('#passiveRows [data-compare]').first().waitFor();
 assert.ok(!await page.locator('#passiveCounting').evaluate(e=>e.open));
 await page.locator('#passiveRows [data-communications]').first().click();
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
@@ -2879,6 +2940,7 @@ await page.click('#removePassiveContext');
 assert.ok(!new URL(page.url()).searchParams.has('passiveIP'));
 adminRoles=true;await checkAssignmentLinks(page,width);await checkOwnership(page,width,guide);adminRoles=false;
 await checkIpMenu(page,width);
+await checkWorkstationPivot(page,width);
 await checkViewingScope(page,width);
 await checkHuntReasons(page,width);
 await go('/network-map');

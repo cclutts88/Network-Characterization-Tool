@@ -1062,7 +1062,7 @@ function snapUnlockedPositions(){
 function clearUnlockedManualPositions(ids=manualPositions.keys()) {
   for(const id of ids)if(!positionLocked(id))manualPositions.delete(id);
 }
-function refreshGroupPresentation(id) { groupScrollRows.delete(id);renderMap();const node=viewNodes.get(id);if(node&&!inspectedEdgeId)showDetails(node); }
+function refreshGroupPresentation(id) { if(shortcutGroup===id)shortcutGroup=null;groupScrollRows.delete(id);renderMap();const node=viewNodes.get(id);if(node&&!inspectedEdgeId)showDetails(node); }
 function setGroupStyle(id,style) { if(style!=='individual'&&style!=='grouped')return;const before=capturePresentation();endpointStyles.set(id,style);if(endpointModes.has(id))endpointModes.set(id,style);refreshGroupPresentation(id);commitHistorySnapshot(before,'endpoint view'); }
 function toggleGroupVisibility(id) { const before=capturePresentation();if(endpointModes.has(id))endpointModes.delete(id);else endpointModes.set(id,endpointStyle(id));refreshGroupPresentation(id);commitHistorySnapshot(before,'endpoint visibility'); }
 function appendEndpointNodeControls(group,node,pos) { if(!Number(node.host_count||0))return;const active=endpointModes.has(node.id),style=endpointStyle(node.id),buttonWidth=(pos.w-32)/2,controls=[{x:12,label:`View: ${style==='grouped'?'Grouped':'Individual'}`,aria:`Switch ${node.label} to ${style==='grouped'?'individual':'grouped'} endpoint view`,action:()=>setGroupStyle(node.id,style==='grouped'?'individual':'grouped')},{x:20+buttonWidth,label:active?'Collapse':'Expand',aria:`${active?'Collapse':'Expand'} endpoints for ${node.label}`,action:()=>toggleGroupVisibility(node.id)}];for(const control of controls){const item=svgEl('g',{class:'endpoint-node-control',tabindex:'0',role:'button','aria-label':control.aria}),background=svgEl('rect',{x:control.x,y:52,width:buttonWidth,height:24,class:'endpoint-control-bg'}),text=svgEl('text',{x:control.x+buttonWidth/2,y:68,class:'endpoint-control-text','text-anchor':'middle'});text.textContent=control.label;item.append(background,text);item.onpointerdown=event=>event.stopPropagation();item.onclick=event=>{event.stopPropagation();control.action();};item.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();control.action();}};group.append(item);} }
@@ -1631,7 +1631,34 @@ showDetails=function(node){
 function applyFilter() { const query=$('search').value.trim().toLowerCase(),previous=searchMatches[searchIndex];searchMatches=[];document.querySelectorAll('[data-node]').forEach(group=>{const node=viewNodes.get(group.dataset.node),match=Boolean(query&&node&&matchesMapSearch(node,query));if(match)searchMatches.push(group.dataset.node);group.classList.toggle('search-match',match);group.classList.toggle('filtered',Boolean(query&&!match&&!isolateMatches));group.classList.toggle('isolated-out',Boolean(query&&!match&&isolateMatches));});const matches=new Set(searchMatches);document.querySelectorAll('[data-edge-source]').forEach(item=>{const related=matches.has(item.dataset.edgeSource)||matches.has(item.dataset.edgeTarget);item.classList.toggle('isolated-out',Boolean(query&&isolateMatches&&!related));});searchIndex=previous?searchMatches.indexOf(previous):-1;$('searchResultCount').textContent=query?`${searchMatches.length} result${searchMatches.length===1?'':'s'}`:'0 results';$('searchPrevious').disabled=!searchMatches.length;$('searchNext').disabled=!searchMatches.length;$('toggleIsolate').disabled=!query;$('toggleIsolate').setAttribute('aria-pressed',String(isolateMatches));$('toggleIsolate').textContent=isolateMatches?'Show all':'Isolate';$('toggleIsolate').title=isolateMatches?'Restore all devices, hosts, and connections':'Hide devices, hosts, and connections that do not match the current search'; }
 function navigateSearch(direction) { if(!searchMatches.length)return;searchIndex=(searchIndex+direction+searchMatches.length)%searchMatches.length;focusMapNode(searchMatches[searchIndex]);$('searchResultCount').textContent=`${searchIndex+1} of ${searchMatches.length}`; }
 async function performMapLoad() { $('refresh').disabled=true;$('retryMapLoad').hidden=true;setMapExportReady(mapSnapshotReady,mapSnapshotReady?'Refreshing current map data…':'Loading current map data for export…','warn');$('notice').hidden=false;$('notice').textContent='Reading saved Nmap, ARP, LLDP/CDP, and device-configuration evidence…';$('notice').className='';try { const [mapResponse,semanticResponse]=await Promise.all([fetch('/api/network-map'),fetch('/api/network-semantics/external-wan-gateway')]),data=await mapResponse.json(),semantic=await semanticResponse.json();if(!mapResponse.ok)throw new Error(data.detail||'Network map could not be loaded');if(!semanticResponse.ok)throw new Error(semantic.detail||'Shared network roles could not be loaded');if(!data||!Array.isArray(data.nodes)||!Array.isArray(data.edges)||!data.summary)throw new Error('Network map returned incomplete topology data');const hadConnection=Boolean(inspectedEdgeId);clearEdgeSelection(false);if(hadConnection)emptyDetails();topology=data;refreshMapScopes();applyExternalGatewaySemantics(semantic);const newlyParked=protectLockedLayoutFromNewObjects(),s=data.summary,deviceTotal=(s.devices||0)+(s.gateways||0),subnetTotal=s.subnets||0,hostTotal=s.hosts||0;$('deviceCount').textContent=deviceTotal;$('interfaceCount').textContent=s.interfaces||0;$('subnetCount').textContent=subnetTotal;$('hostCount').textContent=hostTotal;$('macObservationCount').textContent=s.mac_observations||0;$('arpNeighborCount').textContent=s.arp_neighbors||0;$('topologyNeighborCount').textContent=s.topology_neighbors||0;$('summaryCompact').textContent=`${deviceTotal} device${deviceTotal===1?'':'s'} · ${subnetTotal} subnet${subnetTotal===1?'':'s'} · ${hostTotal} host${hostTotal===1?'':'s'}`;$('notice').textContent=newlyParked?`${newlyParked} newly discovered map object${newlyParked===1?' was':'s were'} moved to the parking lot to protect the locked layout.`:'';$('notice').hidden=!newlyParked;$('notice').className='good';$('warnings').innerHTML=(data.warnings||[]).map(w=>`<div class="warning">${esc(w)}</div>`).join('');renderMap();if(!mapSnapshotReady&&!activeLayoutKey&&!manualPositions.size&&!manualDevices.size&&!reachFocus)fitMap();for(const id of [...selectedNodeIds])if(!viewNodes.has(id))selectedNodeIds.delete(id);if(selectedId&&viewNodes.has(selectedId))showDetails(viewNodes.get(selectedId));else if(selectedId){selectedId=null;emptyDetails();}updateSelectionVisuals();establishLayoutBaseline();syncLayoutDirtyState();lastSuccessfulMapSnapshot={topology:data,semantic};mapSnapshotReady=true;setMapExportReady(true,'Current map data is ready to export.','good');return true } catch(error){let restored=false;if(lastSuccessfulMapSnapshot){try{topology=lastSuccessfulMapSnapshot.topology;refreshMapScopes();applyExternalGatewaySemantics(lastSuccessfulMapSnapshot.semantic);renderMap();restored=true}catch(_){topology=null;}}else topology=null;mapSnapshotReady=restored;$('notice').hidden=false;$('notice').textContent=error.message;$('notice').className='bad';$('retryMapLoad').hidden=false;setMapExportReady(restored,restored?`${error.message} Exports still use the last successfully rendered map. Retry when ready.`:`${error.message} Choose Retry map data.`,restored?'warn':'bad');return false} finally{$('refresh').disabled=false;} }
-let mapShortcutApplied=false;
+let mapShortcutApplied=false,shortcutGroup=null,shortcutRow=null;
+function focusGroupedShortcut(id,scope){
+  const host=viewNodes.get(id);
+  if(host?.kind!=='host'||mapNodeScope(host)!==scope)return false;
+  const owners=[...groupHosts].filter(([key,hosts])=>currentPositions.has(key)&&hosts.some(h=>h.id===id));
+  if(owners.length!==1)return false;
+  const key=owners[0][0];
+  if((endpointModes.get(key)||endpointStyle(key))!=='grouped')return false;
+  // Restore a collapsed subnet on Clear. Leave manual expansion choices alone.
+  if(!endpointModes.has(key))shortcutGroup=key;
+  endpointModes.set(key,'grouped');
+  $('search').value='';
+  shortcutRow=id;
+  activateGroupedHost(id);
+  shortcutRow=null;
+  // Stop automatic fitting even when already at 100%. Opening Details
+  // resizes the canvas and can otherwise hide host rows at summary zoom.
+  setZoom(Math.max(1,zoomLevel));
+  requestAnimationFrame(()=>{
+    if(selectedId!==id||$('mapScopeFilter').value!==scope)return;
+    const row=Array.from($('map').querySelectorAll('[data-group-host]')).find(el=>el.dataset.groupHost===id);
+    if(!row)return;
+    const box=row.getBoundingClientRect(),canvas=$('mapCanvas'),bounds=canvas.getBoundingClientRect();
+    alignMapPoint(canvas.scrollLeft+box.left+box.width/2-bounds.left-(canvas.mapInsetX||0),
+      canvas.scrollTop+box.top+box.height/2-bounds.top-(canvas.mapInsetY||0));
+  });
+  return true;
+}
 function focusMapShortcut(){
   const params=new URLSearchParams(location.search),ip=params.get('mapIP'),scope=params.get('mapScope');
   if(!ip||mapShortcutApplied)return;
@@ -1640,6 +1667,7 @@ function focusMapShortcut(){
   renderMap();
   if(scope&&scope===$('mapScopeFilter').value&&searchMatches.length===1){
     const id=searchMatches[0];
+    if(focusGroupedShortcut(id,scope))return;
     requestAnimationFrame(()=>{if(searchMatches.includes(id)&&$('mapScopeFilter').value===scope)focusMapNode(id)});
   }else{
     $('notice').hidden=false;$('notice').className='warn';
@@ -1648,8 +1676,12 @@ function focusMapShortcut(){
 }
 async function loadMap() {
   if(mapLoadPromise)return mapLoadPromise;
-  const pending=performMapLoad().then(loaded=>{
-    if(loaded&&new URLSearchParams(location.search).has('mapIP'))focusMapShortcut();
+  const pending=performMapLoad().then(async loaded=>{
+    if(loaded&&new URLSearchParams(location.search).has('mapIP')){
+      // The saved view can arrive after topology and change endpoint mode.
+      await namedLayoutsReady;
+      focusMapShortcut();
+    }
     if(loaded&&typeof refreshMapCaptureNetworkChoices==='function')refreshMapCaptureNetworkChoices();
     return loaded;
   });
@@ -1689,6 +1721,10 @@ $('mapFileScope').onchange=()=>{$('mapScopeFilter').value=$('mapFileScope').valu
 function clearMapShortcut(reset){
   const url=new URL(location.href);
   if(!url.searchParams.has('mapIP'))return;
+  if(shortcutGroup!==null){
+    if(endpointModes.get(shortcutGroup)==='grouped')endpointModes.delete(shortcutGroup);
+    shortcutGroup=null;
+  }
   url.searchParams.delete('mapIP');history.replaceState(history.state,'',url);
   if(reset)$('search').value='';
 }
@@ -1751,7 +1787,7 @@ $('unsavedOverwrite').onclick=()=>saveBeforeLayoutTransition(true);$('unsavedSav
 document.querySelectorAll('[data-context-action]').forEach(button=>button.onclick=()=>runContextAction(button.dataset.contextAction));document.addEventListener('pointerdown',event=>{if(!event.target.closest?.('#mapContextMenu'))hideContextMenu();});document.addEventListener('keydown',handleMapKeydown);
 document.addEventListener('click',event=>{const link=event.target.closest?.('a[href]');if((!workingLayoutDirty&&!layoutSaveInFlight)||!link||link.target==='_blank'||link.hasAttribute('download'))return;const destination=new URL(link.href,location.href);if(destination.origin!==location.origin||destination.pathname===location.pathname&&destination.search===location.search&&destination.hash===location.hash)return;event.preventDefault();event.stopImmediatePropagation();if(layoutSaveBlocks('leaving Map'))return;openUnsavedLayoutDialog(`Leaving Map for ${link.textContent.trim()||destination.pathname} will leave the current edited map.`,()=>{workingLayoutDirty=false;location.href=destination.href;});},true);
 window.addEventListener('beforeunload',event=>{if(!workingLayoutDirty)return;event.preventDefault();event.returnValue='';});
-$('fileNavigator').onchange=()=>showStoredLocation(storedLocations[Number($('fileNavigator').value)]);$('exitReachFocus').onclick=exitReachFocus;enableCanvasNavigation();enableMapControlsDragging();initializeMapControlsCorner();$('mapCanvas').addEventListener('scroll',updateWanUplinkGeometry,{passive:true});setMinimapVisibility(true);setMinimapSize('medium');setMapControlsVisibility(false);setLegendVisibility(false);readReachFocus();setupPresets();initializeNamedLayouts();updateOverlayLegend();updateHistoryButtons();syncDetailsVisibility(false);let mapWorkspaceReady=true,mapActivationRevision=0,mapActivationTask='',mapActivationPromise=null;const mapLoadedTasks=new Set();
+$('fileNavigator').onchange=()=>showStoredLocation(storedLocations[Number($('fileNavigator').value)]);$('exitReachFocus').onclick=exitReachFocus;enableCanvasNavigation();enableMapControlsDragging();initializeMapControlsCorner();$('mapCanvas').addEventListener('scroll',updateWanUplinkGeometry,{passive:true});setMinimapVisibility(true);setMinimapSize('medium');setMapControlsVisibility(false);setLegendVisibility(false);readReachFocus();setupPresets();const namedLayoutsReady=initializeNamedLayouts();updateOverlayLegend();updateHistoryButtons();syncDetailsVisibility(false);let mapWorkspaceReady=true,mapActivationRevision=0,mapActivationTask='',mapActivationPromise=null;const mapLoadedTasks=new Set();
 function currentMapTask(){return(location.hash||'#mapWorkspace').slice(1)}
 async function activateMapTask(revision=mapActivationRevision){if(!mapWorkspaceReady)return;const task=currentMapTask();if(mapLoadedTasks.has(task))return;let loaded=false;if(task==='mapFilesPanel'){const [filesLoaded,topologyLoaded]=await Promise.all([loadStoredFiles(),mapSnapshotReady?Promise.resolve(true):loadMap()]);loaded=filesLoaded&&topologyLoaded;if(topologyLoaded)mapLoadedTasks.add('mapWorkspace');}else loaded=mapSnapshotReady?true:await loadMap();if(loaded&&revision===mapActivationRevision&&task===currentMapTask())mapLoadedTasks.add(task)}
 async function requestMapTaskActivation(){const task=currentMapTask();if(mapActivationPromise&&mapActivationTask===task)return mapActivationPromise;const revision=++mapActivationRevision,pending=(async()=>{try{await activateMapTask(revision)}catch(error){if(task!==currentMapTask())return;$('notice').hidden=false;$('notice').textContent=error.message;$('notice').className='bad'}})();mapActivationTask=task;mapActivationPromise=pending;try{return await pending}finally{if(mapActivationPromise===pending){mapActivationPromise=null;mapActivationTask=''}}}

@@ -1393,9 +1393,16 @@ def exact_service_page_reader(db: sqlite3.Connection, scope_id: str):
     return pages
 
 
-def _exact_service_pages(db, scope_id, entity_id, services, completion=None):
+def comparison_service_pages(db, scope_id, entity_id, services):
+    """Include reported keys from the same eligible records as the exact lookup."""
+    if not db.in_transaction:
+        raise ValueError("Port comparison requires a read snapshot")
+    return _exact_service_pages(db, scope_id, entity_id, services, include_reported=True)
+
+
+def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, include_reported=False):
     """Select the endpoint history once and yield bounded exact-service pages."""
-    if not isinstance(services, list) or not 1 <= len(services) <= MAX_CURRENT_SERVICE_KEYS:
+    if not isinstance(services, list) or not (0 if include_reported else 1) <= len(services) <= MAX_CURRENT_SERVICE_KEYS:
         raise ValueError(f"exact services must contain 1 to {MAX_CURRENT_SERVICE_KEYS} entries")
     keys = set()
     for item in services:
@@ -1493,6 +1500,13 @@ def _exact_service_pages(db, scope_id, entity_id, services, completion=None):
             "absence_or_disappearance": False,
         },
     }
+    if include_reported:
+        ids = [item["record"]["assessment"]["assessment_id"] for item in relevant]
+        for row in db.execute(_CURRENT_SERVICE_KEYS_SQL, (json.dumps(ids), entity_id, MAX_CURRENT_SERVICE_KEYS + 1)):
+            keys.add((row["protocol"], row["port"]))
+            if len(keys) > MAX_CURRENT_SERVICE_KEYS:
+                raise ValueError("Too many services to compare for this address")
+        ordered_keys = sorted(keys)
     for start in range(0, len(ordered_keys), MAX_CURRENT_SERVICE_PAGE):
         page_keys = ordered_keys[start:start + MAX_CURRENT_SERVICE_PAGE]
         yield {**context, "services": _exact_service_page(

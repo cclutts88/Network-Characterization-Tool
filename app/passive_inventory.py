@@ -14,7 +14,9 @@ from app.database import connect_database
 from app.evidence_retirement import active_encounter_sql, require_retirement_authority
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT
 from app.network_ownership import Ownership
-from app.foundation_evidence import get_foundation_exact_service_states_snapshot
+from app.foundation_evidence import (
+    MAX_CURRENT_SERVICE_KEYS, comparison_service_pages, get_foundation_exact_service_states_snapshot,
+)
 
 
 _ACTIVE, _PARAMS = active_encounter_sql(ARKIME_SESSIONS_IMPORT, "i.import_id")
@@ -83,6 +85,91 @@ def _address_page(db, scope_id, limit, offset, search):
     return [{key: row[key] for key in row.keys() if key != "total"} for row in rows], (
         rows[0]["total"] if rows else 0
     )
+
+
+def _observed_summary(db, scope_id, items):
+    """One query for the page. Never assign a peer's port to the source."""
+    addresses = {item["address"]: item for item in items}
+    for item in items:
+        item.update(observed_ports=[], observed_port_count=0)
+    if not items:
+        return
+    rows = db.execute(f"""
+        WITH counts AS (
+            SELECT r.destination_ip AS ip, r.transport, r.destination_port AS port,
+                   COUNT(*) AS records
+            {_SESSIONS} AND r.destination_ip IN (SELECT value FROM json_each(?))
+              AND r.destination_port IS NOT NULL
+            GROUP BY r.destination_ip, r.transport, r.destination_port
+        ), ranked AS (
+            SELECT *, COUNT(*) OVER (PARTITION BY ip) AS total,
+                   ROW_NUMBER() OVER (PARTITION BY ip ORDER BY records DESC, transport, port) AS pos
+            FROM counts
+        )
+        SELECT * FROM ranked WHERE pos<=4 ORDER BY ip,pos
+    """, (scope_id, *_PARAMS, json.dumps(list(addresses))))
+    for row in rows:
+        item = addresses[row["ip"]]
+        item["observed_port_count"] = row["total"]
+        item["observed_ports"].append({k: row[k] for k in ("transport", "port", "records")})
+
+
+def _compare_ports(db, scope_id, address, tables, source, limit, offset, revision):
+    observed = db.execute(f"""
+        WITH ranked AS (
+            SELECT r.transport, r.destination_port AS port, i.import_id, r.receipt_id, r.last_packet,
+                   COUNT(*) OVER (PARTITION BY r.transport, r.destination_port) AS records,
+                   ROW_NUMBER() OVER (PARTITION BY r.transport, r.destination_port
+                       ORDER BY r.last_packet DESC, i.import_id, r.receipt_id) AS pos
+            {_SESSIONS} AND r.destination_ip=? AND r.destination_port IS NOT NULL
+        )
+        SELECT transport, port, records, last_packet, import_id, receipt_id
+        FROM ranked WHERE pos=1 LIMIT ?
+    """, (scope_id, *_PARAMS, address, MAX_CURRENT_SERVICE_KEYS + 1)).fetchall()
+    if len(observed) > MAX_CURRENT_SERVICE_KEYS:
+        raise ArkimeEvidenceError("Too many ports to compare. Use Communications to review this IP.")
+    if not observed and not db.execute(f"""
+        SELECT 1 {_SESSIONS} AND (r.source_ip=? OR r.destination_ip=?) LIMIT 1
+    """, (scope_id, *_PARAMS, address, address)).fetchone():
+        raise ArkimeEvidenceError("Choose an observed address in this scope.")
+    rows = {(r["transport"], r["port"]): dict(r) for r in observed}
+    entity = db.execute("SELECT entity_id FROM endpoint_entities WHERE scope_id=? AND address=?",
+                        (scope_id, address)).fetchone() if "endpoint_entities" in tables else None
+    active = ""
+    if entity:
+        keys = [key for key in rows if key[0] in ("tcp", "udp", "sctp")]
+        try:
+            for page in comparison_service_pages(db, scope_id, entity[0], keys):
+                active = page["selection_revision"]
+                for state in page["services"]:
+                    key = (state["protocol"], state["port"])
+                    reported = state["reported_state"] if state["status"] == "reported" else None
+                    if key not in rows and reported != "open":
+                        continue
+                    item = rows.setdefault(key, dict(transport=key[0], port=key[1], records=0))
+                    evidence = state["evidence"]
+                    end = evidence[0]["collection_window"]["end"] if len(evidence) == 1 else {}
+                    item["scan"] = {
+                        "ended": end.get("utc") if end.get("valid") else None,
+                        "reported": reported, "status": state["status"], "basis": state["basis"],
+                        "sources": [e["source"]["source_url"] for e in state["evidence"]
+                                    if e.get("source", {}).get("source_url")],
+                    }
+        except ValueError as exc:
+            raise ArkimeEvidenceError(f"Cannot compare saved Nmap reports: {exc}") from exc
+    current = hashlib.sha256(json.dumps([source, address, active]).encode()).hexdigest()
+    if revision != current and (offset or revision != source):
+        raise ArkimeEvidenceConflict("Saved sessions or scan results changed. Refresh this scope.")
+    counts = dict(review=0, unconfirmed=0, scan_only=0, both=0)
+    for item in rows.values():
+        reported = item.get("scan", {}).get("reported")
+        category = ("scan_only" if not item["records"] else "both" if reported == "open"
+                    else "review" if reported else "unconfirmed")
+        item["comparison"] = category
+        counts[category] += 1
+    rank = {key: i for i, key in enumerate(counts)}
+    ordered = sorted(rows.values(), key=lambda r: (rank[r["comparison"]], r["transport"] or "", r["port"]))
+    return ordered[offset:offset + limit], len(rows), counts, current
 
 
 def _window_page(db, scope_id, address, windows, limit, offset):
@@ -292,7 +379,7 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
             address = str(ipaddress.ip_address(address))
         except ValueError as exc:
             raise ArkimeEvidenceError("Select an observed IP address.") from exc
-    if view not in ("inventory", "ports", "groups", "peers") or (
+    if view not in ("inventory", "compare", "ports", "groups", "peers") or (
         view != "inventory" and (not scope_id or not address)
     ):
         raise ArkimeEvidenceError("Choose an address and scope for communication review.")
@@ -321,15 +408,17 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
             raise KeyError("Network Scope not found")
         windows, count = _scope_windows(db, scope_id)
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        ranges = _peer_ranges(db, scope_id, tables) if view != "inventory" else []
+        communications = view not in ("inventory", "compare")
+        comparisons = {}
+        ranges = _peer_ranges(db, scope_id, tables) if communications else []
         context = {}
-        owners = Ownership(db, scope_id, tables, keep_interfaces=view == "ports") if view != "inventory" else None
+        owners = Ownership(db, scope_id, tables, keep_interfaces=view == "ports") if communications else None
         source = hashlib.sha256(json.dumps([dict(scope), windows], sort_keys=True).encode()).hexdigest()
         current = (hashlib.sha256(json.dumps([source, ranges, owners.revision]).encode()).hexdigest()
-                   if view != "inventory" else source)
-        if revision and revision != current:
+                   if communications else source)
+        if view != "compare" and revision and revision != current:
             raise ArkimeEvidenceConflict("Saved windows or ranges changed, or network ownership was updated. Refresh the scope to continue.")
-        if view != "inventory":
+        if communications:
             items, total = _communication_page(db, scope_id, address, view, direction, transport,
                                                port, group, ranges, limit, offset,
                                                owners if basis == "ownership" else None)
@@ -342,12 +431,17 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
                     matches = _configuration_context(owners.interfaces, address)
                     context = {"interfaces": (matches or [])[:5],
                                "matches": len(matches) if matches is not None else None}
+        elif view == "compare":
+            items, total, comparisons, current = _compare_ports(
+                db, scope_id, address, tables, source, limit, offset, revision)
         elif address:
             items, total = _window_page(db, scope_id, address, windows, limit, offset)
         else:
             items, total = _address_page(db, scope_id, limit, offset, search)
+            _observed_summary(db, scope_id, items)
     return {
         "scope": dict(scope), "revision": current, "address": address, "view": view,
+        **({"comparisons": comparisons} if comparisons else {}),
         **({"ownership": owners.resolve(address), "basis": basis} if owners else {}),
         "source_revision": source, "range_count": len(ranges), "configuration": context,
         "window_count": len(windows), "sensor_count": len({w["operator_sensor"] for w in windows}),

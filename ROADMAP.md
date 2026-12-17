@@ -17477,6 +17477,38 @@ preferences.
     panning when individual hosts are visible.
 - [ ] Check Standard Hierarchy branch spacing on VM 301 on its next
   approved release. The Visio and PDF package predates this change.
+- [x] Passive Inventory and Map shortcuts, local development, 17 December.
+  Each scoped IP previews its four most frequently recorded destination
+  ports. **Compare ports** checks the selected IP and protocol against
+  the latest defensible retained Nmap results. Review differences first,
+  then observations without conclusive scan coverage, scan-only open
+  ports and open ports with destination traffic. Session attempts do
+  not prove a listener. Capture gaps cannot prove a service is unused.
+  This host comparison covers observed IPs in the selected scope.
+  - Reuse the existing retirement rules, read transaction and exact
+    service selector. One grouped query supplies the visible page of
+    addresses. Only an explicit comparison reads active history.
+    Cap the union at 10,000 supported service keys. Link to the latest
+    destination receipt and available scan sources. Check both revisions
+    on subsequent pages. No changes to evidence or collection.
+  - Quick access into Standard Map honors the saved endpoint mode.
+    Grouped opens only the target subnet and scrolls to its selected
+    row. Individual selects the existing object. The first large test
+    exposed automatic fitting hiding the selected host. A separate
+    review caught default layouts arriving after topology. Wait for
+    the saved preferences and retain readable zoom. Reuse the grouped
+    view, host selector, scroll and layout controls.
+  - Verified scoped lookup with overlapping IPs, a 99-host subnet,
+    an adjacent subnet, Clear, individual mode and delayed layouts at
+    four browser settings. Tested mixed TCP/UDP, pagination, retirement
+    and changed scan evidence. One concurrent history timing
+    check exceeded five seconds. It passed unchanged in isolation and
+    in the full rerun (3,207 passed, 26 skipped). After the delayed
+    layout fix, 123 focused tests, 26 JavaScript suites and four
+    browser configurations passed. Operator, backend and independent
+    reviews cleared local development.
+- [ ] Check observed port comparisons and both workstation shortcut
+  modes with retained evidence on the next approved VM 301 release.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

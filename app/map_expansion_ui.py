@@ -125,6 +125,13 @@ function drawGroupedHosts(group,node,pos,subtitle,lens){
   group.append(hint);
   subtitle.classList.add('group-host-summary');
   let first=filtered?0:Math.min(last,groupScrollRows.get(node.id)||0);
+  if(shortcutRow){
+    const index=rows.findIndex(line=>line.hosts?.some(host=>host.id===shortcutRow));
+    if(index>=0){
+      first=Math.max(0,Math.min(last,index-Math.floor(capacity/2)));
+      if(!filtered)groupScrollRows.set(node.id,first);
+    }
+  }
   if(compact)subtitle.remove();
   function draw(){
     body.replaceChildren();

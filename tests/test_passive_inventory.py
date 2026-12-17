@@ -275,6 +275,59 @@ def test_partial_partner_upload_is_evidence_only_with_explicit_context(tmp_path,
     assert matches(lab) == []
 
 
+def test_observed_summary_limits_only_the_preview(saved):
+    db, lab, _, _ = saved
+    addr = "192.0.2.1"
+    receipts = [{"id": str(i), "node": "extra", "firstPacket": 1893456000 + i,
+                 "lastPacket": 1893456030 + i, "source.ip": "192.0.2.80", "destination.ip": addr,
+                 "destination.port": port, "ipProtocol": 17}
+                for i, port in enumerate([443, 53, 123, 161, 500])]
+    import_arkime_sessions_json(
+        db, content=json.dumps({"data": receipts}).encode(), original_filename="extra.json",
+        media_type="application/json", scope_id=lab, operator_sensor="extra", actor="analyst",
+        query_start="2030-01-01T00:00:00Z", query_end="2030-01-01T02:00:00Z",
+        capture_coverage="unknown", operator_export_assessment="partial",
+        bounding_mode="both", query_expression="",
+    )
+    overview = passive_inventory(db, scope_id=lab, search="=" + addr)
+    row, = overview["items"]
+    assert row["observed_port_count"] == 6 and len(row["observed_ports"]) == 4
+    assert row["observed_ports"][0] == {"transport": "tcp", "port": 443, "records": 2}
+    review = passive_inventory(db, scope_id=lab, address=addr, view="compare", revision=overview["revision"])
+    assert review["comparisons"]["unconfirmed"] == 6
+    assert {p["transport"] for p in review["items"] if p["port"] == 443} == {"tcp", "udp"}
+
+
+def test_observed_ports_and_scope_bound_scan_comparison(saved):
+    from test_arkime_analytics import _process_nmap, _nmap_xml
+    db, lab, other, _ = saved
+    addr = "192.0.2.1"
+    initial = passive_inventory(db, scope_id=lab)
+    item = next(row for row in initial["items"] if row["address"] == addr)
+    assert item["observed_ports"] == [{"transport": "tcp", "port": 443, "records": 2}]
+    assert item["observed_port_count"] == 1
+    origin = passive_inventory(db, scope_id=other, search="=" + addr)["items"][0]
+    assert origin["observed_ports"] == []
+    args = dict(scope_id=lab, address=addr, view="compare", revision=initial["revision"])
+    _process_nmap(db, {"scope_id": other}, _nmap_xml([443], [("tcp", 443, "open")], address=addr), "foreign")
+    assert passive_inventory(db, **args)["comparisons"]["unconfirmed"] == 1
+    _process_nmap(db, {"scope_id": lab}, _nmap_xml(
+        [22, 443], [("tcp", 22, "open"), ("tcp", 443, "closed")], address=addr), "local")
+    result = passive_inventory(db, **args, limit=1)
+    assert result["comparisons"] == {"review": 1, "scan_only": 1, "both": 0, "unconfirmed": 0}
+    first, = result["items"]
+    assert first["port"] == 443 and first["scan"]["reported"] == "closed" and first["scan"]["sources"]
+    assert first["scan"]["ended"] and first["receipt_id"] and first["import_id"]
+    nxt = dict(args, revision=result["revision"], offset=1, limit=1)
+    second, = passive_inventory(db, **nxt)["items"]
+    assert second["port"] == 22 and second["records"] == 0
+    _process_nmap(db, {"scope_id": lab}, _nmap_xml(
+        [443], [("tcp", 443, "open")], address=addr, start=1893451000), "later")
+    with pytest.raises(ArkimeEvidenceConflict):
+        passive_inventory(db, **nxt)
+    assert passive_inventory(db, **args)["comparisons"]["both"] == 1
+
+
 def test_only_the_observed_destination_gets_exact_scan_context(saved):
     from test_arkime_analytics import _process_nmap, _nmap_xml
     db, lab, other, _ = saved

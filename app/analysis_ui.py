@@ -158,7 +158,7 @@ async function loadNetworkOverview(){
 const passiveView=(()=>{
  const windows=count=>count+' window'+(count===1?'':'s');
  const scope=$('passiveScope'),size=$('passiveSize'),search=$('passiveSearch');
- let controller,timer,revision='',address='',offset=0,listOffset=0,addressCount;
+ let controller,timer,revision='',address='',offset=0,listOffset=0,addressCount,compare=false,compareRevision='';
  const utc=value=>esc(value.replace('T',' ').replace('+00:00','').replace('.000',''));
  const message=(text,kind='')=>setStatus('passiveStatus',text,kind);
  function stop(){clearTimeout(timer);controller?.abort();controller=null}
@@ -183,6 +183,23 @@ const passiveView=(()=>{
    message(error.message,'bad');
   }
  }
+ const portLabel=p=>esc(p.port)+'/'+esc(p.transport||'unknown');
+ function observed(item){
+  const ports=item.observed_ports||[],extra=(item.observed_port_count||0)-ports.length;
+  return (ports.map(portLabel).join(', ')||'None recorded')+(extra>0?' · +'+extra+' more':'')+
+   '<br><button type="button" class="secondary" data-compare="'+esc(item.address)+'">Compare ports</button>';
+ }
+ function comparisonRow(item){
+  const scan=item.scan,labels={review:'Review difference',scan_only:'Open in scan only',both:'Open and observed',unconfirmed:'Observation only'};
+  const state=scan?.reported||(scan?.status==='unresolved'?'Unresolved':scan?.status==='not_assessed'?'Not assessed':'No conclusive result');
+  const evidence=(scan?.sources||[]).filter(url=>/^\/(?![\/\\])/.test(url)).map((url,i)=>'<a href="'+esc(url)+'">Scan source '+(i+1)+'</a>').join('');
+  const link=item.import_id?'/arkime?sessions='+encodeURIComponent(item.import_id)+'&amp;receipt='+encodeURIComponent(item.receipt_id)+'#arkimeConnector':'';
+  const last=item.records?'Last '+utc(item.last_packet):'';
+  return '<tr><td><strong>'+portLabel(item)+'</strong></td><td>'+esc(labels[item.comparison])+'</td><td>'+
+   (item.records?esc(item.records)+' record'+(item.records===1?'':'s')+(link?'<a href="'+link+'">'+last+'</a>':'<small>'+last+'</small>'):'No destination records')+
+   '</td><td>'+esc(state)+(scan?.basis==='aggregate'?' (aggregate)':'')+
+   (scan?.ended?'<small>Ended '+utc(scan.ended)+'</small>':'')+evidence+'</td></tr>';
+ }
  function windowRow(item){
   const id=encodeURIComponent(item.import_id),receipt=key=>'/arkime?sessions='+id+'&receipt='+encodeURIComponent(key)+'#arkimeConnector';
   const focus='&amp;passiveScope='+encodeURIComponent(scope.value)+'&amp;passiveIP='+encodeURIComponent(address);
@@ -197,26 +214,31 @@ const passiveView=(()=>{
    '<a href="/hunting?arkime='+id+focus+'#huntOverview">Open in Hunt</a></td></tr>';
  }
  function render(data){
-  if(data.scope.scope_id!==scope.value||data.address!==address||(revision&&data.revision!==revision))
+  if(data.scope.scope_id!==scope.value||data.address!==address||(compare?(data.view!=='compare'||data.source_revision!==revision||(compareRevision&&data.revision!==compareRevision)):(revision&&data.revision!==revision)))
    throw new Error('The saved selection changed. Refresh the scope.');
   const p=data.pagination;
-  revision=data.revision;offset=p.offset;
+  if(compare)compareRevision=data.revision;else revision=data.revision;
+  offset=p.offset;
   if(!address&&!search.value.trim())addressCount=p.total;
   const totals=[[data.window_count,data.window_count===1?'Saved window':'Saved windows'],[data.sensor_count,data.sensor_count===1?'Sensor label':'Sensor labels'],[data.record_count,data.record_count===1?'Session record':'Session records']];
   if(addressCount!==undefined)totals.unshift([addressCount,addressCount===1?'Observed address':'Observed addresses']);
   $('passiveTotalLabel').textContent='Entire scope · '+data.scope.label;
   $('passiveTotals').hidden=false;
   $('passiveCounts').innerHTML=totals.map(([number,label])=>'<div class="card"><b>'+esc(number)+'</b>'+label+'</div>').join('');
-  $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+(address?windows(p.total):p.total+(p.total===1?' address':' addresses'));
+  $('passivePage').textContent=(p.total?(offset+1)+'–'+(offset+data.items.length):'0')+' of '+(compare?p.total+' ports':address?windows(p.total):p.total+(p.total===1?' address':' addresses'));
   $('passivePrev').disabled=!offset;$('passiveNext').disabled=!p.has_more;
-  message(!data.items.length?(search.value?'No matching address in this scope.':'No session addresses in these saved windows.'):
+  if(compare){
+   const c=data.comparisons;
+   message(!p.total?'No recorded destination ports or current open scan results for this IP.':c.review+' to review · '+c.unconfirmed+' observation only · '+c.scan_only+' open in scan only · '+c.both+' open and observed. '+
+    'A destination record can be an attempt. Check collection times and coverage. Missing traffic does not prove a port was unused.');
+  }else message(!data.items.length?(search.value?'No matching address in this scope.':'No session addresses in these saved windows.'):
    address?'Choose a window to see paths involving this IP. Expand its record count for the first and last observations.':
-   'Most recently observed first. Counts above cover the entire selected scope.');
+   'Most recently observed first. Up to four destination ports per IP, ordered by record count. Traffic alone cannot confirm an open port.');
   if(!data.items.length)return;
-  const headers=address?['Sensor and scope','Query window (UTC)','Records for this IP (UTC)','Paths for this IP']:['IP address','First observed (UTC)','Last observed (UTC)','Evidence'];
+  const headers=compare?['Port','Comparison','Arkime destination (UTC)','Latest Nmap report (UTC)']:address?['Sensor and scope','Query window (UTC)','Records for this IP (UTC)','Paths for this IP']:['IP address','Observed ports','First observed (UTC)','Last observed (UTC)','Evidence'];
   $('passiveHead').innerHTML='<tr>'+headers.map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr>';
-  $('passiveRows').innerHTML=data.items.map(item=>address?windowRow(item):
-   '<tr><td><code>'+esc(item.address)+(globalThis.NCTQuick?.button(item.address,scope.value,data.scope.label,revision)||'')+'</code></td><td>'+utc(item.first_packet)+'</td><td>'+utc(item.last_packet)+'</td>'+
+  $('passiveRows').innerHTML=data.items.map(item=>compare?comparisonRow(item):address?windowRow(item):
+   '<tr><td><code>'+esc(item.address)+(globalThis.NCTQuick?.button(item.address,scope.value,data.scope.label,revision)||'')+'</code></td><td>'+observed(item)+'</td><td>'+utc(item.first_packet)+'</td><td>'+utc(item.last_packet)+'</td>'+
    '<td><button type="button" class="secondary" data-communications="'+esc(item.address)+'">Communications</button>'+
    '<br><button type="button" class="secondary" data-passive-address="'+esc(item.address)+'">Review '+windows(item.windows)+'</button></td></tr>').join('');
   for(const row of $('passiveRows').rows)Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index]);
@@ -226,11 +248,11 @@ const passiveView=(()=>{
   $('passiveBack').hidden=!address;$('passiveFilter').hidden=!!address;
   $('passiveCheckHost').hidden=!address;
   if(address)$('passiveCheckHost').href='/analysis?'+new URLSearchParams({inventoryScope:scope.value,inventoryIP:address})+'#networkOverview';
-  $('passiveTitle').textContent=address?'Saved windows for '+address:'Passively observed addresses';
-  return request({scope_id:scope.value,limit:size.value,offset:next,address,revision,search:address?'':search.value.trim()},render);
+  $('passiveTitle').textContent=compare?'Port comparison for '+address:address?'Saved windows for '+address:'Passively observed addresses';
+  return request({scope_id:scope.value,limit:size.value,offset:next,address,revision:compareRevision||revision,...(compare?{view:'compare'}:{}),search:address?'':search.value.trim()},render);
  }
  function select(ip=''){
-  stop();clear();address=revision=search.value='';listOffset=offset=0;
+  stop();clear();compare=false;compareRevision=address=revision=search.value='';listOffset=offset=0;
   if(ip)search.value='='+ip;
   $('passiveTitle').textContent='Passively observed addresses';
   addressCount=undefined;$('passiveTotals').hidden=true;$('passiveControls').hidden=!scope.value;
@@ -270,10 +292,12 @@ const passiveView=(()=>{
  $('passiveRows').onclick=event=>{
   const map=event.target.closest('[data-communications]');
   if(map){openCommunications(scope.value,map.dataset.communications,revision);return}
+  const ports=event.target.closest('[data-compare]');
+  if(ports){compare=true;address=ports.dataset.compare;listOffset=offset;page(0);$('passiveTitle').focus();return}
   const button=event.target.closest('[data-passive-address]');if(!button)return;
   address=button.dataset.passiveAddress;listOffset=offset;page(0);$('passiveTitle').focus();
  };
- $('passiveBack').onclick=()=>{address='';page(listOffset);$('passiveTitle').focus()};
+ $('passiveBack').onclick=()=>{compare=false;compareRevision=address='';page(listOffset);$('passiveTitle').focus()};
  return {load,stop};
 })();
 let inventoryOrigin=null;

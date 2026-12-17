@@ -6096,7 +6096,7 @@ def _current_network_revision_conflict(
 def passive_inventory_page(
     scope_id: str = Query(default="", max_length=200),
     address: str = Query(default="", max_length=64),
-    view: Literal["inventory", "ports", "groups", "peers"] = "inventory",
+    view: Literal["inventory", "compare", "ports", "groups", "peers"] = "inventory",
     direction: Literal["", "to", "from", "both"] = "",
     transport: str = Query(default="", max_length=32),
     port: int | None = Query(default=None, ge=0, le=65535),
