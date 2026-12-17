@@ -192,6 +192,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "The overview stays out of shared diagrams" in html
     assert "Press Tab to bring an offscreen device or subnet heading into view" in html
     assert "Line jumps" in html and "Fields for sharing" in html
+    assert "Hand-placed bends stay fixed" in html
+    assert "Connection evidence" in html and "grouped line or its caption" in html
+    assert "multiple source links" in html and "cannot confirm a physical cable" in html
     assert "Verified TCP phase" in html and "Verified UDP phase" in html
     assert "Missing or overlapping host times" in html
     assert "Open in scan only" in html and "no matching destination IP" in html

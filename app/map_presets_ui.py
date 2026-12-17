@@ -103,7 +103,7 @@ PRESET_DIALOG = r'''
 
 PRESET_SCRIPT = r'''
 const mapRelations=__MAP_RELATIONS__;
-const mapModes={hierarchy:'Hierarchy',web:'Spider web',grid:'Grid'};
+const mapModes={hierarchy:'Hierarchy',web:'Spider web',grid:'Saved arrangement'};
 const lineLabels={orthogonal:'Right-angle',direct:'Direct',hybrid:'Hybrid',curved:'Curved'};
 const standardLines={hierarchy:'orthogonal',web:'direct',grid:'hybrid'};
 const presetKey='nct-map-presets-v1';
@@ -113,7 +113,7 @@ let hybridRules={},legacyLines=false,lineChoices={};
 const starters=[
  {name:'Overview',mode:'hierarchy',style:'orthogonal'},
  {name:'Traffic investigation',mode:'web',style:'direct',transit:true,minimap:'large'},
- {name:'Infrastructure review',mode:'grid',style:'hybrid',grid:20,transit:true},
+ {name:'Infrastructure review',mode:'hierarchy',style:'hybrid',grid:20,transit:true},
  {name:'Briefing',mode:'hierarchy',style:'curved',minimap:'off'}
 ];
 let subnetExpansion='fit';
@@ -241,7 +241,7 @@ function readPreferences(response,data){
   }catch{presetStorage='unavailable';}
 }
 function initialDisplay(){
-  const mode=preferences.startup;
+  const mode=preferences.startup==='grid'?'hierarchy':preferences.startup;
   return preferredDisplay(mode)||defaultDisplay(mode);
 }
 function samplePath(a,b,style){
@@ -348,7 +348,7 @@ function fillPresetPicker(index=-1){
   if(index>=0)picker.value='personal'+index;
 }
 function fillPreferred(){
-  $('mpStartup').value=preferences.startup;
+  $('mpStartup').value=preferences.startup==='grid'?'hierarchy':preferences.startup;
   for(const mode of Object.keys(mapModes)){
     const field=$('mpDefault-'+mode);
     field.replaceChildren(new Option('Built-in · '+lineLabels[standardLines[mode]],''));
@@ -369,7 +369,8 @@ function selectDraft(){
     starters[Number(selected.slice(7))]:preferences.presets[Number(selected.slice(8))];
   $('mpName').value=p.name||'';
   setPresetAction();
-  showDraft({...defaultDisplay(p.mode),...p});
+  const mode=selected!=='current'&&p.mode==='grid'?'hierarchy':p.mode;
+  showDraft({...defaultDisplay(mode),...p,mode});
   $('mpNotice').textContent='Apply changes this map only. Enter edit mode to Undo.';
 }
 function openPresetEditor(){
@@ -453,8 +454,13 @@ function savePreset(){
 }
 function setupPresets(){
   for(const [mode,label] of Object.entries(mapModes)){
-    for(const id of ['mpMode','mpStartup'])$(id).append(new Option(label,mode));
+    // Keep legacy boards editable without offering Grid for new layouts.
+    const option=new Option(label,mode);
+    option.hidden=option.disabled=mode==='grid';
+    $('mpMode').append(option);
+    if(mode!=='grid')$('mpStartup').append(new Option(label,mode));
     const row=document.createElement('label'),select=document.createElement('select');
+    row.hidden=mode==='grid';
     row.textContent=label;
     select.id='mpDefault-'+mode;
     row.append(select);

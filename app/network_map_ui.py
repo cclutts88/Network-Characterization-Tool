@@ -202,7 +202,7 @@ const wanBoundaryMarkerNode=$('wanBoundaryMarker'),wanBoundaryRail=document.crea
   document.querySelector('#edgeTools')?.insertAdjacentHTML('afterend','<div id="annotationTools" class="annotation-tools" hidden><label for="annotationText">Annotation text</label><input id="annotationText" type="text" maxlength="120" placeholder="Annotation text"><span class="meta annotation-edit-hint">Double-click map text to edit. Enter saves; Escape cancels.</span><label for="selectedAnnotationColor">Color</label><input id="selectedAnnotationColor" type="color" value="#57d6bf"><label for="annotationShape">Shape</label><select id="annotationShape"><option value="rectangle">Box</option><option value="ellipse">Ellipse</option><option value="label">Text</option></select><label for="annotationRotation">Rotation</label><input id="annotationRotation" type="number" min="-180" max="180" step="1" value="0" title="Rotate the whole grouped shape"><button id="mergeAnnotations" class="secondary" title="Group the selected box or ellipse with every touching shape while retaining each outline">Group touching shapes</button><button id="deleteAnnotation" class="secondary" title="Delete or Backspace" aria-keyshortcuts="Delete Backspace">Delete</button><button id="clearAnnotationSelection" class="secondary">Done</button></div>');
 document.querySelector('.map-toolbar #search')?.insertAdjacentHTML('afterend','<span class="search-nav"><span id="searchResultCount" class="meta">0 results</span><button id="searchPrevious" class="secondary" aria-label="Previous search result" title="Previous search result">↑</button><button id="searchNext" class="secondary" aria-label="Next search result" title="Next search result">↓</button><button id="toggleIsolate" class="secondary" aria-pressed="false" title="Hide devices, hosts, and connections that do not match the current search">Isolate</button></span>');
 document.querySelector('.map-toolbar #clear')?.insertAdjacentHTML('afterend','<button id="exportMapSvg" class="secondary" title="Download the current visible map as a portable vector image" disabled>Export map SVG</button><button id="exportMapJson" class="secondary" title="Download the selected scope as a compact graph" disabled>Export this scope · JSON</button><button id="exportMapFull" class="secondary" disabled>Full map · all scopes JSON</button>');
-document.querySelector('.map-toolbar #resetLayout')?.insertAdjacentHTML('beforebegin','<button id="undoLayout" class="secondary" disabled>Undo</button><button id="redoLayout" class="secondary" disabled>Redo</button><label for="layoutPreset" class="sr-only">Map layout</label><select id="layoutPreset" aria-label="Map layout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option><option value="grid">Grid</option></select>');
+document.querySelector('.map-toolbar #resetLayout')?.insertAdjacentHTML('beforebegin','<button id="undoLayout" class="secondary" disabled>Undo</button><button id="redoLayout" class="secondary" disabled>Redo</button><label for="layoutPreset" class="sr-only">Map layout</label><select id="layoutPreset" aria-label="Map layout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option><option value="grid" hidden disabled>Saved arrangement</option></select>');
 document.querySelector('.map-toolbar #resetLayout')?.insertAdjacentHTML('beforebegin','<button id="toggleEditMode" class="secondary" aria-pressed="false">Enter edit mode</button>');
 document.querySelector('.map-toolbar #layoutPreset')?.insertAdjacentHTML('afterend','<input id="layoutName" class="layout-name" placeholder="Layout name" aria-label="Layout name"><select id="savedLayouts" aria-label="Personal and shared layouts"><option value="">Personal and shared layouts…</option></select><button id="setDefaultLayout" class="secondary" disabled aria-label="Set selected layout as default" title="Set selected layout as the one that opens first">☆</button><button id="saveLayout" class="secondary">Save layout</button><button id="loadLayout" class="secondary" disabled>Load</button><button id="deleteLayout" class="secondary" disabled>Delete</button><button id="shareLayout" class="secondary" disabled hidden>Publish layout</button>');
 document.querySelector('.map-toolbar #endpointSort')?.insertAdjacentHTML('afterend','<label for="overlayMode" class="sr-only">Analytical overlay</label><select id="overlayMode"><option value="none">Overlay: None</option><option value="os">Overlay: OS families</option><option value="exposure">Overlay: Service exposure</option><option value="gaps">Overlay: Identity gaps</option><option value="speed">Overlay: Port speeds</option></select>');
@@ -784,9 +784,64 @@ function expandGatewayCompanions(ids) { const result=new Set(ids);for(const id o
   function effectiveEdgeDirection(start,end,route) { return route?.direction==='vertical'||route?.direction==='horizontal'?route.direction:(Math.abs(end.y-start.y)>=Math.abs(end.x-start.x)?'vertical':'horizontal'); }
   function endpointLabelBounds(value,x,y,textAnchor) { const width=Math.max(68,String(value||'').length*6.6+14),height=19,left=textAnchor==='start'?x-3:textAnchor==='end'?x-width+3:x-width/2;return{left,right:left+width,top:y-height/2,bottom:y+height/2}; }
   function labelBoxesOverlap(left,right,padding=4) { return left.left<right.right+padding&&left.right>right.left-padding&&left.top<right.bottom+padding&&left.bottom>right.top-padding; }
-  function positionEndpointLabel(label,anchor,other,obstacles=[],occupied=[]) { if(!label)return;const dx=other.x-anchor.x,dy=other.y-anchor.y,span=Math.hypot(dx,dy)||1,ux=dx/span,uy=dy/span,textAnchor=Math.abs(ux)<.46?'middle':ux>=0?'start':'end',maximum=Math.max(40,Math.min(150,span*.45)),offsets=[];for(let offset=38;offset<=maximum;offset+=18)offsets.push(offset);if(!offsets.length||offsets.at(-1)!==maximum)offsets.push(maximum);let placement=null;for(const offset of offsets){const x=anchor.x+ux*offset,y=anchor.y+uy*offset,box=endpointLabelBounds(label.textContent,x,y,textAnchor);if(!obstacles.some(item=>labelBoxesOverlap(box,item,3))&&!occupied.some(item=>labelBoxesOverlap(box,item,6))){placement={x,y,box,offset};break;}}if(!placement){const base=maximum,shifts=label.dataset.portSpeed?[0,18,-18,36,-36,54,-54,72,-72,90,-90,108,-108]:[0,18,-18,36,-36,54,-54];for(const shift of shifts){const x=anchor.x+ux*base-uy*shift,y=anchor.y+uy*base+ux*shift,box=endpointLabelBounds(label.textContent,x,y,textAnchor);if(!obstacles.some(item=>labelBoxesOverlap(box,item,3))&&!occupied.some(item=>labelBoxesOverlap(box,item,6))){placement={x,y,box,offset:base};break;}}}if(!placement){const x=anchor.x+ux*maximum,y=anchor.y+uy*maximum;placement={x,y,box:endpointLabelBounds(label.textContent,x,y,textAnchor),offset:maximum};}label.setAttribute('x',placement.x);label.setAttribute('y',placement.y);label.setAttribute('text-anchor',textAnchor);label.setAttribute('dominant-baseline','middle');label.dataset.labelOffset=String(Math.round(placement.offset));occupied.push(placement.box); }
+  function positionEndpointLabel(label,anchor,other,obstacles=[],occupied=[],stack=null) {
+    if(!label)return;
+    const dx=other.x-anchor.x,dy=other.y-anchor.y,span=Math.hypot(dx,dy)||1,ux=dx/span,uy=dy/span;
+    const align=Math.abs(ux)<.46?'middle':ux>=0?'start':'end';
+    const maximum=Math.max(40,Math.min(150,span*.45)),offsets=[];
+    for(let d=38;d<maximum;d+=18)offsets.push(d);
+    offsets.push(maximum,24,12);
+    function place(x,y,alignment,offset){
+      const box=endpointLabelBounds(label.textContent,x,y,alignment);
+      if(box.left<2||box.top<2||box.right>mapSize.width-2||box.bottom>mapSize.height-2)return false;
+      if(obstacles.some(b=>labelBoxesOverlap(box,b,3))||occupied.some(b=>labelBoxesOverlap(box,b,6)))return false;
+      label.removeAttribute('visibility');
+      label.setAttribute('x',x);label.setAttribute('y',y);
+      label.setAttribute('text-anchor',alignment);label.setAttribute('dominant-baseline','middle');
+      label.dataset.labelOffset=String(Math.round(offset));occupied.push(box);
+      return true;
+    }
+    if(stack){
+      const x=(stack.left+stack.right)/2;
+      for(const y of [stack.bottom+14,stack.top-14])
+        if(place(x,y,'middle',Math.hypot(x-anchor.x,y-anchor.y)))return;
+    }
+    // A short connection may only have room above or below its caption.
+    for(const shift of [0,-24,24,-44,44,-64,64,-84,84,-104,104]){
+      for(const offset of offsets){
+        if(place(anchor.x+ux*offset-uy*shift,anchor.y+uy*offset+ux*shift,align,offset))return;
+      }
+    }
+    // Never paint over another interface or box. The evidence remains
+    // available by selecting the connection if the board is this tight.
+    label.setAttribute('visibility','hidden');
+  }
   function edgeMidpointLabelBounds(item) { if(!item.label)return null;const x=Number(item.label.getAttribute('x')),y=Number(item.label.getAttribute('y')),lines=item.labelLines||[],width=Math.max(74,...lines.map(value=>String(value||'').length*6.8+14)),height=Math.max(19,lines.length*13+6);return{left:x-width/2,right:x+width/2,top:y-12,bottom:y-12+height}; }
-  function resolveEndpointLabelCollisions(edgeVisuals,positions) { const obstacles=[...positions.values()].map(box=>({left:box.x-7,right:box.x+box.w+7,top:box.y-7,bottom:box.y+box.h+7}));for(const {joint,half} of lineGroups)obstacles.push({left:joint.x-half-5,right:joint.x+half+5,top:joint.y-20,bottom:joint.y+20});for(const item of edgeVisuals){const box=edgeMidpointLabelBounds(item);if(box)obstacles.push(box);}const occupied=[],entries=[];for(const item of edgeVisuals){const a=positions.get(item.edge.source),b=positions.get(item.edge.target);if(!a||!b)continue;const [start,end]=lineAnchors(item,a,b);if(item.sourceEndpointLabel)entries.push({label:item.sourceEndpointLabel,anchor:start,other:end,nodeId:item.edge.source});if(item.targetEndpointLabel)entries.push({label:item.targetEndpointLabel,anchor:end,other:start,nodeId:item.edge.target});}entries.sort((left,right)=>String(left.nodeId).localeCompare(String(right.nodeId))||Math.atan2(left.other.y-left.anchor.y,left.other.x-left.anchor.x)-Math.atan2(right.other.y-right.anchor.y,right.other.x-right.anchor.x)||String(left.label.textContent).localeCompare(String(right.label.textContent)));for(const entry of entries)positionEndpointLabel(entry.label,entry.anchor,entry.other,obstacles,occupied); }
+  function resolveEndpointLabelCollisions(edgeVisuals,positions) {
+    const obstacles=[...positions.values(),...visibleManualCards()].map(box=>({
+      left:box.x-7,right:box.x+box.w+7,top:box.y-7,bottom:box.y+box.h+7
+    }));
+    for(const {joint,half} of lineGroups)obstacles.push({
+      left:joint.x-half-5,right:joint.x+half+5,top:joint.y-20,bottom:joint.y+20
+    });
+    const occupied=[],entries=[];
+    for(const item of edgeVisuals){
+      const a=positions.get(item.edge.source),b=positions.get(item.edge.target);
+      if(!a||!b)continue;
+      const [start,end]=lineAnchors(item,a,b),caption=edgeMidpointLabelBounds(item);
+      if(caption)obstacles.push(caption);
+      // Keep two-ended links labelled at their own ends. A single interface
+      // address can sit immediately below or above its matching name.
+      const stack=caption&&item.edge.interface_label&&!item.targetEndpointLabel&&
+        item.edge.relation!=='transit_segment'&&!item.sourceEndpointLabel?.dataset.portSpeed?caption:null;
+      if(item.sourceEndpointLabel)entries.push({label:item.sourceEndpointLabel,anchor:start,other:end,nodeId:item.edge.source,stack});
+      if(item.targetEndpointLabel)entries.push({label:item.targetEndpointLabel,anchor:end,other:start,nodeId:item.edge.target});
+    }
+    entries.sort((left,right)=>String(left.nodeId).localeCompare(String(right.nodeId))||
+      Math.atan2(left.other.y-left.anchor.y,left.other.x-left.anchor.x)-Math.atan2(right.other.y-right.anchor.y,right.other.x-right.anchor.x)||
+      String(left.label.textContent).localeCompare(String(right.label.textContent)));
+    for(const {label,anchor,other,stack} of entries)positionEndpointLabel(label,anchor,other,obstacles,occupied,stack);
+  }
   function updateEdgeGeometry(item,positions) {
     const a=positions.get(item.edge.source),b=positions.get(item.edge.target);
     if(!a||!b)return;
@@ -831,7 +886,8 @@ function endpointCaption(edge,end,seen){
   if(!seen)return value; // Selected-only captions must exist on either relationship.
   // Neighbor and next-hop observations can report the very same interface.
   // Keep each underlying link available for inspection and selection.
-  const key=JSON.stringify([edgePairKey(edge),edge[end],edge[end+'_interface_id'],String(value).trim().toLowerCase()]);
+  const iface=edge[end+'_interface_id'];
+  const key=JSON.stringify([iface||edgePairKey(edge),edge[end],String(value).trim().toLowerCase()]);
   if(seen.has(key))return null;
   seen.add(key);
   return value;
@@ -1111,12 +1167,17 @@ let autoFitMap=true,fitCeiling=1;
 function alignMapPoint(x,y,point){
   const canvas=$('mapCanvas');
   canvas.classList.add('fit-content');
+  const bounds=currentContentBounds();
+  const dx=(mapSize.width-2*bounds.x-bounds.width)*zoomLevel;
+  const dy=(mapSize.height-2*bounds.y-bounds.height)*zoomLevel;
   for(let pass=0;pass<2;pass++){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     const px=point?.x??w/2,py=point?.y??h/2;
-    const left=Math.max(0,px-x),top=Math.max(0,py-y);
-    const right=Math.max(0,w-px+x-Math.round(mapSize.width*zoomLevel));
-    const bottom=Math.max(0,h-py+y-Math.round(mapSize.height*zoomLevel));
+    // Balance unused board space without translating saved or locked nodes.
+    const left=Math.max(0,dx,px-x),top=Math.max(0,dy,py-y);
+    const right=Math.max(0,-dx,w-px+x-Math.round(mapSize.width*zoomLevel));
+    const bottom=Math.max(0,-dy,h-py+y-Math.round(mapSize.height*zoomLevel));
+    canvas.mapInsetRight=right;canvas.mapInsetBottom=bottom;
     canvas.style.setProperty('--fit-gutter',[top,right,bottom,left].map(n=>n+'px').join(' '));
     canvas.mapInsetX=left;canvas.mapInsetY=top;
     canvas.scrollLeft=x+left-px;canvas.scrollTop=y+top-py;
@@ -1133,7 +1194,6 @@ function setZoom(value,anchor=null) {
   applyZoom();alignMapPoint(contentX*zoomLevel,contentY*zoomLevel,point);
 }
 function centerMap() {
-  // A larger workspace adds blank canvas to the right and bottom.
   // Reset zoom should keep the objects centered, just as Fit does.
   const bounds=currentContentBounds();
   alignMapPoint((bounds.x+bounds.width/2)*zoomLevel,(bounds.y+bounds.height/2)*zoomLevel);
@@ -1194,9 +1254,13 @@ async function runContextAction(action) { const id=contextNodeId,node=viewNodes.
 function miniNodeColor(node) { return externalWanGatewayIds.has(node.id)?'#ffd86b':node.kind==='gateway'?'#f4c95d':node.kind==='device'?'#5cc8ff':node.kind==='host'?'#61d095':'#c99cff'; }
 function updateMinimapViewport() { const canvas=$('mapCanvas'),viewport=$('miniViewport');if(!viewport)return;
   const x=canvas.scrollLeft-(canvas.mapInsetX||0),y=canvas.scrollTop-(canvas.mapInsetY||0);
-  viewport.setAttribute('x',Math.max(0,x)/zoomLevel);viewport.setAttribute('y',Math.max(0,y)/zoomLevel);
-  viewport.setAttribute('width',Math.max(0,Math.min(mapSize.width,(x+canvas.clientWidth)/zoomLevel)-Math.max(0,x)/zoomLevel));
-  viewport.setAttribute('height',Math.max(0,Math.min(mapSize.height,(y+canvas.clientHeight)/zoomLevel)-Math.max(0,y)/zoomLevel));
+  const left=(canvas.mapInsetX||0)/zoomLevel,top=(canvas.mapInsetY||0)/zoomLevel;
+  const w=mapSize.width+left+(canvas.mapInsetRight||0)/zoomLevel;
+  const h=mapSize.height+top+(canvas.mapInsetBottom||0)/zoomLevel;
+  $('miniMap').setAttribute('viewBox',[-left,-top,w,h].join(' '));
+  viewport.setAttribute('x',x/zoomLevel);viewport.setAttribute('y',y/zoomLevel);
+  viewport.setAttribute('width',Math.min(w,canvas.clientWidth/zoomLevel));
+  viewport.setAttribute('height',Math.min(h,canvas.clientHeight/zoomLevel));
  }
 function renderMinimap() { const mini=$('miniMap');if(!mini)return;mini.replaceChildren();mini.setAttribute('viewBox',`0 0 ${mapSize.width} ${mapSize.height}`);if(topology&&currentPositions.size){const view=buildView();for(const edge of view.edges){const a=currentPositions.get(edge.source),b=currentPositions.get(edge.target);if(!a||!b)continue;mini.append(svgEl('line',{x1:a.x+a.w/2,y1:a.y+a.h/2,x2:b.x+b.w/2,y2:b.y+b.h/2,class:'mini-edge'}));}for(const node of view.nodes){const pos=currentPositions.get(node.id);if(!pos)continue;mini.append(svgEl('rect',{x:pos.x,y:pos.y,width:Math.max(pos.w,30),height:Math.max(pos.h,20),rx:8,fill:miniNodeColor(node),stroke:miniNodeColor(node),class:`mini-node${selectedNodeIds.has(node.id)?' selected':''}${reachFocus&&reachFocusNodeIds.has(node.id)?' reach-focus-match':''}`}));}}mini.append(svgEl('rect',{id:'miniViewport',class:'mini-viewport'}));updateMinimapViewport(); }
 function setMinimapVisibility(visible) { minimapVisible=Boolean(visible);$('minimap').classList.toggle('user-hidden',!minimapVisible);$('toggleMinimap').textContent=minimapVisible?'Hide minimap':'Show minimap';$('toggleMinimap').setAttribute('aria-pressed',String(minimapVisible)); }
@@ -1277,7 +1341,7 @@ function interfaceFields(port, name, nameSource) {
   const source=port?.detail_source,details=port?.link_details||{};
   return `<dl class="connection-fields">
     ${connectionValue('Interface',name||port?.interface,nameSource||source)}
-    ${connectionValue('IP / CIDR',source&&port.addresses,source)}
+    ${connectionValue('IP / CIDR',source&&(port.addresses?.length?port.addresses:port?.address),source)}
     ${connectionValue('VLAN',details.vlan,source)}
     ${connectionValue('Description',details.description,source)}
     ${connectionValue('Link state',details.state,source)}
@@ -1363,13 +1427,13 @@ function showConnectionDetails(connection) {
     <p class="meta">${esc(relation)}</p>
     <p class="meta">Line appearance · <span id="inspectedLineStyle">${esc(connectionStyleReason(edge))}</span></p>
     ${vlanFocus.details(connection)}
-    ${mapTrafficLink(edge.traffic_url)}
+    ${edge.linkEvidence?linkEvidenceSummary(edge,viewNodes):mapTrafficLink(edge.traffic_url)}
     <div class="connection-ends">${end('End A',source,left,'source')}${end('End B',target,right,'target')}</div>
     <details class="connection-path"><summary>End-to-end path</summary>
       ${paths.length?paths.map(tracePath).join(''):'<p>Only this connection is shown. The path beyond it is unknown.</p>'}
       ${edge.relation==='trace_destination'?'<p>The trace did not record a hop to this destination.</p>':''}
     </details>
-    ${reports.length?`<details class="connection-path"><summary>Saved reports (${reports.length})</summary><ul class="list">
+    ${!edge.linkEvidence&&reports.length?`<details class="connection-path"><summary>Saved reports (${reports.length})</summary><ul class="list">
       ${reports.map(item=>`<li>${item.protocol?`<strong>${esc(item.protocol)}</strong> · `:''}
         ${esc(item.source_interface||'Unknown')} ↔ ${esc(item.target_interface||'Unknown')}
         ${connectionEvidenceLink(item.source)}${item.source?.timestamp?` <span class="meta">${esc(item.source.timestamp)}</span>`:''}
@@ -1462,14 +1526,33 @@ function renderMap() {
     width=Math.max(width,expandedMapExtent.width);
     height=Math.max(height,expandedMapExtent.height);
   }
+  // Center newly generated content in the usable board, including the
+  // space added by expanded mode. Never recenter a partially saved layout.
+  if(positions.size&&!cards.length&&!annotations.size&&
+     ![...positions.keys()].some(id=>manualPositions.has(id)||lockedNodeIds.has(id))){
+    const boxes=[...positions.values()];
+    const dx=Math.round((width-Math.min(...boxes.map(b=>b.x))-Math.max(...boxes.map(b=>b.x+b.w)))/2);
+    const dy=Math.round((height-Math.min(...boxes.map(b=>b.y))-Math.max(...boxes.map(b=>b.y+b.h)))/2);
+    for(const b of boxes){
+      b.x+=dx;b.y+=dy;
+      if(b.expansionAnchor)b.expansionAnchor={x:b.expansionAnchor.x+dx,y:b.expansionAnchor.y+dy};
+    }
+  }
   mapSize={width,height};
   svg.setAttribute('viewBox',`0 0 ${width} ${height}`);applyZoom();if(gridSize){const defs=svgEl('defs'),pattern=svgEl('pattern',{id:'mapGrid',width:gridSize,height:gridSize,patternUnits:'userSpaceOnUse'}),gridPath=svgEl('path',{d:`M ${gridSize} 0 L 0 0 0 ${gridSize}`,class:'map-grid-line'}),fill=svgEl('rect',{x:0,y:0,width,height,class:'map-grid-fill'});pattern.append(gridPath);defs.append(pattern);svg.append(defs,fill);}
   ensureLockedNodePositions(positions);currentPositions=positions;renderGatewayCompounds(svg,gatewayGroups);renderAnnotations(svg);
-    const endpointCaptions=lineDisplay.labels==='selected'?null:new Set(),edgeVisuals=[],{ports:interfaceNodes}=mapEvidenceIndex();
+    const endpointCaptions=lineDisplay.labels==='selected'||lens.active||reachFocus?null:new Set(),edgeVisuals=[],{ports:interfaceNodes}=mapEvidenceIndex();
   const wanSourceId=wanUplinkSourceId();if(wanAnchor&&externalWanGatewayId!==wanAnchor.nodeId&&wanSourceId&&positions.has(wanSourceId)){wanUplinkElement=svgEl('path',{class:'wan-uplink','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});const wanTip=svgEl('title');wanTip.textContent=`WAN through ${wanAnchor.label}`;wanUplinkElement.append(wanTip);wanUplinkTerminal=svgEl('circle',{r:5,class:'wan-uplink-terminal','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});svg.append(wanUplinkElement,wanUplinkTerminal);updateWanUplinkGeometry();}
-    const plans=planLineSpacing(view.edges,positions);
-    configureLineDrawing(svg,view.edges,positions,plans);
-    for(const edge of view.edges) {
+    const drawingEdges=lens.active||reachFocus||overlayMode==='speed'?view.edges:consolidateMapLinks(view.edges,view.nodes,true);
+    const obstacles=[...positions].map(([id,b])=>[b.x,b.y,b.x+b.w,b.y+b.h,id]);
+    for(const [id,c] of manualDevices){
+      if(!$('mapScopeFilter').value||c.scope===$('mapScopeFilter').value)
+        obstacles.push([c.x,c.y,c.x+236,c.y+88,id]);
+    }
+    const detour=routeAroundBoxes(obstacles,width,height);
+    const plans=planLineSpacing(drawingEdges,positions);
+    configureLineDrawing(svg,drawingEdges,positions,plans);
+    for(const edge of drawingEdges) {
       if(!positions.has(edge.source)||!positions.has(edge.target))continue;
       const edgeId=edgeRouteKey(edge),connectionStyle=effectiveConnectionStyle(edge);
       const isTransit=edge.relation==='transit_segment',isTopology=edge.relation==='topology_neighbor',path=svgEl('path',{class:`edge${edge.confidence==='inferred'?' inferred':''}${isTransit?' transit':''}${isTopology?' topology':''}${selectedEdgeId===edgeId?' selected':''}`,'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||''}),hit=svgEl('path',{class:'edge-hit',tabindex:0,role:'button','aria-label':`Connection between ${viewNodes.get(edge.source)?.label||edge.source} and ${viewNodes.get(edge.target)?.label||edge.target} · ${edge.label||edge.relation}`,'data-edge-source':edge.source,'data-edge-target':edge.target,'data-edge-id':edgeId,'data-edge-relation':edge.relation||'','data-edge-label':edge.label||edge.relation,'data-edge-style':connectionStyle});
@@ -1490,9 +1573,22 @@ function renderMap() {
       const handle=editMode&&selectedEdgeId===edgeId&&connectionStyle==='orthogonal'?svgEl('circle',{r:8,class:'edge-route-handle',...endpointAttributes}):null;if(handle)svg.append(handle);
       const item={edge,edgeId,path,hit,label,labelLines,sourceEndpointLabel,targetEndpointLabel,handle,plan:sharedEnds.has(edgeId)?null:plans.get(edgeId)};edgeVisuals.push(item);updateEdgeGeometry(item,positions);hit.dataset.edgeDirection=handle?.dataset.direction||'';if(handle)enableEdgeRouteHandle(handle,item,positions,svg,edgeVisuals);
     }
+    for(const item of edgeVisuals){
+      const route=edgeRoutes.get(item.edgeId);
+      if(route?.direction||route?.ratio!=null)continue;
+      const path=detour(item.path.getAttribute('d'),item.edge.source,item.edge.target);
+      if(!path)continue;
+      item.path.setAttribute('d',path.path);item.hit.setAttribute('d',path.path);
+      const [x,y]=path.mid;
+      if(item.label){
+        item.label.setAttribute('x',x);item.label.setAttribute('y',y-(item.labelLines.length>1?12:7));
+        for(const line of item.label.querySelectorAll('tspan'))line.setAttribute('x',x);
+      }
+      if(item.handle){item.handle.setAttribute('cx',x);item.handle.setAttribute('cy',y)}
+    }
     resolveEndpointLabelCollisions(edgeVisuals,positions);
     if(selectedEdgeId&&!visibleConnections.has(selectedEdgeId))selectedEdgeId=null;
-    if(inspectedEdgeId&&!visibleConnections.has(inspectedEdgeId)){
+    if(inspectedEdgeId&&(!visibleConnections.has(inspectedEdgeId)||Boolean(visibleConnections.get(inspectedEdgeId).edge.linkEvidence)!==Boolean($('details').querySelector('.link-evidence')))){
       clearConnectionInspector();
       emptyDetails();
     }else if(inspectedEdgeId&&$('inspectedLineStyle')){
@@ -1516,7 +1612,7 @@ function renderMap() {
     for(const item of edgeVisuals)for(const endpointLabel of [item.label,item.sourceEndpointLabel,item.targetEndpointLabel])if(endpointLabel)svg.append(endpointLabel);
     if(typeof applyCaptureMarkers==='function')applyCaptureMarkers(view.nodes,positions);
     drawLineGroups(svg);
-    manualCards.render(svg);
+    manualCards.render(svg,detour);
     vlanFocus.decorate(svg,lens);
     drawMapJumps(svg);
     if(editMode)for(const [id,box] of currentPositions)if(!manualPositions.has(id))manualPositions.set(id,boardAnchor(box));
@@ -1625,6 +1721,12 @@ function renderSelectedObjectSummary(node,connection=null) {
       ['End A speed',connectionSpeed(left)||'Unknown'],
       ['End B speed',connectionSpeed(right)||'Unknown'],
     ];
+    if(edge.linkEvidence){
+      const kinds={arp_neighbor:'ARP',next_hop:'Next hop',transit_segment:'Transit',topology_neighbor:'Neighbor',subnet_membership:'Membership',directly_connected:'Interface'};
+      const labels=[...new Set(edge.linkEvidence.map(e=>kinds[e.relation]))];
+      fields.splice(2,2,['Speed A ↔ B',fields[2][1]+' ↔ '+fields[3][1]],
+        ['Evidence ('+edge.linkEvidence.length+')',labels.join(' · ')]);
+    }
   }else{
     title=node.label||'Selected object';
     const addresses=node.addresses?.length?node.addresses.join(', '):(node.ip||node.network||node.address||'—');

@@ -709,7 +709,9 @@ await eval(`(() => {
   const transit={...edge,label:'192.0.2.0/24',target_interface_address:'192.0.2.1/24'};
   assert.equal(endpointCaption(transit,'target',seen),'192.0.2.1/24');
   assert.deepEqual(connectionLabelLines(transit),['192.0.2.0/24']);
-  assert.equal(endpointCaption({...edge,target:'other'},'source',seen),'192.0.2.254/24');
+  assert.equal(endpointCaption({...edge,target:'other'},'source',seen),null);
+  assert.equal(endpointCaption({...edge,target:'other',source_interface_id:'wan2'},'source',seen),'192.0.2.254/24');
+  assert.equal(endpointCaption({...edge,target:'other'},'source',null),'192.0.2.254/24');
   const nodes=['firewall','router','a','b','c','d','e','f','g','h','loose'].map((id,i)=>({id,kind:i<2?'device':'subnet'}));
   const links=[edge,...nodes.slice(2,-1).map(({id},i)=>({source:i<4?'firewall':'router',target:id}))];
   const sizes=new Map(nodes.map(n=>[n.id,{w:280,h:90}]));

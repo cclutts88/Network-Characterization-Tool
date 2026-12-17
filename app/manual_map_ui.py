@@ -146,7 +146,7 @@ const manualCards=(()=>{
    caption.setAttribute('y',(ends[0][1]+ends[1][1])/2);
   }
  }
- function render(svg){
+ function render(svg,detour){
   renderedLinks.clear();
   const filter=get('mapScopeFilter').value;
   for(const [id,card] of manualDevices){
@@ -165,7 +165,7 @@ const manualCards=(()=>{
      'font-size':12,'paint-order':'stroke',stroke:'#08141d','stroke-width':4,'pointer-events':'none'});
     for(const key of [id,link.id]){
      if(!renderedLinks.has(key))renderedLinks.set(key,[]);
-     renderedLinks.get(key).push({line,caption,source:key===id,ends,style});
+     renderedLinks.get(key).push({line,caption,source:key===id,ends,style,cardId:id});
     }
     caption.textContent='Manual · '+link.confidence;svg.prepend(line);svg.append(caption);
    }
@@ -199,7 +199,14 @@ const manualCards=(()=>{
   }
   for(const key of renderedLinks.keys()){
    const target=currentPositions.get(key);
-   if(target)updateLinks(key,target.x+target.w/2,target.y+target.h/2);
+   if(!target)continue;
+   updateLinks(key,target.x+target.w/2,target.y+target.h/2);
+   for(const {line,caption,cardId} of renderedLinks.get(key)){
+    const route=detour?.(line.getAttribute('d'),cardId,key);
+    if(!route)continue;
+    line.setAttribute('d',route.path);
+    caption.setAttribute('x',route.mid[0]);caption.setAttribute('y',route.mid[1]);
+   }
   }
  }
  return {open,render,updateLinks};

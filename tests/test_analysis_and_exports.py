@@ -1149,6 +1149,8 @@ COMMIT
     assert gateway["role_label"] == "Router + Firewall"
     next_hop = nodes["ip:192.0.2.1"]
     assert next_hop["kind"] == "gateway"
+    route, = [edge for edge in edges.values() if edge["relation"] == "next_hop"]
+    assert route["connection_observations"][0]["peer_address"] == "192.0.2.1"
     assert next_hop["sources"][0]["url"] == f"/api/device-configs/{run_id}/files/manifest.json"
     assert gateway["device_configuration_run_ids"] == [run_id]
     assert "device_configuration_run_ids" not in next_hop

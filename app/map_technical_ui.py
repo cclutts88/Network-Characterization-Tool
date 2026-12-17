@@ -48,6 +48,7 @@ TECHNICAL_DIALOG = r'''
 @media(max-width:850px){#techInspector{position:absolute;right:0;top:0;bottom:0;width:min(360px,90%);z-index:3}}
 #techCanvas svg{display:block;margin:auto;max-width:none;user-select:none}
 #techCanvas g[role=button]{cursor:pointer}
+#techCanvas path[role=button]:is(.tech-selected,:hover,:focus-visible){stroke-width:5}
 #techCanvas g[role=button]:is(:focus-visible,:hover)>rect:first-child{stroke:#086ca5;stroke-width:3}
 #technicalMap .tech-spacer{margin-left:auto}
 #technicalMap footer,#techStatus,#techFields p{font-size:13px;color:var(--muted)}
@@ -110,13 +111,13 @@ TECHNICAL_DIALOG = r'''
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
   <button type="button" id="techLocator" hidden aria-label="Network overview. Click to recenter or press Enter to center the drawing." title="Click to recenter. Orange marks the last subnet and its connections."></button>
-  <section id="techInspector" aria-label="Device details" hidden>
+  <section id="techInspector" aria-label="Map details" hidden>
    <div class="tech-actions"><button class="secondary" id="techFull">Show in Standard</button><button class="secondary" id="techDismiss">Close details</button></div>
    <div class="meta">Analyst details · excluded from the diagram</div>
    <div id="techInfo" tabindex="-1"></div>
   </section>
  </div>
- <footer><span id="techNote" role="status">Drag to pan or move icons. Scroll to zoom. Select an endpoint to review or change its type. Positions last on this page.</span>
+ <footer><span id="techNote" role="status">Drag to pan or move icons. Scroll to zoom. Select a grouped connection for evidence or an endpoint to review its type. Positions last on this page.</span>
   <span class="tech-spacer"></span>
   <button class="secondary" id="techPrint">Print / PDF</button>
   <button class="secondary" id="techPng">Download PNG</button>
@@ -707,7 +708,8 @@ const technicalMap=(()=>{
     const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges.filter(included),scene.groups);
     const showing=id=>lens.dim||lens.visible(id);
     const {boxes,links:allLinks}=arrange(web,showing);
-    const links=allLinks.filter(e=>included(e)&&(!lens.selected||lens.dim||lens.styles.has(e)));
+    const eligible=allLinks.filter(e=>included(e)&&(!lens.selected||lens.dim||lens.styles.has(e)));
+    const links=lens.active?eligible:consolidateMapLinks(eligible,[...scene.devices,...scene.groups]);
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
@@ -717,7 +719,11 @@ const technicalMap=(()=>{
     text(svg,width-36,36,count,16,600,'#2d5369',475,'end');
     text(svg,36,61,layout.selectedOptions[0].textContent+'  /  '+labels.selectedOptions[0].textContent+
       (unresolved?'  /  Unresolved scope':'')+(logical?'':'  /  Logical links hidden'),15,500,'#536a7e',620,'start');
-    const paths=linkPaths(boxes,links,web,Number($('techSpacing').value));
+    const obstacles=[...boxes.values()].filter(b=>showing(b.n.id)&&!b.parent)
+      .map(b=>[b.x-b.w/2,b.y-b.h/2,b.x+b.w/2,b.y+b.h/2,b.n.id]);
+    const detour=routeAroundBoxes(obstacles,width,height,70,76);
+    const paths=linkPaths(boxes,links,web,Number($('techSpacing').value)).map((d,i)=>
+      detour(d,links[i].source,links[i].target)?.path||d);
     const draw=$('techJumps').checked?bridgePaths(paths,10):paths;
     const edge=(d,color,dash='none')=>svg.appendChild(svgEl('path',{d,fill:'none',stroke:color,
       'stroke-width':2.3,'stroke-linecap':'round','stroke-linejoin':'round','stroke-dasharray':dash}));
@@ -746,6 +752,15 @@ const technicalMap=(()=>{
       }else if(lens.active){
         path.setAttribute('stroke','#94a3b0');path.setAttribute('stroke-dasharray','2 7');
         path.setAttribute('opacity',lens.selected ? .12 : .55);return;
+      }
+      if(e.linkEvidence){
+        // A wider pointer target keeps a dashed link selectable when zoomed out.
+        const hit=svgEl('path',{d:draw[i],fill:'none',stroke:'transparent','stroke-width':14,
+          'vector-effect':'non-scaling-stroke',class:'tech-link-hit','aria-hidden':'true'});
+        hit.style.cursor='pointer';hit.onclick=()=>inspectLink(e,path);
+        svg.insertBefore(hit,path);
+        action(path,'Inspect connection evidence ('+e.linkEvidence.length+')',hit.onclick);
+        path.style.cursor='pointer';
       }
       if(member)return;
       const parts=[];
@@ -791,6 +806,9 @@ const technicalMap=(()=>{
           svg.append(rect(p.x-w/2,p.y-10,w,20,'#fff',{rx:4}));
           text(svg,p.x,p.y+5,caption,14,600,color,w-6);
           drawn.caption={at:[p.x,p.y],text:svg.lastElementChild.textContent};
+          if(path.onclick&&!trunk)for(const el of [svg.lastElementChild,svg.lastElementChild.previousElementSibling]){
+            el.style.cursor='pointer';el.onclick=path.onclick;
+          }
           break placement;
         }
       }
@@ -901,7 +919,7 @@ const technicalMap=(()=>{
     // as part of a selected VLAN in the overview.
     overviewLinks=lens.selected&&lens.dim?links.filter(e=>lens.styles.has(e)):links;
     drawOverview();
-    if(current&&!boxes.get(current.id)?.element)dismiss();
+    if(linkPath||current&&!boxes.get(current.id)?.element)dismiss();
     if(retain&&prior){xPan+=(prior.x-origin.x)*zoom;yPan+=(prior.y-origin.y)*zoom;paint()}
     else fit();
     $('techStatus').textContent=count;
@@ -949,9 +967,10 @@ const technicalMap=(()=>{
   }
 
   const inspector=$('techInspector'),info=$('techInfo'),elements=new WeakMap(),sessions=new Map();
-  let current,editing,diagramBoxes=new Map(),origin,gesture,autoFit=true,xPan=0,yPan=0,lastTopology;
+  let current,linkPath,editing,diagramBoxes=new Map(),origin,gesture,autoFit=true,xPan=0,yPan=0,lastTopology;
   function dismiss(){
     if(current)diagramBoxes.get(current.id)?.element?.classList.remove('tech-selected');
+    linkPath?.classList.remove('tech-selected');linkPath=null;
     inspector.hidden=true;info.replaceChildren();current=null;
   }
   function endpointPanel(n){
@@ -1006,6 +1025,15 @@ const technicalMap=(()=>{
     }
     if(heading)heading.after(panel);else info.prepend(panel);
   }
+  function inspectLink(edge,path){
+    dismiss();linkPath=path;inspector.hidden=false;
+    path.classList.add('tech-selected');
+    $('techFull').hidden=true;
+    const nodes=new Map([...scene.devices,...scene.groups].map(n=>[n.id,n]));
+    info.innerHTML='<h2>Connection details</h2><p>'+esc(nodes.get(edge.source).label)+' ↔ '+
+      esc(nodes.get(edge.target).label)+'</p>'+linkEvidenceSummary(edge,nodes);
+    info.focus({preventScroll:true});inspector.scrollTop=0;
+  }
   function inspect(n){
     dismiss();current=n;inspector.hidden=false;
     diagramBoxes.get(n.id)?.element?.classList.add('tech-selected');
@@ -1036,8 +1064,11 @@ const technicalMap=(()=>{
     if(!current||current.manual)return;
     const id=current.id;dialog.close();selectMapNode(id,false,true);openSelectedObjectDetails();
   };
-  $('techDismiss').onclick=()=>{const el=diagramBoxes.get(current?.id)?.element;dismiss();el?.focus({preventScroll:true})};
-  dialog.oncancel=e=>{if(current){e.preventDefault();$('techDismiss').click()}};
+  $('techDismiss').onclick=()=>{const el=linkPath||diagramBoxes.get(current?.id)?.element;dismiss();el?.focus({preventScroll:true})};
+  dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&linkPath){e.preventDefault();e.stopPropagation();$('techDismiss').click()}
+  },true);
+  dialog.oncancel=e=>{if(current||linkPath){e.preventDefault();$('techDismiss').click()}};
   function chooseEditing(){
     if(lastTopology!==topology){sessions.clear();lastTopology=topology}
     const id=JSON.stringify([activeLayoutKey,scope.value,layout.value,$('techBoxes').checked]);
@@ -1246,6 +1277,7 @@ const technicalMap=(()=>{
   function staticDiagram(){
     // No analyst SVG, titles, source identifiers, links or hidden labels.
     const copy=svg.cloneNode(true);
+    for(const hit of copy.querySelectorAll('.tech-link-hit'))hit.remove();
     for(const selected of copy.querySelectorAll('.tech-selected'))selected.removeAttribute('class');
     for(const el of [copy,...copy.querySelectorAll('*')]){
       for(const key of ['tabindex','aria-label','aria-expanded','role','style'])el.removeAttribute(key);

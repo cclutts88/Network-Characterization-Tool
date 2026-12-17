@@ -776,7 +776,14 @@ async function checkMapModes(page,width,guide){
  assert.equal(await page.locator('#mapControlSidebar #layoutPreset').count(),1);
  await page.selectOption('#layoutPreset','hierarchy');await settle();await topDown();
  await page.selectOption('#layoutPreset','web');await settle();await radial();
- await page.click('#closeMapControls');await page.click('#toggleLegend');
+ await page.click('#closeMapControls');await page.click('#zoomFit');await settle();
+ assert.ok(await page.evaluate(()=>{
+   const b=currentContentBounds(),m=document.getElementById('miniMap').viewBox.baseVal;
+   const v=document.getElementById('miniViewport').getBBox();
+   return Math.abs(b.x+b.width/2-m.x-m.width/2)<2&&Math.abs(b.y+b.height/2-m.y-m.height/2)<2&&
+     Math.abs(v.x+v.width/2-m.x-m.width/2)<3&&Math.abs(v.y+v.height/2-m.y-m.height/2)<3;
+ }),'expanded drawing and viewport centered in the minimap');
+ await page.click('#toggleLegend');
  await page.locator('#map [data-node=border] .node-title').click();await settle();
  await openTechnical(page,'lab');
  assert.equal(await page.inputValue('#techLayout'),'web');
@@ -1367,7 +1374,9 @@ async function checkTechnical(page,width,guide){
  await page.click('#techClose');assert.deepEqual(await board(),before);
  assert.equal(reads,1);
  await page.click('#openPresets');await page.click('#mpLinePanel summary');
- assert.ok(before.some(row=>row[1]?.includes(' A ')),'layouts without a line preference start with jumps');
+ // Obstacle avoidance can remove the crossing in this fixture. The locked,
+ // unobstructed fixture in checkSeparateCrossings verifies actual default arcs.
+ assert.ok(before.some(row=>row[1]?.startsWith('M ')));
  assert.equal(await page.isChecked('[data-line=jumps]'),true);await page.uncheck('[data-line=jumps]');await page.click('#mpApply');
  assert.ok(!(await board()).some(row=>row[1]?.includes(' A ')));
  const results=await page.evaluate(()=>[
@@ -1428,6 +1437,103 @@ async function checkTechnical(page,width,guide){
  await page.unroute(layouts,list);await page.unroute(api,serve);
  console.log('Technical topology, both layouts, scope, SVG, PNG, individual hosts, grouping, line jumps and Undo passed',width,guide);
 }
+async function checkConnectionEvidence(page,width){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const nodes=['Edge','Core','WAN'].map((label,i)=>({...base,id:'unit'+i,label}));
+ const source={url:'/api/device-configs/fixture/records',label:'Private report',timestamp:'2026-01-01'};
+ const port=(id,device_id,address)=>({...base,id,kind:'interface',device_id,interface:id,label:id,addresses:[address],detail_source:source});
+ nodes.push(port('em0','unit0','192.0.2.1/30'),port('eth0','unit1','192.0.2.2/30'),port('wan0','unit0','192.0.2.18/28'));
+ const report=(id,from,target,relation)=>({id,source:from,target,relation,confidence:'confirmed',label:'Route via 192.0.2.1',
+    connection_observations:[{source,source_interface:from==='unit1'?null:from,peer_address:from==='unit1'?'192.0.2.1':from==='em0'?'192.0.2.2':'192.0.2.17',evidence:'Private <sample> report'}]});
+ const edges=[
+   {id:'pair',source:'unit0',target:'unit1',relation:'transit_segment',network:'192.0.2.0/30',label:'192.0.2.0/30',
+    source_interface_id:'em0',target_interface_id:'eth0',source_interface_address:'192.0.2.1/30',target_interface_address:'192.0.2.2/30',confidence:'inferred'},
+   report('a','em0','unit1','next_hop'),report('b','em0','unit1','arp_neighbor'),report('c','unit1','unit0','next_hop'),
+   report('d','wan0','unit2','next_hop'),report('e','wan0','unit2','arp_neighbor')
+ ];
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]}});
+ const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}});
+ await page.route(layouts,list);await page.route(api,serve);
+ await page.goto('https://nct.invalid/network-map?mapScope=lab');
+ const wires=page.locator('#map .edge-hit');
+ await wires.first().waitFor({state:'attached'});
+ assert.equal(await wires.count(),2);
+ assert.ok(await page.evaluate(()=>{
+   const e={source:'unit0',source_interface_id:'em0',source_interface_address:'192.0.2.1/30',relation:'arp_neighbor',
+     connection_observations:[{source:{url:'/api/device-configs/unrelated'}}]};
+   const port=connectionPort(e,'source',mapEvidenceIndex().ports);
+   return port===null&&!interfaceFields(port,'em0',e.connection_observations[0].source).includes('192.0.2.1');
+ }));
+ for(const [relation,n] of [['arp_neighbor',2],['transit_segment',4]]){
+   await page.locator('#map .edge-hit[data-edge-relation="'+relation+'"]').press('Enter');
+   assert.match(await page.innerText('#selectedObjectSummary'),/Evidence \([24]\)/i);
+   const panel=page.locator('#details .link-evidence');
+   assert.equal(await panel.locator('li').count(),n);
+   assert.equal(await panel.locator('a').count(),n===4?5:2);
+   assert.match(await panel.innerText(),/Private <sample> report/);
+   if(n===4)assert.match(await panel.innerText(),/Core → Edge/);
+ }
+ assert.deepEqual(await page.evaluate(()=>{
+   const raw=buildView(),test=mutate=>{
+     const e=structuredClone(raw.edges);
+     mutate(e);
+     return consolidateMapLinks(e,raw.nodes).length;
+   };
+   return [
+     test(edges=>edges.reverse()),
+     test(edges=>{edges.find(e=>e.id==='c').connection_observations[0].peer_address='192.0.2.99'}),
+     test(edges=>{edges.find(e=>e.id==='c').connection_observations.push({peer_address:'192.0.2.99'})}),
+     test(edges=>{edges.find(e=>e.id==='collapsed:a').connection_observations.push({peer_address:'192.0.2.99'})}),
+     test(edges=>{edges.find(e=>e.id==='collapsed:d').connection_observations[0].peer_address='192.0.2.44'}),
+     test(edges=>{edges.find(e=>e.id==='collapsed:d').vlan_id=7}),
+     test(edges=>{edges.find(e=>e.id==='collapsed:d').connection_observations[0].source={scope_id:'other'}}),
+     test(edges=>{edges.find(e=>e.id==='collapsed:d').source_interface_id='em0'}),
+     test(edges=>{edges.push({...edges.find(e=>e.id==='pair'),id:'second'})}),
+     test(edges=>{edges.push({...edges.find(e=>e.id==='pair'),id:'physical',relation:'topology_neighbor'})})
+   ];
+ }),[2,3,3,3,3,3,3,3,6,3]);
+ assert.deepEqual(await page.evaluate(()=>{
+   const raw=buildView(),devices=structuredClone(raw.nodes);
+   devices.find(n=>n.id==='unit0').ip='192.0.2.1';
+   devices.find(n=>n.id==='unit1').ip='192.0.2.2';
+   devices.push({kind:'subnet',id:'segment',network:'192.0.2.0/30',scope_id:'lab'});
+   const link={id:'neighbor',source:'unit0',target:'unit1',source_interface_id:'em0',relation:'topology_neighbor',confidence:'confirmed',
+     connection_observations:[{protocol:'LLDP',source_interface:'em0',target_interface:'eth0',peer_address:'192.0.2.2'}]};
+   const direct={id:'direct',source:'unit0',target:'segment',source_interface_id:'em0',source_interface_address:'192.0.2.1/30',
+     relation:'directly_connected',confidence:'confirmed'};
+   const member={id:'inferred',source:'unit0',target:'segment',relation:'subnet_membership',confidence:'inferred'};
+   const group=()=>consolidateMapLinks([...raw.edges,link,direct,member],devices);
+   const counts=group().map(e=>[e.relation,e.linkEvidence?.length]).sort();
+   link.connection_observations[0].target_interface='wrong';
+   direct.source_interface_address='192.0.2.9/30';
+   return [counts,group().length];
+ }),[[['arp_neighbor',2],['directly_connected',2],['topology_neighbor',5]],5]);
+ await openTechnical(page,'lab');
+ const paths=page.locator('#techCanvas path[aria-label^="Inspect connection evidence"]');
+ for(const layout of ['hierarchy','web']){
+   await page.selectOption('#techLayout',layout);
+   assert.equal(await paths.count(),2);
+   for(const n of [2,4]){
+     await page.locator('#techCanvas path[aria-label="Inspect connection evidence ('+n+')"]').press('Enter');
+     assert.equal(await page.locator('#techInfo .link-evidence li').count(),n);
+     assert.match(await page.innerText('#techInfo'),/Private <sample> report/);
+     assert.equal(await page.locator('#techInfo sample').count(),0);
+     await page.keyboard.press('Escape');
+     assert.ok(await page.isHidden('#techInspector'));
+     assert.ok(await page.isVisible('#technicalMap'));
+   }
+ }
+ await paths.first().press('Enter');
+ const exported=page.waitForEvent('download');await page.click('#techSvg');
+ const data=fs.readFileSync(await (await exported).path(),'utf8');
+ assert.doesNotMatch(data,/Private|Inspect connection|tech-selected|tech-link-hit|device-configs/);
+ await page.uncheck('#techLogical');assert.equal(await paths.count(),0);assert.ok(await page.isHidden('#techInspector'));
+ await page.check('#techLogical');assert.equal(await paths.count(),2);
+ await page.click('#techClose');
+ await page.unroute(layouts,list);await page.unroute(api,serve);
+ console.log('Logical evidence, reverse direction, ambiguous interfaces, VLANs and private export passed',width);
+}
 async function checkSeparateCrossings(page,width){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -1469,6 +1575,21 @@ async function checkSeparateCrossings(page,width){
    assert.ok(Math.abs(bendY(plain[a])-y(plain[b]))>=25);
  const top=await page.locator('#map [data-node=box0]').evaluate(n=>n.transform.baseVal.getItem(0).matrix.f);
  for(const a of ['wan','branch'])assert.ok(bendY(plain[a])<top-10,'clear unrelated firewall');
+ const around=await page.evaluate(()=>{
+   const boxes=[[10,110,110,190,'a'],[480,110,580,190,'b'],[210,75,355,225,'block']];
+   const avoid=routeAroundBoxes(boxes,600,300);
+   const drawn=['M 110 150 L 480 150','M 110 150 C 295 150 295 150 480 150','M 110 150 V 150 H 480 V 150']
+     .map(d=>avoid(d,'a','b').path);
+   const clear=avoid('M 110 110 L 120 110 L 120 45 L 465 45 L 465 110 L 480 110','a','b');
+   return {drawn,clear};
+ });
+ assert.equal(around.clear,null);
+ for(const d of around.drawn){
+   assert.match(d,/^M 110 150 L .* L 480 150$/);
+   const pts=d.slice(2).split(' L ').map(v=>v.split(' ').map(Number));
+   for(const [[x,y],[u,v]] of pts.slice(1).map((p,i)=>[pts[i],p]))
+     assert.ok(Math.max(x,u)<210||Math.min(x,u)>355||Math.max(y,v)<75||Math.min(y,v)>225);
+ }
  const cases=await page.evaluate(()=>[
    bridgePaths(['M 0 50 L 50 50 L 50 50 L 100 50','M 50 0 L 50 100']),
    bridgePaths(['M 0 50 L 100 50','M 0 42 L 50 42 L 50 100']),
@@ -1528,7 +1649,7 @@ async function checkSharedLines(page,width,guide){
  await page.click('#mpApply');
  assert.equal(await count.count(),1);assert.equal(await stem.count(),1);
  assert.equal(await count.locator('text').textContent(),'3');
- const combined=await paths();
+ const combined=await paths(),combinedStem=await stem.getAttribute('d');
  assert.equal(new Set(combined.slice(0,3).map(d=>d.split(' L ')[0])).size,1);
  assert.deepEqual(combined.slice(3),initial.slice(3),'scope, confidence and manual overrides stay separate');
  const joint=await count.evaluate(n=>n.transform.baseVal.getItem(0).matrix.e);
@@ -1579,7 +1700,7 @@ async function checkSharedLines(page,width,guide){
  snapshot.layoutMode='hierarchy';snapshot.edgeStyle='orthogonal';snapshot.lineDisplay={paths:'combine'};
  await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
  assert.equal(await count.count(),1);
- assert.deepEqual(await paths(),await page.evaluate(p=>bridgePaths(p),combined),'shared lines inherit the default jumps');
+ assert.deepEqual(await paths(),await page.evaluate(p=>bridgePaths(p).slice(0,-1),[...combined,combinedStem]),'shared branches and the stem inherit the default jumps');
  nodes[0].capture_scope_ids=['lab','other'];
  await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
  assert.equal(await count.count(),0,'an ambiguous scope cannot share lines');
@@ -1607,6 +1728,13 @@ async function checkSharedLines(page,width,guide){
  assert.equal(await count.count(),0);
  const address=page.locator('#map .edge-endpoint-label:visible').filter({hasText:'192.0.2.254/24'});
  assert.equal(await address.count(),1);
+ assert.ok(await address.evaluate(el=>{
+   const ip=el.getBoundingClientRect();
+   return [...document.querySelectorAll('#map .edge-label')].every(label=>{
+     const other=label.getBoundingClientRect();
+     return ip.left>=other.right||ip.right<=other.left||ip.top>=other.bottom||ip.bottom<=other.top;
+   });
+ }),'address clears interface names');
  assert.equal(await page.locator('#map .edge-label tspan').filter({hasText:'192.0.2.254/24'}).count(),0);
  snapshot.lineDisplay={paths:'separate',labels:'selected'};
  await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
@@ -1903,7 +2031,17 @@ async function checkMapPresets(page,width,guide){
  viewer=true;await ready();await open();
  assert.ok(await page.isHidden('#mpSave'));await page.keyboard.press('Escape');
  assert.equal(writes,5);
- prefs={...prefs,presets:[null]};viewer=false;await ready();await open();
+ viewer=false;boardDefault=false;
+ prefs={...prefs,startup:'grid',preferred:{grid:'Spokes'},presets:[{...base,mode:'grid'}]};
+ await ready();assert.equal(await page.inputValue('#layoutPreset'),'hierarchy');
+ await open();assert.equal(await page.inputValue('#mpStartup'),'hierarchy');
+ await page.selectOption('#mpSource','personal0');
+ assert.equal(await page.inputValue('#mpMode'),'hierarchy');
+ assert.equal(await page.inputValue('#mpShape'),'hybrid');
+ await page.click('#mpApply');
+ assert.equal(await page.inputValue('#layoutPreset'),'hierarchy');
+ assert.equal(writes,5);
+ prefs={...prefs,presets:[null]};await ready();await open();
  assert.ok(await page.isHidden('#mpSave'));
  assert.equal(await shape('up1'),'orthogonal');
  await page.keyboard.press('Escape');
@@ -1925,8 +2063,14 @@ async function checkLegacyLineRules(page,width,guide){
   await page.reload();await line.waitFor();
   assert.equal(await manual(),'direct');
   await page.click('#openPresets');
-  await page.selectOption('#mpMode','web');
-  await page.selectOption('#mpMode',mode);
+  for(const id of ['layoutPreset','mpMode','mpStartup']){
+   assert.deepEqual(await page.locator('#'+id+' option:enabled').evaluateAll(opts=>opts.map(o=>o.value)),['hierarchy','web']);
+  }
+  assert.ok(await page.isHidden('#mpDefault-grid'));
+  if(mode==='hierarchy'){
+   await page.selectOption('#mpMode','web');
+   await page.selectOption('#mpMode',mode);
+  }
   if(mode==='grid'){
    assert.equal(await page.inputValue('#mpRules [data-rule=arp_neighbor]'),'orthogonal');
    assert.equal(await page.inputValue('#mpRules [data-rule=manual_subnet]'),'direct');
@@ -1945,10 +2089,10 @@ async function checkLegacyLineRules(page,width,guide){
    assert.equal(await manual(),'direct');
    assert.ok(await page.isHidden('#layoutDirtyBar'));
    await page.selectOption('#layoutPreset','web');
-   await page.selectOption('#layoutPreset','grid');
+   await page.click('#undoLayout');
+   assert.equal(await page.inputValue('#layoutPreset'),'grid');
    assert.equal(await page.inputValue('#edgeStyle'),'hybrid');
    assert.equal(await manual(),'direct');
-   await page.click('#undoLayout');await page.click('#undoLayout');
    assert.ok(await page.isHidden('#layoutDirtyBar'));
   }
  }
@@ -3285,6 +3429,7 @@ await checkSubnetExpansion(page,width,guide);
 await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkEndpointTypes(page,width,guide);
+await checkConnectionEvidence(page,width);
 await checkSeparateCrossings(page,width);
 await checkSharedLines(page,width,guide);
 assert.deepEqual(errors,[]);

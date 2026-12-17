@@ -17590,6 +17590,18 @@ preferences.
     JavaScript runtime checks passed separately.
 - [ ] Verify line separation and crossing visibility on the installed
   Range map on the next approved VM 301 update.
+- [x] Consolidate matching interface evidence in Standard and Technical
+  Map. Selecting a connection shows its sources and directions. Keep
+  ambiguous, conflicting and unrelated links separate. Route automatic
+  lines around obstacles where space permits, avoid overlapping address
+  labels and center the fitted board and minimap without moving locks.
+  - Retire Grid from new layout and startup choices. Keep snapping and
+    saved board positions. Older Grid style presets use Hierarchy.
+  - Local verification included both Map runtime suites, 211 focused
+    Linux tests passed with three skipped and four offline browser
+    configurations covering presets, Undo, spacing and evidence.
+- [ ] Verify grouped evidence, WAN labels, centering and layout choices
+  on VM 301.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

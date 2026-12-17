@@ -40,6 +40,245 @@ LINE_DIALOG = r'''
 LINE_SCRIPT = r'''
 const splitLineGroups=new Set();
 let lineGroups=[],sharedEnds=new Map();
+// Group only the drawing. Preserve the original directional records and their
+// own sources. Never infer a physical cable from a next hop or an ARP entry.
+function consolidateMapLinks(edges,nodes,standard=false){
+  const devices=new Map(nodes.filter(n=>['device','gateway','subnet'].includes(n.kind)&&!n.manual).map(n=>[n.id,n]));
+  const {ports,devicePorts}=mapEvidenceIndex(),pairs=new Map(),result=new Map();
+  const supported=new Set(['transit_segment','arp_neighbor','next_hop','topology_neighbor','subnet_membership','directly_connected']);
+  for(const e of edges){
+    if(!supported.has(e.relation)||e.source===e.target)continue;
+    const scope=mapNodeScope(devices.get(e.source));
+    if(!scope||scope!==mapNodeScope(devices.get(e.target)))continue;
+    const reports=e.connection_observations||[];
+    if(e.scope_id&&e.scope_id!==scope||reports.some(o=>o.trace_id||
+      [o.scope_id,o.source?.scope_id].some(s=>s&&s!==scope)))continue;
+    const key=edgePairKey(e);
+    if(!pairs.has(key))pairs.set(key,[]);
+    pairs.get(key).push(e);
+  }
+  for(const pair of pairs.values()){
+    if(pair.length<2)continue;
+    // A subnet membership follows the device IP. Fold it into a configured
+    // attachment only when exactly one interface accounts for that same IP.
+    const member=pair.find(e=>e.relation==='subnet_membership');
+    if(member){
+      const ip=devices.get(member.source).ip,net=devices.get(member.target).network;
+      const direct=pair.filter(e=>e.relation==='directly_connected'&&e.source===member.source&&
+        e.confidence==='confirmed'&&e.source_interface_id&&ip&&net&&
+        interfaceAddressIdentity(e.source_interface_address)===ip&&ports.get(e.source_interface_id)?.device_id===e.source&&
+        mapNodeScope(ports.get(e.source_interface_id))===mapNodeScope(devices.get(e.source))&&
+        member.vlan_id==null&&e.vlan_id==null&&!(e.connection_observations||[]).some(o=>o.vlan_id!=null||
+          o.source_interface&&o.source_interface!==ports.get(e.source_interface_id).interface));
+      if(direct.length===1&&!(standard&&edgeRoutes.has(edgeRouteKey(member)))){
+        result.set(member,null);
+        result.set(direct[0],{...direct[0],linkEvidence:[direct[0],member]});
+      }
+      continue;
+    }
+    const transit=pair.filter(e=>e.relation==='transit_segment');
+    const buckets=new Map();
+    for(const e of pair){
+      if(!['transit_segment','arp_neighbor','next_hop'].includes(e.relation))continue;
+      const reports=e.connection_observations||[];
+      // One graph edge can contain routes via different addresses of
+      // the same router. The first route label cannot identify them all.
+      const peers=new Set(reports.map(o=>interfaceAddressIdentity(o.peer_address)));
+      if(e.relation!=='transit_segment'&&(peers.size!==1||peers.has('')))continue;
+      const peer=[...peers][0];
+      const vlans=new Set([e.vlan_id,...reports.map(o=>o.vlan_id)].filter(v=>v!=null).map(String));
+      if(vlans.size>1)continue;
+      const vlan=[...vlans][0]||'';
+      let valid=true;
+      for(const side of ['source','target']){
+        const id=e[side+'_interface_id'],port=ports.get(id);
+        const names=[e[side+'_interface_name'],...reports.map(o=>o[side+'_interface'])].filter(Boolean);
+        if(id&&(!port||port.device_id!==e[side]||mapNodeScope(port)!==mapNodeScope(devices.get(e[side])))||
+           names.some(name=>name!==port?.interface))valid=false;
+      }
+      if(!valid)continue;
+      let key;
+      if(e.relation==='transit_segment'){
+        if(!e.source_interface_id||!e.target_interface_id)continue;
+        key=['transit',edgeRouteKey(e),vlan];
+      }else{
+        const matches=transit.filter(t=>{
+          const [near,far]=e.source===t.source?['source','target']:['target','source'];
+          for(const [side,port] of [['source',near],['target',far]]){
+            const address=interfaceAddressIdentity(e[side+'_interface_address']);
+            if(address&&address!==interfaceAddressIdentity(t[port+'_interface_address']))return false;
+          }
+          if(e.source_interface_id&&e.source_interface_id!==t[near+'_interface_id'])return false;
+          if(e.target_interface_id&&e.target_interface_id!==t[far+'_interface_id'])return false;
+          return (e.source_interface_id||e.relation==='next_hop')&&
+            peer===interfaceAddressIdentity(t[far+'_interface_address']);
+        });
+        if(matches.length>1)continue;
+        if(matches.length)key=['transit',edgeRouteKey(matches[0]),vlan];
+        else if(e.source_interface_id)key=['port',peer,e.source,e.source_interface_id,e.target_interface_id||'',
+          interfaceAddressIdentity(e.source_interface_address),interfaceAddressIdentity(e.target_interface_address),vlan];
+        else continue;
+      }
+      const k=JSON.stringify(key);
+      if(!buckets.has(k))buckets.set(k,[]);
+      buckets.get(k).push(e);
+    }
+    for(const records of buckets.values()){
+      if(records.length<2)continue;
+      const main=records.find(e=>e.relation==='transit_segment')||records.find(e=>e.relation==='arp_neighbor');
+      if(!main||standard&&records.some(e=>e!==main&&edgeRoutes.has(edgeRouteKey(e))))continue;
+      if(main.relation!=='transit_segment'&&records.some(e=>e.source!==main.source||e.source_interface_id!==main.source_interface_id))continue;
+      for(const e of records)result.set(e,e===main?{...main,linkEvidence:records}:null);
+    }
+    // Prefer a reported neighbor only with independent identification of
+    // both devices and both ports. Never combine parallel physical links.
+    const physical=pair.filter(e=>e.relation==='topology_neighbor'&&e.confidence==='confirmed');
+    for(const link of physical){
+      const reports=link.connection_observations||[],remote=devices.get(link.target);
+      const local=ports.get(link.source_interface_id);
+      const other=devicePorts.get(link.target)?.get(reportedConnectionInterface(reports,'target').name);
+      if(!local||!other||!reports.length||link.vlan_id!=null||result.has(link)||
+         local.device_id!==link.source||mapNodeScope(local)!==mapNodeScope(remote)||mapNodeScope(other)!==mapNodeScope(remote)||
+         link.target_interface_id&&link.target_interface_id!==other.id||
+         reports.some(o=>o.vlan_id!=null||!o.source_interface||o.source_interface!==local.interface||
+           !o.peer_address||![remote.ip,...(remote.addresses||[])].includes(o.peer_address)))continue;
+      const matches=transit.filter(t=>{
+        const [a,b]=t.source===link.source?[local,other]:[other,local];
+        return t.source_interface_id===a.id&&t.target_interface_id===b.id&&t.vlan_id==null;
+      });
+      if(matches.length!==1)continue;
+      const t=matches[0];
+      if(result.get(t)===null||standard&&edgeRoutes.has(edgeRouteKey(t)))continue;
+      if(physical.some(e=>e!==link&&(e.source===link.source?e.source_interface_id===local.id:e.source_interface_id===other.id)))continue;
+      const records=result.get(t)?.linkEvidence||[t];
+      result.set(link,{...link,linkEvidence:[link,...records]});
+      result.set(t,null);
+    }
+  }
+  return edges.map(e=>result.has(e)?result.get(e):e).filter(Boolean);
+}
+
+function linkEvidenceSummary(edge,nodes){
+  if(!edge.linkEvidence)return '';
+  const kind={transit_segment:'Shared transit subnet',arp_neighbor:'ARP neighbor',next_hop:'Routing next hop',
+    topology_neighbor:'LLDP or CDP neighbor',directly_connected:'Configured interface',subnet_membership:'Inferred subnet membership'};
+  const name=id=>esc(nodes.get(id)?.label||'Unknown device');
+  const rows=edge.linkEvidence.map(e=>{
+    const transit=e.relation==='transit_segment';
+    const ends=transit?['source','target'].map(side=>{
+      const port=mapEvidenceIndex().ports.get(e[side+'_interface_id']);
+      return '<div>'+name(e[side])+' · '+esc(port?.interface||'Unknown interface')+
+        connectionEvidenceLink(port?.detail_source,'Interface source')+'</div>';
+    }).join(''):'';
+    const reports=(e.connection_observations||[]).map(o=>{
+      const source=o.source;
+      const caption=[o.protocol,o.source_interface,o.target_interface,o.peer_address,source?.label,source?.timestamp].filter(Boolean).map(esc).join(' · ');
+      return '<div>'+caption+connectionEvidenceLink(source)+'</div>'+
+        (o.evidence?'<div class="meta">'+esc(o.evidence)+'</div>':'');
+    }).join('');
+    return '<li><strong>'+kind[e.relation]+'</strong><div>'+name(e.source)+(transit?' ↔ ':' → ')+name(e.target)+'</div>'+
+      ends+reports+(!reports&&e.evidence?'<div class="meta">'+esc(e.evidence)+'</div>':'')+mapTrafficLink(e.traffic_url)+'</li>';
+  });
+  return '<details open class="connection-path link-evidence"><summary>Connection evidence ('+rows.length+')</summary>'+
+    '<p class="meta">One line summarizes related evidence. ARP, routes and subnet membership alone cannot verify a physical cable.</p>'+
+    '<ul class="list">'+rows.join('')+'</ul></details>';
+}
+
+// Route only blocked automatic lines. Work in board coordinates before
+// drawing jumps, so exports, the visible line and the hit path agree.
+function routeAroundBoxes(boxes,width,height,top=0,bottom=0){
+  const used=[];
+  function crosses(a,b,box,pad){
+    let lo=0,hi=1;
+    for(let k=0;k<2;k++){
+      const min=box[k]-pad,max=box[k+2]+pad,delta=b[k]-a[k];
+      if(!delta){if(a[k]<min||a[k]>max)return false;continue}
+      const from=(min-a[k])/delta,to=(max-a[k])/delta;
+      lo=Math.max(lo,Math.min(from,to));hi=Math.min(hi,Math.max(from,to));
+      if(lo>hi)return false;
+    }
+    return true;
+  }
+  function points(d){
+    const nums=d.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi).map(Number);
+    if(d.includes('V'))return [[nums[0],nums[1]],[nums[0],nums[2]],[nums[3],nums[2]],[nums[3],nums[4]]];
+    if(d.includes('C'))return Array.from({length:25},(_,i)=>{
+      const t=i/24,s=1-t;
+      return [0,1].map(k=>s*s*s*nums[k]+3*s*s*t*nums[k+2]+3*s*t*t*nums[k+4]+t*t*t*nums[k+6]);
+    });
+    return nums.reduce((out,n,i)=>{if(!(i%2))out.push([n,nums[i+1]]);return out},[]);
+  }
+  const distance=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1]);
+  return function detour(d,source,target){
+    const line=points(d),start=line[0],end=line.at(-1);
+    const blocks=boxes.filter(b=>b[4]!==source&&b[4]!==target);
+    const blocked=blocks.filter(box=>line.some((p,i)=>i&&crosses(line[i-1],p,box,4)));
+    if(!blocked.length)return null;
+    // Step away from each attachment first, then try lanes just outside
+    // the obstructing rectangles. Keep the search bounded on large maps.
+    const exit=(p,id,q)=>{
+      const box=boxes.find(b=>b[4]===id);
+      if(!box||p[0]<box[0]-.01||p[0]>box[2]+.01||p[1]<box[1]-.01||p[1]>box[3]+.01)return p;
+      const dx=p[0]-(box[0]+box[2])/2,dy=p[1]-(box[1]+box[3])/2;
+      const horizontal=Math.abs(dx)/(box[2]-box[0])>Math.abs(dy)/(box[3]-box[1]);
+      const inside=p[0]>box[0]+1&&p[0]<box[2]-1&&p[1]>box[1]+1&&p[1]<box[3]-1;
+      const axis=inside?(Math.abs(q[0]-p[0])>Math.abs(q[1]-p[1])?0:1):horizontal?0:1;
+      const direction=(!inside&&Math.sign(horizontal?dx:dy))||Math.sign(q[axis]-p[axis])||1;
+      const out=p.slice();
+      out[axis]=box[axis+(direction>0?2:0)]+direction*12;
+      return out;
+    };
+    const a=exit(start,source,end),b=exit(end,target,start);
+    let best=null,score=Infinity;
+    function consider(steps){
+      const pts=[];
+      for(const p of [start,a,...steps,b,end]){
+        if(pts.length&&!distance(p,pts.at(-1)))continue;
+        const u=pts.at(-2),v=pts.at(-1);
+        if(u&&(u[0]===v[0]&&v[0]===p[0]||u[1]===v[1]&&v[1]===p[1])){
+          if(distance(u,p)<distance(u,v)+distance(v,p)-.01)return;
+          pts.pop();
+        }
+        pts.push(p);
+      }
+      let cost=pts.length*16;
+      for(let i=1;i<pts.length;i++){
+        const p=pts[i-1],q=pts[i];
+        if(q[0]<2||q[0]>width-2||q[1]<top+2||q[1]>height-bottom-2)return;
+        cost+=distance(p,q);
+        if(cost>=score)return;
+        for(const box of boxes){
+          if(i===1&&box[4]===source||i===pts.length-1&&box[4]===target)continue;
+          if(crosses(p,q,box,3))return;
+        }
+        const k=p[0]===q[0]?0:1;
+        if(used.some(s=>s.k===k&&Math.abs(s.c-p[k])<15&&
+           Math.min(s.hi,Math.max(p[1-k],q[1-k]))-Math.max(s.lo,Math.min(p[1-k],q[1-k]))>10))cost+=180;
+      }
+      if(cost<score){score=cost;best=pts}
+    }
+    consider([[a[0],b[1]]]);consider([[b[0],a[1]]]);
+    const lanes=[new Set(),new Set()];
+    for(const box of blocked.slice(0,12))for(const pad of [14,34,6])for(const k of [0,1]){
+      lanes[k].add(box[k]-pad);lanes[k].add(box[k+2]+pad);
+    }
+    for(const x of lanes[0])consider([[x,a[1]],[x,b[1]]]);
+    for(const y of lanes[1])consider([[a[0],y],[b[0],y]]);
+    if(!best)for(const x of [...lanes[0]].slice(0,8))for(const y of [...lanes[1]].slice(0,8)){
+      consider([[x,a[1]],[x,y],[b[0],y]]);
+      consider([[a[0],y],[x,y],[x,b[1]]]);
+    }
+    if(!best)return null;
+    let longest=0,mid;
+    for(let i=1;i<best.length;i++){
+      const p=best[i-1],q=best[i],len=distance(p,q),k=p[0]===q[0]?0:1;
+      used.push({k,c:p[k],lo:Math.min(p[1-k],q[1-k]),hi:Math.max(p[1-k],q[1-k])});
+      if(len>longest){longest=len;mid=[(p[0]+q[0])/2,(p[1]+q[1])/2]}
+    }
+    return {path:'M '+best.map(p=>p.join(' ')).join(' L '),mid};
+  };
+}
+
 function verticalLine(a,b,start,end,route){
   return (layoutMode==='hierarchy'&&!route?.direction&&(a.y+a.h<b.y||b.y+b.h<a.y))||
     effectiveEdgeDirection(start,end,route)==='vertical';

@@ -2002,7 +2002,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 "confirmed",
                 observation.get("evidence"),
                 bool(interface),
-                observation={"source": neighbor_source, "source_interface": interface, "evidence": observation.get("evidence")},
+                observation={"source": neighbor_source, "source_interface": interface,
+                             "peer_address": observation_ip, "evidence": observation.get("evidence")},
             )
         topology_source = source_record(
             "lldp_cdp_neighbor",
@@ -2191,7 +2192,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     f"{network} via {route['via']}",
                     "confirmed",
                     route.get("line"),
-                    observation={"source": output_source, "source_interface": route.get("interface"), "evidence": route.get("line")},
+                    observation={"source": output_source, "source_interface": route.get("interface"),
+                                 "peer_address": route["via"], "evidence": route.get("line")},
                 )
         for interface in interfaces:
             address = interface.get("address")
