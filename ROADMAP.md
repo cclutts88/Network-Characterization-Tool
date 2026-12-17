@@ -17428,10 +17428,16 @@ preferences.
   - Seven synthetic drawings passed ZIP, XML and connector geometry checks
     and opened in libvisio and LibreOffice Draw. A separate 50-device,
     250-endpoint drawing retained 250 host labels in Draw.
-- [ ] Verify the installed Visio export on VM 301 and open the drawings
-  in Microsoft Visio. Check for repair prompts, edit labels, move shapes,
-  check attached lines, save and reopen both layouts. Verify disclosure
-  choices again before any partner release.
+- [x] [VM 301 application acceptance, 17 December](docs/VISIO_VM301_2026-12-17.md).
+  Operation `24ff988b` installed `e1be145` with verified backup, account
+  and evidence checks. Five scoped downloads matched the displayed device
+  and subnet labels. All 36 connection ends matched in each diagram.
+  Both layouts preserved edits in LibreOffice Draw copies. Seven history
+  and assignment checks matched. Operator, backend and independent
+  reviewers cleared this Range application check.
+- [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
+  edit labels, move devices, check attached lines, save and reopen .vsdx
+  files. Verify disclosure choices again before any partner release.
 - [ ] Add a self-contained interactive HTML snapshot for partner review.
   Include pan, zoom, device details, VLAN filters and layer controls.
   Physically omit excluded records and fields before serialization.
