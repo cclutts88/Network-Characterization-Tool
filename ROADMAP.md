@@ -17632,7 +17632,14 @@ preferences.
   verification source and notes in NCT. Local checks passed in both Map
   runtime suites and four browser configurations. The focused Linux run
   passed 268 tests with three skipped.
-- [ ] Verify transit review previews and exports on VM 301.
+- [x] Verify transit review previews and exports on Range VM 301.
+  Build `85f1709` reached Save confirmation in both views with empty
+  decision history afterward. Disposable data covered actual saves.
+  In-memory decisions exercised the installed export code. Recovery,
+  evidence and layouts passed their checks. See the
+  [connection review verification](docs/MAP_LINK_REVIEWS_VM301_2026-12-17.md).
+- [ ] Show the saved scope name in Connection review when available.
+  Both installed panels showed Current scope alongside the transit subnet.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
