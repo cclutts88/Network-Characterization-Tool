@@ -17585,7 +17585,12 @@ preferences.
   - [ ] Package the separate host upgrade against the verified live source,
     rehearse rollback and validate the host change on VM 301. The app-only
     archive does not replace the helper.
-  - [ ] Verify the installed app on VM 301 with the existing helper.
+  - [x] [VM 301 app acceptance, 17 December](docs/RECOVERY_AND_RECHECK_VM301_2026-12-17.md).
+    Operation `01ca11f4` installed `cea83ce` with verified backup, evidence
+    and account access. The installed app retried a simulated refusal once
+    and opened on the first attempt after the idle interval. Both handoffs
+    returned to the same operation. Isolated Chromium used a pinned relay.
+    Operator, backend and independent review cleared the app.
 - [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
   nine of 13 cards were clipped on expansion. Fit restored visibility
   but left the changed coordinates. Both saved layouts remain intact.
@@ -17673,7 +17678,11 @@ preferences.
       version and input readers check the three ID formats separately from
       rule and output versions. Ambiguous metadata remains Unknown. A match
       describes rule compatibility only. No saved results were rewritten.
-    - [ ] Confirm the original receipt, Current status and source link on VM 301.
+    - [x] [VM 301, 17 December](docs/RECOVERY_AND_RECHECK_VM301_2026-12-17.md).
+      The original result reads Current in both tables and the detail API.
+      One configuration source was linked. The original empty assessment,
+      six interfaces, 47 calculations, six groups, scope decisions, three
+      layouts and Communications totals matched without another recheck.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and
