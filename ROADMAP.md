@@ -17616,8 +17616,12 @@ preferences.
   - Local checks passed in four browser configurations and both Map
     JavaScript runtime suites. 246 focused Linux tests passed with three
     skipped. All 112 UI and guide tests passed again after final wording.
-- [ ] Check role labels, grouped hosts and the inferred transit legend on
-  VM 301 at the next approved application update.
+- [x] VM 301 Range verification, 17 December. Build `c917b31` showed
+  DC on the saved subnet, grouped row and individual host. The orange
+  dashed legend matched the inferred transit line. Browser-only examples
+  verified additional roles, distinct counts and the blue neighbor key.
+  Recovery, saved evidence and layouts passed their checks. See the
+  [installed Map role and legend checks](docs/MAP_ROLE_LABELS_VM301_2026-12-17.md).
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
