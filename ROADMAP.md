@@ -17588,8 +17588,9 @@ preferences.
     including reciprocal links, close bends, grouping and movement.
     148 focused Linux tests passed with three skipped. Both Map
     JavaScript runtime checks passed separately.
-- [ ] Verify line separation and crossing visibility on the installed
-  Range map on the next approved VM 301 update.
+- [x] Verify separation and jumps on VM 301. Controlled examples on
+  the installed renderer showed a 26-unit gap, a jump clear of a bend
+  and a detour around a box.
 - [x] Consolidate matching interface evidence in Standard and Technical
   Map. Selecting a connection shows its sources and directions. Keep
   ambiguous, conflicting and unrelated links separate. Route automatic
@@ -17600,8 +17601,12 @@ preferences.
   - Local verification included both Map runtime suites, 211 focused
     Linux tests passed with three skipped and four offline browser
     configurations covering presets, Undo, spacing and evidence.
-- [ ] Verify grouped evidence, WAN labels, centering and layout choices
-  on VM 301.
+- [x] Verify grouped evidence, WAN labels, centering and layout choices
+  on VM 301. Build `bdf94f9` passed on 17 December. Standard and both
+  Technical layouts retained the two- and four-report connections.
+  The WAN address cleared both interface labels. All three saved layouts
+  and the 52 scan-only comparison rows were preserved. See the
+  [Range verification record](docs/MAP_LINKS_VM301_2026-12-17.md).
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
