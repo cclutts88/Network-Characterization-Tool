@@ -91,7 +91,7 @@ def network_map_page() -> HTMLResponse:
 .vlan-status{font-weight:650;overflow-wrap:anywhere}
 .vlan-explain{color:var(--muted);margin-top:4px;line-height:1.45}
 </style>
-<style>.node.mission-special>rect,.group-host-row.mission-special rect{stroke:var(--accent)!important;stroke-width:3px!important;filter:drop-shadow(0 0 5px color-mix(in srgb,var(--accent) 70%,transparent))}.mission-role-marker,.group-mission-role-marker{fill:var(--accent);font:900 10px system-ui;letter-spacing:.04em;pointer-events:none}.mission-legend-marker{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:18px;padding:0 5px;border:2px solid var(--accent);border-radius:4px;color:var(--accent);font-size:10px;font-style:normal;font-weight:900;letter-spacing:.04em;line-height:1;box-shadow:0 0 5px color-mix(in srgb,var(--accent) 45%,transparent)}.mission-role-details{margin-top:12px;padding:11px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--panel) 82%,var(--bg))}.mission-role-details h3{color:var(--accent)}.mission-role-details li{margin:7px 0}</style>
+<style>.node.mission-special>rect,.group-host-row.mission-special rect{stroke:var(--accent)!important;stroke-width:3px!important;filter:drop-shadow(0 0 5px color-mix(in srgb,var(--accent) 70%,transparent))}#map.lod-overview .node.mission-special .node-title{font-size:13px}.mission-role-marker,.group-mission-role-marker{fill:var(--accent);font:800 11px ui-monospace,monospace;pointer-events:none}.mission-legend-marker{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:18px;padding:0 5px;border:2px solid var(--accent);border-radius:4px;color:var(--accent);font-size:10px;font-style:normal;font-weight:900;letter-spacing:.04em;line-height:1;box-shadow:0 0 5px color-mix(in srgb,var(--accent) 45%,transparent)}.mission-role-details{margin-top:12px;padding:11px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--panel) 82%,var(--bg))}.mission-role-details h3{color:var(--accent)}.mission-role-details li{margin:7px 0}</style>
 <style>.selected-object-summary{display:grid;grid-template-columns:minmax(0,1.2fr) repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:center;margin:0 0 8px;padding:9px 11px;border:1px solid #3f6a7a;border-radius:9px;background:#0b1b25}.selected-object-summary[hidden]{display:none}.selected-object-summary strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.selected-object-summary .compact-field{min-width:0;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}.selected-object-summary .compact-field span{display:block;overflow:hidden;margin-top:2px;color:var(--text);font-size:12px;font-weight:700;text-overflow:ellipsis;text-transform:none;white-space:nowrap}.selected-object-summary button{white-space:nowrap}
 .map-endpoint-context{grid-column:1/-1;display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .map-endpoint-context .declared-roles{font-weight:700;color:var(--accent)}
@@ -1124,17 +1124,55 @@ function enableNodeDrag(group,node,pos,positions,edgeVisuals,svg,width,height) {
   };
   group.onpointerup=finish;group.onpointercancel=finish;group.onlostpointercapture=finish;
 }
+const missionRoleCodes=new Map([
+  ['directory_controller','DC'],['dns_server','DNS'],['ntp_server','NTP'],['dhcp_server','DHCP'],
+  ['default_gateway','GW'],['web_proxy','Proxy'],['web_application_server','Web/App'],
+  ['file_server','File'],['mail_server','Mail'],['database_server','DB'],['vpn_gateway','VPN'],
+  ['pki_server','PKI'],['log_server','Log'],['network_management_server','NMS'],
+  ['virtualization_manager','VM Mgr'],['backup_server','Backup']
+]);
+function missionRoleBadge(declarations){
+  const roles=new Map();
+  for(const role of declarations||[]){
+    const name=role.role_label?.trim();
+    if(!name)continue;
+    const known=missionRoleCodes.has(role.role_key);
+    const key=known?role.role_key:'other:'+name.toLowerCase();
+    if(!roles.has(key)){
+      const chars=Array.from(name);
+      const code=known?missionRoleCodes.get(key):chars.length>8?chars.slice(0,7).join('').trimEnd()+'…':name;
+      roles.set(key,{name,code});
+    }
+  }
+  if(!roles.size)return null;
+  // Count distinct roles, even when several hosts in a subnet share one.
+  const items=[...roles.values()];
+  let text;
+  for(let count=Math.min(items.length,3);count>=1;count--){
+    text=items.slice(0,count).map(r=>r.code).join(' · ')+(count<items.length?' +'+(items.length-count):'');
+    if(text.length<=14)break;
+  }
+  const detail='Mission Partner Identified · '+items.map(r=>r.code+' — '+r.name).join(', ');
+  return {text,detail,width:text.length*7+8};
+}
+function appendMissionBadge(group,badge,x,y,grouped=false,center=false){
+  const marker=svgEl('text',{x,y,class:grouped?'group-mission-role-marker':'mission-role-marker','text-anchor':center?'middle':'end'});
+  marker.textContent=badge.text;
+  group.append(marker);
+  group.setAttribute('aria-label',group.getAttribute('aria-label')+' · '+badge.detail);
+  let tip=group.querySelector(':scope > title');
+  if(!tip){tip=svgEl('title');group.prepend(tip);}
+  tip.textContent=badge.detail+(tip.textContent?' · '+tip.textContent:'');
+}
 function appendGroupedHost(group,node,host,x,y,columnWidth){
-  const missionIdentified=Boolean(host.mission_partner_identified),
-    row=svgEl('g',{class:`group-host-row os-${endpointOsFamily(host)}${host.os_inference?' os-inferred':''}${host.id===selectedId?' selected':''}${missionIdentified?' mission-special':''}`,tabindex:'0',role:'button','aria-label':`${missionIdentified?'Mission Partner Identified ':''}Host ${endpointRowLabel(host,node.endpoint_sort)}`,'data-group-host':host.id}),
+  const badge=host.mission_partner_identified&&missionRoleBadge(host.mission_special_roles),
+    row=svgEl('g',{class:`group-host-row os-${endpointOsFamily(host)}${host.os_inference?' os-inferred':''}${host.id===selectedId?' selected':''}${badge?' mission-special':''}`,tabindex:'0',role:'button','aria-label':`Host ${endpointRowLabel(host,node.endpoint_sort)}`,'data-group-host':host.id}),
     rowRect=svgEl('rect',{x:x-3,y:y-14,width:columnWidth-14,height:19}),
     rowText=svgEl('text',{x:x+4,y,class:'group-host-text'}),
-    rowTip=svgEl('title');rowText.textContent=short(endpointRowLabel(host,node.endpoint_sort),Math.max(12,Math.floor((columnWidth-(missionIdentified?68:28))/7.3)));rowTip.textContent=osInferenceTitle(host);
-  if(missionIdentified)rowTip.textContent=`Mission Partner Identified · ${rowTip.textContent}`;
+    rowTip=svgEl('title');rowText.textContent=short(endpointRowLabel(host,node.endpoint_sort),Math.max(6,Math.floor((columnWidth-28-(badge?.width||0))/7.3)));rowTip.textContent=osInferenceTitle(host);
   row.append(rowRect,rowText,rowTip);
   globalThis.NCTQuick?.bind(row,host.ip,mapNodeScope(host),mapDisplayScopes.get(host.scope_id),(x,y)=>showContextMenu(node.id,x,y));
-  if(missionIdentified){const marker=svgEl('text',{x:x+columnWidth-22,y,class:'group-mission-role-marker','text-anchor':'end'});marker.textContent='MP ID';
-  row.append(marker);}
+  if(badge)appendMissionBadge(row,badge,x+columnWidth-22,y,true);
   row.onpointerdown=event=>event.stopPropagation();
   row.onclick=event=>{event.stopPropagation();activateGroupedHost(host.id);};
   row.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();activateGroupedHost(host.id);}};
@@ -1281,10 +1319,13 @@ function renderLegend(view) {
   if(nodes.some(node=>node.kind==='gateway'||externalWanGatewayIds.has(node.id)))entries.push('<span data-legend="gateway"><i class="dot" style="background:var(--gateway)"></i>Boundary / gateway</span>');
   if(nodes.some(node=>node.kind==='subnet'||node.kind==='subnet_group'))entries.push('<span data-legend="subnet"><i class="dot" style="background:var(--subnet)"></i>Endpoint subnet</span>');
   if(nodes.some(node=>node.kind==='host'))entries.push('<span data-legend="host"><i class="dot" style="background:var(--host)"></i>Individual host</span>');
-  if(nodes.some(node=>node.mission_partner_identified||(node.grouped_hosts||[]).some(host=>host.mission_partner_identified)))entries.push('<span data-legend="mission-special"><i class="mission-legend-marker">MP ID</i>Mission Partner Identified special-device role</span>');
-  if(edges.some(edge=>edge.relation==='transit_segment'))entries.push('<span data-legend="transit"><i class="line" style="border-color:var(--interface)"></i>Labeled transit subnet</span>');
-  if(edges.some(edge=>edge.relation==='topology_neighbor'))entries.push('<span data-legend="identity"><i class="line" style="border-color:var(--device)"></i>Confirmed identity</span>');
-  if(edges.some(edge=>edge.confidence==='inferred'))entries.push('<span data-legend="inferred"><i class="line dashed"></i>Inferred relationship</span>');
+  const marked=nodes.flatMap(n=>[n,...(n.grouped_hosts||[])]).filter(n=>n.mission_partner_identified);
+  const badge=missionRoleBadge(marked.flatMap(n=>n.mission_special_roles||[]));
+  if(badge)entries.push(`<span data-legend="mission-special" title="${esc(badge.detail)}" aria-label="${esc(badge.detail)}"><i class="mission-legend-marker">${esc(badge.text)}</i>Mission Partner Identified special-device role</span>`);
+  if(edges.some(edge=>edge.relation==='transit_segment'&&edge.confidence==='inferred'))entries.push('<span data-legend="transit" title="Two configured interfaces share a transit subnet. A direct cable is unconfirmed."><i class="line dashed" style="border-color:var(--interface)"></i>Inferred transit link · shared subnet</span>');
+  if(edges.some(edge=>edge.relation==='transit_segment'&&edge.confidence!=='inferred'))entries.push('<span data-legend="transit"><i class="line" style="border-color:var(--interface)"></i>Shared transit subnet</span>');
+  if(edges.some(edge=>edge.relation==='topology_neighbor'))entries.push('<span data-legend="identity"><i class="line" style="border-color:var(--device)"></i>LLDP/CDP neighbor report</span>');
+  if(edges.some(edge=>edge.confidence==='inferred'&&edge.relation!=='transit_segment'))entries.push('<span data-legend="inferred"><i class="line dashed"></i>Inferred relationship</span>');
   const visibleHosts=nodes.flatMap(node=>node.kind==='host'?[node]:(node.grouped_hosts||[])),osFamilies=new Set(visibleHosts.map(endpointOsFamily)),osKeys={windows:['#142b45','#5cc8ff','Windows host'],linux:['#16382e','#61d095','Linux host'],macos:['#30284a','#c99cff','macOS host'],network:['#432d20','#ff9f68','Network OS'],other:['#3c341b','#f4c95d','Other OS'],unknown:['#101a29','#516678','Unknown OS']};
   for(const key of ['windows','linux','macos','network','other','unknown'])if(osFamilies.has(key)){const [background,border,label]=osKeys[key];entries.push(`<span data-legend="os-${key}"><i class="os-box" style="background:${background};border-color:${border}"></i>${label}</span>`);}
   const vendorLabels={cisco:'Cisco',juniper:'Juniper',fortinet:'Fortinet',paloalto:'Palo Alto',vmware:'VMware',vyos:'VyOS',pfsense:'pfSense',other:'Other / unknown vendor'},vendors=new Set(deviceNodes.map(networkDeviceVendor));
@@ -1392,7 +1433,7 @@ function showConnectionDetails(connection) {
   const {traces}=mapEvidenceIndex();
   const paths=[...new Set(observations.map(item=>item.trace_id).filter(Boolean))].map(id=>traces.get(id)).filter(Boolean);
   const relation={
-    transit_segment:'Inferred from two configured interfaces on the same subnet',
+    transit_segment:'Shared transit subnet · direct adjacency inferred',
     directly_connected:'Configured interface or route',
     next_hop:'Reported next hop',
     arp_neighbor:'Observed in a neighbor table',
@@ -1488,7 +1529,7 @@ function renderMap() {
   renderParkingLot(fullView);
   const view=stagedMapView(fullView);
   const lens=vlanFocus.analyst(view);
-  renderLegend(view);renderHiddenObjectsList();updateWanBoundaryMarker();
+  renderHiddenObjectsList();updateWanBoundaryMarker();
 
   // Board coordinates depend on content only. Growing the viewport must
   // never move unplaced objects on a partially saved board.
@@ -1544,6 +1585,7 @@ function renderMap() {
     const endpointCaptions=lineDisplay.labels==='selected'||lens.active||reachFocus?null:new Set(),edgeVisuals=[],{ports:interfaceNodes}=mapEvidenceIndex();
   const wanSourceId=wanUplinkSourceId();if(wanAnchor&&externalWanGatewayId!==wanAnchor.nodeId&&wanSourceId&&positions.has(wanSourceId)){wanUplinkElement=svgEl('path',{class:'wan-uplink','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});const wanTip=svgEl('title');wanTip.textContent=`WAN through ${wanAnchor.label}`;wanUplinkElement.append(wanTip);wanUplinkTerminal=svgEl('circle',{r:5,class:'wan-uplink-terminal','data-edge-source':wanSourceId,'data-edge-target':'wan:external','data-edge-relation':'wan_uplink'});svg.append(wanUplinkElement,wanUplinkTerminal);updateWanUplinkGeometry();}
     const drawingEdges=lens.active||reachFocus||overlayMode==='speed'?view.edges:consolidateMapLinks(view.edges,view.nodes,true);
+    renderLegend({nodes:view.nodes,edges:drawingEdges});
     const obstacles=[...positions].map(([id,b])=>[b.x,b.y,b.x+b.w,b.y+b.h,id]);
     for(const [id,c] of manualDevices){
       if(!$('mapScopeFilter').value||c.scope===$('mapScopeFilter').value)
@@ -1596,9 +1638,11 @@ function renderMap() {
     }
   for(const node of view.nodes) {
     const pos=positions.get(node.id);if(!pos)continue;const emptySubnet=node.kind==='subnet'&&Number(node.observed_count||0)===0,isExternalWan=externalWanGatewayIds.has(node.id),isPrimaryWan=node.id===externalWanGatewayId,isPortalWan=isPrimaryWan&&wanGatewayPresentation==='portal',isNetworkDevice=node.kind==='device'||node.kind==='gateway'||isExternalWan,deviceType=isNetworkDevice?networkDeviceType(node):'',deviceVendor=isNetworkDevice?networkDeviceVendor(node):'',deviceEvidence=isNetworkDevice?networkDeviceEvidence(node):'',isGroup=node.kind==='subnet'||node.kind==='subnet_group',isGrouped=isGroup&&node.endpoint_mode==='grouped',isWanAnchor=wanAnchor?.nodeId===node.id||secondaryWanAnchor?.nodeId===node.id,classes=`node ${node.kind}${isNetworkDevice?` device-type-${deviceType} vendor-${deviceVendor} device-identity-${deviceEvidence}`:''}${selectedNodeIds.has(node.id)?' selected':''}${lockedNodeIds.has(node.id)?' locked':''}${isWanAnchor&&!isPrimaryWan?' wan-anchor':''}${isPortalWan?' external-wan-orb':isExternalWan?' secondary-wan':''}${emptySubnet?' needs-scan':''}${isGrouped?' grouped':''}${node.mission_partner_identified?' mission-special':''}${overlayClass(node)}`;
-    const addressSummary=(pos.addressLines||[]).join(', '),textX=isNetworkDevice?48:12,identityLabel=isNetworkDevice?`${deviceType==='unknown'?'network device':deviceType}, ${networkDeviceEvidenceLabel(node)}`:node.kind,group=svgEl('g',{class:classes,'data-node':node.id,tabindex:'0',role:'button','aria-label':`${identityLabel} ${node.label}${addressSummary?' '+addressSummary:''}`,'transform':`translate(${pos.x} ${pos.y})`}),rect=svgEl('rect',{x:0,y:0,width:pos.w,height:pos.h}),title=svgEl('text',{x:textX,y:22,class:'node-title'}),subtitle=svgEl('text',{x:textX,y:42,class:'node-subtitle'}),titleRightSpace=isGroup&&node.mission_partner_identified?65:12;title.textContent=short(node.label,Math.max(20,Math.floor((pos.w-textX-titleRightSpace)/7)));
+    const addressSummary=(pos.addressLines||[]).join(', '),textX=isNetworkDevice?48:12,identityLabel=isNetworkDevice?`${deviceType==='unknown'?'network device':deviceType}, ${networkDeviceEvidenceLabel(node)}`:node.kind,group=svgEl('g',{class:classes,'data-node':node.id,tabindex:'0',role:'button','aria-label':`${identityLabel} ${node.label}${addressSummary?' '+addressSummary:''}`,'transform':`translate(${pos.x} ${pos.y})`}),rect=svgEl('rect',{x:0,y:0,width:pos.w,height:pos.h}),title=svgEl('text',{x:textX,y:22,class:'node-title'}),subtitle=svgEl('text',{x:textX,y:42,class:'node-subtitle'}),badge=node.mission_partner_identified&&missionRoleBadge(node.mission_special_roles),badgeRight=pos.w-(lockedNodeIds.has(node.id)?32:10);
+    const titleWidth=badgeRight-textX-(badge?.width||0);
+    title.textContent=short(node.label,badge?Math.max(4,Math.floor(titleWidth/8)):Math.max(20,Math.floor((pos.w-textX-12)/7)));
     if(isGroup){const endpoints=Number(node.host_count||0),devices=Number(node.infrastructure_count||0),mode=node.endpoint_mode||'collapsed',sortLabels={hostname:'hostname',os:'OS'};if(Number(node.observed_count||0)===0)subtitle.textContent='0 observations · characterization needed';else if(mode==='grouped')subtitle.textContent=`${Number(node.grouped_match_count??endpoints)} of ${endpoints} endpoints · ${node.endpoint_sort==='ip'?'sorted by IP':`grouped by ${sortLabels[node.endpoint_sort]||'OS'}`}`;else if(mode==='individual')subtitle.textContent=`${endpoints} endpoint${endpoints===1?'':'s'} · individual lines`;else subtitle.textContent=`${endpoints} endpoint${endpoints===1?'':'s'}${devices?` · ${devices} device${devices===1?'':'s'}`:''} · collapsed`;}
-    else if(isNetworkDevice)subtitle.textContent=isExternalWan?`${isPrimaryWan?'Primary':'Secondary'} External WAN gateway`:[node.role_label||(deviceType==='unknown'?'Network device':deviceType),node.vendor].filter(Boolean).join(' · ');else subtitle.textContent=short(node.address||node.ip||node.network||node.role||node.kind);if(isPortalWan)appendExternalWanOrb(group,node,pos,deviceType,deviceVendor);else{group.append(rect);if(isNetworkDevice)appendDeviceSymbol(group,node);group.append(title,subtitle);}if(node.mission_partner_identified){const missionMark=svgEl('text',{x:isPortalWan?pos.w-28:pos.w-10,y:isGroup?21:isPortalWan?32:pos.h-9,class:'mission-role-marker','text-anchor':'end'});missionMark.textContent='MP ID';const missionTip=svgEl('title');missionTip.textContent='Mission Partner Identified special device role';missionMark.append(missionTip);group.append(missionMark);}if(lockedNodeIds.has(node.id)){const lock=svgEl('text',{x:pos.w-(isPortalWan?32:18),y:isPortalWan?48:21,class:'node-lock','text-anchor':'middle'});lock.textContent='◆';const lockTip=svgEl('title');lockTip.textContent='Layout position locked';lock.append(lockTip);group.append(lock);}if(!isPortalWan){const zoomDetail=svgEl('text',{x:12,y:pos.h+16,class:'node-zoom-detail'});zoomDetail.textContent=short(nodeZoomDetail(node),Math.max(28,Math.floor(pos.w/6.2)));group.append(zoomDetail);}const parkingStatus=parkingLinkCounts.get(node.id);if(editMode&&parkingStatus?.waiting){const pending=svgEl('text',{x:pos.w-12,y:pos.h+16,class:'node-parking-status','text-anchor':'end'});pending.textContent=`${parkingStatus.waiting} connection${parkingStatus.waiting===1?'':'s'} waiting`;group.append(pending);}if(isGroup)appendEndpointNodeControls(group,node,pos);
+    else if(isNetworkDevice)subtitle.textContent=isExternalWan?`${isPrimaryWan?'Primary':'Secondary'} External WAN gateway`:[node.role_label||(deviceType==='unknown'?'Network device':deviceType),node.vendor].filter(Boolean).join(' · ');else subtitle.textContent=short(node.address||node.ip||node.network||node.role||node.kind);if(isPortalWan)appendExternalWanOrb(group,node,pos,deviceType,deviceVendor);else{group.append(rect);if(isNetworkDevice)appendDeviceSymbol(group,node);group.append(title,subtitle);}if(lockedNodeIds.has(node.id)){const lock=svgEl('text',{x:pos.w-(isPortalWan?32:18),y:isPortalWan?48:21,class:'node-lock','text-anchor':'middle'});lock.textContent='◆';const lockTip=svgEl('title');lockTip.textContent='Layout position locked';lock.append(lockTip);group.append(lock);}if(!isPortalWan){const zoomDetail=svgEl('text',{x:12,y:pos.h+16,class:'node-zoom-detail'});zoomDetail.textContent=short(nodeZoomDetail(node),Math.max(28,Math.floor(pos.w/6.2)));group.append(zoomDetail);}const parkingStatus=parkingLinkCounts.get(node.id);if(editMode&&parkingStatus?.waiting){const pending=svgEl('text',{x:pos.w-12,y:pos.h+16,class:'node-parking-status','text-anchor':'end'});pending.textContent=`${parkingStatus.waiting} connection${parkingStatus.waiting===1?'':'s'} waiting`;group.append(pending);}if(isGroup)appendEndpointNodeControls(group,node,pos);
     if(isGrouped&&pos.groupedLayout)drawGroupedHosts(group,node,pos,subtitle,lens);
     if(isGroup&&node.ownership){
       const label=ownershipLabel(node.ownership)+(node.ownership.exceptions?' (exceptions)':'');
@@ -1607,8 +1651,18 @@ function renderMap() {
       group.setAttribute('aria-label',group.getAttribute('aria-label')+' · '+detail);
       subtitle.textContent=short(label+' · '+subtitle.textContent,Math.floor((pos.w-24)/6.4));
     }
+    if(badge){
+      appendMissionBadge(group,badge,isPortalWan?pos.w/2:badgeRight,isPortalWan?78:21,false,isPortalWan);
+      if(!isPortalWan)title.dataset.roleSpace=titleWidth;
+    }
     if(isNetworkDevice&&!isPortalWan){const interfaceCount=(node.interfaces||[]).length,addressCount=(pos.addressLines||[]).length,line=svgEl('text',{x:48,y:60,class:'node-address'});line.textContent=addressCount?`${interfaceCount} interface${interfaceCount===1?'':'s'} · ${addressCount} address${addressCount===1?'':'es'}`:'No interface IPs parsed';group.append(line);}currentNodeElements.set(node.id,group);if(isGrouped)enableGroupedResize(group,node,pos,positions,edgeVisuals,svg,rect);enableNodeDrag(group,node,pos,positions,edgeVisuals,svg,width,height);group.onclick=event=>{event.stopPropagation();if(group.dataset.dragged==='true'){group.dataset.dragged='false';return;}selectMapNode(node.id,event.shiftKey,true);};globalThis.NCTQuick?.bind(group,node.ip,mapNodeScope(node),mapDisplayScopes.get(node.scope_id),(x,y)=>showContextMenu(node.id,x,y));group.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();showContextMenu(node.id,event.clientX,event.clientY);};group.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectMapNode(node.id,event.shiftKey,true)}};svg.append(group);
   }
+    // Bound wide glyphs in device names without changing the board coordinates.
+    const wideTitles=[...svg.querySelectorAll('text[data-role-space]')].filter(t=>t.getComputedTextLength()>Number(t.dataset.roleSpace));
+    for(const t of wideTitles){
+      t.setAttribute('textLength',t.dataset.roleSpace);
+      t.setAttribute('lengthAdjust','spacingAndGlyphs');
+    }
     for(const item of edgeVisuals)for(const endpointLabel of [item.label,item.sourceEndpointLabel,item.targetEndpointLabel])if(endpointLabel)svg.append(endpointLabel);
     if(typeof applyCaptureMarkers==='function')applyCaptureMarkers(view.nodes,positions);
     drawLineGroups(svg);

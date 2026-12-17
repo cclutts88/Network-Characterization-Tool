@@ -195,6 +195,10 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Hand-placed bends stay fixed" in html
     assert "Connection evidence" in html and "grouped line or its caption" in html
     assert "multiple source links" in html and "cannot confirm a physical cable" in html
+    assert "additional distinct saved roles" in html and "Possible matches receive no badge" in html
+    assert all(f"<strong>{code}</strong>" in html for code in ("DC", "DNS", "NTP", "+N"))
+    assert "orange dashed line" in html and "switch or virtual bridge" in html
+    assert "blue LLDP/CDP neighbor report" in html
     assert "Verified TCP phase" in html and "Verified UDP phase" in html
     assert "Missing or overlapping host times" in html
     assert "Open in scan only" in html and "no matching destination IP" in html

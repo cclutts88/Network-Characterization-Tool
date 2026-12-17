@@ -64,7 +64,7 @@ def mission_environment_page() -> HTMLResponse:
 <div class="actions"><button class="primary" id="saveTool" type="submit">Save tool declaration</button><button id="cancelTool" type="button">Close</button></div></form><ol id="toolHistory" class="history"></ol></div></section>
 <section class="panel" id="observedCoveragePanel"><h2>Networks, Devices, and Visibility</h2><p>This table automatically updates unique reported-address counts, reporting network devices, and visibility from retained Nmap results, device interface evidence, and Arkime records. Individual IPs contribute to counts but do not become rows. A blind spot means current evidence cannot support a conclusion; it does not prove absence.</p>{OWNERSHIP_PANEL}<div class="table-wrap" data-nct-table-mode="contained" data-nct-guide-mode="contained" data-nct-narrow-mode="contained" role="region" tabindex="0" aria-label="Networks, Devices, and Visibility table" data-nct-reflow="actions"><table class="observed-table"><thead><tr><th>Scope</th><th>Saved Network</th><th>CIDR range / ownership</th><th>Reported addresses</th><th>Network devices</th><th>Visibility and blind spots</th><th>Latest retained evidence</th></tr></thead><tbody id="observedRows"><tr><td colspan="7">Loading retained evidence summary…</td></tr></tbody></table></div><p id="observedNote" class="section-note muted"></p></section>
 <section class="panel" id="specialDeviceRolesPanel"><div class="actions"><h2>Special Device Roles</h2><button id="refreshRoleEvidence" type="button">Refresh retained evidence</button><span id="roleEvidenceStatus" class="muted"></span></div>
-<p>Review saved roles and possible matches from retained evidence. Choose a scope to narrow the results or record a role. Only saved declarations appear on the <a href="/network-map">Network Map</a> with an MP ID marker.</p>
+<p>Review saved roles and possible matches from retained evidence. Choose a scope to narrow the results or record a role. Only saved declarations appear on the <a href="/network-map">Network Map</a> with a short role label such as DC, DNS or NTP.</p>
 <label>Network Scope<select id="roleScope" required><option value="">Choose a scope</option></select></label>
 <dialog class="role-dialog" id="draftScopeDialog" aria-labelledby="draftScopeTitle"><form id="draftScopeForm">
 <h2 id="draftScopeTitle">Choose a scope</h2>
@@ -76,7 +76,7 @@ def mission_environment_page() -> HTMLResponse:
 <strong id="confirmRoleIdentity"></strong>
 <div><p id="confirmRoleSignals"></p><p class="muted" id="confirmRoleWhy"></p></div>
 <details id="confirmRoleSources"><summary>Review supporting evidence</summary><div id="confirmRoleLinks"></div></details>
-<p>Save only if the mission partner has verified this role. This adds a Mission Partner Identified (MP ID) marker to the Network Map. Observed ports and services stay separate.</p>
+<p>Save only if the mission partner has verified this role. The Network Map will show the saved role on the device. Observed ports and services stay separate.</p>
 <label>Service or server name (optional)<input id="confirmRoleLabel" maxlength="120"></label>
 <label>How was this role verified?<input id="confirmRoleReason" required maxlength="500" placeholder="Who confirmed it and how?" autocomplete="off"></label>
 <p id="confirmRoleError" role="alert"></p>
@@ -346,7 +346,7 @@ function openRoleConfirmation(definition,match){
     custom_role:definition.custom_role||'',device_label:$('confirmRoleLabel').value.trim(),reason});
    dialog.close();
    const refreshed=await load(),notice=$('roleConfirmation');
-   notice.querySelector('strong').textContent='Saved · MP ID · '+identity+(refreshed?'':' · Refresh failed. Reload to see the saved role.');
+   notice.querySelector('strong').textContent='Saved · '+identity+(refreshed?'':' · Refresh failed. Reload to see the saved role.');
    notice.hidden=false;notice.focus();notice.scrollIntoView({block:'center'});
   }catch(err){error.textContent=err.message}
   finally{save.disabled=cancel.disabled=false}
@@ -386,7 +386,7 @@ function renderRoleReview(start){
   for(const {item,label,match,saved,definition} of entries){
   const card=document.createElement('div'),head=document.createElement('div'),status=document.createElement('strong'),role=document.createElement('strong'),signals=document.createElement('div');
   head.className='role-address-head';
-  status.textContent=saved?'Saved · MP ID':'Possible match';role.textContent=label;
+  status.textContent=saved?'Saved role':'Possible match';role.textContent=label;
   head.append(status,role,document.createTextNode(item.device_label||''));
   if(!saved)appendConfirmRole(head,definition,item);
   signals.textContent=roleSignals(match);card.append(head,signals);

@@ -1227,7 +1227,7 @@ def test_mission_environment_unifies_safety_tools_and_network_level_visibility()
     assert "Saved role declarations and evidence comparison" in html
     assert (html.index('id="roleReview"') < html.index('id="roleComparison"')
             < html.index('id="roleCatalog"') < html.index('id="roleForm"'))
-    assert "Recognized services and roles" in html and "Saved · MP ID" in html
+    assert "Recognized services and roles" in html and "Saved role" in html and "MP ID" not in html
     assert "roleScope').disabled=!state.can_edit" not in html
     assert "roleSignals(item.assessment)" in html and "s.service_name" in html
     assert "Possible matches in retained evidence" in html
@@ -2597,20 +2597,20 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "transit_segment" in html
     assert "webLayout" in html
     assert "Spider-web network topology" in html
-    assert "Labeled transit subnet" in html
+    assert "Inferred transit link · shared subnet" in html
     assert 'id="mapLegendItems"' in html
     assert "function renderLegend(view)" in html
     assert "deviceTypes.has(key)" in html
     assert "osFamilies.has(key)" in html
     assert "vendors.has(key)" in html
-    assert "renderLegend(view)" in html
+    assert "renderLegend({nodes:view.nodes,edges:drawingEdges})" in html
     assert 'data-legend="mission-special"' in html
     assert "Mission Partner Identified special-device role" in html
-    assert "node.mission_partner_identified||(node.grouped_hosts||[]).some(host=>host.mission_partner_identified)" in html
+    assert "function missionRoleBadge(declarations" in html and "MP ID" not in html
     assert "showMissionOnGroup=mode==='collapsed'&&!query&&groupedMissionRoles.length>0" in html
     assert "mission_special_roles:showMissionOnGroup?groupedMissionRoles:[]" in html
-    assert "x:isPortalWan?pos.w-28:pos.w-10,y:isGroup?21:isPortalWan?32:pos.h-9,class:'mission-role-marker'" in html
-    assert "titleRightSpace=isGroup&&node.mission_partner_identified?65:12" in html
+    assert "appendMissionBadge(row,badge" in html and "appendMissionBadge(group,badge" in html
+    assert "badgeRight-textX-(badge?.width||0)" in html
     assert "Mission Partner Identified Special Device Roles" in html
     assert "They are identification records, not a recommendation or proof of live operation." in html
     assert "Shift-click boxes to select and move them together" not in html
@@ -3131,7 +3131,7 @@ def test_map_connection_points_show_interface_ips_and_grouped_shapes_share_one_f
     assert "function edgeAnchor" in html
     assert "No interface IPs parsed" in html
     assert 'id="topologyNeighborCount"' in html
-    assert "Confirmed identity" in html
+    assert "LLDP/CDP neighbor report" in html
     assert "LLDP/CDP identity" in html
     assert "edge.relation==='topology_neighbor'" in html
 

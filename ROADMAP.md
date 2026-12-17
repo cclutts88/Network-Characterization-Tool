@@ -17607,6 +17607,17 @@ preferences.
   The WAN address cleared both interface labels. All three saved layouts
   and the 52 scan-only comparison rows were preserved. See the
   [Range verification record](docs/MAP_LINKS_VM301_2026-12-17.md).
+- [x] Standard Map role labels and transit legend, local development,
+  17 December. Saved special roles now show short names on objects and
+  grouped rows. Collapsed subnets count distinct roles. Hover and details
+  retain full names. Technical Map keeps its full role labels and sharing
+  controls. The legend distinguishes inferred orange dashed transit links
+  from blue LLDP/CDP neighbor reports. Evidence confidence is unchanged.
+  - Local checks passed in four browser configurations and both Map
+    JavaScript runtime suites. 246 focused Linux tests passed with three
+    skipped. All 112 UI and guide tests passed again after final wording.
+- [ ] Check role labels, grouped hosts and the inferred transit legend on
+  VM 301 at the next approved application update.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

@@ -179,8 +179,11 @@ function linkEvidenceSummary(edge,nodes){
     return '<li><strong>'+kind[e.relation]+'</strong><div>'+name(e.source)+(transit?' ↔ ':' → ')+name(e.target)+'</div>'+
       ends+reports+(!reports&&e.evidence?'<div class="meta">'+esc(e.evidence)+'</div>':'')+mapTrafficLink(e.traffic_url)+'</li>';
   });
+  const explanation=edge.relation==='transit_segment'?
+    'Both interfaces are configured on the same transit subnet. A switch or virtual bridge may sit between them. Matching LLDP or CDP records can identify the neighboring ports.':
+    'One line summarizes related evidence. ARP, routes and subnet membership alone cannot verify a physical cable.';
   return '<details open class="connection-path link-evidence"><summary>Connection evidence ('+rows.length+')</summary>'+
-    '<p class="meta">One line summarizes related evidence. ARP, routes and subnet membership alone cannot verify a physical cable.</p>'+
+    '<p class="meta">'+explanation+'</p>'+
     '<ul class="list">'+rows.join('')+'</ul></details>';
 }
 

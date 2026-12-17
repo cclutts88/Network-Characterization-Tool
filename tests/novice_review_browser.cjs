@@ -1459,6 +1459,11 @@ async function checkConnectionEvidence(page,width){
  const wires=page.locator('#map .edge-hit');
  await wires.first().waitFor({state:'attached'});
  assert.equal(await wires.count(),2);
+ const transitKey=page.locator('#mapLegendItems [data-legend=transit]');
+ assert.match(await transitKey.textContent(),/Inferred transit link · shared subnet/);
+ assert.equal(await transitKey.locator('i').evaluate(el=>getComputedStyle(el).borderTopStyle),'dashed');
+ assert.equal(await transitKey.locator('i').evaluate(el=>getComputedStyle(el).borderTopColor),
+   await page.locator('#map .edge.transit.inferred').first().evaluate(el=>getComputedStyle(el).stroke));
  assert.ok(await page.evaluate(()=>{
    const e={source:'unit0',source_interface_id:'em0',source_interface_address:'192.0.2.1/30',relation:'arp_neighbor',
      connection_observations:[{source:{url:'/api/device-configs/unrelated'}}]};
@@ -1517,6 +1522,7 @@ async function checkConnectionEvidence(page,width){
    for(const n of [2,4]){
      await page.locator('#techCanvas path[aria-label="Inspect connection evidence ('+n+')"]').press('Enter');
      assert.equal(await page.locator('#techInfo .link-evidence li').count(),n);
+     if(n===4)assert.match(await page.innerText('#techInfo'),/virtual bridge.+LLDP or CDP/);
      assert.match(await page.innerText('#techInfo'),/Private <sample> report/);
      assert.equal(await page.locator('#techInfo sample').count(),0);
      await page.keyboard.press('Escape');
@@ -1753,6 +1759,11 @@ async function checkSubnetExpansion(page,width,guide){
  const hosts=Array.from({length:6},(_,i)=>({...base,kind:'host',id:'host'+i,label:'Client '+i,ip:'192.0.2.'+(i+1)}));
  const nodes=[net,...hosts,{...base,id:'below',label:'Below',kind:'device'},{...base,id:'right',label:'Right',kind:'device'}];
  const edges=hosts.map(h=>({source:h.id,target:net.id,relation:'subnet_membership',id:'member'+h.id}));
+ const roles=[['directory_controller','Directory service / domain controller'],['dns_server','DNS server'],['ntp_server','Time server (NTP)']];
+ const mark=(n,items)=>Object.assign(n,{mission_partner_identified:true,mission_special_roles:items.map(([role_key,role_label])=>({role_key,role_label,scope_id:'lab',address:n.ip}))});
+ mark(hosts[0],roles);mark(hosts[1],roles.slice(1,2));mark(hosts[2],[['other','Portal <lab>']]);
+ mark(nodes.find(n=>n.id==='below'),roles);
+ nodes.find(n=>n.id==='below').label='WWWWWWWWWWWWWWW';
  const snapshot={layoutMode:'web',edgeStyle:'direct',manualPositions:[['net',{x:140,y:220}],['below',{x:140,y:402}],['right',{x:475,y:220}]],lockedNodeIds:['below']};
  const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
   {layout_id:'office',name:'Office layout',owner:'tester',is_default:true,snapshot}
@@ -1767,6 +1778,16 @@ async function checkSubnetExpansion(page,width,guide){
  const expand=()=>page.getByRole('button',{name:'Expand endpoints for Office',exact:true}).click();
  await page.goto('https://nct.invalid/network-map');
  await page.locator('#map [data-node="below"].locked').waitFor();
+ const subnet=page.locator('#map [data-node="net"]');
+ assert.equal(await subnet.locator('.mission-role-marker').textContent(),'DC · DNS +2');
+ assert.match(await page.locator('#mapLegendItems [data-legend=mission-special]').getAttribute('title'),/DNS — DNS server.*Portal <lab>/);
+ assert.match(await subnet.getAttribute('aria-label'),/Time server \(NTP\).*Portal <lab>/);
+ assert.equal(await page.locator('#map [data-node="below"] .mission-role-marker').textContent(),'DC · DNS · NTP');
+ assert.ok(await page.locator('#map [data-node="below"]').evaluate(n=>{
+   const box=selector=>n.querySelector(selector).getBBox();
+   const title=box('.node-title'),badge=box('.mission-role-marker'),lock=box('.node-lock');
+   return title.x+title.width<badge.x&&badge.x+badge.width<lock.x;
+ }));
  const before=await boxes();
  const clear=async()=>{
   const {net,below,right}=await boxes();
@@ -1778,6 +1799,10 @@ async function checkSubnetExpansion(page,width,guide){
   return net;
  };
  await expand();
+ assert.equal(await subnet.locator('.mission-role-marker').count(),0);
+ assert.deepEqual(await subnet.locator('.group-mission-role-marker').allTextContents(),['DC · DNS · NTP','DNS','Portal…']);
+ assert.equal(await page.locator('#map lab,#mapLegendItems lab').count(),0);
+ assert.match(await subnet.locator('[data-group-host=host0] title').textContent(),/Directory service.+DNS server.+Time server/);
  const fit=await clear();
  assert.equal(fit.x,before.net.x);assert.equal(fit.y,before.net.y);
  assert.ok(fit.h>before.net.h);
@@ -2498,7 +2523,7 @@ await page.route('**/*',async route=>{
   {id:'subnet:other:203.0.113.0/24',kind:'subnet',network:'203.0.113.0/24',label:'Other LAN',scope_id:'other',scope_label:'Other',sources:[],host_count:0},
   {id:'ip:lab:192.0.2.10',kind:'host',label:'192.0.2.10',ip:'192.0.2.10',addresses:guide?['192.0.2.10','192.0.2.11']:['192.0.2.10'],scope_id:'lab',scope_label:'Lab',
    mission_partner_identified:true,mission_special_roles:['DNS server','Backup server'].map((role_label,index)=>({
-    role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],declared_ports:['53/tcp'],declared_port_names:{'53/tcp':'Transfer'},
+    role_key:index?'backup_server':'dns_server',role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],declared_ports:['53/tcp'],declared_port_names:{'53/tcp':'Transfer'},
     declared_by:'Training',declared_at:run.completed_at,source_url:'/settings/mission-environment#specialDeviceRolesPanel'
    })),services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
@@ -3206,7 +3231,7 @@ const compact=page.locator('#selectedObjectSummary');
 await compact.getByText(guide?'2 declarations · DNS server (192.0.2.10), Backup server (192.0.2.11)':
   '2 declared roles · DNS server, Backup server',{exact:true}).waitFor();
 assert.match(await compact.innerText(),/Scope · Lab/);
-assert.equal(await page.locator('[data-node="ip:lab:192.0.2.10"] .mission-role-marker').count(),1);
+assert.equal(await page.locator('[data-node="ip:lab:192.0.2.10"] .mission-role-marker').textContent(),'DNS · Backup');
 assert.ok(await compact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 const viewport=()=>page.locator('#mapCanvas').evaluate(el=>[el.scrollLeft,el.scrollTop,el.querySelector('svg').getBoundingClientRect().width]);
 const quick=page.locator('#summaryCommunications');
