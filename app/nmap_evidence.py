@@ -383,6 +383,11 @@ def _verified_xml(db_path: Path, observation_id: str) -> tuple[dict, bytes]:
     observation = get_artifact_observation(db_path, observation_id)
     if observation is None:
         raise ValueError("Artifact observation does not exist")
+    return observation, verified_xml_bytes(db_path, observation)
+
+
+def verified_xml_bytes(db_path: Path, observation) -> bytes:
+    """Verify registry metadata supplied by the caller's evidence snapshot."""
     if observation["size_bytes"] > MAX_NMAP_XML_BYTES:
         raise ValueError("Nmap XML exceeds the verified adapter size limit")
     expected = canonical_artifact_path(artifact_root_for(db_path), observation["sha256"])
@@ -416,7 +421,7 @@ def _verified_xml(db_path: Path, observation_id: str) -> tuple[dict, bytes]:
     if (len(content) != observation["size_bytes"]
             or hashlib.sha256(content).hexdigest() != observation["sha256"]):
         raise ValueError("Canonical artifact failed content verification")
-    return observation, content
+    return content
 
 
 def _service_facts(port: ET.Element, locator: str) -> dict:

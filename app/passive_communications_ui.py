@@ -115,7 +115,7 @@ const openCommunications=(()=>{
   if(port&&incoming){
    const scan=item.scan;
    const status=scan?.reported?'Nmap reported '+scan.reported:scan?.status==='unresolved'?'Nmap unresolved':'No conclusive scan result';
-   extras='<small>'+esc(status)+'</small>';
+   extras='<small>'+esc(status)+'</small>'+(scan?.timing_note?'<small>'+esc(scan.timing_note)+'</small>':'');
    if(scan?.sources?.length)extras+='<details><summary>Scan evidence</summary><small>Saved reports may cover different times.</small>'+
     scan.sources.map((url,i)=>'<a href="'+esc(url)+'">Source '+(i+1)+'</a>').join(' · ')+'</details>';
   }

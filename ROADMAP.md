@@ -17526,13 +17526,24 @@ preferences.
   browser configurations, 127 focused Python tests and two JavaScript
   runtime suites.
 - [ ] Check the Standard Map default on the next approved VM 301 update.
-- [ ] Review protocol-specific timing for Passive Inventory. On 17 December
-  the five unresolved comparisons in Range all cited ambiguous merged
-  host times. The retained phase XML contained explicit open reports
-  for all five. Check source integrity, run and scope linkage, protocol,
-  completion, coverage and host intervals before using phase records.
-  Keep ambiguous records unresolved and explain the reason. Retain
-  the original combined evidence and avoid double counting.
+- [x] Verified protocol timing in Passive Inventory and Communications,
+  local development, 17 December. For ambiguous automated merges,
+  check the active scoped assignment, completed run, registered files
+  and hashes. Rebuild the merged XML in memory and require a byte match.
+  Use each verified phase's own host window and coverage in the existing
+  service selector. Link the original protocol file and explain timing
+  separately from the port state. Retain uncertain results when the
+  phase cannot be established. No new assessments or history changes.
+  Limit phase work per comparison to 32 runs and 64 MiB of inputs.
+  - Offline replay matched ten aggregate hashes and verified thirteen
+    explicit reports behind five comparisons. The broader run passed
+    3,213 tests with 26 skipped. Review then verified the stricter
+    cross-protocol guard and scope checks in 208 focused tests, including
+    corruption, substitution, overlap, correction, retirement and paging.
+    All 26 JavaScript suites and four browser configurations passed.
+    Operator, backend and independent reviews cleared development.
+- [ ] Check all five comparisons, both passive views and retained evidence
+  on VM 301.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

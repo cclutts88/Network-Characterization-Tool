@@ -15,7 +15,7 @@ from app.evidence_retirement import active_encounter_sql, require_retirement_aut
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT
 from app.network_ownership import Ownership
 from app.foundation_evidence import (
-    MAX_CURRENT_SERVICE_KEYS, comparison_service_pages, get_foundation_exact_service_states_snapshot,
+    MAX_CURRENT_SERVICE_KEYS, comparison_service_pages,
 )
 
 
@@ -114,7 +114,19 @@ def _observed_summary(db, scope_id, items):
         item["observed_ports"].append({k: row[k] for k in ("transport", "port", "records")})
 
 
-def _compare_ports(db, scope_id, address, tables, source, limit, offset, revision):
+def _timing_note(state):
+    evidence = state["evidence"]
+    if state["status"] == "unresolved":
+        if any(e["source"].get("original_filename") == "scan.xml"
+               and e["source"].get("source_kind") == "nmap_scan" for e in evidence):
+            return "Check the original phase files. Host times may be missing, unverified or overlapping."
+        return "Host scan times are missing or overlap."
+    if len(evidence) == 1 and evidence[0]["source"].get("parent_observation_id"):
+        return "Verified " + state["protocol"].upper() + " phase"
+    return None
+
+
+def _compare_ports(db, db_path, scope_id, address, tables, source, limit, offset, revision):
     observed = db.execute(f"""
         WITH ranked AS (
             SELECT r.transport, r.destination_port AS port, i.import_id, r.receipt_id, r.last_packet,
@@ -139,7 +151,7 @@ def _compare_ports(db, scope_id, address, tables, source, limit, offset, revisio
     if entity:
         keys = [key for key in rows if key[0] in ("tcp", "udp", "sctp")]
         try:
-            for page in comparison_service_pages(db, scope_id, entity[0], keys):
+            for page in comparison_service_pages(db, scope_id, entity[0], keys, db_path=db_path):
                 active = page["selection_revision"]
                 for state in page["services"]:
                     key = (state["protocol"], state["port"])
@@ -152,6 +164,7 @@ def _compare_ports(db, scope_id, address, tables, source, limit, offset, revisio
                     item["scan"] = {
                         "ended": end.get("utc") if end.get("valid") else None,
                         "reported": reported, "status": state["status"], "basis": state["basis"],
+                        "timing_note": _timing_note(state),
                         "sources": [e["source"]["source_url"] for e in state["evidence"]
                                     if e.get("source", {}).get("source_url")],
                     }
@@ -210,7 +223,7 @@ def _configuration_context(rows, address):
     return matches
 
 
-def _scan_context(db, scope_id, address, items, tables):
+def _scan_context(db, db_path, scope_id, address, items, tables):
     # Only inbound rows have a single known destination at this level.
     keys = [(p["transport"], p["port"]) for p in items if p["direction"] == "to"
             and p["transport"] in ("tcp", "udp", "sctp") and p["port"] is not None]
@@ -221,16 +234,19 @@ def _scan_context(db, scope_id, address, items, tables):
     if not row:
         return
     try:
-        result = get_foundation_exact_service_states_snapshot(db, scope_id, row[0], keys)
+        states = {}
+        for page in comparison_service_pages(db, scope_id, row[0], keys, db_path=db_path,
+                                              include_reported=False):
+            for state in page["services"]:
+                states[state["protocol"], state["port"]] = (state, page["selection_revision"])
     except ValueError as exc:
         raise ArkimeEvidenceError(f"Cannot compare saved Nmap reports: {exc}") from exc
-    states = {(s["protocol"], s["port"]): s for s in result["services"]}
     for p in items:
-        state = states.get((p["transport"], p["port"]))
+        state, revision = states.get((p["transport"], p["port"]), (None, None))
         if p["direction"] != "to" or not state:
             continue
         p["scan"] = {
-            "status": state["status"], "revision": result["selection_revision"],
+            "status": state["status"], "revision": revision, "timing_note": _timing_note(state),
             "reported": state.get("reported_state") if state["status"] == "reported" else None,
             "sources": [e["source"]["source_url"] for e in state["evidence"]
                         if e.get("source", {}).get("source_url")],
@@ -426,14 +442,14 @@ def passive_inventory(db_path: Path, *, scope_id: str = "", address: str = "",
                 for item in items:
                     item["ownership"] = owners.resolve(item["peer"])
             if view == "ports":
-                _scan_context(db, scope_id, address, items, tables)
+                _scan_context(db, db_path, scope_id, address, items, tables)
                 if total:
                     matches = _configuration_context(owners.interfaces, address)
                     context = {"interfaces": (matches or [])[:5],
                                "matches": len(matches) if matches is not None else None}
         elif view == "compare":
             items, total, comparisons, current = _compare_ports(
-                db, scope_id, address, tables, source, limit, offset, revision)
+                db, db_path, scope_id, address, tables, source, limit, offset, revision)
         elif address:
             items, total = _window_page(db, scope_id, address, windows, limit, offset)
         else:

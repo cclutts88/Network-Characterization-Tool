@@ -2193,7 +2193,7 @@ await page.route('**/*',async route=>{
    if(view==='compare')return route.fulfill({json:{
     scope:{scope_id:id,label:id},address,view,revision:'scans',source_revision:'b'.repeat(64),
     window_count:2,sensor_count:1,record_count:4,comparisons:{review:1,scan_only:1,both:0,unconfirmed:0},
-    items:[{transport:'tcp',port:443,records:2,last_packet:run.completed_at,comparison:'review',import_id:'saved-1',receipt_id:'latest',scan:{reported:'closed',ended:run.created_at,sources:['/saved']}},
+    items:[{transport:'tcp',port:443,records:2,last_packet:run.completed_at,comparison:'review',import_id:'saved-1',receipt_id:'latest',scan:{reported:'closed',ended:run.created_at,timing_note:'Verified TCP phase',sources:['/saved']}},
      {transport:'udp',port:53,records:0,comparison:'scan_only',scan:{reported:'open'}}],
     pagination:{offset:0,total:2,has_more:false}}});
    if(view){
@@ -2201,7 +2201,7 @@ await page.route('**/*',async route=>{
     const category=address==='192.0.2.10'?'outside':'inside';
     const allPeers=address==='192.0.2.10'&&url.searchParams.get('direction')==='both';
     const directions=[{incoming:3,outgoing:0},{incoming:1,outgoing:1},{incoming:0,outgoing:1},{incoming:1,outgoing:0}];
-    const items=view==='ports'?[{direction:'to',transport:'tcp',port:443,peers:1,records:2,scan:{reported:'open',sources:['/saved']}}]:
+    const items=view==='ports'?[{direction:'to',transport:'tcp',port:443,peers:1,records:2,scan:{reported:'open',timing_note:'Verified TCP phase',sources:['/saved']}}]:
      view==='groups'?allPeers?[
       {category:'outside',peers:4,incoming:5,outgoing:2,records:7},
       {category:'inside',peers:1,incoming:0,outgoing:1,records:1},
@@ -2848,6 +2848,7 @@ assert.match(await page.innerText('#passiveRows'),/443\/tcp/);
 await page.locator('#passiveRows [data-compare]').first().click();
 await page.locator('#passiveRows').getByText('Review difference').waitFor();
 assert.match(await page.innerText('#passiveRows'),/closed/);
+assert.match(await page.innerText('#passiveRows'),/Verified TCP phase/);
 assert.match(await page.innerText('#passiveRows'),/Open in scan only/);
 assert.equal(await page.locator('#passiveRows a').first().getAttribute('href'),'/arkime?sessions=saved-1&receipt=latest#arkimeConnector');
 assert.equal(await page.locator('#passiveRows a').last().getAttribute('href'),'/saved');
@@ -2857,6 +2858,7 @@ await page.locator('#passiveRows [data-compare]').first().waitFor();
 assert.ok(!await page.locator('#passiveCounting').evaluate(e=>e.open));
 await page.locator('#passiveRows [data-communications]').first().click();
 await page.locator('#cmBody').getByText('Nmap reported open').waitFor();
+assert.match(await page.innerText('#cmBody'),/Verified TCP phase/);
 await page.locator('#cmBody').getByText('1 configuration match').click();
 assert.match(await page.innerText('#cmBody'),/192\.0\.2\.0\/24/);
 await checkCommunicationLinks(page,['in']);

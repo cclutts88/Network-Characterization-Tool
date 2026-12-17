@@ -198,6 +198,7 @@ const passiveView=(()=>{
   return '<tr><td><strong>'+portLabel(item)+'</strong></td><td>'+esc(labels[item.comparison])+'</td><td>'+
    (item.records?esc(item.records)+' record'+(item.records===1?'':'s')+(link?'<a href="'+link+'">'+last+'</a>':'<small>'+last+'</small>'):'No destination records')+
    '</td><td>'+esc(state)+(scan?.basis==='aggregate'?' (aggregate)':'')+
+   (scan?.timing_note?'<small>'+esc(scan.timing_note)+'</small>':'')+
    (scan?.ended?'<small>Ended '+utc(scan.ended)+'</small>':'')+evidence+'</td></tr>';
  }
  function windowRow(item){

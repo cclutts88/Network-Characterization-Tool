@@ -1109,6 +1109,7 @@ WITH successful AS (
 )
 SELECT protocol, port
 FROM service_keys
+WHERE (? IS NULL OR protocol = ?)
 ORDER BY protocol, port
 LIMIT ?
 """
@@ -1250,7 +1251,7 @@ def get_foundation_current_service_states(
         keys = db.execute(
             _CURRENT_SERVICE_KEYS_SQL,
             (json.dumps([row["assessment_id"] for row in rows if row["completion_successful"] == 1]), entity_id,
-             MAX_CURRENT_SERVICE_KEYS + 1),
+             None, None, MAX_CURRENT_SERVICE_KEYS + 1),
         ).fetchall()
         if len(keys) > MAX_CURRENT_SERVICE_KEYS:
             raise ValueError(
@@ -1393,14 +1394,15 @@ def exact_service_page_reader(db: sqlite3.Connection, scope_id: str):
     return pages
 
 
-def comparison_service_pages(db, scope_id, entity_id, services):
+def comparison_service_pages(db, scope_id, entity_id, services, *, db_path, include_reported=True):
     """Include reported keys from the same eligible records as the exact lookup."""
     if not db.in_transaction:
         raise ValueError("Port comparison requires a read snapshot")
-    return _exact_service_pages(db, scope_id, entity_id, services, include_reported=True)
+    return _exact_service_pages(db, scope_id, entity_id, services, include_reported=include_reported,
+                                phase_db_path=db_path)
 
 
-def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, include_reported=False):
+def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, include_reported=False, phase_db_path=None):
     """Select the endpoint history once and yield bounded exact-service pages."""
     if not isinstance(services, list) or not (0 if include_reported else 1) <= len(services) <= MAX_CURRENT_SERVICE_KEYS:
         raise ValueError(f"exact services must contain 1 to {MAX_CURRENT_SERVICE_KEYS} entries")
@@ -1446,6 +1448,35 @@ def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, 
             continue
         record["endpoint_facts"] = _json(row["endpoint_facts_json"])
         candidates.append({"record": record, "interval": interval})
+    replacements = {}
+    if phase_db_path is not None:
+        from app.nmap_phase_evidence import passive_phase_candidates
+        replacements, selection_revision = passive_phase_candidates(
+            db, phase_db_path, scope_id, endpoint["address"], candidates, selection_revision)
+    # Only the two passive views request protocol-specific clocks. Keep
+    # historical and lifecycle consumers on their original stored receipts.
+    groups = [None]
+    if replacements:
+        protocols = {p for p, _ in keys}
+        if include_reported:
+            protocols.update(("tcp", "udp", "sctp"))
+        groups = sorted(protocols)
+    total = 0
+    for protocol in groups:
+        subset = [key for key in ordered_keys if protocol is None or key[0] == protocol]
+        for page in _selected_service_pages(
+            db, scope_row, endpoint, replacements.get(protocol, candidates), incomplete_count,
+            selection_revision, subset, include_reported, protocol,
+        ):
+            total += len(page["services"])
+            if total > MAX_CURRENT_SERVICE_KEYS:
+                raise ValueError("Too many services to compare for this address")
+            yield page
+
+
+def _selected_service_pages(db, scope_row, endpoint, candidates, incomplete_count,
+                            selection_revision, ordered_keys, include_reported, protocol):
+    entity_id = endpoint["entity_id"]
     timed = [item for item in candidates if item["interval"] is not None]
     unknown = [item for item in candidates if item["interval"] is None]
     latest_timed = _latest_timed_candidates(timed)
@@ -1502,7 +1533,10 @@ def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, 
     }
     if include_reported:
         ids = [item["record"]["assessment"]["assessment_id"] for item in relevant]
-        for row in db.execute(_CURRENT_SERVICE_KEYS_SQL, (json.dumps(ids), entity_id, MAX_CURRENT_SERVICE_KEYS + 1)):
+        keys = set(ordered_keys)
+        for row in db.execute(_CURRENT_SERVICE_KEYS_SQL, (
+            json.dumps(ids), entity_id, protocol, protocol, MAX_CURRENT_SERVICE_KEYS + 1,
+        )):
             keys.add((row["protocol"], row["port"]))
             if len(keys) > MAX_CURRENT_SERVICE_KEYS:
                 raise ValueError("Too many services to compare for this address")
