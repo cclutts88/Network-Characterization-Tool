@@ -122,6 +122,7 @@ TECHNICAL_DIALOG = r'''
   <button class="secondary" id="techPng">Download PNG</button>
   <button id="techSvg">Download SVG</button>
   <button id="techVisio" type="button" title="Editable Microsoft Visio drawing (.vsdx) of this entire scope view" disabled>Download Visio</button>
+  <button id="techBundle" type="button" title="One ZIP with the editable drawing and a PDF snapshot of the same diagram" disabled>Visio + PDF (.zip)</button>
  </footer>
 </dialog>
 '''
@@ -246,7 +247,7 @@ const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
   const fields=['Names','Networks','Ownership','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
-  let scene,zoom=1,width,height,svg,makeVisio;
+  let scene,zoom=1,width,height,svg,makeVisio,bundling=false;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
   const shapes={
@@ -892,6 +893,7 @@ const technicalMap=(()=>{
     note.textContent=lens.selected?vlanFocus.tech.status.textContent:hint;
     for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size||!!emptyFocus;
     $('techVisio').disabled=$('techSvg').disabled||unresolved||!mapDisplayScopes.has(scope.value);
+    $('techBundle').disabled=$('techVisio').disabled||bundling;
     $('techVisio').title=unresolved?'Choose a named scope for Visio':'Editable Microsoft Visio drawing (.vsdx) of this entire scope view';
     // Keep the original route before decorative crossing jumps. Hand only
     // already displayed text, geometry and colors to the file writer.
@@ -1247,19 +1249,57 @@ const technicalMap=(()=>{
     frame.contentWindow.print();
     setTimeout(()=>frame.remove(),60000);
   }
-  async function png(){
+  async function raster(w,h,pdf=false){
     const url=URL.createObjectURL(new Blob([serialize()],{type:'image/svg+xml;charset=utf-8'}));
-    const w=width,h=height;
     try{
       const img=new Image();img.src=url;await img.decode();
-      const c=document.createElement('canvas'),s=Math.min(2,8192/w,8192/h,Math.sqrt(16000000/w/h));
-      c.width=Math.ceil(w*s);c.height=Math.ceil(h*s);
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      const blob=await new Promise(resolve=>c.toBlob(resolve));
+      // Keep PNG as one bounded canvas. For wide maps paint one PDF tile
+      // at a time so a single canvas limit does not shrink all text.
+      const scale=pdf?Math.min(2,Math.sqrt(100000000/w/h)):Math.min(2,8192/w,8192/h,Math.sqrt(16000000/w/h));
+      const W=Math.ceil(w*scale),H=Math.ceil(h*scale),step=pdf?4000:8192;
+      function* tiles(){
+        const c=document.createElement('canvas');
+        try{
+          for(let y=0;y<H;y+=step)for(let x=0;x<W;x+=step){
+            c.width=Math.min(W-x,step);c.height=Math.min(H-y,step);
+            const ctx=c.getContext('2d');
+            ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+            ctx.drawImage(img,-x,-y,W,H);
+            yield {canvas:c,x,y};
+          }
+        }finally{c.width=c.height=0}
+      }
+      return {W,H,tiles:tiles()};
+    }finally{URL.revokeObjectURL(url)}
+  }
+  async function png(){
+    try{
+      const {tiles}=await raster(width,height);
+      let blob;
+      for(const {canvas} of tiles)blob=await new Promise(resolve=>canvas.toBlob(resolve));
       if(!blob)throw Error();
       NCTExport.download('NCT-Technical','png',blob,'image/png');
     }catch{note.textContent='PNG could not be created. Download the SVG instead.'}
-    finally{URL.revokeObjectURL(url)}
+  }
+  async function downloadBundle(){
+    if(bundling||!makeVisio||!dialog.open||!mapSnapshotReady)return;
+    const snapshot=makeVisio,w=width,h=height;
+    bundling=$('techBundle').disabled=true;
+    note.textContent='Preparing Visio and PDF together…';
+    try{
+      // Capture both projections before yielding. Discard a stale result if
+      // the user closes, changes scope or edits the diagram while rendering.
+      const drawing=snapshot(),image=await raster(w,h,true);
+      const zip=await visioDrawing.bundle(drawing,image,w,h);
+      if(snapshot!==makeVisio||!dialog.open||!mapSnapshotReady)return;
+      NCTExport.download('NCT-Topology','zip',zip,'application/zip');
+      note.textContent='ZIP download started. Extract both files, then open the PDF to review or the Visio drawing to edit.';
+    }catch{
+      if(snapshot===makeVisio)note.textContent='Could not create the ZIP. Try Download Visio and Print / PDF separately.';
+    }finally{
+      bundling=false;
+      $('techBundle').disabled=$('techVisio').disabled;
+    }
   }
   const startGrouped=$('techStartGrouped');
   const startKey='nct-technical-grouped-v1';
@@ -1346,6 +1386,7 @@ const technicalMap=(()=>{
       note.textContent='Could not create this Visio drawing. Check for overlapping devices or try grouping endpoints.';
     }
   };
+  $('techBundle').onclick=downloadBundle;
   $('techPng').onclick=png;
   $('techPrint').onclick=printDiagram;
   dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=makeVisio=null;folded.clear()};

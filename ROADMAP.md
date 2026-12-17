@@ -17435,6 +17435,22 @@ preferences.
   Both layouts preserved edits in LibreOffice Draw copies. Seven history
   and assignment checks matched. Operator, backend and independent
   reviewers cleared this Range application check.
+- [x] Local development, 17 December. Add **Visio + PDF (.zip)** beside
+  the separate downloads for one named Technical Map scope. Reuse the
+  sharing projection, Visio writer, static SVG, PNG rendering path, ZIP
+  writer and download helper. No second topology query, backend work,
+  external service, saved evidence or layout change. The single-page PDF
+  packs lossless images in tiles so a wide map can still be read at zoom.
+  The snapshot is capped at roughly 100 megapixels. Print / PDF remains available
+  for finer detail. Suppress stale output if the preview changes.
+  - Both full runs passed 3,205 tests with 26 skipped. The Node package
+    check passed separately alongside 26 JavaScript suites and four
+    browser configurations. Compression failure and changing labels
+    during export passed at 1920 and 1024. Seven paired exports matched
+    standalone Visio bytes. Independent rendering checked the PDF.
+    Hierarchy and Spider web retained all 250 Visio endpoint labels with
+    50 network devices and 50 groups. Operator, backend and independent
+    review cleared development. Microsoft Visio desktop remains untested.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

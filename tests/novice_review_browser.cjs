@@ -1062,6 +1062,12 @@ async function checkTechnical(page,width,guide){
    return raw;
  };
  const anonymous=await vsdx();
+ const pair=await save('#techBundle');
+ assert.equal(pair.readUInt32LE(),0x04034b50);
+ assert.ok(pair.includes('NCT-Topology.vsdx')&&pair.includes('NCT-Topology.pdf'));
+ assert.ok(pair.includes('%PDF-1.4')&&pair.includes('%%EOF'));
+ assert.equal(pair.subarray(30+pair.readUInt16LE(26),30+pair.readUInt16LE(26)+pair.readUInt32LE(18)).toString(),anonymous);
+ assert.match(await page.innerText('#techNote'),/Extract both files/);
  assert.doesNotMatch(anonymous,/10\.0\.|192\.0\.|unit-|North campus|Cisco|Office LAN|DNS server/);
  const basic=(await save('#techSvg')).toString();
  assert.doesNotMatch(basic,/Office LAN|Servers|Print ·|Likely internal|Internal/);

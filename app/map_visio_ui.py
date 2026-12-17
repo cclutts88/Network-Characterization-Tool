@@ -18,8 +18,8 @@ const visioDrawing=(()=>{
   const section=(name,body)=>'<Section N="'+name+'">'+body+'</Section>';
   const row=(i,body,type='')=>'<Row IX="'+i+'"'+(type?' T="'+type+'"':'')+'>'+body+'</Row>';
 
-  // A fixed set of UTF-8 XML parts. ZIP STORE avoids a network or library dependency.
-  function archive(parts){
+  // UTF-8 XML parts or the two binary handoff files. ZIP STORE avoids a network or library dependency.
+  function archive(parts,type='application/vnd.ms-visio.drawing'){
     const encode=new TextEncoder(),files=[],directory=[];
     const table=Uint32Array.from({length:256},(_,crc)=>{
       for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
@@ -27,7 +27,7 @@ const visioDrawing=(()=>{
     });
     let offset=0,size=0;
     for(const [path,source] of Object.entries(parts)){
-      const name=encode.encode(path),bytes=encode.encode(xml(source));
+      const name=encode.encode(path),bytes=typeof source==='string'?encode.encode(xml(source)):source;
       if(offset+bytes.length>0x7fffffff)throw Error('Drawing too large');
       let crc=0xffffffff;
       for(const byte of bytes)crc=(crc>>>8)^table[(crc^byte)&255];
@@ -44,7 +44,7 @@ const visioDrawing=(()=>{
     const end=new DataView(new ArrayBuffer(22)),count=Object.keys(parts).length;
     end.setUint32(0,0x06054b50,true);end.setUint16(8,count,true);end.setUint16(10,count,true);
     end.setUint32(12,size,true);end.setUint32(16,offset,true);
-    return new Blob([...files,...directory,end],{type:'application/vnd.ms-visio.drawing'});
+    return new Blob([...files,...directory,end],{type});
   }
 
   function pack(width,height,page){
@@ -174,6 +174,54 @@ const visioDrawing=(()=>{
       banner(legend,height-36,14,false);
     return pack(width*scale,height*scale,'<Shapes>'+content+'</Shapes>'+(connections.length?'<Connects>'+connections.join('')+'</Connects>':''));
   }
+  // Lossless tiles of the sanitized SVG. All PDF syntax is ASCII, so
+  // offsets are byte positions. No operator text is interpolated into PDF.
+  async function compressedRgb(canvas){
+    const {width,height}=canvas;
+    const rgba=canvas.getContext('2d').getImageData(0,0,width,height).data;
+    for(let i=0,j=0;i<rgba.length;i+=4){
+      rgba[j++]=rgba[i];rgba[j++]=rgba[i+1];rgba[j++]=rgba[i+2];
+    }
+    const rgb=new Blob([rgba.subarray(0,width*height*3)]);
+    return new Response(rgb.stream().pipeThrough(new CompressionStream('deflate'))).blob();
+  }
+  async function snapshotPdf({W,H,tiles},w,h){
+    const scale=Math.min(.75,14400/Math.max(w,h));
+    const [pw,ph]=[w,h].map(n=>fmt(n*scale));
+    const images=[],refs=[];
+    let draw='';
+    for(const {canvas,x,y} of tiles){
+      const {width,height}=canvas,name='/Map'+images.length;
+      refs.push(name+' '+(5+images.length)+' 0 R');
+      const matrix=[width*pw/W,0,0,height*ph/H,x*pw/W,(H-y-height)*ph/H].map(fmt).join(' ');
+      draw+='q\n'+matrix+' cm\n'+name+' Do\nQ\n';
+      images.push({width,height,pixels:await compressedRgb(canvas)});
+    }
+    const chunks=['%PDF-1.4\n'],offsets=[];
+    let pos=chunks[0].length;
+    function object(dict,stream){
+      offsets.push(String(pos).padStart(10,'0')+' 00000 n \n');
+      const body=new Blob([offsets.length+' 0 obj\n<< '+dict+' >>\n',
+        ...(stream?['stream\n',stream,'\nendstream\n']:[]),'endobj\n']);
+      chunks.push(body);pos+=body.size;
+    }
+    object('/Type /Catalog /Pages 2 0 R');
+    object('/Type /Pages /Kids [3 0 R] /Count 1');
+    object('/Type /Page /Parent 2 0 R /MediaBox [0 0 '+pw+' '+ph+'] /Resources << /XObject << '+refs.join(' ')+' >> >> /Contents 4 0 R');
+    object('/Length '+draw.length,draw);
+    for(const {width,height,pixels} of images)object('/Type /XObject /Subtype /Image /Width '+width+' /Height '+height+
+      ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length '+pixels.size,pixels);
+    const size=offsets.length+1;
+    chunks.push('xref\n0 '+size+'\n0000000000 65535 f \n',...offsets,'trailer\n<< /Size '+size+' /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF\n');
+    return new Blob(chunks,{type:'application/pdf'});
+  }
+  drawing.bundle=async(vsdx,image,w,h)=>{
+    const pdf=await snapshotPdf(image,w,h);
+    return archive({
+      'NCT-Topology.vsdx':new Uint8Array(await vsdx.arrayBuffer()),
+      'NCT-Topology.pdf':new Uint8Array(await pdf.arrayBuffer())
+    },'application/zip');
+  };
   return drawing;
 })();
 '''

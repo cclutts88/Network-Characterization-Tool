@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+import zlib
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -24,12 +25,31 @@ const link={from:0,to:1,points:[[100,132],[440,132]],color:'#425e75',weight:2,pa
   caption:{text:'Gi0/1 & VLAN 20',at:[275,132]}};
 const diagram={width:1200,height:540,nodes,links:[link],heading:'Test',subtitle:'Lab',legend:'Key'};
 (async()=>{
-  fs.writeFileSync('link.vsdx',Buffer.from(await visioDrawing(diagram).arrayBuffer()));
+  const drawing=visioDrawing(diagram);
+  fs.writeFileSync('link.vsdx',Buffer.from(await drawing.arrayBuffer()));
+  const canvas={width:2,height:1,getContext:()=>({getImageData:()=>({data:Uint8ClampedArray.of(1,2,3,255,4,5,6,255)})})};
+  const bundle=await visioDrawing.bundle(drawing,{W:4,H:1,tiles:[{canvas,x:0,y:0},{canvas,x:2,y:0}]},1200,540);
+  require('node:assert/strict').equal(bundle.type,'application/zip');
+  fs.writeFileSync('pair.zip',Buffer.from(await bundle.arrayBuffer()));
   fs.writeFileSync('single.vsdx',Buffer.from(await visioDrawing({...diagram,nodes:[base],links:[]}).arrayBuffer()));
   require('node:assert/strict').throws(()=>visioDrawing({...diagram,width:NaN}));
 })().catch(e=>{console.error(e);process.exitCode=1});
 """, encoding="utf-8")
     subprocess.run([node, str(fixture)], cwd=tmp_path, check=True, timeout=30)
+    with ZipFile(tmp_path / "pair.zip") as pair:
+        assert pair.namelist() == ["NCT-Topology.vsdx", "NCT-Topology.pdf"]
+        assert pair.testzip() is None
+        assert pair.read("NCT-Topology.vsdx") == (tmp_path / "link.vsdx").read_bytes()
+        pdf = pair.read("NCT-Topology.pdf")
+        assert pdf.startswith(b"%PDF-1.4") and pdf.endswith(b"%%EOF\n")
+        assert b"/MediaBox [0 0 900 405]" in pdf
+        xref = int(pdf.split(b"startxref\n")[1].splitlines()[0])
+        assert pdf[xref:].startswith(b"xref\n0 7\n")
+        for num, line in enumerate(pdf[xref:].splitlines()[3:9], 1):
+            assert pdf[int(line[:10]):].startswith(f"{num} 0 obj".encode())
+        assert b"450 0 0 405 450 0 cm\n/Map1 Do" in pdf
+        image = pdf.split(b"5 0 obj\n")[1].split(b"stream\n", 1)[1]
+        assert zlib.decompress(image) == bytes(range(1, 7))
     ns = "{http://schemas.microsoft.com/office/visio/2012/main}"
     for filename, expected in (("link.vsdx", 2), ("single.vsdx", 0)):
         with ZipFile(tmp_path / filename) as archive:
