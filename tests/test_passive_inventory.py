@@ -379,6 +379,87 @@ def test_retired_sole_scan_cannot_supply_either_endpoint_link(saved):
         db, lab, context["source_endpoint"]["entity_id"])["services"] == []
 
 
+def test_scan_only_crosses_pages_and_matches_scoped_host_comparisons(saved, monkeypatch):
+    import app.main as main
+    from test_arkime_analytics import _process_nmap, _nmap_xml
+
+    db, lab, other, _ = saved
+    source, dest = "192.0.2.2", "192.0.2.1"
+    _window(db, lab, "third", [(source, dest)])
+    for ip, scope, ports in [
+        (dest, lab, [443, *range(1000, 1051)]), (source, lab, [443]),
+        ("192.0.2.9", lab, [999]), (source, other, [888]),
+    ]:
+        _process_nmap(db, {"scope_id": scope},
+                      _nmap_xml(ports, [("tcp", n, "open") for n in ports], address=ip), ip + scope)
+    monkeypatch.setattr(main, "DB_PATH", db)
+    url = "/api/analysis/passive-inventory"
+    with TestClient(main.app) as client, connect_database(db, read_only=True) as reader:
+        version = reader.execute("PRAGMA data_version").fetchone()[0]
+        source_revision = client.get(url, params={"scope_id": lab}).json()["revision"]
+        args = dict(scope_id=lab, view="scan_only", limit=25)
+        assert client.get(url, params=args).status_code == 409
+        args["revision"] = source_revision
+        assert client.get(url, params=dict(args, address=dest)).status_code == 422
+        assert client.get(url, params=dict(args, offset=25)).status_code == 409
+        first = client.get(url, params=args).json()
+        assert first["pagination"]["total"] == 52 and first["matching_addresses"] == 2
+        assert first["read_only"] and first["source_revision"] == source_revision
+        rows = first["items"]
+        pinned = dict(args, revision=first["revision"])
+        for offset in (25, 50):
+            data = client.get(url, params=dict(pinned, offset=offset)).json()
+            assert data["revision"] == first["revision"]
+            rows.extend(data["items"])
+        assert len(rows) == 52 and not data["pagination"]["has_more"]
+        together = client.get(url, params=dict(pinned, limit=100)).json()
+        assert together["items"] == rows and not together["pagination"]["has_more"]
+        assert [(r["address"], r["port"]) for r in rows] == [
+            *((dest, p) for p in range(1000, 1051)), (source, 443)]
+        assert all(r["transport"] == "tcp" and r["scan"]["sources"] for r in rows)
+        for ip in (dest, source):
+            matches = [r for r in rows if r["address"] == ip]
+            host = passive_inventory(db, scope_id=lab, view="compare", address=ip,
+                                     revision=matches[0]["host_revision"], limit=100)
+            assert host["comparisons"]["scan_only"] == len(matches)
+            assert all(dict(r, address=ip, host_revision=host["revision"]) in matches
+                       for r in host["items"] if r["comparison"] == "scan_only")
+        assert client.get(url, params=dict(args, search="="+source)).json()["items"] == rows[-1:]
+        assert client.get(url, params=dict(args, search="192.0.2.9")).json()["items"] == []
+        assert client.get(url, params=dict(pinned, search=source)).status_code == 409
+        assert reader.execute("PRAGMA data_version").fetchone()[0] == version
+        _process_nmap(db, {"scope_id": lab}, _nmap_xml([443], [("tcp", 443, "closed")],
+                      address=source, start=1893451000), "later-source")
+        assert client.get(url, params=dict(pinned, offset=25)).status_code == 409
+        assert client.get(url, params=args).json()["pagination"]["total"] == 51
+        _window(db, lab, "newer", [(source, dest)])
+        assert client.get(url, params=args).status_code == 409
+
+
+def test_scan_only_respects_protocol_and_all_windows(saved):
+    from test_arkime_analytics import _process_nmap, _nmap_xml
+
+    db, lab, _, _ = saved
+    addr = "192.0.2.1"
+    xml = _nmap_xml([443], [("tcp", 443, "open")], address=addr).replace(
+        b'"tcp"', b'"udp"').replace(b'"syn"', b'"udp"')
+    _process_nmap(db, {"scope_id": lab}, xml, "udp")
+    rev = passive_inventory(db, scope_id=lab)["revision"]
+    row, = passive_inventory(db, scope_id=lab, view="scan_only", revision=rev)["items"]
+    assert (row["address"], row["transport"], row["port"]) == (addr, "udp", 443)
+    import_arkime_sessions_json(
+        db, content=json.dumps({"data": [{"id": "one", "node": "udp", "firstPacket": 1893456000,
+            "lastPacket": 1893456005, "source.ip": "192.0.2.9", "destination.ip": addr,
+            "destination.port": 443, "ipProtocol": 17}]}).encode(), original_filename="udp.json",
+        media_type="application/json", scope_id=lab, operator_sensor="udp", actor="analyst",
+        query_start="2030-01-01T00:00:00Z", query_end="2030-01-01T02:00:00Z",
+        capture_coverage="unknown", operator_export_assessment="partial",
+        bounding_mode="both", query_expression="",
+    )
+    updated = passive_inventory(db, scope_id=lab)["revision"]
+    assert passive_inventory(db, scope_id=lab, view="scan_only", revision=updated)["items"] == []
+
+
 def test_api_never_builds_active_inventory_or_writes_rows(saved, monkeypatch):
     import app.main as main
     db, lab, _, _ = saved

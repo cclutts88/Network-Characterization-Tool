@@ -17553,6 +17553,26 @@ preferences.
   matching destination traffic. Retained data, history and ownership
   checks passed. Operator, observer and independent reviews cleared
   both Range application checks.
+- [x] Open in scan only, local development, 17 December. In Analyze →
+  Passive Inventory choose a scope and enable the filter beside IP
+  search. Review one row per observed IP, protocol and open scan port
+  with no matching destination in those saved windows. Check the scan
+  source, compare ports or open Communications. Back restores the
+  filtered page. Missing traffic alone cannot establish lack of use.
+  - Reuse the exact service selector and phase reports. Keep the
+    ordinary address list passive. Compare in one read snapshot, pin
+    pages to evidence and search, and limit the selection to 10,000
+    candidate addresses or services and 64 MiB of phase inputs. The
+    32-entry request-local phase index can evict and reverify runs.
+    Excess work returns a prompt to narrow the IP filter.
+  - An offline replay of anonymized VM 301 per-IP comparison data
+    matched all 52 scan-only rows across 18 of 22 addresses. Verified
+    25/25/2 paging and a single page at 100 with local fixtures. All
+    257 focused tests, 26 JavaScript suites, four browser configurations
+    and 3,218 application tests passed with 26 skipped. Operator,
+    backend and independent reviews cleared development.
+- [ ] Validate the installed scan-only filter against the current
+  per-IP comparisons on the next approved VM 301 update.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

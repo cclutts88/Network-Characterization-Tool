@@ -2190,6 +2190,19 @@ await page.route('**/*',async route=>{
    const id=url.searchParams.get('scope_id'),address=url.searchParams.get('address')||'';
    passiveRequests.push([id,address]);
    const view=url.searchParams.get('view');
+   if(view==='scan_only'){
+    const q=url.searchParams,offset=Number(q.get('offset')),limit=Number(q.get('limit'));
+    if(offset||limit===100)assert.equal(q.get('revision'),'filtered');
+    else assert.ok(['filtered','b'.repeat(64)].includes(q.get('revision')));
+    const empty=q.get('search')==='=192.0.2.99';
+    const items=empty?[]:Array.from({length:52},(_,i)=>({
+      address:i<50?'192.0.2.11':'192.0.2.10',transport:'udp',port:i+3,host_revision:'scans',
+      scan:{reported:'open',ended:run.created_at,timing_note:'Verified UDP phase',sources:['/udp-source']}
+    })).slice(offset,offset+limit);
+    return route.fulfill({json:{scope:{scope_id:id,label:id},address,items,view,revision:'filtered',
+      source_revision:'b'.repeat(64),matching_addresses:empty?0:2,window_count:2,sensor_count:1,record_count:4,
+      pagination:{offset,total:empty?0:52,limit,has_more:!empty&&offset+limit<52}}});
+   }
    if(view==='compare')return route.fulfill({json:{
     scope:{scope_id:id,label:id},address,view,revision:'scans',source_revision:'b'.repeat(64),
     window_count:2,sensor_count:1,record_count:4,comparisons:{review:1,scan_only:1,both:0,unconfirmed:0},
@@ -2845,6 +2858,36 @@ await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
 assert.equal(await page.locator('#networkOverview').isVisible(),false);
 await checkLayout('passiveRows');
 assert.match(await page.innerText('#passiveRows'),/443\/tcp/);
+const scanOnly=page.locator('#passiveScanOnly');
+assert.equal(await scanOnly.isChecked(),false);
+await scanOnly.check();
+await page.locator('#passiveStatus').filter({hasText:'52 open ports across 2 IPs'}).waitFor();
+assert.equal(await page.locator('#passiveRows tr').count(),25);
+await page.click('#passiveNext');
+await page.locator('#passivePage').filter({hasText:'26–50 of 52 ports'}).waitFor();
+await page.click('#passiveNext');
+await page.locator('#passivePage').filter({hasText:'51–52 of 52 ports'}).waitFor();
+await checkLayout('passiveRows');
+assert.match(await page.innerText('#passiveRows'),/53\/udp/);
+assert.match(await page.innerText('#passiveRows'),/Verified UDP phase/);
+assert.equal(await page.locator('#passiveRows a').first().getAttribute('href'),'/udp-source');
+await page.locator('#passiveRows [data-compare]').first().click();
+await page.locator('#passiveRows').getByText('Review difference').waitFor();
+await page.getByRole('button',{name:'Back to scan-only ports'}).click();
+await page.locator('#passivePage').filter({hasText:'51–52 of 52 ports'}).waitFor();
+assert.ok(await scanOnly.isChecked());
+await page.selectOption('#passiveSize','100');
+await page.locator('#passivePage').filter({hasText:'1–52 of 52 ports'}).waitFor();
+assert.equal(await page.locator('#passiveRows tr').count(),52);
+assert.ok(await page.isDisabled('#passiveNext'));
+await page.selectOption('#passiveSize','25');
+await page.locator('#passivePage').filter({hasText:'1–25 of 52 ports'}).waitFor();
+await page.fill('#passiveSearch','=192.0.2.99');
+await page.locator('#passiveStatus').filter({hasText:'No scan-only open ports'}).waitFor();
+await page.fill('#passiveSearch','');
+await scanOnly.uncheck();
+await page.locator('#passiveRows').getByText('192.0.2.10').waitFor();
+console.log('Scope-wide scan-only filter, source links, paging and Back passed',width,guide);
 await page.locator('#passiveRows [data-compare]').first().click();
 await page.locator('#passiveRows').getByText('Review difference').waitFor();
 assert.match(await page.innerText('#passiveRows'),/closed/);

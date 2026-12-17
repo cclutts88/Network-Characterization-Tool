@@ -1373,7 +1373,7 @@ def get_foundation_exact_service_states_snapshot(
     return next(_exact_service_pages(db, scope_id, entity_id, services))
 
 
-def exact_service_page_reader(db: sqlite3.Connection, scope_id: str):
+def exact_service_page_reader(db: sqlite3.Connection, scope_id: str, *, passive_db_path=None):
     """Share assessment completion checks only within one caller-owned read transaction."""
     if not db.in_transaction:
         raise ValueError("Service paging requires a read snapshot")
@@ -1388,8 +1388,17 @@ def exact_service_page_reader(db: sqlite3.Connection, scope_id: str):
             (assessment_id, scope_id),
         ).fetchone()[0]
 
+    phase_reader = None
+    if passive_db_path is not None:
+        from app.nmap_phase_evidence import shared_phase_reader
+        phase_reader = shared_phase_reader(db, passive_db_path, scope_id)
+
     def pages(entity_id, services):
-        return _exact_service_pages(db, scope_id, entity_id, services, completion)
+        return _exact_service_pages(
+            db, scope_id, entity_id, services, completion,
+            include_reported=phase_reader is not None,
+            phase_db_path=passive_db_path, phase_reader=phase_reader,
+        )
 
     return pages
 
@@ -1402,7 +1411,8 @@ def comparison_service_pages(db, scope_id, entity_id, services, *, db_path, incl
                                 phase_db_path=db_path)
 
 
-def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, include_reported=False, phase_db_path=None):
+def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *,
+                         include_reported=False, phase_db_path=None, phase_reader=None):
     """Select the endpoint history once and yield bounded exact-service pages."""
     if not isinstance(services, list) or not (0 if include_reported else 1) <= len(services) <= MAX_CURRENT_SERVICE_KEYS:
         raise ValueError(f"exact services must contain 1 to {MAX_CURRENT_SERVICE_KEYS} entries")
@@ -1452,7 +1462,7 @@ def _exact_service_pages(db, scope_id, entity_id, services, completion=None, *, 
     if phase_db_path is not None:
         from app.nmap_phase_evidence import passive_phase_candidates
         replacements, selection_revision = passive_phase_candidates(
-            db, phase_db_path, scope_id, endpoint["address"], candidates, selection_revision)
+            db, phase_db_path, scope_id, endpoint["address"], candidates, selection_revision, phase_reader)
     # Only the two passive views request protocol-specific clocks. Keep
     # historical and lifecycle consumers on their original stored receipts.
     groups = [None]

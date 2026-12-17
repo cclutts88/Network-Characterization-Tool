@@ -25,6 +25,11 @@ def _fixture(tmp_path, fault=None):
     tcp = _nmap_xml([53, 80], [("tcp", 53, "closed"), ("tcp", 80, "open")])
     udp = _nmap_xml([53], [("tcp", 53, "open")], start=START + 30).replace(
         b'"tcp"', b'"udp"').replace(b'"syn"', b'"udp"')
+    if fault == "shared":
+        def add_host(xml):
+            host = xml[xml.index(b"<host "):xml.index(b"</host>") + len(b"</host>")]
+            return xml.replace(b"<runstats>", host.replace(ADDRESS.encode(), b"192.0.2.3") + b"<runstats>")
+        tcp, udp = add_host(tcp), add_host(udp)
     if fault == "conflict":
         tcp = tcp.replace(b'</ports>', b'<port protocol="udp" portid="53"><state state="closed"/></port></ports>')
     if fault == "incomplete":
@@ -65,11 +70,41 @@ def _fixture(tmp_path, fault=None):
     return db, args, run_id, component
 
 
+def test_scan_only_indexes_both_phases_once_per_snapshot(tmp_path, monkeypatch):
+    import app.nmap_phase_evidence as phases
+
+    db, args, _, _ = _fixture(tmp_path, "shared")
+    calls = []
+    original = phases._phase_index
+
+    def tracked(root):
+        calls.append(root.find("scaninfo").get("protocol"))
+        return original(root)
+
+    monkeypatch.setattr(phases, "_phase_index", tracked)
+    result = passive_inventory(db, **dict(args, address="", view="scan_only"))
+    assert calls == ["tcp", "udp"]
+    assert result["matching_addresses"] == 2
+    assert [(r["address"], r["transport"], r["port"]) for r in result["items"]] == [
+        ("192.0.2.3", "udp", 53), ("192.0.2.3", "tcp", 80), (ADDRESS, "tcp", 80)]
+    assert all(r["scan"]["timing_note"] for r in result["items"])
+    # A duplicate host is ambiguous. Repeated aliases within one host count once.
+    root = phases.ET.fromstring('<nmaprun><host><address addrtype="ipv4" addr="192.0.2.3"/>'
+                              '<address addrtype="ipv4" addr="192.0.2.3"/></host>'
+                              '<runstats><finished exit="success"/></runstats></nmaprun>')
+    assert original(root)[0]["192.0.2.3"] is not None
+    root.append(root.find("host"))
+    assert original(root)[0]["192.0.2.3"] is None
+
+
 def test_protocol_timing_and_scan_only_links(tmp_path):
     db, args, run, component = _fixture(tmp_path)
     review = passive_inventory(db, **args)
     assert review["comparisons"] == dict(both=1, scan_only=1, review=1, unconfirmed=0)
     closed, extra, opened = review["items"]
+    scan_args = dict(args, view="scan_only", address="")
+    listing = passive_inventory(db, **scan_args)
+    assert listing["items"] == [dict(extra, address=ADDRESS, host_revision=review["revision"])]
     assert closed["scan"]["reported"] == "closed" and closed["transport"] == "tcp"
     assert extra["port"] == 80 and extra["records"] == 0
     assert opened["transport"] == "udp" and opened["scan"]["reported"] == "open"
@@ -86,6 +121,9 @@ def test_protocol_timing_and_scan_only_links(tmp_path):
     with pytest.raises(ArkimeEvidenceConflict):
         passive_inventory(db, **dict(args, revision=review["revision"], offset=1))
     assert passive_inventory(db, **args)["comparisons"]["unconfirmed"] == 2
+    assert passive_inventory(db, **scan_args)["items"] == []
+    with pytest.raises(ArkimeEvidenceConflict):
+        passive_inventory(db, **dict(scan_args, revision=listing["revision"]))
 
 
 @pytest.mark.parametrize("fault", ["missing", "incomplete", "substitute", "conflict", "zero"])

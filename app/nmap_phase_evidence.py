@@ -1,6 +1,7 @@
 """Read-only protocol timing for passive comparisons of assigned NCT aggregates."""
 
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 import hashlib
 import io
 import ipaddress
@@ -66,28 +67,32 @@ def _components(db, db_path, scope_id, source, budget):
     write_merged_xml(list(roots.values()), rebuilt)
     if rebuilt.getvalue() != original:
         return None
-    return roots, files
+    return {p: _phase_index(root) for p, root in roots.items()}, files
 
 
-def _host_candidate(root, address, protocol, record, row):
-    matches = []
+def _phase_index(root):
+    """Index one verified phase once. A second host with the same IP is ambiguous."""
+    hosts = {}
     for host in root.findall("host"):
-        addresses = [str(ipaddress.ip_address(a.get("addr", "")))
-                     for a in host.findall("address") if a.get("addrtype") in ("ipv4", "ipv6")]
-        if address in addresses:
-            matches.append(host)
-    if len(matches) != 1:
+        addresses = {str(ipaddress.ip_address(a.get("addr", "")))
+                     for a in host.findall("address") if a.get("addrtype") in ("ipv4", "ipv6")}
+        for address in addresses:
+            hosts[address] = None if address in hosts else host
+    start, end = _time_window(root.get("start"), root.find("./runstats/finished").get("time"))
+    return hosts, nmap_xml_coverage(root), start, end
+
+
+def _host_candidate(index, address, protocol, record, row):
+    hosts, coverage, start, end = index
+    host = hosts.get(address)
+    if host is None or not (start["valid"] and end["valid"]):
         return None
-    host = matches[0]
     ports = host.findall("./ports/port")
     if (len(host.findall("status")) != 1 or len(host.findall("ports")) > 1
             or any(len(p.findall("state")) != 1 for p in ports)
             or len({int(p.get("portid", "")) for p in ports}) != len(ports)):
         return None
-    start, end = _time_window(root.get("start"), root.find("./runstats/finished").get("time"))
-    if not (start["valid"] and end["valid"]):
-        return None
-    facts = _host_facts(host, "./host", nmap_xml_coverage(root), start, end)
+    facts = _host_facts(host, "./host", coverage, start, end)
     receipt = facts["port_coverage"]
     window = receipt["collection_interval"]
     if not window["eligible"] or not receipt["protocols"][protocol]["explicit_observation_eligible"]:
@@ -103,7 +108,25 @@ def _host_candidate(root, address, protocol, record, row):
             "interval": tuple(Decimal(timing[k]["raw"]) for k in ("start", "end"))}
 
 
-def passive_phase_candidates(db, db_path, scope_id, address, candidates, revision):
+def shared_phase_reader(db, db_path, scope_id):
+    """Verify each shared run once per scoped read, never across snapshots."""
+    budget = {"remaining": MAX_PHASE_BYTES}
+
+    @lru_cache(maxsize=MAX_PHASE_RUNS)
+    def read(run, observation_id):
+        source = {"source_ref": run, "observation_id": observation_id}
+        try:
+            result = _components(db, db_path, scope_id, source, budget)
+        except (ValueError, OSError, InvalidOperation, ET.ParseError, DefusedXmlException, RecursionError):
+            return None
+        if budget["remaining"] < 0:
+            raise OverflowError("Phase evidence exceeds the review limit. Narrow the IP filter.")
+        return result
+
+    return read
+
+
+def passive_phase_candidates(db, db_path, scope_id, address, candidates, revision, phase_reader=None):
     """Substitute timing per protocol only. Never add a competing assessment."""
     # A verified reconstruction must reproduce the merge marker and phase
     # count, so no display message or filename alone can establish a merge.
@@ -121,12 +144,14 @@ def passive_phase_candidates(db, db_path, scope_id, address, candidates, revisio
     digest = hashlib.sha256(revision.encode())
     for index, record in merged:
         try:
-            result = _components(db, db_path, scope_id, record["source"], budget)
+            source = record["source"]
+            result = (phase_reader(source["source_ref"], source["observation_id"])
+                      if phase_reader else _components(db, db_path, scope_id, source, budget))
             if not result:
                 continue
-            roots, files = result
+            indexes, files = result
             for protocol in PROTOCOLS:
-                phase = _host_candidate(roots[protocol], address, protocol, record,
+                phase = _host_candidate(indexes[protocol], address, protocol, record,
                                         files[protocol + "-scan.xml"])
                 if phase:
                     replacements[protocol][index] = phase
