@@ -18,6 +18,7 @@ from app.device_collection_authority import (
     init_device_collection_authority_storage,
 )
 from app.device_limits import MAX_RETAINED_COLLECTION_BYTES
+from app.derived_contracts import DEVICE_INTERFACE_EXTRACTOR
 from app.derived_results import init_derived_result_storage
 from app.network_scopes import init_network_scope_storage, utc_now
 from app.evidence_retirement import require_active_encounter
@@ -25,7 +26,6 @@ from app.evidence_retirement_sources import DEVICE_COLLECTION
 
 
 LEGACY_INTERFACE_EXTRACTOR = "device-interface-addresses:1"
-DEVICE_INTERFACE_EXTRACTOR = "device-interface-addresses:2"
 DEVICE_INTERFACE_JOB_TYPE = "device_interface_observations"
 DEVICE_INTERFACE_TARGET_FAMILY = "scoped_device_interface_observations"
 DEVICE_INTERFACE_SCHEMA_VERSION = 1

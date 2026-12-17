@@ -1736,7 +1736,21 @@ def test_pf_recheck_immutable_scoped_and_explicit(tmp_path, monkeypatch):
         assert client.post(url, params=params).status_code == 409
     page = get_device_interface_receipts(db_path, run_id, limit=1)
     assert page["assessment"] == original["assessment"] and not page["recheck_available"]
-    assert page["recheck"]["result_id"] == response.json()["result_id"]
+    result_id = page["recheck"]["result_id"]
+    assert result_id == response.json()["result_id"]
+    from app.derived_result_status import list_derived_result_status
+    from app.derived_version_inventory import list_version_groups, list_version_group_results
+    from app.derived_dependencies import list_result_inputs
+
+    saved = next(i for i in list_derived_result_status(db_path)["items"] if i["result_id"] == result_id)
+    assert saved["state"] == "CURRENT" and saved["label"] == "Saved interface recheck"
+    group = next(i for i in list_version_groups(db_path)["items"] if i["representative_result_id"] == result_id)
+    assert group["state"] == "CURRENT"
+    detail = list_version_group_results(db_path, group["group_id"], result_id)
+    assert detail["state"] == "CURRENT" and detail["total"] == 1
+    sources = list_result_inputs(db_path, result_id)["items"]
+    assert len(sources) == 1 and sources[0]["role"] == "configuration"
+    assert sources[0]["source_record_count"] == 1
     assert page["pagination"]["has_more"] and page["pagination"]["total"] == 2
     assert page["receipts"][0]["receipt_id"] != get_device_interface_receipts(
         db_path, run_id, offset=1)["receipts"][0]["receipt_id"]

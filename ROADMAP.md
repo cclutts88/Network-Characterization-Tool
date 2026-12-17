@@ -17562,6 +17562,16 @@ preferences.
   in isolation. The cause is unconfirmed. On `6caf3d33`, reopening after
   a fresh idle and baseline check succeeded. Recurred before upload on
   17 December. The same supported reopen worked for `4f68d77d`.
+  - [x] App development. Updates checks browser connectivity after the
+    helper verifies readiness. A failed connection permits one new launch.
+    The existing one-use handoff and palette remain in the URL fragment.
+    No retry for denied access, invalid addresses, upload, Apply, account
+    verification or Restore. Reused existing launch and health endpoints.
+    Both reliability changes passed 3,204 tests with 25 skipped, 156
+    focused checks, all 26 JavaScript suites, four offline journeys and
+    ten Chromium launch scenarios. Operator, backend and independent
+    review cleared the app. No new database, queue or management access.
+  - [ ] Verify the installed app on VM 301 with the existing helper.
 - [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
   nine of 13 cards were clipped on expansion. Fit restored visibility
   but left the changed coordinates. Both saved layouts remain intact.
@@ -17644,10 +17654,12 @@ preferences.
       OPT3 /30 transit link. Communications retained four peers and 25
       records. Original assessment, VyOS Needs scope, assignment history
       and layouts were preserved. All three reviews cleared this Range pass.
-    - [ ] Teach System Health to recognize the scoped interface recheck
-      family. It currently reports Unknown for the saved calculation.
-      Validate its scope, assessment and assignment parameters separately
-      from the version and schema. Keep ambiguous metadata Unknown.
+    - [x] Local development, 17 December. The publisher and System Health
+      share a contract for Saved interface recheck. Existing calculation,
+      version and input readers check the three ID formats separately from
+      rule and output versions. Ambiguous metadata remains Unknown. A match
+      describes rule compatibility only. No saved results were rewritten.
+    - [ ] Confirm the original receipt, Current status and source link on VM 301.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and

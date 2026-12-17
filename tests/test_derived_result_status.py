@@ -222,3 +222,30 @@ def test_status_is_read_only_paged_and_available_during_pending_writer(tmp_path,
     assert list_derived_result_status(db_path, limit=2, offset=4)["has_more"] is False
     with connect_database(db_path, read_only=True) as db:
         assert db.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 5
+
+
+def test_recheck_identifiers_are_validated_separately_from_version():
+    from app.derived_contracts import INTERFACE_RECHECK
+
+    params = {"assessment_id": "device_assessment_" + "a"*64,
+              "assignment_id": "device_assignment_" + "b"*32, "scope_id": "scope_" + "c"*32}
+
+    def classify(settings, version=INTERFACE_RECHECK.analysis_version, schema=1):
+        return classify_calculation_contract(
+            family=INTERFACE_RECHECK.family, analysis_version=version,
+            payload_schema_version=schema, parameters_json=settings)
+
+    raw = json.dumps(params)
+    result = classify(raw)
+    assert result["state"] == "CURRENT"
+    assert all(value not in json.dumps(result) for value in params.values())
+    assert classify(raw, version="device-interface-addresses:1")["state"] == "STALE"
+    assert classify(raw, schema=2)["state"] == "STALE"
+    assert classify(raw[:-1] + ', "scope_id": "' + params["scope_id"] + '"}')["state"] == "UNKNOWN"
+    assert classify(json.dumps(dict(params, extra=True)))["state"] == "UNKNOWN"
+    for key in params:
+        missing = params.copy()
+        del missing[key]
+        assert classify(json.dumps(missing))["state"] == "UNKNOWN"
+        for value in (None, False, {}, [], 7, params[key]+" ", params[key][:-1], params[key][:-1]+"z"):
+            assert classify(json.dumps({**params, key: value}), schema=2)["state"] == "UNKNOWN"

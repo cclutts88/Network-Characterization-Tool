@@ -20,6 +20,23 @@ class DerivedResultContract:
     payload_schema_version: int
     parameters: Mapping[str, object]
     input_kinds: Mapping[str, tuple[str, ...]]
+    identity_patterns: Mapping[str, str] | None = None
+
+
+DEVICE_INTERFACE_EXTRACTOR = "device-interface-addresses:2"
+INTERFACE_RECHECK = DerivedResultContract(
+    family="scoped_interface_recheck",
+    label="Saved interface recheck",
+    analysis_version=DEVICE_INTERFACE_EXTRACTOR,
+    payload_schema_version=1,
+    parameters=MappingProxyType({}),
+    input_kinds=MappingProxyType({"configuration": ("artifact_sha256",)}),
+    identity_patterns=MappingProxyType({
+        "assessment_id": r"device_assessment_[0-9a-f]{64}",
+        "assignment_id": r"device_assignment_[0-9a-f]{32}",
+        "scope_id": r"scope_[0-9a-f]{32}",
+    }),
+)
 
 
 NMAP_BASE_ANALYSIS_FAMILY = "nmap_base_analysis"
@@ -93,6 +110,7 @@ ARKIME_STREAM_HISTORY_PARAMETERS = MappingProxyType({
 
 
 SUPPORTED_DERIVED_RESULT_CONTRACTS = MappingProxyType({
+    INTERFACE_RECHECK.family: INTERFACE_RECHECK,
     NMAP_BASE_ANALYSIS_FAMILY: DerivedResultContract(
         family=NMAP_BASE_ANALYSIS_FAMILY,
         label="Nmap analysis",

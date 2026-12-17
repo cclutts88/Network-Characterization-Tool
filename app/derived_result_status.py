@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Mapping
 
@@ -49,9 +50,10 @@ def classify_calculation_contract(
     }
     if (
         not isinstance(analysis_version, str)
-        or not analysis_version
+        or not analysis_version.strip()
         or isinstance(payload_schema_version, bool)
         or not isinstance(payload_schema_version, int)
+        or payload_schema_version < 1
         or not isinstance(parameters_json, str)
     ):
         return {
@@ -64,6 +66,15 @@ def classify_calculation_contract(
         parameters = json.loads(parameters_json, object_pairs_hook=_reject_duplicate_keys)
         if not isinstance(parameters, dict):
             raise ValueError("settings are not an object")
+        # Per-result identifiers distinguish receipts, not versions. Validate their
+        # shape without treating an ID as a global setting or disclosing its value.
+        if contract.identity_patterns:
+            if parameters.keys() != contract.identity_patterns.keys() | contract.parameters.keys():
+                raise ValueError("unexpected calculation keys")
+            for key, pattern in contract.identity_patterns.items():
+                value = parameters.pop(key)
+                if not isinstance(value, str) or not re.fullmatch(pattern, value):
+                    raise ValueError("invalid calculation identifier")
         canonical_parameters = _canonical_json(parameters)
     except (json.JSONDecodeError, RecursionError, TypeError, ValueError):
         return {

@@ -537,7 +537,7 @@ SHELL_SCRIPT = r"""
       ]},
       recovery_handoff:{title:'Open Updates & Recovery',audience:'Administrator maintenance',summary:'Find the independent workspace and its update, backup, and staging controls.',steps:[
         {id:'review',path:'/settings/updates',hash:'',selector:'main ol',title:'Review the update steps',instruction:'Read the steps for validating the package, applying it and verifying your existing account after the restart.',dataUse:'The independent recovery console can stay available while NCT restarts.'},
-        {id:'handoff',path:'/settings/updates',hash:'',selector:'#openRecovery',title:'Finish this tutorial, then open recovery',instruction:'Choose Open update and recovery workspace after finishing. The workspace has numbered update steps and a Staging cleanup guide for archiving and deletion.',dataUse:'The workspace reports the active step and preserves the recovery operation history.'}
+        {id:'handoff',path:'/settings/updates',hash:'',selector:'#openRecovery',title:'Finish this tutorial, then open recovery',instruction:'Choose Open update and recovery workspace after finishing. If the workspace cannot be reached, NCT retries opening it once. The workspace has numbered update steps and a Staging cleanup guide for archiving and deletion.',dataUse:'The workspace reports the active step and preserves the recovery operation history.'}
       ]}
     };
     const defaultTutorialState=()=>({version:TUTORIAL_VERSION,enabled:true,panel_open:false,active_track:null,tracks:{}});

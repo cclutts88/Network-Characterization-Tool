@@ -5,6 +5,7 @@ import json
 import sqlite3
 
 from app.database import connect_database
+from app.derived_contracts import INTERFACE_RECHECK
 from app.derived_results import (
     derived_result_identity, load_linked_derived_result_from_connection,
     prepare_derived_result, publish_derived_result,
@@ -19,15 +20,16 @@ from app.evidence_retirement import active_encounter_sql
 from app.evidence_retirement_sources import DEVICE_COLLECTION
 
 
-_FAMILY = "scoped_interface_recheck"
+_FAMILY = INTERFACE_RECHECK.family
 _MAX_BYTES = 8 * 1024 * 1024
 _MAX_ROWS = 1024
 
 
 def _identity(row):
     return dict(
-        family=_FAMILY, analysis_version=DEVICE_INTERFACE_EXTRACTOR, payload_schema_version=1,
-        parameters={key: row[key] for key in ("assessment_id", "assignment_id", "scope_id")},
+        family=_FAMILY, analysis_version=INTERFACE_RECHECK.analysis_version,
+        payload_schema_version=INTERFACE_RECHECK.payload_schema_version,
+        parameters={key: row[key] for key in INTERFACE_RECHECK.identity_patterns},
         inputs=[{"role": "configuration", "kind": "artifact_sha256",
                  "identity": row["configuration_sha256"]}],
     )
