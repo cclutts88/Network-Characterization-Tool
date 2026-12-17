@@ -17525,7 +17525,11 @@ preferences.
   the default. Verified opt-out, Undo, reload and four offline Map
   browser configurations, 127 focused Python tests and two JavaScript
   runtime suites.
-- [ ] Check the Standard Map default on the next approved VM 301 update.
+- [x] [Map line jumps on VM 301, 17 December](docs/PHASES_JUMPS_VM301_2026-12-17.md#map).
+  The saved Standard Map and both defaults enabled line jumps.
+  Confirmed explicit Off and a temporary crossing in isolated Chromium.
+  Technical Hierarchy showed jumps on retained links. The tested Spider
+  web arrangement showed none. All three layouts stayed unchanged.
 - [x] Verified protocol timing in Passive Inventory and Communications,
   local development, 17 December. For ambiguous automated merges,
   check the active scoped assignment, completed run, registered files
@@ -17542,8 +17546,13 @@ preferences.
     corruption, substitution, overlap, correction, retirement and paging.
     All 26 JavaScript suites and four browser configurations passed.
     Operator, backend and independent reviews cleared development.
-- [ ] Check all five comparisons, both passive views and retained evidence
-  on VM 301.
+- [x] [Passive comparisons on VM 301, 17 December](docs/PHASES_JUMPS_VM301_2026-12-17.md).
+  Recovery operation `e6daaf09` installed `3658278`. All five cases
+  matched original protocol files and dates in both views. Two other
+  observations lacked scan evidence and 52 open reports lacked
+  matching destination traffic. Retained data, history and ownership
+  checks passed. Operator, observer and independent reviews cleared
+  both Range application checks.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
