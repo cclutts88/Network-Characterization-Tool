@@ -18,4 +18,4 @@ def test_network_map_expanded_summary_spacing_runtime():
         check=False,
     )
     assert completed.returncode == 0, completed.stderr or completed.stdout
-    assert "Network Map expanded spacing runtime regression passed" in completed.stdout
+    assert "Network Map layout, movement, expanded spacing and endpoint type runtime regressions passed" in completed.stdout

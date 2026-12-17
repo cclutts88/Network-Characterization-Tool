@@ -143,6 +143,16 @@ function bridgePaths(paths,r=9){
     const add=b=>{
       const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
       if(len>1e-6){
+        // An aligned orthogonal link can have a redundant midpoint. It
+        // is not a corner and must not prevent a jump at that position.
+        const prev=run.at(-1);
+        if(prev&&prev.b.x===a.x&&prev.b.y===a.y&&
+           ((!dx&&!prev.ux&&dy*prev.uy>0)||(!dy&&!prev.uy&&dx*prev.ux>0))){
+          prev.b=b;prev.len+=len;total+=len;
+          prev.right=Math.max(prev.right,b.x);prev.left=Math.min(prev.left,b.x);
+          prev.bottom=Math.max(prev.bottom,b.y);prev.top=Math.min(prev.top,b.y);
+          a=b;return;
+        }
         const seg={id,a,b,len,ux:dx/len,uy:dy/len,left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),
           top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y),at:total};
         run.push(seg);total+=len;
@@ -171,11 +181,11 @@ function bridgePaths(paths,r=9){
   });
   all.sort((a,b)=>a.left-b.left||a.id-b.id);
   let active=[];
-  const free=(seg,d,span)=>{
+  const free=(seg,d,span,margin=5)=>{
     const run=runs[seg.id];
     const offset=run.curve?seg.at+d:d,length=run.curve?run.lengthPx:seg.len;
-    return offset>span+5&&length-offset>span+5&&
-      !run.marks.some(m=>Math.abs(m.center-seg.at-d)<m.span+span+9);
+    return offset>span+margin&&length-offset>span+margin&&
+      !run.marks.some(m=>Math.abs(m.center-seg.at-d)<m.span+span+4);
   };
   for(const p of all){
     active=active.filter(q=>q.right>=p.left);
@@ -187,13 +197,18 @@ function bridgePaths(paths,r=9){
       const a=(dx*q.uy-dy*q.ux)/det,b=(dx*p.uy-dy*p.ux)/det;
       if(a<0||b<0||a>p.len||b>q.len)continue;
       const radius=r/Math.abs(det);
-      if(!free(p,a,radius)||!free(q,b,radius))continue;
       const first=Math.abs(p.ux)>Math.abs(q.ux)||(Math.abs(p.ux)===Math.abs(q.ux)&&p.id<q.id);
-      for(const [seg,d,over] of [[p,a,first],[q,b,!first]]){
-        const sweep=(first?p:q).ux>0?1:0;
-        // Gap at the top of the arc on the lower line.
-        const shift=(seg===p?1:-1)*(sweep?1:-1)*radius/Math.sign(det);
-        runs[seg.id].marks.push({center:seg.at+d+(over?0:shift),span:over?radius:4,over,sweep});
+      const [over,x,under,y]=first?[p,a,q,b]:[q,b,p,a];
+      if(!free(over,x,radius)||!free(under,y,0,3))continue;
+      // Center the break on the arc itself. Near a corner, turn the arc
+      // the other way so the gap never clips a bend or an attachment.
+      const gap=7,preferred=over.ux>0?1:0;
+      for(const sweep of [preferred,1-preferred]){
+        const shift=(first?-1:1)*(sweep?1:-1)*radius/Math.sign(det);
+        if(!free(under,y+shift,gap,2))continue;
+        runs[over.id].marks.push({center:over.at+x,span:radius,over:true,sweep});
+        runs[under.id].marks.push({center:under.at+y+shift,span:gap,over:false});
+        break;
       }
     }
     active.push(p);

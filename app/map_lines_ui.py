@@ -40,6 +40,135 @@ LINE_DIALOG = r'''
 LINE_SCRIPT = r'''
 const splitLineGroups=new Set();
 let lineGroups=[],sharedEnds=new Map();
+function verticalLine(a,b,start,end,route){
+  return (layoutMode==='hierarchy'&&!route?.direction&&(a.y+a.h<b.y||b.y+b.h<a.y))||
+    effectiveEdgeDirection(start,end,route)==='vertical';
+}
+
+// Plan the independent routes first. Switching a group between shared and
+// separate must not move the other links or write bends into the saved layout.
+function planLineSpacing(edges,positions){
+  const plans=new Map(),sides=new Map(),tracks={x:new Map(),y:new Map()};
+  const spacing=26;
+  for(const edge of edges){
+    const a=positions.get(edge.source),b=positions.get(edge.target);
+    if(!a||!b||a===b)continue;
+    const id=edgeRouteKey(edge),route=edgeRoutes.get(id);
+    const fixed=!!route?.direction||route?.ratio!=null;
+    const ends=[edgeAnchor(a,b),edgeAnchor(b,a)];
+    const orthogonal=effectiveConnectionStyle(edge)==='orthogonal';
+    const vertical=orthogonal&&verticalLine(a,b,...ends,route);
+    plans.set(id,{ends,fixed,orthogonal,vertical,ratio:route?.ratio});
+    for(const [i,box,peer] of [[0,a,b],[1,b,a]]){
+      if(box.circular)continue;
+      const p=ends[i];
+      // Leave a facing edge, even for a child far to the side of its parent.
+      let onTopOrBottom=Math.abs(p.y-box.y)<.01||Math.abs(p.y-box.y-box.h)<.01;
+      if(orthogonal&&!fixed){
+        if(vertical&&(box.y+box.h<peer.y||peer.y+peer.h<box.y)){
+          p.y=box.y+(peer.y>box.y?box.h:0);
+          onTopOrBottom=true;
+        }else if(!vertical&&(box.x+box.w<peer.x||peer.x+peer.w<box.x)){
+          p.x=box.x+(peer.x>box.x?box.w:0);
+          onTopOrBottom=false;
+        }
+      }
+      const axis=onTopOrBottom?'x':'y',normal=onTopOrBottom?'y':'x';
+      const key=JSON.stringify([i?edge.target:edge.source,axis,p[normal]>box[normal]+1]);
+      if(!sides.has(key))sides.set(key,{box,axis,ports:[]});
+      sides.get(key).ports.push({p,id,fixed,peer:peer[axis]+peer[axis==='x'?'w':'h']/2});
+    }
+  }
+  for(const {box,axis,ports} of sides.values()){
+    const size=axis==='x'?box.w:box.h,inset=Math.min(10,size/4);
+    const lo=box[axis]+inset,hi=box[axis]+size-inset;
+    ports.sort((a,b)=>a.p[axis]-b.p[axis]||a.peer-b.peer||a.id.localeCompare(b.id));
+    // Fixed bends partition this side into independently usable intervals.
+    for(let i=0;i<ports.length;){
+      if(ports[i].fixed){i++;continue}
+      let end=i+1;
+      while(end<ports.length&&!ports[end].fixed)end++;
+      const left=i?ports[i-1].p[axis]:lo,right=end<ports.length?ports[end].p[axis]:hi;
+      const intervals=end-i-1+Number(i>0)+Number(end<ports.length);
+      const gap=Math.min(spacing,Math.max(0,right-left)/Math.max(1,intervals));
+      let next=left+(i?gap:0);
+      for(let j=i;j<end;j++){
+        const last=right-gap*(end-j-1+Number(end<ports.length));
+        const p=ports[j].p;
+        p[axis]=Math.max(next,Math.min(last,p[axis]));
+        next=p[axis]+gap;
+      }
+      i=end;
+    }
+  }
+  // Each bucket contains parallel segments indexed by their perpendicular
+  // coordinate. Include the legs of other routes when choosing a bend.
+  function reserve(axis,c,a,b){
+    if(Math.abs(a-b)<.01)return;
+    const bin=Math.floor(c/spacing),table=tracks[axis];
+    if(!table.has(bin))table.set(bin,[]);
+    const segment={c,lo:Math.min(a,b),hi:Math.max(a,b)};
+    table.get(bin).push(segment);
+    return segment;
+  }
+  function clearanceAt(axis,c,lo,hi,ignore){
+    const bin=Math.floor(c/spacing);
+    let gap=spacing;
+    for(let j=bin-1;j<=bin+1;j++)for(const other of tracks[axis].get(j)||[]){
+      if(other!==ignore&&other.lo<hi+5&&other.hi>lo-5)gap=Math.min(gap,Math.abs(other.c-c));
+    }
+    return gap;
+  }
+  const bends=[];
+  for(const [id,plan] of plans){
+    const {ends:[a,b],vertical,fixed,orthogonal}=plan;
+    const axis=vertical?'y':'x',along=vertical?'x':'y';
+    if(Math.abs(a.x-b.x)<.01)reserve('x',a.x,a.y,b.y);
+    else if(Math.abs(a.y-b.y)<.01)reserve('y',a.y,a.x,b.x);
+    else if(orthogonal){
+      const mid=a[axis]+(b[axis]-a[axis])*(plan.ratio??.5);
+      const legs=plan.ends.map(p=>reserve(along,p[along],p[axis],mid));
+      if(fixed)reserve(axis,mid,a[along],b[along]);
+      else bends.push({plan,id,axis,mid,legs,lo:Math.min(a[along],b[along]),hi:Math.max(a[along],b[along]),
+        room:Math.abs(a[axis]-b[axis])/2});
+    }
+  }
+  // Give shorter branches first choice. Try nearby tracks without running
+  // along or through another device.
+  bends.sort((a,b)=>a.room-b.room||(a.hi-a.lo)-(b.hi-b.lo)||a.id.localeCompare(b.id));
+  for(const {plan,axis,mid,legs,lo,hi,room} of bends){
+    const along=axis==='x'?'y':'x',size=axis==='x'?'w':'h',length=axis==='x'?'h':'w';
+    const blocked=[],limit=Math.max(0,Math.min(room-18,spacing*6));
+    for(const box of positions.values()){
+      if(box[along]<hi+10&&box[along]+box[length]>lo-10&&
+         box[axis]<mid+limit+12&&box[axis]+box[size]>mid-limit-12)
+        blocked.push(box);
+    }
+    let best=mid,clearance=-1;
+    for(let i=0;i<=12&&clearance<spacing;i++){
+      const offset=Math.min(limit,Math.ceil(i/2)*spacing);
+      const c=mid+(i%2?-offset:offset);
+      let gap=clearanceAt(axis,c,lo,hi);
+      // The longer leg must not extend through a box when the bend moves.
+      const extended=plan.ends.find(p=>(p[axis]-mid)*(c-mid)<0);
+      if(extended)gap=Math.min(gap,clearanceAt(along,extended[along],Math.min(mid,c),Math.max(mid,c),
+        legs[plan.ends.indexOf(extended)]));
+      if(blocked.some(box=>box[axis]-12<c&&box[axis]+box[size]+12>c||
+        extended&&box[along]-10<extended[along]&&box[along]+box[length]+10>extended[along]&&
+        box[axis]<Math.max(mid,c)&&box[axis]+box[size]>Math.min(mid,c)))gap=-1;
+      if(gap>clearance){best=c;clearance=gap}
+      if(offset===limit&&i%2===0)break;
+    }
+    plan.bend=best;
+    legs.forEach((leg,i)=>{
+      if(!leg)return;
+      const start=plan.ends[i][axis];
+      leg.lo=Math.min(start,best);leg.hi=Math.max(start,best);
+    });
+    reserve(axis,best,lo,hi);
+  }
+  return plans;
+}
 function placeLineCount(group,items,incident,obstacles){
   const {box,ux,uy}=group;
   const own=new Set(items.map(i=>i.id));
@@ -63,7 +192,7 @@ function placeLineCount(group,items,incident,obstacles){
   }
   return null;
 }
-function configureLineDrawing(svg,edges,positions){
+function configureLineDrawing(svg,edges,positions,plans){
   for(const key of ['width','color','opacity']){
     svg.setAttribute('data-line-'+key,reachFocus?defaultLines[key]:lineDisplay[key]);
   }
@@ -75,7 +204,8 @@ function configureLineDrawing(svg,edges,positions){
     if(!positions.has(edge.source)||!positions.has(edge.target))continue;
     for(const [hub,peer] of [[edge.source,edge.target],[edge.target,edge.source]]){
       if(!incident.has(hub))incident.set(hub,[]);
-      incident.get(hub).push({id,point:edgeAnchor(positions.get(hub),positions.get(peer))});
+      const point=plans.get(id)?.ends[hub===edge.source?0:1]||edgeAnchor(positions.get(hub),positions.get(peer));
+      incident.get(hub).push({id,point});
     }
     if(!Object.hasOwn(mapRelations,edge.relation)||['other','trace_hop','trace_destination',
       'observed_translation','manual_subnet'].includes(edge.relation)||edgeRoutes.has(id))continue;
@@ -125,7 +255,7 @@ function configureLineDrawing(svg,edges,positions){
 }
 function lineAnchors(item,a,b){
   const group=sharedEnds.get(item.edgeId);
-  if(!group)return [edgeAnchor(a,b),edgeAnchor(b,a)];
+  if(!group)return item.plan?.ends||[edgeAnchor(a,b),edgeAnchor(b,a)];
   const point={...group.joint,w:0,h:0};
   return group.side==='source'?[group.joint,edgeAnchor(b,point)]:[edgeAnchor(a,point),group.joint];
 }

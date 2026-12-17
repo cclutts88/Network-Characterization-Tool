@@ -17578,6 +17578,18 @@ preferences.
   together. Verified paging, scan link targets, exact IP search,
   Back and retained data. Operator, backend and independent reviews
   cleared the installed filter.
+- [x] Map line separation, local development, 17 December. Standard
+  Map spaces automatic attachment points and right-angle bends where
+  room permits. Manual bends remain fixed. Both map views leave wider
+  gaps under jumps and can turn the arc away from a nearby bend.
+  This changes drawing geometry only. Separate ARP, next-hop and
+  transit records still represent distinct evidence about a device pair.
+  - Offline browser checks passed in four display configurations,
+    including reciprocal links, close bends, grouping and movement.
+    148 focused Linux tests passed with three skipped. Both Map
+    JavaScript runtime checks passed separately.
+- [ ] Verify line separation and crossing visibility on the installed
+  Range map on the next approved VM 301 update.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

@@ -1428,6 +1428,64 @@ async function checkTechnical(page,width,guide){
  await page.unroute(layouts,list);await page.unroute(api,serve);
  console.log('Technical topology, both layouts, scope, SVG, PNG, individual hosts, grouping, line jumps and Undo passed',width,guide);
 }
+async function checkSeparateCrossings(page,width){
+ const api='**/api/network-map',layouts='**/api/workspaces/layouts';
+ const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const nodes=['Firewall','Core router','Upstream','WAN','Branch'].map((label,i)=>({...base,id:'box'+i,label}));
+ nodes[0].role='firewall';
+ const edges=[
+   {id:'transit',source:'box0',target:'box1',relation:'transit_segment',confidence:'inferred',label:'Transit'},
+   {id:'peer',source:'box1',target:'box0',relation:'arp_neighbor',confidence:'confirmed',label:'Peer'},
+   {id:'wan',source:'box2',target:'box3',relation:'next_hop',confidence:'inferred',label:'WAN'},
+   {id:'branch',source:'box2',target:'box4',relation:'topology_neighbor',confidence:'confirmed',label:'Branch'}
+ ];
+ const points=[[64,278],[1064,278],[62,60],[576,481],[972,481]];
+ const snapshot={layoutMode:'hierarchy',edgeStyle:'orthogonal',lineFormat:1,manualPositions:points.map(([x,y],i)=>['box'+i,{x,y}]),
+   lockedNodeIds:nodes.map(n=>n.id),knownNodeIds:nodes.map(n=>n.id)};
+ const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[
+   {layout_id:'separate',name:'Separate',owner:'tester',is_default:true,snapshot}]}});
+ const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}});
+ await page.route(layouts,list);await page.route(api,serve);
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map [data-node=box0].locked').waitFor();
+ const paths=()=>page.locator('#map path.edge[data-edge-id]').evaluateAll(items=>Object.fromEntries(items.map(n=>[
+   n.dataset.edgeId,n.getAttribute('d')
+ ])));
+ const drawn=await paths();
+ const hit=await page.locator('#map .edge-hit').evaluateAll(items=>Object.fromEntries(items.map(n=>[n.dataset.edgeId,n.getAttribute('d')])));
+ assert.deepEqual(hit,drawn);
+ const y=d=>Number(d.split(' ')[2]);
+ assert.ok(Math.abs(y(drawn.transit)-y(drawn.peer))>=20);
+ for(const name of ['transit','peer'])assert.match(drawn[name],/ A /);
+ for(const name of ['wan','branch'])assert.match(drawn[name],/ M /);
+ await page.click('#openPresets');await page.click('#mpLinePanel summary');
+ await page.uncheck('[data-line=jumps]');await page.click('#mpApply');
+ const plain=await paths();
+ assert.doesNotMatch(Object.values(plain).join(''),/ A /);
+ assert.ok(Math.abs(y(plain.transit)-y(plain.peer))>=20);
+ const bendY=d=>Number(d.split(' ')[5]);
+ assert.ok(Math.abs(bendY(plain.wan)-bendY(plain.branch))>=25);
+ for(const a of ['wan','branch'])for(const b of ['transit','peer'])
+   assert.ok(Math.abs(bendY(plain[a])-y(plain[b]))>=25);
+ const top=await page.locator('#map [data-node=box0]').evaluate(n=>n.transform.baseVal.getItem(0).matrix.f);
+ for(const a of ['wan','branch'])assert.ok(bendY(plain[a])<top-10,'clear unrelated firewall');
+ const cases=await page.evaluate(()=>[
+   bridgePaths(['M 0 50 L 50 50 L 50 50 L 100 50','M 50 0 L 50 100']),
+   bridgePaths(['M 0 50 L 100 50','M 0 42 L 50 42 L 50 100']),
+   bridgePaths(['M 0 50 L 100 50','M 0 58 L 50 58 L 50 0']),
+   bridgePaths(['M 0 50 L 100 50','M 50 50 L 50 100'])
+ ]);
+ for(const [over,under] of cases.slice(0,3)){
+   assert.match(over,/ A /);assert.match(under,/ M /);
+   const nums=under.split(' M ').map(s=>s.match(/-?[\d.]+/g).map(Number));
+   assert.ok(Math.abs(nums[0].at(-1)-nums[1][1])>=14);
+ }
+ assert.match(cases[1][0],/ A 9 9 0 0 0 /);
+ assert.match(cases[2][0],/ A 9 9 0 0 1 /);
+ assert.doesNotMatch(cases[3].join(''),/ A /);
+ await page.unroute(layouts,list);await page.unroute(api,serve);
+ console.log('Independent parallel links, close bends, hit paths and crossing gaps passed',width);
+}
 async function checkSharedLines(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -3227,6 +3285,7 @@ await checkSubnetExpansion(page,width,guide);
 await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkEndpointTypes(page,width,guide);
+await checkSeparateCrossings(page,width);
 await checkSharedLines(page,width,guide);
 assert.deepEqual(errors,[]);
 } catch(e){console.log('At',page.url(),await page.evaluate(()=>[document.activeElement?.id,document.querySelector('#status')?.textContent,document.activeElement?.tagName,document.querySelector('#specificComparison')?.getBoundingClientRect().top,document.documentElement.className,document.querySelector('#networkChangesPanel')?.open]),(await page.locator('main').innerText()).slice(-430));throw e;}
