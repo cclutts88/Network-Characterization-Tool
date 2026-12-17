@@ -17571,8 +17571,13 @@ preferences.
     257 focused tests, 26 JavaScript suites, four browser configurations
     and 3,218 application tests passed with 26 skipped. Operator,
     backend and independent reviews cleared development.
-- [ ] Validate the installed scan-only filter against the current
-  per-IP comparisons on the next approved VM 301 update.
+- [x] [Open in scan only on VM 301](docs/SCAN_ONLY_VM301_2026-12-17.md),
+  17 December. Recovery installed `0fff7ee`. All 52 results across
+  18 IPs matched the individual comparisons for all 22 observed
+  addresses in Range. At 100 rows per page all results appeared
+  together. Verified paging, scan link targets, exact IP search,
+  Back and retained data. Operator, backend and independent reviews
+  cleared the installed filter.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
