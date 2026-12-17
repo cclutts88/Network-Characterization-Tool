@@ -236,7 +236,7 @@ async function checkIpMenu(page,width){
  const inventory=base+'/analysis?inventoryScope=lab&inventoryIP='+ip+'#networkOverview';
  await page.goto(inventory);
  const btn=page.locator('#networkHostRows '+shortcut).first();
- await btn.press('Enter');
+ await btn.waitFor();await btn.press('Enter');await ring.waitFor();
  assert.equal(await ring.locator('.ip-action').count(),6);
  assert.equal(await ring.locator('#ipQuickScope').innerText(),'Lab');
  await page.keyboard.press('Escape');await ring.waitFor({state:'hidden'});

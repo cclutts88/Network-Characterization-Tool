@@ -476,7 +476,7 @@ function groupedEndpointSections(node) { const sort=node.endpoint_sort||'ip',hos
 {EXPANSION_SCRIPT}
 function nodeDimensions(node) { const isEndpointGroup=(node.kind==='subnet'||node.kind==='subnet_group')&&Number(node.host_count||0)>0;if(isEndpointGroup)return{w:304,h:86,addressLines:[]};if(node.id===externalWanGatewayId&&wanGatewayPresentation==='portal')return{w:238,h:238,addressLines:deviceAddressLines(node),circular:true};if(node.kind!=='device'&&node.kind!=='gateway'&&!externalWanGatewayIds.has(node.id))return{w:node.kind==='host'?190:210,h:56,addressLines:[]};return{w:250,h:68,addressLines:deviceAddressLines(node)}; }
 function wanGatewayIdsForView(view) { const visible=new Set(view.nodes.map(node=>node.id)),shared=externalWanGateways.map(item=>item.node_id).filter(id=>visible.has(id));if(shared.length)return shared.slice(0,2);if(wanAnchor?.nodeId&&visible.has(wanAnchor.nodeId))return[wanAnchor.nodeId];return[]; }
-function layoutGraph(view) { const ordered=[...view.nodes].sort((a,b)=>`${a.kind}:${a.label}`.localeCompare(`${b.kind}:${b.label}`)),nodeById=new Map(ordered.map(node=>[node.id,node])),neighbors=new Map(ordered.map(node=>[node.id,[]])),edges=view.edges.filter(edge=>nodeById.has(edge.source)&&nodeById.has(edge.target));for(const edge of edges){neighbors.get(edge.source).push(edge.target);neighbors.get(edge.target).push(edge.source);}for(const values of neighbors.values())values.sort((a,b)=>String(nodeById.get(a)?.label||a).localeCompare(String(nodeById.get(b)?.label||b)));return{ordered,neighbors}; }
+function layoutGraph(view) { const ordered=[...view.nodes].sort((a,b)=>`${a.kind}:${a.label}`.localeCompare(`${b.kind}:${b.label}`)||a.id.localeCompare(b.id)),nodeById=new Map(ordered.map(node=>[node.id,node])),neighbors=new Map(ordered.map(node=>[node.id,[]])),edges=view.edges.filter(edge=>nodeById.has(edge.source)&&nodeById.has(edge.target));for(const edge of edges){neighbors.get(edge.source).push(edge.target);neighbors.get(edge.target).push(edge.source);}for(const values of neighbors.values())values.sort((a,b)=>String(nodeById.get(a)?.label||a).localeCompare(String(nodeById.get(b)?.label||b))||a.localeCompare(b));return{ordered,neighbors}; }
 // Center each branch on its actual parent. A spanning forest assigns seats
 // only. All the original links, including alternate paths, are still drawn.
 function spiderCenters(nodes,edges,sizes,anchors=[],top=false){
@@ -578,34 +578,71 @@ function hierarchyLayout(view,width,height) {
       node.kind==='host'?3:['subnet','subnet_group'].includes(node.kind)?2:1;
     levels[tier].push(node.id);
   }
-  // Equal column centers keep a switch and its subnet aligned regardless of label width.
-  const pitch=Math.max(...Array.from(sizes.values(),box=>box.w))+70;
-  const columns=Math.max(levels.filter(row=>row.length).length===1?2:4,Math.floor((width-40)/pitch));
-  const rows=[],order=new Map();
-  for(const tier of levels){
-    const parentOrder=new Map();
-    for(const id of tier){
-      const above=neighbors.get(id).filter(other=>order.has(other));
-      if(above.length)parentOrder.set(id,above.reduce((sum,other)=>sum+order.get(other),0)/above.length);
+  // Give each object one placement parent in the closest higher tier.
+  // This only orders boxes. All observed edges, including ties, stay intact.
+  const depth=new Map(),children=new Map(),roots=[],loose=[];
+  levels.forEach((tier,i)=>tier.forEach(id=>{
+    depth.set(id,i);children.set(id,[]);
+  }));
+  for(const tier of levels)for(const id of tier){
+    let parent,best=-1;
+    for(const other of neighbors.get(id)){
+      const level=depth.get(other);
+      if(level<depth.get(id)&&level>best){best=level;parent=other}
     }
-    tier.sort((a,b)=>(parentOrder.get(a)??Infinity)-(parentOrder.get(b)??Infinity));
-    tier.forEach((id,i)=>order.set(id,(i+.5)/tier.length));
-    for(let i=0;i<tier.length;i+=columns){
-      const ids=tier.slice(i,i+columns);
-      rows.push({ids,h:Math.max(...ids.map(id=>sizes.get(id).h)),gap:i?60:112});
+    if(best>=0)children.get(parent).push(id);
+    else if(neighbors.get(id).length)roots.push(id);
+    else loose.push(id);
+  }
+  // Reserve the full width of each descendant branch before positioning
+  // its parent. Wider gutters distinguish cousins from siblings.
+  const spans=new Map(),gaps=[176,144,108,72];
+  function rowWidth(ids){
+    return ids.reduce((sum,id,i)=>sum+spans.get(id)+(i?gaps[depth.get(id)]:0),0);
+  }
+  for(let i=levels.length-1;i>=0;i--)for(const id of levels[i]){
+    spans.set(id,Math.max(sizes.get(id).w,rowWidth(children.get(id))));
+  }
+  const heights=levels.map(ids=>ids.reduce((h,id)=>neighbors.get(id).length?Math.max(h,sizes.get(id).h):h,0));
+  const gapY=152,centers=[];
+  let total=0;
+  for(const h of heights){
+    if(total&&h)total+=gapY;
+    centers.push(total+h/2);total+=h;
+  }
+  function place(ids,left,top){
+    for(const [i,id] of ids.entries()){
+      const level=depth.get(id),size=sizes.get(id),kids=children.get(id);
+      if(i)left+=gaps[level];
+      const center=left+spans.get(id)/2;
+      positions.set(id,{...size,x:center-size.w/2,y:top+centers[level]-size.h/2});
+      if(kids.length)place(kids,center-rowWidth(kids)/2,top);
+      left+=spans.get(id);
     }
   }
-  const span=Math.max(width,Math.max(...rows.map(row=>row.ids.length))*pitch+40);
-  const total=rows.reduce((n,row,i)=>n+row.h+(i?row.gap:0),0);
-  let y=Math.max(mapTopInset+20,(height-total)/2);
-  for(const [i,row] of rows.entries()){
-    if(i)y+=row.gap;
-    row.ids.forEach((id,index)=>{
-      const size=sizes.get(id),x=span/2+(index-(row.ids.length-1)/2)*pitch-size.w/2;
-      positions.set(id,{...size,x,y:y+(row.h-size.h)/2});
-    });
-    y+=row.h;
+  // Wrap whole trees only. Keep small sets of connected roots side by side.
+  const rows=[];
+  let used=0;
+  for(const id of roots){
+    const span=spans.get(id),gap=gaps[depth.get(id)];
+    if(!rows.length||(roots.length>4&&used+gap+span>width-48)){
+      rows.push([]);used=0;
+    }
+    rows.at(-1).push(id);used+=(used?gap:0)+span;
   }
+  const span=rows.reduce((w,ids)=>Math.max(w,rowWidth(ids)),0);
+  const start=Math.max(24,(width-span)/2);
+  const top=Math.max(mapTopInset+20,(height-total)/2);
+  rows.forEach((ids,i)=>place(ids,start+(span-rowWidth(ids))/2,top+i*(total+gapY)));
+  // Isolated objects have no branch. Keep them together beside the tree.
+  const side=roots.length?start+span+220:24;
+  const cols=Math.ceil(Math.sqrt(loose.length));
+  let x=side,y=top,row=0;
+  loose.forEach((id,i)=>{
+    if(i&&i%cols===0){x=side;y+=row+72;row=0}
+    const size=sizes.get(id);
+    positions.set(id,{...size,x,y});x+=size.w+72;row=Math.max(row,size.h);
+  });
   return applyManualLayoutPositions(positions);
 }
 function layoutForView(view,width,height) {
@@ -1061,7 +1098,12 @@ function setZoom(value,anchor=null) {
   zoomLevel=Math.max(.12,Math.min(2.5,Math.round(value*100)/100));
   applyZoom();alignMapPoint(contentX*zoomLevel,contentY*zoomLevel,point);
 }
-function centerMap() { const canvas=$('mapCanvas');canvas.scrollLeft=Math.max(0,(canvas.scrollWidth-canvas.clientWidth)/2);canvas.scrollTop=Math.max(0,(canvas.scrollHeight-canvas.clientHeight)/2); }
+function centerMap() {
+  // A larger workspace adds blank canvas to the right and bottom.
+  // Reset zoom should keep the objects centered, just as Fit does.
+  const bounds=currentContentBounds();
+  alignMapPoint((bounds.x+bounds.width/2)*zoomLevel,(bounds.y+bounds.height/2)*zoomLevel);
+}
 function visibleManualCards(){
   const filter=$('mapScopeFilter').value;
   return [...manualDevices.values()].filter(card=>!filter||card.scope===filter)

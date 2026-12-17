@@ -762,6 +762,50 @@ await eval(`(() => {
       placed.push(a);
     }
   };
+  {
+    const tree={nodes:[],edges:[]};
+    const add=(id,kind,parent,w=250)=>{
+      tree.nodes.push({id,label:id,kind,w});
+      if(parent)tree.edges.push({source:parent,target:id});
+    };
+    add('border','gateway');
+    add('left','device','border');add('right','device','border');
+    add('z','subnet','left');add('b','subnet','left');add('a','subnet','right');
+    for(let i=0;i<6;i++)add('host'+i,'host','z',200+i*10);
+    add('another','host','a');add('loose','host');
+    // A second (more distant) link must not pull a host out of its subnet.
+    tree.edges.push({source:'host0',target:'border'});
+    const p=hierarchyLayout(tree,1120,720);
+    const center=id=>p.get(id).x+p.get(id).w/2;
+    const end=id=>p.get(id).x+p.get(id).w;
+    assert.equal(p.get('host0').y,p.get('host5').y,'wide branches must not wrap across parents');
+    assert.equal(center('z'),(p.get('host0').x+end('host5'))/2);
+    assert.equal(center('a'),center('another'));
+    assert.ok(p.get('another').x-end('host5')>p.get('host1').x-end('host0'));
+    assert.ok(p.get('loose').x>end('another'));
+    assert.ok(center('left')<center('right')&&center('z')<center('a'));
+    assert.deepEqual(hierarchyLayout({...tree,edges:[...tree.edges].reverse()},1120,720),p);
+    manualPositions.set('host5',{x:35,y:2200});
+    assert.equal(hierarchyLayout(tree,1120,720).get('host5').y,2200);
+    manualPositions.clear();
+    tree.nodes.find(n=>n.id==='z').label='a';
+    tree.edges.push({source:'a',target:'host0'});
+    const ties=hierarchyLayout(tree,1120,720);
+    assert.deepEqual(hierarchyLayout({nodes:[...tree.nodes].reverse(),edges:[...tree.edges].reverse()},1120,720),ties);
+    tree.nodes=[];tree.edges=[];
+    for(let i=0;i<24;i++){
+      add('sw'+i,'device');add('lan'+i,'subnet','sw'+i);
+    }
+    const wrapped=hierarchyLayout(tree,1120,720);
+    const rows=new Set();
+    for(let i=0;i<24;i++){
+      const parent=wrapped.get('sw'+i),child=wrapped.get('lan'+i);
+      assert.equal(parent.x,child.x);
+      assert.ok(parent.y+parent.h<child.y);
+      rows.add(parent.y);
+    }
+    assert.ok(rows.size>1,'wrap whole branches, not their children');
+  }
   for(layoutMode of ['web','hierarchy','grid']){
     const first=layout();check(first);
     assert.deepEqual(layout(),first,'same input must produce the same layout');

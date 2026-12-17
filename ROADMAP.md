@@ -17451,6 +17451,32 @@ preferences.
     Hierarchy and Spider web retained all 250 Visio endpoint labels with
     50 network devices and 50 groups. Operator, backend and independent
     review cleared development. Microsoft Visio desktop remains untested.
+- [x] [VM 301 paired export, 17 December](docs/VISIO_PDF_VM301_2026-12-17.md).
+  Operation `2ae80d28` installed `a128166`. All five ZIPs opened and the
+  Visio files matched the standalone downloads. Three tiled PDFs showed
+  small rendering differences against PNG. Recovery verified the backup,
+  retained evidence and account. Operator, observer and independent review
+  cleared this application check.
+- [x] Standard Map development, 17 December. Reserve space for each
+  Hierarchy branch and wrap complete trees when several share a board.
+  Center parents over their children and leave wider gaps between families.
+  Use the nearest higher tier for placement and stable IDs to break label
+  ties. All links remain visible. Keep disconnected objects beside the
+  tree and retain manual and locked positions. Reset zoom uses the same
+  content bounds and alignment as Fit.
+  - Reused the existing graph, dimensions and collision pass. No extra
+    requests or stored data changes. An initial 24-pair movement test
+    exposed Reset Zoom centering unused workspace. The corrected layout
+    passed that test and a separate uneven-host exercise at 1920 and 1024.
+    Full runs passed 3,205 tests with 26 skipped. After the final gap
+    adjustment the focused UI suite passed 106 tests. A host menu check
+    twice counted actions immediately after pressing Enter and found zero.
+    It now waits for the shortcut and opened dialog before counting all six.
+    All four browser configurations and 26 JavaScript suites passed. Operator, observer and
+    independent review cleared development. Broad branches may need
+    panning when individual hosts are visible.
+- [ ] Check Standard Hierarchy branch spacing on VM 301 on its next
+  approved release. The Visio and PDF package predates this change.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
