@@ -1367,8 +1367,9 @@ async function checkTechnical(page,width,guide){
  await page.click('#techClose');assert.deepEqual(await board(),before);
  assert.equal(reads,1);
  await page.click('#openPresets');await page.click('#mpLinePanel summary');
- assert.equal(await page.isChecked('[data-line=jumps]'),false);await page.check('[data-line=jumps]');await page.click('#mpApply');
- assert.ok((await board()).some(row=>row[1]?.includes(' A ')));
+ assert.ok(before.some(row=>row[1]?.includes(' A ')),'layouts without a line preference start with jumps');
+ assert.equal(await page.isChecked('[data-line=jumps]'),true);await page.uncheck('[data-line=jumps]');await page.click('#mpApply');
+ assert.ok(!(await board()).some(row=>row[1]?.includes(' A ')));
  const results=await page.evaluate(()=>[
    bridgePaths(['M 0 50 L 100 50','M 50 0 L 50 100']),
    bridgePaths(['M 0 50 L 100 50','M 50 50 L 50 100']),
@@ -1393,10 +1394,13 @@ async function checkTechnical(page,width,guide){
  assert.ok(gaps.every(g=>g.same&&Math.abs(g.mid-41)<.01));
 
  await page.click('#toggleEditMode');await page.click('#undoLayout');assert.deepEqual(await board(),before);
+ snapshot.lineDisplay={jumps:false};
  snapshot.manualDevices=[['manual-A',{device:'Private-name',address:'hostname-only',scope:'lab',scopeLabel:'North campus',kind:'router',
    model:'Private-model QX100',
    links:[{id:'network0',network:'10.0.0.0/24',confidence:'Theorized'}],confidence:'private-confidence',x:175,y:190}]];
- await page.reload();await page.locator('#map .manual-device').waitFor();await openTechnical(page,'lab');
+ await page.reload();await page.locator('#map .manual-device').waitFor();
+ assert.ok(!(await board()).some(row=>row[1]?.includes(' A ')),'saved layout can disable jumps');
+ await openTechnical(page,'lab');
  assert.match(await read(),/Manual · Unverified/);
  assert.doesNotMatch((await save('#techSvg')).toString(),/private-|hostname-only/i);
  await page.selectOption('#techLabels','custom');await page.check('#techAddresses');
@@ -1428,7 +1432,8 @@ async function checkSharedLines(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
  const nodes=[{...base,id:'core',label:'Core'}],edges=[],points=[['core',{x:425,y:64}]];
- const snapshot={layoutMode:'hierarchy',edgeStyle:'orthogonal',lineFormat:1,
+ // Compare the underlying routes exactly, without gaps added at changed crossings.
+ const snapshot={layoutMode:'hierarchy',edgeStyle:'orthogonal',lineFormat:1,lineDisplay:{jumps:false},
   manualPositions:points,lockedNodeIds:['core'],edgeRoutes:[['e5',{style:'orthogonal'}]]};
  for(let i=0;i<6;i++){
   const id='branch'+i;
@@ -1504,7 +1509,7 @@ async function checkSharedLines(page,width,guide){
  assert.equal(reads,1,'line interactions reuse loaded topology');
  await page.click('#toggleWorkspace');
  for(const [mode,style] of [['web','direct'],['grid','curved'],['hierarchy','hybrid']]){
-  snapshot.layoutMode=mode;snapshot.edgeStyle=style;snapshot.lineDisplay={paths:'combine'};
+  snapshot.layoutMode=mode;snapshot.edgeStyle=style;snapshot.lineDisplay={paths:'combine',jumps:false};
   await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
   assert.equal(await count.count(),1);
   assert.equal(await count.locator('text').textContent(),'3');
@@ -1513,7 +1518,10 @@ async function checkSharedLines(page,width,guide){
   if(style==='direct')assert.equal(drawn[1].split(' L ').length,2);
   assert.deepEqual(await coords(),positions);
  }
- snapshot.lineDisplay={paths:'combine'};
+ snapshot.layoutMode='hierarchy';snapshot.edgeStyle='orthogonal';snapshot.lineDisplay={paths:'combine'};
+ await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
+ assert.equal(await count.count(),1);
+ assert.deepEqual(await paths(),await page.evaluate(p=>bridgePaths(p),combined),'shared lines inherit the default jumps');
  nodes[0].capture_scope_ids=['lab','other'];
  await page.reload();await page.locator('#map [data-node=core].locked').waitFor();
  assert.equal(await count.count(),0,'an ambiguous scope cannot share lines');

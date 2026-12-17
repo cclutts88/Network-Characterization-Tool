@@ -17517,6 +17517,22 @@ preferences.
   selected the same scoped workstation. All three layouts and retained
   evidence checks matched. Operator, backend and independent reviews
   cleared the Range application check.
+- [x] Standard Map line jumps, local development, 17 December. Use the
+  existing line preference to show jumps by default, matching Technical
+  topology. An explicit off setting in a layout or preset still wins.
+  No saved preferences were rewritten. The route test now checks exact
+  geometry with jumps off and checks the decorated shared paths with
+  the default. Verified opt-out, Undo, reload and four offline Map
+  browser configurations, 127 focused Python tests and two JavaScript
+  runtime suites.
+- [ ] Check the Standard Map default on the next approved VM 301 update.
+- [ ] Review protocol-specific timing for Passive Inventory. On 17 December
+  the five unresolved comparisons in Range all cited ambiguous merged
+  host times. The retained phase XML contained explicit open reports
+  for all five. Check source integrity, run and scope linkage, protocol,
+  completion, coverage and host intervals before using phase records.
+  Keep ambiguous records unresolved and explain the reason. Retain
+  the original combined evidence and avoid double counting.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

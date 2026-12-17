@@ -36,7 +36,7 @@ class LineDisplay(BaseModel):
     labels: Literal["auto", "selected", "off"] = "auto"
     highlight: Literal["selected", "neighbors"] = "selected"
     dim: bool = False
-    jumps: bool = False
+    jumps: bool = True
 
 
 class MapPreset(BaseModel):
