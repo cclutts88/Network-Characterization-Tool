@@ -17560,7 +17560,8 @@ preferences.
 - [ ] Reproduce a refused Recovery connection after acknowledged startup
   and before upload. Check for an overlap between idle shutdown and launch
   in isolation. The cause is unconfirmed. On `6caf3d33`, reopening after
-  a fresh idle and baseline check succeeded.
+  a fresh idle and baseline check succeeded. Recurred before upload on
+  17 December. The same supported reopen worked for `4f68d77d`.
 - [ ] Map follow-up reproduced at 1920 × 959. Four subnets moved and
   nine of 13 cards were clipped on expansion. Fit restored visibility
   but left the changed coordinates. Both saved layouts remain intact.
@@ -17634,10 +17635,19 @@ preferences.
       passed. Concurrent saves returned one success and one conflict,
       with one verified result and clean SQLite integrity and foreign keys.
       Operator, backend and independent reviews cleared local development.
-    - [ ] VM 301 acceptance. Deploy through Recovery when requested.
-      Verify the prior zero result still displays before any explicit
-      recheck, compare saved receipts and ownership across views and
-      confirm the unassigned collection stays unassigned.
+    - [x] [VM 301 acceptance, 17 December](docs/INTERFACE_RECHECK_VM301_2026-12-17.md).
+      Recovery operation `4f68d77d` installed `2cc5c09` with verified backup,
+      account access and retained evidence. Isolated Chromium used a
+      read-only relay for installed pages. A separate explicit NCT request
+      added one linked result. Six corroborated pfSense interfaces supported
+      four Likely internal hints. Both maps showed three cards and the
+      OPT3 /30 transit link. Communications retained four peers and 25
+      records. Original assessment, VyOS Needs scope, assignment history
+      and layouts were preserved. All three reviews cleared this Range pass.
+    - [ ] Teach System Health to recognize the scoped interface recheck
+      family. It currently reports Unknown for the saved calculation.
+      Validate its scope, assessment and assignment parameters separately
+      from the version and schema. Keep ambiguous metadata Unknown.
 
 - [x] After the Map usability work, walk through how operators create,
   select and switch Network Scopes, assign evidence to a scope and
