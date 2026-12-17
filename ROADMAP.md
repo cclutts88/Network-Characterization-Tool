@@ -17475,8 +17475,10 @@ preferences.
     All four browser configurations and 26 JavaScript suites passed. Operator, observer and
     independent review cleared development. Broad branches may need
     panning when individual hosts are visible.
-- [ ] Check Standard Hierarchy branch spacing on VM 301 on its next
-  approved release. The Visio and PDF package predates this change.
+- [x] [Standard Hierarchy on VM 301, 17 December](docs/MAP_PASSIVE_VM301_2026-12-17.md#standard-map).
+  Operation `5095eebe` installed `b87859f`. All 18 hosts were beneath
+  five centered branches. None of the 30 objects overlapped. Reset
+  Zoom centered the drawing within one pixel.
 - [x] Passive Inventory and Map shortcuts, local development, 17 December.
   Each scoped IP previews its four most frequently recorded destination
   ports. **Compare ports** checks the selected IP and protocol against
@@ -17507,8 +17509,14 @@ preferences.
     layout fix, 123 focused tests, 26 JavaScript suites and four
     browser configurations passed. Operator, backend and independent
     reviews cleared local development.
-- [ ] Check observed port comparisons and both workstation shortcut
-  modes with retained evidence on the next approved VM 301 release.
+- [x] [Passive Inventory and Map shortcuts on VM 301, 17 December](docs/MAP_PASSIVE_VM301_2026-12-17.md).
+  Checked 22 addresses across six windows. Seven destination port
+  observations matched Communications. All were observation only.
+  Conclusive comparisons and paging remain covered by local fixtures.
+  The saved Grouped view and a browser-only Individual preference
+  selected the same scoped workstation. All three layouts and retained
+  evidence checks matched. Operator, backend and independent reviews
+  cleared the Range application check.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
