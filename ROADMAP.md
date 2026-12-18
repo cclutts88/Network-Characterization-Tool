@@ -17699,7 +17699,11 @@ preferences.
   Preserve the orange stroke, legend, interface labels, accessible status
   and visible conflict or dispute warnings. Four browser configurations,
   two Node regression checks and 116 Linux tests passed.
-- [ ] Verify the queue, vault tab, tutorials and saved physical connection on Range VM 301.
+- [x] [Range VM 301 verification](docs/DEVICE_REVIEW_VM301_2026-12-18.md)
+  passed on b56ab29. Both maps kept the saved physical decision under
+  collapsed Connection review. The queue showed two reported platforms
+  and no additional neighbors. The vault stayed locked. Both tutorials
+  passed. Approval and account changes used browser-only fixtures.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
