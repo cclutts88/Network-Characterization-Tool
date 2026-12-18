@@ -825,6 +825,10 @@ async function checkDeviceTutorials(page,width){
    for(let i=1;i<=total;i++){
      await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+i+' of '+total}).waitFor({timeout:4000});
      assert.ok((await page.innerText('#nct-tutorial-instruction')).length>15);
+     if(role==='analyst'&&i<=18){
+       assert.equal(await page.isVisible('#planPanel'),i>=5&&i<=17,'Plan visibility at step '+i);
+       if(i!==16)assert.ok(await page.isVisible('.nct-tutorial-target'),'Visible tutorial target '+i);
+     }
      if(i<total)await page.click('#nct-tutorial-next');
    }
    await page.click('#nct-tutorial-exit');await page.unroute(auth,identity);
@@ -845,6 +849,8 @@ async function checkDeviceReview(page,width){
  const pickerMock=r=>r.fulfill({json:[{name:profile.name,version:profile.version,profile_id:profile.id,
    settings:{device_address:peer.address,vendor:'cisco',device_type:'switch',username:'example',ssh_port:22,preferred_scope_id:'lab'}}]});
  const optionMock=r=>r.fulfill({json:[{scope_id:'lab',label:'Lab'}]});
+ const interfaces='**/api/scan-runs/interfaces',interfaceFixture=r=>r.fulfill({json:{interfaces:['test0']}});
+ await page.route(interfaces,interfaceFixture);
  await page.route(picker,pickerMock);await page.route(options,optionMock);
  const other=Array.from({length:11},(_,i)=>({...peer,address:'192.0.2.'+(i+1),name:'Other '+i,status:'blocked',reason:'Global No-Strike',peer:false,reports:[]}));
  let changes=0;
@@ -858,6 +864,18 @@ async function checkDeviceReview(page,width){
  await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#collectionPlan');
  assert.ok(await page.isHidden('#deviceVault'));
  await page.locator('#reviewTotals').filter({hasText:'12 listed'}).waitFor();
+ assert.ok(await page.isHidden('#planPanel'));
+ assert.ok(await page.isHidden('#collectionResult'));
+ await page.click('#reviewClose');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'address');
+ assert.ok(await page.isVisible('#manualPlan'));
+ await page.fill('#deviceName','Test draft');
+ await page.keyboard.press('Escape');
+ assert.ok(await page.isHidden('#planPanel'));
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'reviewClose');
+ await page.click('#reviewClose');
+ assert.equal(await page.inputValue('#deviceName'),'Test draft');
+ await page.click('#planBack');
  assert.equal(await page.locator('#reviewList summary').count(),10);
  assert.ok(await page.isHidden('#deviceAccess'));
  await page.click('#reviewNext');assert.equal(await page.locator('#reviewList summary').count(),2);
@@ -876,12 +894,95 @@ async function checkDeviceReview(page,width){
  page.once('dialog',d=>d.accept());await row.getByText('Load example · Edge').click();
  assert.equal(await page.inputValue('#username'),'example');
  assert.equal(await page.inputValue('#address'),peer.address);assert.ok(await page.isDisabled('#startSsh'));
- await page.locator('#reviewList details[open]').waitFor();
+ await page.locator('#planPanel').waitFor();
+ const dims=await page.evaluate(()=>{
+   const panel=document.querySelector('#planPanel'),queue=document.querySelector('#deviceWorkflow');
+   const a=panel.getBoundingClientRect(),b=queue.getBoundingClientRect(),body=document.querySelector('#planBody');
+   return {panel:a.width,queue:b.width,gap:a.left-b.right,overflow:body.scrollWidth-body.clientWidth,
+     clipped:a.top<62||a.right>innerWidth+1||a.left<0||a.bottom>innerHeight+1};
+ });
+ assert.ok(!dims.clipped&&dims.overflow<2&&dims.panel>0,JSON.stringify(dims));
+ if(width>=1920)assert.ok(dims.queue>0&&dims.gap>0,JSON.stringify(dims));
+ if(width<=1024)assert.equal(dims.queue,0);
+ await page.click('#planBack');
+ assert.ok(await page.isVisible('#reviewList details[open]'));
+ await page.click('#reviewClose');
+ assert.equal(await page.inputValue('#address'),peer.address);
+ const previewURL='**/api/device-configs/preview';
+ const previewFixture=r=>r.fulfill({json:{commands:['Preview example'],collection_scope_preview:{ready:true,compatible:true}}});
+ await page.route(previewURL,previewFixture);
+ await page.locator('#captureInterface option[value="test0"]').waitFor({state:'attached'});
+ await page.click('#preview');
+ await page.locator('#commands').filter({hasText:'Preview example'}).waitFor({timeout:4500});
+ const startURL='**/api/device-configs/interactive/start';
+ let releaseStart,notifyStart,starts=0;
+ const holding=new Promise(r=>releaseStart=r),requested=new Promise(r=>notifyStart=r);
+ const delayedStart=async r=>{
+   starts++;notifyStart();await holding;
+   await r.fulfill({status:409,json:{detail:'Simulated refusal'}});
+ };
+ await page.route(startURL,delayedStart);
+ await page.locator('#startSsh:enabled').waitFor({timeout:4000});
+ await Promise.all([page.click('#startSsh'),requested]);
+ assert.ok(await page.locator('#manualPlan').evaluate(e=>e.inert));
+ assert.ok(await page.isDisabled('#preview'));
+ assert.ok(await page.isDisabled('#planBack'));
+ await page.evaluate(async()=>{refreshCollectionStartState();await generate();await startInteractiveSsh()});
+ assert.ok(await page.isDisabled('#startSsh'));
+ assert.equal(starts,1);
+ releaseStart();
+ await page.locator('#planBack:enabled').waitFor({timeout:4000});
+ assert.ok(await page.locator('#manualPlan').evaluate(e=>!e.inert));
+ await page.unroute(startURL,delayedStart);await page.unroute(previewURL,previewFixture);
+ const runId='d'.repeat(32),cancelURL='**/api/device-configs/contact-runs/'+runId+'/cancel';
+ const promptFixture=r=>r.fulfill({json:{status:'waiting_for_password',run_id:runId,session_id:'mock',username:'example',
+   device_address:peer.address,ssh_port:22,password_prompt:true,expires_in_seconds:60}});
+ const cancelFixture=r=>r.fulfill({json:{status:'cancelling',run_id:runId}});
+ const historyURL='**/api/device-configs?limit=100&offset=0';
+ let stopped=false;
+ const historyFixture=r=>r.fulfill({json:[{run_id:'unrelated',contact_state:'Cancelled'},
+   {run_id:runId,contact_state:stopped?'Cancelled':'Cancelling'}]});
+ await page.route(startURL,promptFixture);await page.route(cancelURL,cancelFixture);await page.route(historyURL,historyFixture);
+ await page.click('#startSsh');
+ await page.locator('#passwordDialog[open]').waitFor({timeout:4000});
+ await page.keyboard.press('Escape');
+ await page.locator('#checkDeviceStop:enabled').waitFor({timeout:4000});
+ assert.ok(await page.isDisabled('#planBack'));
+ assert.ok(await page.isHidden('#passwordDialog'));
+ stopped=true;await page.click('#checkDeviceStop');
+ await page.locator('#planBack:enabled').waitFor({timeout:4000});
+ assert.match(await page.innerText('#result'),/Cancelled/);
+ assert.ok(await page.isDisabled('#startSsh'));
+ await page.unroute(startURL,promptFixture);await page.unroute(cancelURL,cancelFixture);await page.unroute(historyURL,historyFixture);
+ await page.click('[data-section="planPreview"]');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'planPreview');
+ await page.click('#planBack');
+ assert.ok(await page.isDisabled('#startSsh'));
+ assert.ok(await page.locator('#previewBox').evaluate(e=>e.classList.contains('hidden')));
+ assert.equal(await page.inputValue('#reviewSearch'),'cisco');
+ assert.equal(await page.inputValue('#reviewSource'),'peer');
+ await page.locator('#reviewList summary').click();
  page.once('dialog',d=>d.accept());await row.getByText('Withdraw approval').click();
  await page.locator('#reviewTotals').filter({hasText:'1 need review'}).waitFor();
  await page.unroute(picker,pickerMock);await page.unroute(options,optionMock);
  await page.selectOption('#reviewFilter','blocked');assert.equal(await page.locator('#reviewList summary').count(),0);
  await page.click('#reviewClose');assert.equal(changes,2);
+ await page.evaluate(()=>showActiveContact('Waiting','Simulated contact','fixture'));
+ assert.ok(await page.isDisabled('#planBack'));
+ assert.ok(await page.isVisible('#stopDeviceContact'));
+ assert.ok(await page.isEnabled('#stopDeviceContact'));
+ await page.keyboard.press('Escape');
+ assert.ok(await page.isVisible('#planPanel'));
+ await page.evaluate(()=>closeActiveContact());
+ assert.equal(await page.inputValue('#address'),peer.address);
+ await page.click('#planBack');
+ await page.goto('https://nct.invalid/device-config#deviceHistory');
+ const copy=page.getByRole('button',{name:'Copy collection settings',exact:true}).first();
+ await copy.click({timeout:5500});
+ await page.locator('#manualPlan').waitFor({timeout:5500});
+ assert.ok(page.url().endsWith('#collectionPlan'));
+ assert.ok(await page.isDisabled('#startSsh'));
+ await page.unroute(interfaces,interfaceFixture);
  await page.unroute(auth,authMock);await page.unroute(api,queue);
  console.log('Planning queue, source links, filters, approvals and withdrawal passed',width);
 }

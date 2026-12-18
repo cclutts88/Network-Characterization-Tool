@@ -17704,6 +17704,16 @@ preferences.
   collapsed Connection review. The queue showed two reported platforms
   and no additional neighbors. The vault stayed locked. Both tutorials
   passed. Approval and account changes used browser-only fixtures.
+- [x] Local development. Make the Device review queue the primary New
+  collection workspace. Open the plan beside the list or use the full
+  workspace on narrow screens. Keep the draft and filters on return,
+  require a fresh preview and prevent changes during active contact.
+  After cancelling at the password prompt, check for a terminal status
+  for the same run in the latest 100 history entries. Keep uncertain
+  cases locked. Update the guide and tutorial. Independent review,
+  198 Linux tests, the Node history check and four isolated browser
+  configurations passed with simulated device responses.
+- [ ] Verify the collection plan panel on Range VM 301.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

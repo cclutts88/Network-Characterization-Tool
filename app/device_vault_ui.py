@@ -163,12 +163,10 @@ const deviceAccess=(()=>{
     if(id!==seq||chosen()!==p||panel.hidden||!panel.open||currentDeviceTask()!=='deviceVault')return;
     const match=profiles.find(row=>row.profile_id===p.profile_id&&row.version===p.version);
     if(!match){notice.textContent='Profile changed. Refresh this review.';return}
+    if(!$('activeDeviceContact').hidden){notice.textContent='Wait for the current collection to finish before replacing the plan.';return}
     if(!confirm('Replace the current collection fields with '+label(p)+'? No device will be contacted.'))return;
     deviceCollectionProfiles=profiles;renderCollectionProfileOptions(p.profile_id);
-    applyCollectionProfile(match);location.hash='collectionPlan';notice.textContent='Profile loaded. Review the plan in New collection.';
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      if(currentDeviceTask()==='collectionPlan'){$('address').focus({preventScroll:true});$('manualPlan').scrollIntoView({block:'start'})}
-    }));
+    applyCollectionProfile(match);deviceReview.openPlan();notice.textContent='Profile loaded. Review the plan in New collection.';
   };
   const clear=()=>{for(const id of ['pendingUser','vaultPassword','vaultPhrase','vaultRepeat','unlockPhrase'])$(id).value=''};
   const seal=$('sealDialog');

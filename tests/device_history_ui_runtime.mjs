@@ -94,9 +94,13 @@ await eval(`(() => {
   const document={querySelector:()=>({scrollIntoView:()=>{}})};
   let activeCollectionProfile={profile_id:'old'},collectionProfileExact=true,pendingCollectionProfileArchive='',current={run_id:'old'};
   ${handler("resetCollectionProfileDelete")}
-  controls.get('vendor').focus=()=>{};
+  controls.set('activeDeviceContact',{hidden:true});
+  let opened='',reviewedCollectionPayload={},previewRequestRevision=0;
+  ${handler("invalidateCollectionPreview")}
+  const deviceReview={openPlan:id=>{opened=id}};
   const copyCollectionSettings=eval('('+copySettingsSource.replace(/^function copyCollectionSettings/,'function')+')');
   copyCollectionSettings({vendor:'cisco',device_types:['router','firewall'],device_name:'Edge',device_address:'10.0.0.1',username:'analyst',ssh_port:2222,additional_commands:['show arp','show lldp neighbors'],device_scope_assignment:{scope_id:'scope:edge'}});
+  assert.equal(opened,'vendor');
   assert.equal(controls.get('additionalCommands').value,'show arp\\nshow lldp neighbors');
   assert.equal(preferred,'scope:edge');
   assert.equal(controls.get('preferredScope').value,'scope:edge');

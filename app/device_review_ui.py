@@ -2,6 +2,38 @@
 
 REVIEW_PANEL = r'''
 <style>
+#collectionPlan {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;scroll-margin-top:84px}
+#collectionPlan [hidden] {display:none!important}
+#deviceWorkflow {container-type:inline-size;min-width:0}
+#planPanel {min-width:0;display:flex;flex-direction:column;padding:0;overflow:hidden;max-height:calc(100dvh - 108px);scroll-margin-top:84px;border-color:var(--accent)}
+#planPanel .plan-heading,#planPanel .plan-links {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#planPanel .plan-heading {justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+#planPanel .plan-heading button {font-size:12px;padding:7px 10px}
+#planBack {font-weight:700}
+#planMessage {padding:9px 16px;font-size:13px;max-height:14dvh;overflow:auto;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+#planMessage.bad {color:var(--bad)}
+#planMessage.warn {color:var(--warn)}
+#planMessage.good {color:var(--good)}
+#planBody {overflow:auto;min-height:0;overscroll-behavior:contain;container-type:inline-size;overflow-wrap:anywhere;scroll-padding:14px}
+#planBody>section {min-width:0;padding:16px;scroll-margin-top:0}
+#planBody>section+section {border-top:1px solid var(--line)}
+#planBody pre {white-space:pre-wrap;overflow-wrap:anywhere}
+#planBody .two {grid-template-columns:repeat(2,minmax(0,1fr))}
+#planBody .two>div,#planBody :is(input,textarea,select) {min-width:0;max-width:100%}
+#planBody :is(.actions,.section-head) {flex-wrap:wrap}
+#planBody button {max-width:100%;white-space:normal}
+#deviceWorkflow .review-actions {display:flex;flex-wrap:wrap;gap:8px}
+@container (max-width:440px) {#planBody .two {grid-template-columns:minmax(0,1fr)}}
+@container (min-width:1090px) {
+  #collectionPlan.plan-open {grid-template-columns:minmax(0,1fr) minmax(480px,40%)}
+  #collectionPlan.plan-open #deviceWorkflow {grid-column:1}
+  #planPanel {position:sticky;top:84px}
+}
+@container (max-width:1089.99px) {#collectionPlan.plan-open #deviceWorkflow {display:none}}
+@media(max-height:520px) {
+  #planPanel {max-height:none;position:static}
+  #planBody {overflow:visible}
+}
 #deviceReview .review-body {overflow-wrap:anywhere}
 #reviewTotals {font-weight:650}
 #reviewList {max-height:440px;overflow:auto;overscroll-behavior:contain}
@@ -39,8 +71,8 @@ REVIEW_PANEL = r'''
 <section class="panel wide" id="deviceWorkflow">
 <div id="deviceReview" hidden aria-labelledby="reviewTitle"><div class="review-body">
  <div class="review-head"><h2 id="reviewTitle">Device review queue</h2>
- <div><button type="button" class="secondary" id="reviewReload">Refresh</button>
- <button type="button" id="reviewClose">Enter device manually</button></div></div>
+ <div class="review-actions"><button type="button" class="secondary" id="reviewReload">Refresh</button>
+ <button type="button" id="reviewClose" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></div></div>
  <p id="reviewTotals" role="status"></p>
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
  <div class="hint">Expand an IP to review its latest report and accounts. Planning approval never starts a connection.</div>
@@ -50,11 +82,11 @@ REVIEW_PANEL = r'''
  <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option></select></label>
  <label>Show<select id="reviewSource"><option value="">All devices</option><option value="peer">Reported neighbors</option><option value="direct">Device reports</option><option value="profile">Saved profiles</option><option value="missing">No profile</option><option value="failed">Last pull failed</option><option value="complete">Last pull completed</option></select></label>
  </div>
- <p id="reviewMessage" role="status"></p><div id="reviewList"></div>
+ <p id="reviewMessage" role="status"></p><div id="reviewResults"><div id="reviewList"></div>
  <div class="review-head"><span class="meta" id="reviewCount"></span>
  <div><button id="reviewPrev" type="button" class="secondary">Previous</button>
- <button id="reviewNext" type="button" class="secondary">Next</button></div></div>
-</div></div><p class="hint" id="reviewPreview">The queue requires a signed-in analyst over HTTPS. You can enter a device below.</p></section>
+ <button id="reviewNext" type="button" class="secondary">Next</button></div></div></div>
+</div></div><p class="hint" id="reviewPreview">The queue requires a signed-in analyst over HTTPS. <button type="button" id="fallbackPlan" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></p></section>
 '''
 
 REVIEW_SCRIPT = r'''
@@ -91,12 +123,12 @@ const deviceReview=(()=>{
     const index=serial;
     if(busy)return;
     if(!await loadCollectionProfiles()){msg.textContent='Could not load the profile. Refresh and try again.';return}
-    if(busy||index!==serial||dialog.hidden||currentDeviceTask()!=='collectionPlan')return;
+    if(busy||index!==serial||dialog.hidden||!$('activeDeviceContact').hidden||currentDeviceTask()!=='collectionPlan')return;
     const p=deviceCollectionProfiles.find(v=>v.profile_id===profile.id&&v.version===profile.version);
     if(!p||p.settings.device_address!==row.address){await refresh('The profile changed. Review it again.');return}
     if(!confirm('Load '+profile.account+'@'+row.address+':'+profile.port+' · '+profile.name+'? This replaces the working fields. You still need to review and start the plan.'))return;
     applyCollectionProfile(p);
-    focusPlan();
+    openPlan();
   }
   function details(box,row){
     const info=add(box,'div','');info.className='review-info';
@@ -174,10 +206,71 @@ const deviceReview=(()=>{
       render();
     }catch{if(id===serial){$('reviewTotals').textContent='Queue unavailable. Check your session and refresh.'}}
   }
-  function focusPlan(){
-    $('address').focus({preventScroll:true});$('manualPlan').scrollIntoView({block:'start'});
+  const panel=$('planPanel'),workspace=$('collectionPlan');
+  let returnTo=null;
+  function setOpen(open){
+    panel.hidden=!open;
+    workspace.classList.toggle('plan-open',open);
+    for(const id of ['reviewClose','fallbackPlan'])$(id).setAttribute('aria-expanded',String(open));
   }
-  $('reviewClose').onclick=focusPlan;
+  function jump(id){
+    if(panel.hidden||currentDeviceTask()!=='collectionPlan')return;
+    const target=$(id);
+    target.scrollIntoView({block:'nearest'});
+    if($('planBody').scrollHeight>$('planBody').clientHeight){
+      $('planBody').scrollTop+=target.getBoundingClientRect().top-$('planBody').getBoundingClientRect().top;
+    }
+  }
+  function openPlan(field='address'){
+    if(!$('activeDeviceContact').hidden)return;
+    if(panel.hidden)returnTo=document.activeElement;
+    if(currentDeviceTask()!=='collectionPlan'){
+      if(window.NCTOpenTask)window.NCTOpenTask('#collectionPlan');else location.hash='collectionPlan';
+    }
+    setOpen(true);
+    $('planMessage').hidden=true;
+    $('planBody').scrollTop=0;
+    workspace.scrollIntoView({block:'start',behavior:'instant'});
+    $(field).focus({preventScroll:true});
+    $(field).scrollIntoView({block:'nearest'});
+  }
+  function backToQueue(){
+    if(!$('activeDeviceContact').hidden)return;
+    invalidateCollectionPreview();
+    setOpen(false);
+    const target=returnTo?.isConnected&&$('deviceWorkflow').contains(returnTo)&&returnTo.getClientRects().length
+      ?returnTo:dialog.hidden?$('fallbackPlan'):$('reviewClose');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest'});
+    returnTo=null;
+  }
+  function contact(active){
+    $('planBack').disabled=active;
+    $('deviceWorkflow').inert=active;
+    $('manualPlan').inert=active;
+    $('preview').disabled=active;
+    if(active)$('startSsh').disabled=true;
+    if(active){
+      setOpen(true);
+      jump('activeDeviceContact');
+    }
+  }
+  $('planBack').onclick=backToQueue;
+  for(const button of panel.querySelectorAll('[data-section]')){
+    button.onclick=()=>{const id=button.dataset.section;jump(id);$(id).focus({preventScroll:true})};
+  }
+  panel.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open]')){
+      event.preventDefault();backToQueue();
+    }
+  });
+  $('reviewClose').onclick=$('fallbackPlan').onclick=()=>openPlan();
+  document.addEventListener('nct:collection-tutorial',event=>{
+    if($('activeDeviceContact').hidden){
+      if(!panel.contains(event.detail)&&!panel.hidden)invalidateCollectionPreview();
+      setOpen(panel.contains(event.detail));
+    }
+  });
   $('reviewReload').onclick=()=>refresh();
   for(const id of ['reviewSearch','reviewSource','reviewFilter'])$(id).oninput=()=>{offset=0;render()};
   $('reviewPrev').onclick=()=>{offset-=size;render()};$('reviewNext').onclick=()=>{offset+=size;render()};
@@ -191,9 +284,9 @@ const deviceReview=(()=>{
       'No matching neighbor reports in this queue for the collection. '):'Review the collection outcome before continuing. ';
     action(after,'Open device review queue',()=>{
       $('reviewFilter').value=$('reviewSearch').value='';$('reviewSource').value=peers.length?'peer':'';offset=0;
-      render();dialog.scrollIntoView({block:'start'});$('reviewSearch').focus({preventScroll:true});
+      render();backToQueue();dialog.scrollIntoView({block:'start'});$('reviewSearch').focus({preventScroll:true});
     });
   }
-  return {refresh,refreshAfterCollection};
+  return {refresh,refreshAfterCollection,openPlan,contact,jump};
 })();
 '''

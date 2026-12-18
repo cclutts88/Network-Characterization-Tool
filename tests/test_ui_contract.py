@@ -32,7 +32,7 @@ def test_helper_tutorials_are_optional_resumable_and_highlight_exact_controls():
     assert "device_queue:{title:'New Collection · Device to Neighbor'" in SHELL_SCRIPT
     assert "credential_vault:{title:'Manage the Credential Vault'" in SHELL_SCRIPT
     assert "href:'/device-config#deviceVault'" in SHELL_SCRIPT
-    for selector in ("#reviewSearch", "#reviewList", "#reviewSource", "#addPending", "#assignPending"):
+    for selector in ("#reviewSearch", "#reviewResults", "#reviewSource", "#addPending", "#assignPending"):
         assert f"selector:'{selector}'" in SHELL_SCRIPT
     assert "Requires a ready Mission Environment" in SHELL_SCRIPT
     for selector in (
