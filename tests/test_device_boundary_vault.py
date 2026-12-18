@@ -36,6 +36,79 @@ def allow(path, sid, revision=0, entries=("192.0.2.1",)):
                                 entries=list(entries),enabled=True),"admin")
 
 
+def test_preview_is_admin_only_and_matches_save_without_writing(lab, monkeypatch):
+    import json
+    path, sid, plan, _ = lab
+    monkeypatch.setattr(dc, "DB_PATH", path)
+    monkeypatch.setattr(dc, "auth_enabled", lambda: True)
+    req = Request({"type": "http", "scheme": "https", "path": "/", "headers": [], "server": ("fixture", 443)})
+    change = policy.BoundaryRequest(scope_id=sid, revision=0, enabled=True,
+                                    entries=["192.0.2.1", "192.0.2.1/32"])
+    req.state.analyst = {"username": "analyst", "role": "analyst"}
+    with pytest.raises(HTTPException) as denied:
+        dc.preview_device_boundary(change, req)
+    assert denied.value.status_code == 403
+    req.state.analyst = {"username": "admin", "role": "admin"}
+    response = dc.preview_device_boundary(change, req)
+    assert response.headers["cache-control"] == "no-store"
+    preview = json.loads(response.body)
+    assert preview["profiles"] == [dict(name="Edge", address=plan.device_address, eligible=True, reason="")]
+    assert preview["boundary"]["entries"] == ["192.0.2.1/32"]
+    for enabled in (True, False):
+        empty = vault.preview_boundary(path, change.model_copy(update=dict(entries=[], enabled=enabled)))
+        assert not empty["profiles"][0]["eligible"]
+    for entries in (["192.0.2.1/24"], ["0.0.0.0/0"]):
+        with pytest.raises(HTTPException):
+            vault.preview_boundary(path, change.model_copy(update=dict(entries=entries)))
+    assert policy.read_boundary(path) is None
+    assert not (path.parent / ".nct-device-vault").exists()
+    commit = policy.BoundaryCommit(**change.model_dump(), scope_version=preview["scope_version"],
+                                   no_strike_revision=preview["no_strike_revision"])
+    saved = policy.save_boundary(path, commit, "admin")
+    assert all(saved[k] == v for k, v in preview["boundary"].items())
+    with pytest.raises(HTTPException) as stale:
+        vault.preview_boundary(path, change)
+    assert stale.value.status_code == 409
+
+
+@pytest.mark.parametrize("changed", ["scope", "no_strike"])
+def test_commit_rejects_rereviewed_setup(lab, monkeypatch, changed):
+    from app import collection_safety_setup as safety
+    from app.network_scopes import update_network_scope
+    path, sid, *_ = lab
+    change = policy.BoundaryRequest(scope_id=sid, revision=0, enabled=True, entries=["192.0.2.1"])
+    preview = vault.preview_boundary(path, change)
+    commit = policy.BoundaryCommit(**change.model_dump(), scope_version=preview["scope_version"],
+                                   no_strike_revision=preview["no_strike_revision"])
+    if changed == "scope":
+        update_network_scope(path, sid, expected_version=commit.scope_version, label="Updated lab",
+                             updated_by="admin", reason="Testing a scope change")
+    else:
+        original = safety._latest_no_strike
+        monkeypatch.setattr(safety, "_latest_no_strike", lambda db: dict(original(db), revision=commit.no_strike_revision+1))
+    status = get_collection_safety_status(path)
+    record_collection_safety_review(path, scope_id=sid, expected_scope_version=status["scope"]["version"],
+        expected_no_strike_revision=status["no_strike"]["revision"], empty_no_strike_reviewed=True,
+        reviewed_by="second admin", reason="Updated review")
+    assert get_collection_safety_status(path)["ready"]
+    with pytest.raises(HTTPException) as stale:
+        policy.save_boundary(path, commit, "admin")
+    assert stale.value.status_code == 409
+    assert policy.read_boundary(path) is None
+
+
+def test_preview_preserves_no_strike(lab, monkeypatch):
+    from app import collection_safety_setup as safety
+    path, sid, _, _ = lab
+    original = safety._latest_no_strike
+    monkeypatch.setattr(safety, "_latest_no_strike", lambda db: dict(original(db), entries=["192.0.2.1/32"]))
+    change = policy.BoundaryRequest(scope_id=sid, revision=0, enabled=True, entries=["192.0.2.0/24"])
+    preview = vault.preview_boundary(path, change)
+    assert preview["overlaps"] == ["192.0.2.0/24"]
+    assert not preview["profiles"][0]["eligible"]
+    assert "No-Strike" in preview["profiles"][0]["reason"]
+
+
 def test_boundary_fail_closed_and_mid_review_change(lab):
     path,sid,plan,_=lab
     assert not vault.inventory(path)["profiles"][0]["binding"]

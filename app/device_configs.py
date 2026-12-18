@@ -3801,9 +3801,19 @@ def vault_inventory(request: Request):
     return JSONResponse(device_vault.inventory(DB_PATH), headers={"Cache-Control": "no-store"})
 
 
+@router.post("/boundary/preview")
+def preview_device_boundary(change: device_boundary.BoundaryRequest, request: Request):
+    from fastapi.responses import JSONResponse
+    _vault_actor(request)
+    try:
+        return JSONResponse(device_vault.preview_boundary(DB_PATH, change), headers={"Cache-Control": "no-store"})
+    except CollectionSafetySetupIncomplete as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.post("/boundary")
 @guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
-def update_device_boundary(change: device_boundary.BoundaryRequest, request: Request):
+def update_device_boundary(change: device_boundary.BoundaryCommit, request: Request):
     actor = _vault_actor(request)
     try:
         return device_boundary.save_boundary(DB_PATH, change, actor)

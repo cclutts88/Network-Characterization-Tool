@@ -1,39 +1,81 @@
 """Device controls for administrator-approved profiles and protected destinations."""
 
 VAULT_PANEL = r'''
+<style>
+#deviceAccess {container-type:inline-size;overflow-wrap:anywhere}
+#deviceAccess [hidden] {display:none!important}
+#deviceAccess .access-heading,#deviceAccess .actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#deviceAccess .access-heading {justify-content:space-between}
+#deviceAccess .access-heading h3,#deviceAccess .access-heading p {margin:0}
+#deviceAccess .access-section {border-top:1px solid var(--line);padding:15px 0;margin-top:12px}
+#deviceAccess .access-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@container(min-width:650px){#deviceAccess .access-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+#deviceAccess :is(input,select,textarea,button) {min-width:0;max-width:100%}
+#deviceAccess #boundaryEnabled {width:auto}
+#deviceAccess :is(#boundaryReview,#assignmentTarget) {padding:12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);margin:12px 0}
+#deviceAccess #boundaryImpact {max-height:210px;overflow:auto;white-space:pre-wrap}
+#deviceAccess .actions button {white-space:normal}
+#deviceAccess .warn {color:var(--warn)}
+#deviceAccess #vaultNotice:empty,#boundaryStatus:empty {display:none}
+</style>
 <details id="deviceAccess" class="profile-manager" hidden>
  <summary>Device boundary and shared vault</summary>
- <p class="hint">Administrator controls · Reviewing saved evidence and profiles never contacts a device.</p>
- <div class="actions"><button type="button" class="secondary" id="refreshAccess">Refresh review</button></div>
+ <div class="access-heading"><p class="hint">Administrator access · Reviewing settings does not contact any device.</p>
+ <button type="button" class="secondary" id="refreshAccess">Refresh review</button></div>
+ <section class="access-section">
+ <div class="access-heading"><h3>1 · Collection boundary</h3><a href="#collectionPlan">Back to New Collection</a></div>
  <p id="boundarySummary" class="meta"></p>
- <details><summary>Edit device boundary</summary>
-  <p class="hint">One installation-wide rule for device pulls. An enabled boundary blocks other scopes and destinations. An empty enabled list blocks all device pulls. Global No-Strike still applies. Scans have separate controls.</p>
-  <label><input type="checkbox" id="boundaryEnabled"> Limit device pulls to these addresses</label>
-  <label for="boundaryEntries">IPv4 addresses or CIDRs, one per line</label>
-  <textarea rows="3" id="boundaryEntries" placeholder="192.0.2.5&#10;192.0.2.16/28"></textarea>
-  <button id="boundarySave" type="button">Review boundary</button>
+ <p id="boundaryHelp" class="hint"></p>
+ <a id="reviewMission" href="/settings/mission-environment#missionScopePanel" hidden>Review Mission Environment</a>
+ <details id="boundaryEditor"><summary>Edit device boundary</summary>
+  <p class="hint">This rule applies to every operator on this server. Global No-Strike always takes priority. Nmap has separate controls.</p>
+  <fieldset id="boundaryFields" disabled style="min-width:0;border:0;padding:0;margin:0">
+   <label><input type="checkbox" id="boundaryEnabled"> Limit device pulls to these addresses</label>
+   <label for="boundaryEntries">Authorized IPv4 addresses or CIDRs · one per line</label>
+   <textarea rows="4" id="boundaryEntries" placeholder="192.0.2.5&#10;192.0.2.16/28"></textarea>
+   <p class="hint">Use a single IP for one device. A subnet includes every address in that range. An enabled empty list blocks all device pulls.</p>
+   <button id="boundarySave" type="button">Preview boundary</button>
+  </fieldset>
+  <p id="boundaryStatus" class="warn" role="status"></p>
+  <div id="boundaryReview" hidden>
+   <strong id="boundaryEffect"></strong>
+   <p id="boundaryImpact" class="meta"></p>
+   <p class="hint">This preview shows eligibility for vault assignment. It does not approve neighbors, verify passwords or start collections. Saving requires fresh planning decisions for reported neighbors.</p>
+   <div class="actions"><button id="boundaryCommit" type="button">Save boundary</button>
+   <button id="boundaryCancel" class="secondary" type="button">Discard changes</button></div>
+  </div>
  </details>
- <h3>Unassigned accounts</h3>
- <p class="hint">Add a username and password for this scope. Assign it to one matching profile below before use.</p>
- <button type="button" id="addPending" disabled>Add account</button>
- <label for="pendingChoice">Unassigned username</label><select id="pendingChoice"></select>
- <p class="meta" id="pendingInfo"></p>
- <h3>Saved profile review</h3>
- <p class="hint">For vault use, save a profile with a fixed IPv4 address and explicitly select the named Network Scope. The automatic scope suggestion does not bind a credential.</p>
- <div class="meta" id="vaultCounts"></div>
- <label for="vaultChoice">Device and account</label><select id="vaultChoice"></select>
- <p id="vaultBinding" class="meta"></p>
- <div class="actions"><button type="button" id="vaultApply" class="secondary">Review profile</button>
- <button type="button" id="assignPending" disabled>Assign selected account</button>
- <button type="button" id="discardPending" class="secondary" disabled>Remove unassigned account</button>
- <button type="button" id="vaultEdit">Add credential</button>
- <button type="button" id="vaultRevoke" class="secondary">Remove credential</button></div>
+ </section>
+ <section id="vaultControls" class="access-section">
+ <h3>2 · Credential assignment</h3>
+ <p class="meta" id="vaultCounts"></p>
+ <p class="hint">Choose an unassigned account to find matching profiles, or choose a profile directly to manage its credential.</p>
+ <div class="access-grid">
+  <div>
+   <label for="pendingChoice">Unassigned username</label><select id="pendingChoice"></select>
+   <div class="actions"><button type="button" id="addPending" class="secondary" disabled>Add account</button>
+    <button type="button" id="discardPending" class="secondary" disabled>Remove unassigned account</button></div>
+  </div>
+  <div>
+   <label for="vaultChoice">Device and account</label><select id="vaultChoice"></select>
+   <div class="actions" id="directActions"><button type="button" id="vaultApply" class="secondary" disabled>Review profile</button>
+    <button type="button" id="vaultEdit" disabled>Add credential</button>
+    <button type="button" id="vaultRevoke" class="secondary" disabled>Remove credential</button></div>
+  </div>
+ </div>
+ <div id="assignmentTarget">
+  <div id="vaultBinding" class="meta"></div>
+  <p class="meta" id="pendingInfo" role="status"></p>
+  <button type="button" id="assignPending" disabled>Assign selected account</button>
+ </div>
+ <p class="hint">Missing a device? In <a href="#collectionPlan">New Collection</a>, choose Enter device manually. Use a fixed IP, the exact SSH username and the named scope. Save under Reusable collection profiles. Saving a profile does not require a pull.</p>
+ <p id="vaultNotice" class="meta" role="status"></p>
+ </section>
  <details id="reviewNeighbors"><summary>Review reported neighbors</summary>
   <p class="hint">Choose a saved profile to see the peers already reported by that device in this scope. New peers require separate review and never inherit credentials.</p>
   <div id="vaultPeers" class="meta"></div>
  </details>
  <details><summary>Vault activity · latest 50</summary><div id="vaultAudit" class="meta"></div></details>
- <p id="vaultNotice" class="meta" role="status"></p>
 </details>
 <dialog id="sealDialog" aria-labelledby="sealTitle"><div class="dialog-body">
  <h2 id="sealTitle">Save shared credential</h2><p id="sealTarget"></p>
@@ -99,18 +141,35 @@ const deviceAccess=(()=>{
       if(listed.length>100)out.append('First 100 shown. Use Map for the full view.');
     }catch{out.textContent='Retained topology unavailable.'}
   }
+  function choices(previous=''){
+    const a=staged(),items=state.profiles.filter(p=>!a||compatible(a,p));
+    select.replaceChildren();
+    if(a||!items.length)select.add(new Option(a?items.length?'Choose a matching device':'No matching devices':'No saved profiles',''));
+    for(const p of items){
+      const status=!p.binding?'Blocked':p.suspended?'Suspended':p.stale?'Review required':p.saved?'Credential saved':'No credential';
+      select.add(new Option(label(p)+' · '+status,p.profile_id));
+    }
+    if(items.some(p=>p.profile_id===previous))select.value=previous;
+    select.disabled=!items.length;
+    pick();
+  }
   function pick(){
     const p=chosen();
-    $('vaultBinding').textContent=p?(p.scope||'No scope')+' · '+(p.reason||'Inside boundary')+
-      (p.suspended?' · Authentication failed. Replace the suspended entry.':p.stale?' · Entry suspended. Review and replace.':p.saved?' · Encrypted entry saved':' · No saved credential'):'Save a collection profile with a fixed IP and the reviewed scope first.';
-    $('vaultApply').disabled=!p?.binding;
-    $('vaultEdit').disabled=!p?.binding;
+    $('vaultBinding').textContent=p?label(p)+' · '+(p.scope||'No scope')+' · '+(p.reason||'Inside boundary')+
+      (p.suspended?' · Authentication failed. Replace the suspended entry.':p.stale?' · Entry suspended. Review and replace.':p.saved?' · Encrypted entry saved':' · No saved credential'):staged()?'':'Save a collection profile with a fixed IP and the reviewed scope first.';
+    const assigning=!!staged();
+    $('directActions').hidden=assigning;
+    $('vaultApply').disabled=assigning||!p?.binding;
+    $('vaultEdit').disabled=assigning||!p?.binding;
     $('vaultEdit').textContent=p?.saved?'Replace credential':'Add credential';
-    $('vaultRevoke').disabled=!p?.saved;
+    $('vaultRevoke').disabled=assigning||!p?.saved;
     updatePending();neighbors();
   }
   async function refresh(){
     const id=++seq,previous=select.value;
+    clearPreview();$('boundaryFields').disabled=true;
+    $('boundaryHelp').textContent='';$('reviewMission').hidden=true;
+    $('boundaryEntries').value='';$('boundaryEnabled').checked=false;
     const previousAccount=pending.value;state=null;pending.replaceChildren();select.replaceChildren();pick();$('boundarySave').disabled=true;
     $('boundarySummary').textContent='Checking device boundary…';
     $('vaultAudit').replaceChildren();$('vaultCounts').textContent='';
@@ -118,42 +177,84 @@ const deviceAccess=(()=>{
       const data=await api('vault');
       if(id!==seq)return;
       state=data;
-      pending.add(new Option('Choose an unassigned account',''));
+      pending.add(new Option('Manage saved profiles · no assignment',''));
       for(const a of data.pending||[])pending.add(new Option(a.username+' · '+a.label+' · '+a.id.slice(0,6),a.id));
       if(data.pending?.some(a=>a.id===previousAccount))pending.value=previousAccount;
       const b=state.boundary;
+      const different=b?.enabled&&state.scope&&b.scope_id!==state.scope.scope_id;
       $('boundarySummary').textContent=(state.scope?.label||'Mission Environment review required')+' · '+
-        (b?.enabled?'Restricted to '+b.scope_label+' · '+(b.entries.join(', ')||'All pulls blocked'):'No additional restriction · vault locked');
-      $('boundaryEntries').value=(b?.entries||[]).join('\n');
+        (b?.enabled?'Restricted to '+b.scope_label+' · '+(b.entries.join(', ')||'All pulls blocked'):'Device boundary is off · vault locked');
+      $('reviewMission').hidden=!!state.scope;
+      $('boundaryHelp').textContent=!state.scope?'Review the active scope and Global No-Strike before editing.':
+        different?'The saved boundary belongs to another scope. Saving here replaces it for every operator. Enter the authorized addresses for this scope afresh.':
+        !b?.enabled?'Queue planning and credential assignment are locked. Manual plans still use Mission Environment and Global No-Strike. Open Edit device boundary to set the authorized destinations.':
+        !b.entries.length?'All device pulls are blocked. Add approved addresses to allow specific destinations.':
+        'Only listed destinations in this scope can pass the device boundary. Review each device and its account separately.';
+      $('boundaryEntries').value=different?'':(b?.entries||[]).join('\n');
       $('boundaryEnabled').checked=!!b?.enabled;
-      $('boundarySave').disabled=!state.scope;
+      $('boundaryFields').disabled=$('boundarySave').disabled=!state.scope;
       $('vaultCounts').textContent=state.profiles.length+' profiles · '+state.profiles.filter(p=>p.binding).length+' eligible · '+
-        state.profiles.filter(p=>p.saved&&!p.stale).length+' with a current credential';
-      for(const p of state.profiles)select.add(new Option(label(p)+(p.binding?'':' · Blocked'),p.profile_id));
-      if(state.profiles.some(p=>p.profile_id===previous))select.value=previous;
+        state.profiles.filter(p=>p.binding&&p.saved&&!p.stale).length+' with a current credential';
       for(const e of state.events){
         const row=document.createElement('p');
         row.textContent=e.recorded_at+' · '+e.actor+' · '+e.action+' · '+(e.id.startsWith('pending-')?'Unassigned account '+e.id.slice(8,14):state.profiles.find(p=>p.profile_id===e.id)?.name||'Former profile')+' v'+e.version+' · revision '+e.revision;
         $('vaultAudit').append(row);
       }
-      pick();
+      choices(staged()?'':previous);
     }catch(e){$('boundarySummary').textContent=e.message}
   }
   panel.ontoggle=()=>{if(panel.open)refresh()};
   $('reviewNeighbors').ontoggle=neighbors;
-  $('refreshAccess').onclick=refresh;select.onchange=pick;
+  $('refreshAccess').onclick=()=>refresh();select.onchange=pick;
+  let boundaryPreview=null,previewId=0,saving=false;
+  function clearPreview(){
+    previewId++;boundaryPreview=null;$('boundaryReview').hidden=true;
+    $('boundaryStatus').textContent='';$('boundarySave').disabled=!state?.scope;
+  }
+  $('boundaryFields').oninput=clearPreview;
+  $('boundaryCancel').onclick=()=>refresh();
+  function draft(){
+    return {entries:$('boundaryEntries').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),
+      enabled:$('boundaryEnabled').checked,scope_id:state.scope.scope_id,revision:state.boundary?.revision||0};
+  }
   $('boundarySave').onclick=async()=>{
-    if(!state?.scope)return;
-    const entries=$('boundaryEntries').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    const enabled=$('boundaryEnabled').checked;
-    if(!enabled&&entries.length){notice.textContent='Clear the list before disabling the boundary.';return}
-    const warning=enabled?entries.length?'Only allow these destinations in '+state.scope.label+'?\n'+entries.join('\n'):
-      'Block all device pulls?':'Remove the additional restriction for all device pulls? Vault use will be blocked.';
-    if(!confirm(warning))return;
+    if(!state?.scope||saving)return;
+    clearPreview();
+    const id=previewId,change=draft(),message=$('boundaryStatus');
+    if(!change.enabled&&change.entries.length){message.textContent='Enable the limit or clear the list to disable it.';return}
+    if(change.entries.length>128){message.textContent='Use at most 128 addresses or subnets.';return}
+    $('boundarySave').disabled=true;message.textContent='Checking scope and profile eligibility…';
     try{
-      await api('boundary',{entries,enabled,scope_id:state.scope.scope_id,revision:state.boundary?.revision||0});
-      invalidateCollectionPreview();notice.textContent='Device boundary saved. Review a fresh plan.';await refresh();
-    }catch(e){notice.textContent=e.message}
+      const result=await api('boundary/preview',change);
+      if(id!==previewId)return;
+      const b=result.boundary,rows=result.profiles;
+      const effect=!b.enabled?'Remove the device limit for all operators. Manual pulls may reach more destinations. Vault use and queue planning will be blocked.':
+        !b.entries.length?'Block every device pull for all operators.':
+        'Restrict all device pulls to '+b.scope_label+' · '+b.entries.join(', ');
+      const overlaps=result.overlaps.length?'Global No-Strike still excludes addresses within '+result.overlaps.join(', '):'';
+      $('boundaryEffect').textContent=effect;
+      $('boundaryImpact').textContent=[overlaps,rows.filter(p=>p.eligible).length+' of '+rows.length+' active profiles eligible for vault assignment',
+        ...rows.map(p=>p.name+' · '+p.address+' · '+(p.eligible?'Eligible':p.reason))].filter(Boolean).join('\n');
+      boundaryPreview={change,effect,scope_version:result.scope_version,no_strike_revision:result.no_strike_revision};message.textContent='Preview only. The saved boundary is unchanged.';
+      $('boundaryReview').hidden=false;$('boundaryReview').scrollIntoView({block:'nearest'});
+    }catch(e){if(id===previewId)message.textContent=e.message}
+    finally{if(id===previewId)$('boundarySave').disabled=false}
+  };
+  $('boundaryCommit').onclick=async()=>{
+    if(!boundaryPreview||!state?.scope||saving)return;
+    const {change,effect,scope_version,no_strike_revision}=boundaryPreview;
+    if(JSON.stringify(change)!==JSON.stringify(draft())){clearPreview();return}
+    if(!confirm(effect+'\nSave this installation-wide rule for '+state.scope.label+'?'))return;
+    saving=true;clearPreview();$('boundaryFields').disabled=$('refreshAccess').disabled=true;
+    $('vaultControls').inert=true;
+    try{
+      await api('boundary',{...change,scope_version,no_strike_revision});
+      invalidateCollectionPreview();await refresh();
+      $('boundaryStatus').textContent=state?'Boundary saved. Review the saved rule above before planning a pull.':'Boundary saved. Refresh review to verify the current settings.';
+    }catch(e){
+      await refresh();
+      $('boundaryStatus').textContent='Save could not be confirmed. Check the saved rule above. '+e.message;
+    }finally{saving=false;$('refreshAccess').disabled=false;$('vaultControls').inert=false}
   };
   $('vaultApply').onclick=async()=>{
     const p=chosen(),id=seq;if(!p?.binding)return;
@@ -183,13 +284,17 @@ const deviceAccess=(()=>{
   function updatePending(){
     const a=staged(),p=chosen();
     $('addPending').disabled=!state?.scope;
-    $('discardPending').disabled=!a;
+    $('discardPending').hidden=$('discardPending').disabled=!a;
     $('assignPending').disabled=!compatible(a,p);
-    $('pendingInfo').textContent=!a?'Save an encrypted account before choosing a device.':
-      compatible(a,p)?'Assign to '+label(p)+(p.saved?' · replaces the current entry':''):
-      'Select an eligible device profile with the same username and scope version.';
+    const matches=a?state.profiles.filter(v=>compatible(a,v)).length:0;
+    $('pendingInfo').textContent=!a?(state?.pending?.length?'Select an unassigned username to see matching profiles.':'No unassigned accounts. Use Add account to stage one, or add a credential directly to an eligible profile.'):
+      compatible(a,p)?'Move '+a.username+' to '+label(p)+' in '+a.label+(p.saved?' · replaces the saved credential.':'.'):
+      !state.scope||a.scope!==state.scope.scope_id||a.version!==state.scope.version?'This account belongs to a different scope or revision. Select an account for the current scope.':
+      !state.boundary?.enabled?'Enable a device boundary before assigning an account.':
+      matches?matches+' matching profile'+(matches===1?'':'s')+'. Select the intended device and check its IP and SSH port.':
+      'No eligible profile matches this username. Check the exact username, named scope, fixed IPv4 address, boundary and Global No-Strike.';
   }
-  pending.onchange=updatePending;
+  pending.onchange=()=>{notice.textContent='';if(state)choices()};
   function openSeal(item,title,target,mode){
     clear();editing=item;$('sealStatus').textContent='';$('sealTarget').textContent=target;
     $('sealTitle').textContent=title;

@@ -96,6 +96,7 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
  <div class="hint">Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.</div>
  <p id="reviewPolicy" class="meta"></p>
+ <button type="button" class="secondary" id="reviewAccess" hidden>Manage boundary and credentials</button>
  <div class="review-tools">
  <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, name, account or platform"></label>
  <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option></select></label>
@@ -332,12 +333,14 @@ const deviceReview=(()=>{
   }
   async function refresh(message=''){
     if(busy)return;
-    const id=++serial;
+    const id=++serial;$('reviewAccess').hidden=true;
     data=null;render();msg.textContent=message;$('reviewPolicy').textContent='';$('reviewTotals').textContent='Reading retained evidence…';
     try{
       const r=await fetch(api,{cache:'no-store'});if(!r.ok)throw Error();
       const next=await r.json();if(id!==serial)return;
       data=next;
+      $('reviewAccess').hidden=currentAnalystRole!=='admin'||$('deviceAccess').hidden;
+      $('reviewAccess').textContent=next.enabled?'Manage profile credentials':'Review collection boundary';
       const count=k=>data.rows.filter(row=>row.status===k).length;
       const summary=(data.scope||'No reviewed scope')+' · '+data.rows.length+' listed · '+count('review')+' need review · '+
         count('approved')+' approved · '+count('blocked')+' blocked';
@@ -412,6 +415,11 @@ const deviceReview=(()=>{
       setOpen(panel.contains(event.detail));
     }
   });
+  $('reviewAccess').onclick=()=>{
+    if(!$('activeDeviceContact').hidden||currentAnalystRole!=='admin')return;
+    $('boundaryEditor').open=!data?.enabled;
+    if(window.NCTOpenTask)window.NCTOpenTask('#deviceVault');else location.hash='deviceVault';
+  };
   $('reviewReload').onclick=()=>refresh();
   for(const id of ['reviewSearch','reviewSource','reviewFilter'])$(id).oninput=()=>{offset=0;render()};
   $('reviewPrev').onclick=()=>{offset-=size;render()};$('reviewNext').onclick=()=>{offset+=size;render()};

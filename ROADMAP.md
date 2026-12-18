@@ -17733,6 +17733,14 @@ preferences.
   evidence for a blocked IP. The device boundary stayed off. Both
   tutorials passed. Eligible IP selection, profile changes, submission
   and cancellation used simulated responses. No live pull was attempted.
+- [x] Local development. Link administrators from the collection queue
+  to the boundary and credential controls. Preview normalized destinations,
+  Global No-Strike overlaps and profile eligibility before saving. Require
+  the reviewed scope version, exclusion revision and current boundary
+  revision at save. Limit account assignment to matching eligible profiles
+  with an explicit target choice. Updated the guide and tutorial. Independent
+  review, 202 Linux tests, two Node checks and four isolated browser
+  configurations passed. Live settings remained unchanged.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

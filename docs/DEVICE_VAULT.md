@@ -5,8 +5,10 @@ Sign in as an administrator over HTTPS. Open **Collect → Device collections �
 ## Set a boundary
 
 1. Check the active Network Scope and Global No-Strike review in Mission Environment.
-2. Open **Edit device boundary**. Enable the limit and enter one IPv4 address or aligned subnet per line. Review the scope and addresses before saving.
-3. Confirm the saved summary. The restriction applies to all operators on this NCT server. An enabled empty list blocks every device pull. Changing scope requires reviewing the boundary again. Global No-Strike exclusions still take precedence. Scans use separate controls.
+2. In **New Collection**, choose **Review collection boundary** when the boundary is off. You can also open **Credential Vault → Edit device boundary**. Check the displayed scope. Enable the limit and enter one authorized IPv4 address or aligned subnet per line. Use an exact IP if only one device is approved.
+3. Choose **Preview boundary**. Check the proposed scope and addresses, any overlap with Global No-Strike and the list of eligible or blocked profiles. This list covers active saved profiles. The rule affects all device pulls, including devices without profiles. Choose **Discard changes** to keep the saved rule. Editing the list requires a fresh preview.
+4. If the rule matches your authorization, choose **Save boundary** and confirm. Review neighbor planning decisions again after a change.
+5. Confirm the saved summary. The restriction applies to all operators on this NCT server. An enabled empty list blocks every device pull. Changing scope requires reviewing the boundary again. Global No-Strike exclusions still take precedence. Scans use separate controls.
 
 The additional restriction starts disabled so existing manual plans continue to work. With the restriction disabled, vault use is blocked. With a boundary enabled, enter a fixed IPv4 address for the browser preview. At server certification, any plan using a hostname must pass the address checks for all returned IPv4 addresses. Re-preview after a boundary change. A change cannot recall information already sent to a device.
 
@@ -28,7 +30,7 @@ Save a profile with one fixed IPv4 address, account, platform and port. Explicit
 
 ## Add and use an entry
 
-- To store an account before selecting a device, choose **Add account** in the vault. Enter the username and password, choose a separate passphrase and confirm it. Later, select the unassigned account and a matching scoped profile. Use **Assign selected account**. Check the target and any replacement warning. Unlock to move the entry. The original unassigned entry is consumed. Adding another account to the same device requires another explicitly scoped profile.
+- To store an account before selecting a device, choose **Add account** in the vault. Enter the username and password, choose a separate passphrase and confirm it. Later, select the unassigned username. **Device and account** shows eligible profiles with that exact username and scope revision. Select the intended device even if only one appears. If none appear, check the username, named scope, address and exclusions. Choose **Manage saved profiles** in the username list to return to direct credential management. Use **Assign selected account**. Check the target and any replacement warning. Unlock to move the entry. The original unassigned entry is consumed. Adding another account to the same device requires another explicitly scoped profile.
 - An unsuccessful saved authentication or timeout suspends that revision. Verify the account before replacing the entry. NCT never cycles through credentials.
 - To save directly, select the exact saved profile and choose **Add credential**. Check the account and destination. Enter the device password and a distinct, strong entry passphrase of at least 16 characters. Keep the passphrase in a separate approved location. Only share it with authorized administrators.
 - The encrypted entry is available on other administrator workstations through the same server. Review the profile and command preview as usual. At the matching password prompt, explicitly unlock the entry once. One-time manual password entry remains available. An unlock does not authorize another device, a retry or a background job.

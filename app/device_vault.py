@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.collection_safety_setup import require_collection_safety_ready_on_connection
 from app.database import connect_database
-from app.device_boundary import current, enforce
+from app.device_boundary import current, enforce, proposed_boundary
 from app.device_collection_profiles import _select_sql, _snapshot
 
 
@@ -156,6 +156,32 @@ def _target(db, profile, boundary):
     binding = [profile["profile_id"], profile["version"], scope, setup["scope"]["version"],
                str(ip), settings["ssh_port"], settings["username"], settings["vendor"]]
     return hashlib.sha256(json.dumps(binding).encode()).hexdigest()
+
+
+def preview_boundary(path, change):
+    """Evaluate vault eligibility without opening the vault or contacting a device."""
+    from app.collection_safety_setup import CollectionSafetySetupIncomplete
+    with connect_database(path, read_only=True) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        proposal = proposed_boundary(db, change)
+        setup = require_collection_safety_ready_on_connection(db, expected_scope_id=change.scope_id)
+        exclusions = [ipaddress.ip_network(s, strict=False) for s in setup["no_strike"]["entries"]]
+        overlap = [s for s in proposal["entries"]
+                   if any(ipaddress.IPv4Network(s).overlaps(net) for net in exclusions if net.version == 4)]
+        profiles = []
+        for row in db.execute(_select_sql("v.version = r.active_version") +
+                              " WHERE r.archived_at IS NULL ORDER BY r.active_name"):
+            profile = _snapshot(row)
+            reason = ""
+            try:
+                _target(db, profile, proposal)
+            except (CollectionSafetySetupIncomplete, HTTPException) as exc:
+                reason = str(getattr(exc, "detail", exc))
+            profiles.append(dict(name=profile["name"], address=profile["settings"]["device_address"],
+                                 eligible=not reason, reason=reason))
+        return dict(boundary=proposal, profiles=profiles, overlaps=overlap,
+                    scope_version=setup["scope"]["version"], no_strike_revision=setup["no_strike"]["revision"])
 
 
 def inventory(path):

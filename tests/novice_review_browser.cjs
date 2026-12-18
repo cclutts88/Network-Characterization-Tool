@@ -881,6 +881,7 @@ async function checkDeviceReview(page,width){
  assert.equal(await page.inputValue('#deviceName'),'Test draft');
  await page.click('#planBack');
  assert.equal(await page.locator('#reviewList .review-row').count(),10);
+ assert.ok(await page.isHidden('#reviewAccess'));
  assert.ok(await page.isHidden('#deviceAccess'));
  await page.getByRole('button',{name:'192.0.2.2',exact:true}).click();
  assert.ok(await page.isHidden('#planPanel'));
@@ -1097,6 +1098,19 @@ async function checkDeviceVault(page,width){
  const profileRoute=r=>r.fulfill({json:[{profile_id:p.profile_id,version:p.version,name:p.name,
    settings:{username:p.username,device_address:p.address,vendor:p.vendor,device_type:'router',ssh_port:22}}]});
  const pendingRoute='**/api/device-configs/pending-account';
+ const previewBoundary='**/api/device-configs/boundary/preview',saveBoundary='**/api/device-configs/boundary';
+ let boundary={enabled:false,scope_label:'Lab',scope_id:'lab',entries:[],revision:1},saves=0;
+ const proposal=r=>{
+   const change=r.request().postDataJSON();
+   return r.fulfill({json:{scope_version:1,no_strike_revision:3,boundary:{...change,scope_label:'Lab'},overlaps:['192.0.2.0/24'],
+     profiles:[{name:'Edge',address:p.address,eligible:true}]}});
+ };
+ const saveRule=r=>{
+   const change=r.request().postDataJSON();
+   assert.deepEqual(change,{scope_id:'lab',scope_version:1,no_strike_revision:3,revision:1,enabled:true,entries:['192.0.2.0/24']});
+   saves++;boundary={...change,scope_label:'Lab',revision:2};return r.fulfill({json:boundary});
+ };
+ await page.route(previewBoundary,proposal);await page.route(saveBoundary,saveRule);
  const storeAccount=r=>{
    const data=r.request().postDataJSON();
    assert.ok(!r.request().postData().includes(phrase)&&!r.request().postData().includes(dummy));
@@ -1106,7 +1120,8 @@ async function checkDeviceVault(page,width){
  await page.route(pendingRoute,storeAccount);
  const mock=async r=>{
    if(r.request().method()==='GET')return r.fulfill({json:{scope:{scope_id:'lab',label:'Lab',version:1},pending:account?[account]:[],
-     boundary:{enabled:true,scope_label:'Lab',entries:['192.0.2.0/24'],revision:1},profiles:[p],events:[]}});
+     boundary,profiles:boundary.enabled?[p,{...p,profile_id:'different',username:'different'},
+       {...p,profile_id:'outside',binding:null,reason:'Outside boundary'}]:[{...p,binding:null,reason:'Boundary off'}],events:[]}});
    const raw=r.request().postData();
    assert.ok(!raw.includes(phrase)&&!raw.includes(dummy));
    const data=JSON.parse(raw);
@@ -1118,8 +1133,27 @@ async function checkDeviceVault(page,width){
    return r.fulfill({json:{}});
  };
  await page.route(auth,authRoute);await page.route(vault,mock);await page.route(profiles,profileRoute);
- await page.goto('https://nct.invalid/device-config#deviceVault');
+ const queueRoute='**/api/device-configs/review-queue';
+ const noBoundary=r=>r.fulfill({json:{scope:'Lab',scope_id:'lab',enabled:false,warnings:[],rows:[]}});
+ await page.route(queueRoute,noBoundary);
+ await page.goto('https://nct.invalid/device-config#collectionPlan');
+ await page.locator('#reviewAccess').filter({hasText:'Review collection boundary'}).click({timeout:10000});
  await page.locator('#deviceAccess').waitFor();assert.ok(await page.isHidden('#collectionPlan'));
+ await page.locator('#boundarySummary').filter({hasText:'vault locked'}).waitFor();
+ assert.ok(await page.isDisabled('#vaultEdit'));
+ await page.check('#boundaryEnabled');
+ await page.fill('#boundaryEntries','192.0.2.0/24');
+ await page.click('#boundarySave');await page.locator('#boundaryReview').waitFor();
+ assert.match(await page.innerText('#boundaryImpact'),/Global No-Strike/);
+ assert.equal(saves,0);
+ await page.fill('#boundaryEntries','192.0.2.1');
+ assert.ok(await page.isHidden('#boundaryReview'));
+ await page.fill('#boundaryEntries','192.0.2.0/24');await page.click('#boundarySave');
+ page.once('dialog',d=>d.dismiss());await page.click('#boundaryCommit');assert.equal(saves,0);
+ page.once('dialog',d=>d.accept());await page.click('#boundaryCommit');
+ await page.locator('#boundaryStatus').filter({hasText:'Boundary saved'}).waitFor();
+ assert.equal(saves,1);
+ await page.locator('#boundaryEditor summary').click();
  await page.locator('#vaultEdit:enabled').waitFor();
  await page.evaluate(()=>{$('address').value='192.0.2.99'});
  const cancelled=page.waitForEvent('dialog').then(d=>d.dismiss());
@@ -1138,7 +1172,24 @@ async function checkDeviceVault(page,width){
  await page.fill('#vaultPassword',dummy);await page.fill('#vaultPhrase',phrase);await page.fill('#vaultRepeat',phrase);
  await page.click('#sealSave');
  await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
+ account.version=2;
+ await page.click('#refreshAccess');
+ await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
  await page.selectOption('#pendingChoice',{index:1});
+ assert.ok(await page.isDisabled('#assignPending'));
+ assert.ok(await page.isDisabled('#vaultChoice'));
+ assert.match(await page.innerText('#pendingInfo'),/different scope or revision/);
+ account.version=1;
+ await page.click('#refreshAccess');
+ await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
+ await page.selectOption('#pendingChoice',{index:1});
+ assert.ok(await page.isDisabled('#assignPending'));
+ assert.equal(await page.locator('#vaultChoice option').count(),2);
+ assert.equal(await page.inputValue('#vaultChoice'),'');
+ await page.selectOption('#vaultChoice','p');
+ assert.match(await page.innerText('#pendingInfo'),/replaces the saved credential/);
+ assert.ok(await page.isDisabled('#vaultEdit'));
+ assert.ok(await page.isHidden('#directActions'));
  await page.click('#assignPending');await page.fill('#vaultPhrase','incorrect');await page.click('#sealSave');
  await page.locator('#sealStatus').filter({hasText:'Unable to unlock'}).waitFor();
  await page.fill('#vaultPhrase',phrase);await page.click('#sealSave');
@@ -1168,6 +1219,7 @@ async function checkDeviceVault(page,width){
  role='analyst';await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#deviceVault');
  await page.waitForFunction(()=>currentAnalystRole==='analyst');
  assert.ok(await page.isHidden('#deviceAccess'));
+ await page.unroute(queueRoute,noBoundary);await page.unroute(previewBoundary,proposal);await page.unroute(saveBoundary,saveRule);
  await page.unroute(auth,authRoute);await page.unroute(vault,mock);await page.unroute(profiles,profileRoute);
  console.log('Vault admin controls, sealed fields, reload, invalid unlock, single prompt and removal passed',width);
 }

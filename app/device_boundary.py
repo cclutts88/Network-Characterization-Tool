@@ -23,6 +23,11 @@ class BoundaryRequest(BaseModel):
     enabled: bool
 
 
+class BoundaryCommit(BoundaryRequest):
+    scope_version: int = Field(ge=1)
+    no_strike_revision: int = Field(ge=0)
+
+
 def current(db):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").fetchone():
         return None
@@ -37,23 +42,33 @@ def read_boundary(path):
         return current(db)
 
 
-def save_boundary(path, change, actor):
+def proposed_boundary(db, change):
+    """Normalize the same scope, destinations and revision for preview and save."""
     try:
         entries = sorted({str(ipaddress.IPv4Network(value.strip())) for value in change.entries})
     except ValueError as exc:
         raise HTTPException(422, "Use one exact IPv4 address or aligned IPv4 subnet per line.") from exc
     if any(v.endswith("/0") for v in entries) or (entries and not change.enabled):
         raise HTTPException(422, "Choose explicit device networks. Clear entries before disabling.")
+    setup = require_collection_safety_ready_on_connection(db, expected_scope_id=change.scope_id)
+    if isinstance(change, BoundaryCommit) and (
+        change.scope_version != setup["scope"]["version"]
+        or change.no_strike_revision != setup["no_strike"]["revision"]
+    ):
+        raise HTTPException(409, "Scope or Global No-Strike changed. Preview the boundary again.")
+    previous = current(db)
+    if (previous or {}).get("revision", 0) != change.revision:
+        raise HTTPException(409, "Device boundary changed. Refresh before saving.")
+    return dict(scope_id=change.scope_id, scope_label=setup["scope"]["label"],
+                entries=entries, enabled=change.enabled, revision=change.revision+1)
+
+
+def save_boundary(path, change, actor):
     with connect_database(path) as db:
         db.execute("BEGIN IMMEDIATE")
-        setup = require_collection_safety_ready_on_connection(db, expected_scope_id=change.scope_id)
-        previous = current(db)
-        if (previous or {}).get("revision", 0) != change.revision:
-            raise HTTPException(409, "Device boundary changed. Refresh before saving.")
+        record = proposed_boundary(db, change)
         now = datetime.now(timezone.utc).isoformat()
-        record = dict(scope_id=change.scope_id, scope_label=setup["scope"]["label"],
-                      entries=entries, enabled=change.enabled, revision=change.revision+1,
-                      actor=actor, updated_at=now)
+        record.update(actor=actor, updated_at=now)
         db.execute(
             "INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)",
             (f"device_boundary:{record['revision']:020d}", json.dumps(record), actor, now),
