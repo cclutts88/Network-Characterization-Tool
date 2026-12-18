@@ -17638,8 +17638,14 @@ preferences.
   In-memory decisions exercised the installed export code. Recovery,
   evidence and layouts passed their checks. See the
   [connection review verification](docs/MAP_LINK_REVIEWS_VM301_2026-12-17.md).
-- [ ] Show the saved scope name in Connection review when available.
-  Both installed panels showed Current scope alongside the transit subnet.
+- [x] Local development, 18 December. Both Connection review panels use
+  the Map scope selector's display names for the connection's own scope.
+  Reuse the loaded scope lookup without another request or changes to
+  decisions or exports. Both Node suites and four Chromium configurations
+  passed, including missing device labels and duplicate names in All scopes.
+  Independent review cleared local development.
+- [ ] Check the saved scope name beside the transit subnet in both panels
+  on VM 301 with the next Map update.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.

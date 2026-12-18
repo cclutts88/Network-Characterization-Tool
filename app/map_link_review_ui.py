@@ -39,7 +39,7 @@ function mountLinkReview(pane,edge){
   const nodes=new Map(topology.nodes.map(n=>[n.id,n]));
   const end=side=>esc(nodes.get(transit[side])?.label)+' · '+esc(transit[side+'_interface_name'])+
     ' ('+esc(transit[side+'_interface_address'])+')';
-  const scope=nodes.get(transit.source)?.scope_label||'Current scope';
+  const scope=mapDisplayScopes.get(nodes.get(transit.source)?.scope_id)||'Unresolved';
   section.innerHTML=`<h3>Connection review</h3>
     <div class="review-status">${esc(style?.detail||'No active analyst decision')}</div>
     <p class="meta">${esc(scope)} · ${esc(transit.network)}</p>

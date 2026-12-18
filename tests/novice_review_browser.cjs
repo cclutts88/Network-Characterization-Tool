@@ -1439,7 +1439,8 @@ async function checkTechnical(page,width,guide){
 }
 async function checkLinkReviews(page,width){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts',reviews='**/api/network-map/link-reviews*';
- const base={kind:'device',scope_id:'lab',scope_label:'Lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const base={kind:'device',scope_id:'lab',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ const scope_labels={lab:'Range & Lab',other:'Range & Lab'};
  const nodes=['Edge','Core'].map((label,i)=>({...base,id:'unit'+i,label,kind:i?'device':'gateway',ip:'192.0.2.'+(i+1)}));
  const port=(id,device_id,address)=>({...base,id,kind:'interface',device_id,interface:id,label:id,addresses:[address],
    detail_source:{url:'/api/device-configs/verified/records',label:'Fixture'}});
@@ -1448,7 +1449,7 @@ async function checkLinkReviews(page,width){
  const events=[];
  let release,submitted,neighbor=false,extra=false;
  const list=r=>r.fulfill({json:{server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]}});
- const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,summary:{},warnings:[],edges:[
+ const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,scope_labels,summary:{},warnings:[],edges:[
    {id:'pair',source:'unit0',target:'unit1',relation:'transit_segment',network:'192.0.2.0/30',label:'192.0.2.0/30',
     source_interface_id:'em0',target_interface_id:'eth0',source_interface_address:'192.0.2.1',target_interface_address:'192.0.2.2',
     source_interface_name:'em0',target_interface_name:'eth0',confidence:'inferred',link_review:review},
@@ -1479,6 +1480,7 @@ async function checkLinkReviews(page,width){
  };
  const change=async(pane,decision,expected)=>{
    const reviewPane=page.locator(pane+' .link-review');
+   assert.match(await reviewPane.locator('p.meta').innerText(),/^Range & Lab · 192\.0\.2\./);
    await reviewPane.locator('.review-editor summary').click();
    await reviewPane.locator('[name=decision]').selectOption(decision);
    if(decision==='confirmed')await reviewPane.locator('[name=medium]').selectOption('virtual');
@@ -1581,6 +1583,12 @@ async function checkLinkReviews(page,width){
  await page.locator('#techCanvas path[stroke-dasharray="9 6"][role=button]').waitFor({state:'attached',timeout:5000});
  assert.equal(await page.inputValue('#techInfo [name=basis]'),'Draft for the second link');
  await page.click('#techClose');
+ extra=false;
+ nodes.unshift({...base,id:'different',scope_id:'other',label:'Other gateway'});
+ await page.goto('https://nct.invalid/network-map');
+ await select();
+ assert.equal(await page.inputValue('#mapScopeFilter'),'');
+ assert.equal(await page.innerText('#details .link-review p.meta'),'Range & Lab (2) · 192.0.2.0/30');
  await page.unroute(api,serve);await page.unroute(layouts,list);await page.unroute(reviews,decide);
  console.log('Connection preview, confirm, dispute, revoke, history, scoped JSON, SVG and Visio bundle passed',width);
 }
