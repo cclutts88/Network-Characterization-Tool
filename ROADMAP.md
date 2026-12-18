@@ -17727,7 +17727,12 @@ preferences.
   submission and ignore stale replies after changing devices. Updated
   the Operator Guide and tutorial. Independent review, 198 Linux tests,
   two Node checks and four isolated browser configurations passed.
-  Device responses were simulated. VM 301 verification remains open.
+  Device responses were simulated.
+- [x] [Range VM 301 device table verification](docs/COLLECTION_TABLE_VM301_2026-12-18.md)
+  passed on 8b142ea. Chrome showed both retained devices and opened
+  evidence for a blocked IP. The device boundary stayed off. Both
+  tutorials passed. Eligible IP selection, profile changes, submission
+  and cancellation used simulated responses. No live pull was attempted.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
