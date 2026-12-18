@@ -17684,6 +17684,17 @@ preferences.
   passed on d6a1bf1. Five VLAN IDs and four configured links agreed in
   both views. Default vault lock verified. Simulated prompt and boundary
   checks used synthetic data. No live configuration pulls or policy edits.
+- [x] Local development. Lead New collection with a scoped device
+  review queue, automatic platform suggestions from saved evidence,
+  per-neighbor planning decisions, explicit account selection and recent
+  collection outcomes. Keep the shared Credential vault in a separate
+  Device collections tab. Support unassigned encrypted accounts,
+  one-profile assignment and suspension after failed authentication.
+  [Operator and administrator steps](docs/DEVICE_VAULT.md) accompany
+  two new guided tutorials. The 170-test final focused run, four browser
+  configurations and independent review passed. No automatic contact or
+  credential retries.
+- [ ] Verify the queue, vault tab and tutorials on Range VM 301.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

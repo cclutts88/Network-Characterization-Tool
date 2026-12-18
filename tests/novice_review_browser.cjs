@@ -806,30 +806,125 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkDeviceTutorials(page,width){
+ const prefs='**/api/workspaces/shell-preferences',auth='**/api/auth/me',vault='**/api/device-configs/vault',api='**/api/device-configs/review-queue';
+ const mocks=[
+  [prefs,r=>r.fulfill({json:{server_persistence:true,preference:{snapshot:{guide_enabled:false}}}})],
+  [vault,r=>r.fulfill({json:{profiles:[],pending:[],events:[],scope:{scope_id:'lab',label:'Lab',version:1}}})],
+  [api,r=>r.fulfill({json:{scope:'Lab',enabled:true,warnings:[],rows:[]}})]];
+ for(const [path,fn] of mocks)await page.route(path,fn);
+ for(const [role,tab,name,total] of [['analyst','collectionPlan','New Collection',19],['admin','deviceVault','Manage the Credential Vault',5]]){
+   const identity=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role,username:'tester'},active_collection:{enabled:true}}});
+   await page.route(auth,identity);
+   await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#'+tab);
+   await page.locator('#nct-account-status').filter({hasText:role}).waitFor({state:'attached'});
+   await page.click('#nct-account-toggle');await page.click('#nct-tutorial-menu');
+   const cards=page.locator('.nct-tutorial-track');
+   if(role==='analyst')assert.equal(await cards.filter({hasText:'Manage the Credential Vault'}).count(),0);
+   await cards.filter({hasText:name}).first().locator('button').first().click();
+   for(let i=1;i<=total;i++){
+     await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+i+' of '+total}).waitFor({timeout:4000});
+     assert.ok((await page.innerText('#nct-tutorial-instruction')).length>15);
+     if(i<total)await page.click('#nct-tutorial-next');
+   }
+   await page.click('#nct-tutorial-exit');await page.unroute(auth,identity);
+ }
+ for(const [path,fn] of mocks)await page.unroute(path,fn);
+ console.log('Analyst and administrator tutorial tracks passed',width);
+}
+async function checkDeviceReview(page,width){
+ const api='**/api/device-configs/review-queue',auth='**/api/auth/me';
+ const authMock=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role:'analyst',username:'reviewer'},active_collection:{enabled:true}}});
+ const peer={name:'switch <alpha>',address:'192.0.2.44',peer:true,platforms:['Cisco'],profiles:[],
+  reports:[{kind:'LLDP',source:{run:'a'.repeat(32),reporter:'Core'},local:'eth1',roles:['Switch'],platform:['Cisco']}],
+  fingerprint:'b'.repeat(64),status:'review',reason:'Eligible for planning review'};
+ peer.history=[{status:'Failed',account:'example',port:22,authentication_failed:true},{status:'Completed',account:'example'}];
+ const profile={id:'edge',account:'example',port:22,name:'Edge',version:3,vendor:'cisco'};
+ peer.profiles=[profile];
+ const picker='**/api/device-configs/profiles',options='**/api/nmap-assignment-scopes';
+ const pickerMock=r=>r.fulfill({json:[{name:profile.name,version:profile.version,profile_id:profile.id,
+   settings:{device_address:peer.address,vendor:'cisco',device_type:'switch',username:'example',ssh_port:22,preferred_scope_id:'lab'}}]});
+ const optionMock=r=>r.fulfill({json:[{scope_id:'lab',label:'Lab'}]});
+ await page.route(picker,pickerMock);await page.route(options,optionMock);
+ const other=Array.from({length:11},(_,i)=>({...peer,address:'192.0.2.'+(i+1),name:'Other '+i,status:'blocked',reason:'Global No-Strike',peer:false,reports:[]}));
+ let changes=0;
+ const queue=async r=>{
+  if(r.request().method()==='GET')return r.fulfill({json:{scope:'Lab',enabled:true,warnings:[],rows:[...other,peer]}});
+  const body=r.request().postDataJSON();assert.deepEqual(body,{fingerprint:peer.fingerprint,approve:changes===0,revision:changes});
+  changes++;peer.status=body.approve?'approved':'review';peer.decision={approved:body.approve,revision:changes,actor:'reviewer',time:'2026-12-18'};
+  await r.fulfill({json:peer.decision});
+ };
+ await page.route(auth,authMock);await page.route(api,queue);
+ await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#collectionPlan');
+ assert.ok(await page.isHidden('#deviceVault'));
+ await page.locator('#reviewTotals').filter({hasText:'12 listed'}).waitFor();
+ assert.equal(await page.locator('#reviewList summary').count(),10);
+ assert.ok(await page.isHidden('#deviceAccess'));
+ await page.click('#reviewNext');assert.equal(await page.locator('#reviewList summary').count(),2);
+ await page.selectOption('#reviewSource','peer');assert.equal(await page.locator('#reviewList summary').count(),1);
+ await page.fill('#reviewSearch','cisco');await page.click('#reviewList summary');
+ const row=page.locator('#reviewList details[open]');
+ assert.match(await row.innerText(),/switch <alpha>/);
+ assert.match(await row.innerText(),/Failed \(authentication failed\)/);
+ assert.match(await row.innerText(),/Completed/);
+ assert.equal(await row.locator('a').getAttribute('href'),'/evidence-library?device='+'a'.repeat(32));
+ assert.ok(await page.locator('#deviceReview').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+ page.once('dialog',d=>d.dismiss());await row.locator('button').click();assert.equal(changes,0);
+ page.once('dialog',d=>d.accept());await row.locator('button').click();
+ await page.locator('#reviewTotals').filter({hasText:'1 approved'}).waitFor();
+ await page.click('#reviewList summary');assert.match(await row.innerText(),/Approved by reviewer/);
+ page.once('dialog',d=>d.accept());await row.getByText('Load example · Edge').click();
+ assert.equal(await page.inputValue('#username'),'example');
+ assert.equal(await page.inputValue('#address'),peer.address);assert.ok(await page.isDisabled('#startSsh'));
+ await page.locator('#reviewList details[open]').waitFor();
+ page.once('dialog',d=>d.accept());await row.getByText('Withdraw approval').click();
+ await page.locator('#reviewTotals').filter({hasText:'1 need review'}).waitFor();
+ await page.unroute(picker,pickerMock);await page.unroute(options,optionMock);
+ await page.selectOption('#reviewFilter','blocked');assert.equal(await page.locator('#reviewList summary').count(),0);
+ await page.click('#reviewClose');assert.equal(changes,2);
+ await page.unroute(auth,authMock);await page.unroute(api,queue);
+ console.log('Planning queue, source links, filters, approvals and withdrawal passed',width);
+}
 async function checkDeviceVault(page,width){
  const auth='**/api/auth/me',vault='**/api/device-configs/vault',profiles='**/api/device-configs/profiles';
  const p={profile_id:'p',name:'Edge',address:'192.0.2.15',port:22,version:2,username:'operator',vendor:'vyos',
    scope:'Lab',saved:false,binding:'a'.repeat(64),revision:0};
+ let account,stagedEnvelope;
  let envelope,role='admin',resumeSave;
  const pendingSave=new Promise(resolve=>{resumeSave=resolve});
  const phrase='long synthetic entry passphrase',dummy='synthetic password';
  const authRoute=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role,username:'tester'},active_collection:{enabled:true}}});
- const profileRoute=r=>r.fulfill({json:[]});
+ const profileRoute=r=>r.fulfill({json:[{profile_id:p.profile_id,version:p.version,name:p.name,
+   settings:{username:p.username,device_address:p.address,vendor:p.vendor,device_type:'router',ssh_port:22}}]});
+ const pendingRoute='**/api/device-configs/pending-account';
+ const storeAccount=r=>{
+   const data=r.request().postDataJSON();
+   assert.ok(!r.request().postData().includes(phrase)&&!r.request().postData().includes(dummy));
+   stagedEnvelope=data.envelope;account={username:data.username,id:data.account_id,scope:data.scope_id,version:data.scope_version,label:'Lab'};
+   return r.fulfill({json:{}});
+ };
+ await page.route(pendingRoute,storeAccount);
  const mock=async r=>{
-   if(r.request().method()==='GET')return r.fulfill({json:{scope:{scope_id:'lab',label:'Lab'},
+   if(r.request().method()==='GET')return r.fulfill({json:{scope:{scope_id:'lab',label:'Lab',version:1},pending:account?[account]:[],
      boundary:{enabled:true,scope_label:'Lab',entries:['192.0.2.0/24'],revision:1},profiles:[p],events:[]}});
    const raw=r.request().postData();
    assert.ok(!raw.includes(phrase)&&!raw.includes(dummy));
    const data=JSON.parse(raw);
+   if(data.action==='prepare')return r.fulfill({json:{envelope:stagedEnvelope}});
+   if(data.account_id){assert.equal(data.account_id,account.id);account=null;assert.notEqual(data.envelope,stagedEnvelope)}
    if(data.action==='release')return r.fulfill({json:{envelope}});
    if(data.action==='save'){await pendingSave;envelope=data.envelope;p.saved=true;p.revision++}
    else {assert.equal(data.action,'remove');p.saved=false;p.revision++}
    return r.fulfill({json:{}});
  };
  await page.route(auth,authRoute);await page.route(vault,mock);await page.route(profiles,profileRoute);
- await page.goto('https://nct.invalid/device-config#collectionPlan');
- await page.click('#deviceAccess summary');
+ await page.goto('https://nct.invalid/device-config#deviceVault');
+ await page.locator('#deviceAccess').waitFor();assert.ok(await page.isHidden('#collectionPlan'));
  await page.locator('#vaultEdit:enabled').waitFor();
+ await page.evaluate(()=>{$('address').value='192.0.2.99'});
+ const cancelled=page.waitForEvent('dialog').then(d=>d.dismiss());
+ await page.click('#vaultApply');await cancelled;
+ assert.equal(await page.inputValue('#address'),'192.0.2.99');assert.ok(page.url().endsWith('#deviceVault'));
  await page.click('#vaultEdit');
  await page.fill('#vaultPassword',dummy);await page.fill('#vaultPhrase',phrase);await page.fill('#vaultRepeat',phrase);
  const saving=page.waitForRequest(req=>req.url().endsWith('/device-configs/vault')&&req.method()==='POST');
@@ -839,6 +934,16 @@ async function checkDeviceVault(page,width){
  await page.locator('#vaultBinding').filter({hasText:'Encrypted entry saved'}).waitFor();
  assert.ok(envelope);assert.equal(await page.inputValue('#vaultPassword'),'');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await page.click('#addPending');await page.fill('#pendingUser','operator');
+ await page.fill('#vaultPassword',dummy);await page.fill('#vaultPhrase',phrase);await page.fill('#vaultRepeat',phrase);
+ await page.click('#sealSave');
+ await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
+ await page.selectOption('#pendingChoice',{index:1});
+ await page.click('#assignPending');await page.fill('#vaultPhrase','incorrect');await page.click('#sealSave');
+ await page.locator('#sealStatus').filter({hasText:'Unable to unlock'}).waitFor();
+ await page.fill('#vaultPhrase',phrase);await page.click('#sealSave');
+ await page.locator('#sealDialog').waitFor({state:'hidden'});assert.equal(account,null);
+ await page.unroute(pendingRoute,storeAccount);
  await page.reload();await page.locator('#deviceAccess').waitFor();
  await page.evaluate(()=>{
    activeSshSession='fake-prompt';
@@ -853,10 +958,15 @@ async function checkDeviceVault(page,width){
  await page.waitForFunction(()=>!!window.syntheticVaultTest);
  assert.ok(await page.evaluate(d=>window.syntheticVaultTest.secret===d&&window.syntheticVaultTest.reference.action==='use',dummy));
  await page.evaluate(()=>{activeSshSession=null;$('passwordDialog').close();delete window.syntheticVaultTest});
- await page.click('#deviceAccess summary');await page.locator('#vaultRevoke:enabled').waitFor();
+ await page.locator('#vaultRevoke:enabled').waitFor();
  page.once('dialog',d=>d.accept());await page.click('#vaultRevoke');
  await page.locator('#vaultBinding').filter({hasText:'No saved credential'}).waitFor();
- role='analyst';await page.reload();await page.waitForFunction(()=>currentAnalystRole==='analyst');
+ const accepted=page.waitForEvent('dialog').then(d=>d.accept());
+ await page.click('#vaultApply');await accepted;await page.locator('#manualPlan').waitFor();
+ assert.equal(await page.inputValue('#address'),p.address);
+ assert.ok(await page.isDisabled('#startSsh'));
+ role='analyst';await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#deviceVault');
+ await page.waitForFunction(()=>currentAnalystRole==='analyst');
  assert.ok(await page.isHidden('#deviceAccess'));
  await page.unroute(auth,authRoute);await page.unroute(vault,mock);await page.unroute(profiles,profileRoute);
  console.log('Vault admin controls, sealed fields, reload, invalid unlock, single prompt and removal passed',width);
@@ -3761,7 +3871,9 @@ await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkEndpointTypes(page,width,guide);
 await checkLinkReviews(page,width);
-await checkDeviceVault(page,width);
+await checkDeviceReview(page,width);
+await checkDeviceTutorials(page,width);
+await page.goto('about:blank');await checkDeviceVault(page,width);
 await checkConnectionEvidence(page,width);
 await checkSeparateCrossings(page,width);
 await checkSharedLines(page,width,guide);

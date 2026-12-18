@@ -26,13 +26,87 @@ from app.device_collection_profiles import _select_sql, _snapshot
 
 class VaultChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["save", "remove", "release", "use"]
+    action: Literal["save", "remove", "release", "use", "prepare"]
+    account_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     profile_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     version: int = Field(ge=1)
     revision: int = Field(ge=0)
     binding: str = Field(pattern=r"^[a-f0-9]{64}$")
     envelope: str | None = Field(default=None, max_length=5600)
     session_id: str | None = Field(default=None, max_length=100)
+
+
+class PendingChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["add", "discard"]
+    account_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    username: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+    scope_id: str = Field(min_length=1, max_length=200)
+    scope_version: int = Field(ge=1)
+    envelope: str | None = Field(default=None, max_length=5600)
+
+
+def _validate_sealed(envelope):
+    try:
+        if not 45 <= len(base64.b64decode(envelope or "", validate=True)) <= 4140:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid sealed entry.") from exc
+
+
+def _event(vault, item, version, revision, actor, action):
+    vault.execute("INSERT INTO events(id,version,revision,actor,action,recorded_at) VALUES(?,?,?,?,?,?)",
+                  (item, version, revision, actor, action, datetime.now(timezone.utc).isoformat()))
+
+
+def pending_change(path, request, actor):
+    adding = request.action == "add"
+    if adding:
+        _validate_sealed(request.envelope)
+    elif request.envelope is not None:
+        raise HTTPException(422, "Unexpected entry.")
+    with connect_database(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if adding:
+            setup = require_collection_safety_ready_on_connection(db, expected_scope_id=request.scope_id)
+            if request.scope_version != setup["scope"]["version"]:
+                raise HTTPException(409, "Review the current scope.")
+        with _store(path, create=True) as vault:
+            identity = (request.account_id, request.username, request.scope_id, request.scope_version)
+            if adding:
+                result = vault.execute("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?,?)",
+                                       (*identity, setup["scope"]["label"], request.envelope))
+            else:
+                result = vault.execute(
+                    "UPDATE pending SET envelope=NULL WHERE id=? AND username=? AND scope=? AND version=? AND envelope IS NOT NULL",
+                    identity)
+            if result.rowcount != 1:
+                raise HTTPException(409, "Account changed. Refresh before continuing.")
+            _event(vault, "pending-"+request.account_id, request.scope_version, 1, actor, request.action)
+    return {}
+
+
+def suspend(path, use, actor):
+    """Suspend only the revision that failed, preserving a concurrent replacement."""
+    with _store(path, create=False) as vault:
+        if vault is not None:
+            _event(vault, use.profile_id, use.version, use.revision, actor, "authentication failed")
+
+
+def _pending_for_profile(db, vault, request, profile, actor):
+    account = vault.execute("SELECT * FROM pending WHERE id=? AND envelope IS NOT NULL",
+                            (request.account_id,)).fetchone()
+    settings = profile["settings"]
+    scope = require_collection_safety_ready_on_connection(db, expected_scope_id=settings["preferred_scope_id"])["scope"]
+    if not account or (account["scope"], account["version"], account["username"]) != (
+            scope["scope_id"], scope["version"], settings["username"]):
+        raise HTTPException(409, "Account, scope or username changed. Review the assignment again.")
+    if request.action == "prepare":
+        _event(vault, "pending-"+request.account_id, account["version"], 1, actor, "prepare assignment")
+        return {"envelope": account["envelope"]}
+    vault.execute("UPDATE pending SET envelope=NULL WHERE id=?", (request.account_id,))
+    _event(vault, "pending-"+request.account_id, account["version"], 1, actor, "assigned")
+    return None
 
 
 @contextmanager
@@ -59,6 +133,9 @@ def _store(path, *, create):
             vault.execute("""CREATE TABLE IF NOT EXISTS entries (
                 id TEXT PRIMARY KEY, version INTEGER NOT NULL, binding TEXT NOT NULL,
                 revision INTEGER NOT NULL, envelope TEXT)""")
+            vault.execute("""CREATE TABLE IF NOT EXISTS pending (
+                id TEXT PRIMARY KEY, username TEXT NOT NULL, scope TEXT NOT NULL,
+                version INTEGER NOT NULL, label TEXT NOT NULL, envelope TEXT)""")
             vault.execute("""CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY, id TEXT, version INTEGER, revision INTEGER,
                 actor TEXT, action TEXT, recorded_at TEXT)""")
@@ -91,6 +168,13 @@ def inventory(path):
         entries = {r["id"]: r for r in vault.execute(
             "SELECT id,revision,version,binding,envelope IS NOT NULL AS saved FROM entries"
         )} if vault else {}
+        failures = {(r[0], r[1]) for r in vault.execute(
+            "SELECT id,revision FROM events WHERE action='authentication failed'"
+        )} if vault else set()
+        pending = []
+        if vault and vault.execute("SELECT 1 FROM sqlite_master WHERE name='pending'").fetchone():
+            pending = [dict(r) for r in vault.execute(
+                "SELECT id,username,scope,version,label FROM pending WHERE envelope IS NOT NULL ORDER BY username,id")]
         rows = []
         for row in db.execute(_select_sql("v.version = r.active_version") + " ORDER BY r.active_name"):
             profile = _snapshot(row)
@@ -113,10 +197,11 @@ def inventory(path):
                              scope=setup["scope"]["label"] if binding else settings.get("preferred_scope_label"),
                              binding=binding, reason=reason,
                              revision=item["revision"] if item else 0, saved=saved,
-                             stale=saved and item["binding"] != binding))
+                             suspended=saved and (pid, item["revision"]) in failures,
+                             stale=saved and (item["binding"] != binding or (pid, item["revision"]) in failures)))
         audit = [dict(r) for r in vault.execute("SELECT * FROM events ORDER BY seq DESC LIMIT 50")] if vault else []
         return {"scope": setup.get("scope") if setup["ready"] else None, "boundary": boundary,
-                "profiles": rows, "events": audit}
+                "profiles": rows, "events": audit, "pending": pending}
 
 
 def change(path, request, actor, plan=None):
@@ -139,15 +224,13 @@ def change(path, request, actor, plan=None):
                             "device_address", "preferred_scope_id", "ssh_port", "username", "vendor"))):
                 raise HTTPException(409, "The waiting prompt does not match this entry.")
         if request.action == "save":
-            try:
-                data = base64.b64decode(request.envelope or "", validate=True)
-                if not 45 <= len(data) <= 4140:
-                    raise ValueError
-            except ValueError as exc:
-                raise HTTPException(422, "Invalid sealed entry.") from exc
+            _validate_sealed(request.envelope)
         elif request.envelope is not None:
             raise HTTPException(422, "Unexpected entry.")
-        with _store(path, create=request.action=="save") as vault:
+        if (request.action == "prepare" and not request.account_id) or (
+                request.account_id and request.action not in {"prepare", "save"}):
+            raise HTTPException(422, "Invalid assignment.")
+        with _store(path, create=request.action in {"save", "prepare"}) as vault:
             if vault is None:
                 raise HTTPException(409, "Vault is empty.")
             record = vault.execute("SELECT * FROM entries WHERE id=?", (request.profile_id,)).fetchone()
@@ -155,9 +238,16 @@ def change(path, request, actor, plan=None):
             if revision != request.revision:
                 raise HTTPException(409, "Entry changed. Refresh before continuing.")
             result = {}
+            if request.account_id:
+                prepared = _pending_for_profile(db, vault, request, profile, actor)
+                if prepared is not None:
+                    return prepared
             if request.action != "save" and (not record or not record["envelope"]):
                 raise HTTPException(409, "No active entry.")
             if request.action in {"release", "use"}:
+                if vault.execute("SELECT 1 FROM events WHERE id=? AND revision=? AND action='authentication failed'",
+                                 (request.profile_id, revision)).fetchone():
+                    raise HTTPException(409, "Authentication failed. Replace the entry before use.")
                 if record["binding"] != request.binding:
                     raise HTTPException(409, "Entry needs replacement.")
                 if request.action == "release":
@@ -168,6 +258,5 @@ def change(path, request, actor, plan=None):
                 vault.execute("INSERT OR REPLACE INTO entries VALUES(?,?,?,?,?)",
                               (request.profile_id, request.version, request.binding, revision, request.envelope))
             action = "replace" if request.action == "save" and record and record["envelope"] else request.action
-            vault.execute("INSERT INTO events(id,version,revision,actor,action,recorded_at) VALUES(?,?,?,?,?,?)",
-                          (request.profile_id,request.version,revision,actor,action,datetime.now(timezone.utc).isoformat()))
+            _event(vault, request.profile_id, request.version, revision, actor, action)
             return result

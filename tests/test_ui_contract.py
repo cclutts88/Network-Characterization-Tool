@@ -29,7 +29,11 @@ def test_helper_tutorials_are_optional_resumable_and_highlight_exact_controls():
     assert "const TUTORIAL_VERSION=1" in SHELL_SCRIPT
     assert "mission_environment:{title:'Prepare the Mission Environment'" in SHELL_SCRIPT
     assert "nmap_scan:{title:'Run an Authorized Nmap Scan'" in SHELL_SCRIPT
-    assert "device_collection:{title:'Collect Network Device Evidence'" in SHELL_SCRIPT
+    assert "device_queue:{title:'New Collection · Device to Neighbor'" in SHELL_SCRIPT
+    assert "credential_vault:{title:'Manage the Credential Vault'" in SHELL_SCRIPT
+    assert "href:'/device-config#deviceVault'" in SHELL_SCRIPT
+    for selector in ("#reviewSearch", "#reviewList", "#reviewSource", "#addPending", "#assignPending"):
+        assert f"selector:'{selector}'" in SHELL_SCRIPT
     assert "Requires a ready Mission Environment" in SHELL_SCRIPT
     for selector in (
         "#identityScopeLabel",

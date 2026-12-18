@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.auth import auth_enabled
 from app.active_collection import require_active_collection
-from app import device_boundary, device_vault
+from app import device_boundary, device_vault, device_review
 from app.database import connect_database
 from app.evidence_maintenance import guarded_evidence_mutation
 from app.evidence_retirement import (
@@ -1743,6 +1743,14 @@ class InteractiveSshSession:
     timer: threading.Timer | None = None
     action_lock: threading.Lock = field(default_factory=threading.Lock)
     closed: bool = False
+    password_prompt: bool = False
+
+
+def _unambiguous_password_prompt(output, plan):
+    line = output.rstrip().splitlines()[-1].strip() if output.strip() else ""
+    if re.search(r"(?i)verification code|one.time|passcode|\botp\b|\btoken\b", output):
+        return False
+    return line.lower() == "password:" or line == f"{plan.username}@{plan.device_address}'s password:"
 
 
 _INTERACTIVE_SESSIONS: dict[str, InteractiveSshSession] = {}
@@ -3778,6 +3786,8 @@ def _vault_actor(request: Request) -> str:
 
 
 def _check_vault_prompt(session):
+    if not getattr(session, "password_prompt", False):
+        raise HTTPException(409, "Only a confirmed password prompt can use a saved credential.")
     session.fence.assert_contact_allowed()
     if (session.closed or session.master_process.poll() is not None or
             time.monotonic() - session.created_monotonic >= PASSWORD_SESSION_TTL_SECONDS):
@@ -3827,6 +3837,39 @@ def vault_change(change: device_vault.VaultChange, request: Request):
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
     except (CollectionSafetySetupIncomplete, DeviceContactConflict, WorkLeaseLost) as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/pending-account")
+@guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
+def pending_account(change: device_vault.PendingChange, request: Request):
+    actor = _vault_actor(request)
+    try:
+        return device_vault.pending_change(DB_PATH, change, actor)
+    except CollectionSafetySetupIncomplete as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/review-queue")
+def device_review_queue(request: Request):
+    from fastapi.responses import JSONResponse
+    _device_profile_actor(request)
+    try:
+        result = device_review.queue(DB_PATH, CONFIG_DIR)
+    except EvidenceRetirementError as exc:
+        raise HTTPException(503, "Device evidence authority unavailable.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/review-queue")
+@guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
+def decide_device_review(change: device_review.ReviewDecision, request: Request):
+    actor = _device_profile_actor(request)
+    if not auth_enabled() or request.url.scheme != "https":
+        raise HTTPException(403, "A signed-in analyst over HTTPS is required.")
+    try:
+        return device_review.queue(DB_PATH, CONFIG_DIR, change=change, actor=actor)
+    except EvidenceRetirementError as exc:
+        raise HTTPException(503, "Device evidence authority unavailable.") from exc
 
 
 @router.get("/profiles")
@@ -4042,6 +4085,7 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
             session_owner=_device_profile_actor(request),
         )
         prompt_output = _read_pty(session, 12)
+        session.password_prompt = _unambiguous_password_prompt(prompt_output, plan)
         if _control_check(session):
             return _run_interactive_collection(session)
         if not re.search(r"(?i)(password|verification code)[^:\r\n]*:\s*$", prompt_output):
@@ -4063,6 +4107,7 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
         timer.start()
         return {
             "status": "waiting_for_password",
+            "password_prompt": session.password_prompt,
             "session_id": session_id,
             "run_id": preview_data["run_id"],
             "device_address": plan.device_address,
@@ -4157,11 +4202,12 @@ def submit_interactive_password(
                     failure_class="authentication_expired",
                 )
                 raise HTTPException(status_code=410, detail="The SSH password prompt expired; start a new session")
-            if submission.vault_use:
-                use = submission.vault_use
+            use = submission.vault_use
+            if use:
                 try:
                     if use.action != "use" or use.session_id != session_id:
                         raise HTTPException(409, "Vault reference does not match the current prompt.")
+                    _check_vault_prompt(session)
                     device_vault.change(DB_PATH, use, _vault_actor(request), session.plan)
                     _check_vault_prompt(session)
                 except (CollectionSafetySetupIncomplete, HTTPException, DeviceContactConflict,
@@ -4184,6 +4230,12 @@ def submit_interactive_password(
                 message = "SSH authentication failed. Recheck the username and password, then start a new session."
                 if session.master_process.poll() is None:
                     message = "SSH did not finish authentication before the prompt timed out."
+                if use:
+                    try:
+                        device_vault.suspend(DB_PATH, use, session.session_owner)
+                        message += " Saved credential suspended. Review and replace the entry."
+                    except (OSError, sqlite3.Error, HTTPException):
+                        message += " Could not suspend the entry. Have an administrator review the vault."
                 return _finish_interactive_session(
                     session,
                     status="failed",

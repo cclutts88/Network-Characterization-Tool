@@ -13,12 +13,19 @@ VAULT_PANEL = r'''
   <textarea rows="3" id="boundaryEntries" placeholder="192.0.2.5&#10;192.0.2.16/28"></textarea>
   <button id="boundarySave" type="button">Review boundary</button>
  </details>
+ <h3>Unassigned accounts</h3>
+ <p class="hint">Add a username and password for this scope. Assign it to one matching profile below before use.</p>
+ <button type="button" id="addPending" disabled>Add account</button>
+ <label for="pendingChoice">Unassigned username</label><select id="pendingChoice"></select>
+ <p class="meta" id="pendingInfo"></p>
  <h3>Saved profile review</h3>
  <p class="hint">For vault use, save a profile with a fixed IPv4 address and explicitly select the named Network Scope. The automatic scope suggestion does not bind a credential.</p>
  <div class="meta" id="vaultCounts"></div>
  <label for="vaultChoice">Device and account</label><select id="vaultChoice"></select>
  <p id="vaultBinding" class="meta"></p>
  <div class="actions"><button type="button" id="vaultApply" class="secondary">Review profile</button>
+ <button type="button" id="assignPending" disabled>Assign selected account</button>
+ <button type="button" id="discardPending" class="secondary" disabled>Remove unassigned account</button>
  <button type="button" id="vaultEdit">Add credential</button>
  <button type="button" id="vaultRevoke" class="secondary">Remove credential</button></div>
  <details id="reviewNeighbors"><summary>Review reported neighbors</summary>
@@ -31,9 +38,10 @@ VAULT_PANEL = r'''
 <dialog id="sealDialog" aria-labelledby="sealTitle"><div class="dialog-body">
  <h2 id="sealTitle">Save shared credential</h2><p id="sealTarget"></p>
  <p class="hint">The shared NCT server stores an encrypted entry. Administrators need the entry passphrase at each use. Keep it separately. If lost, replace the entry. Removing an entry does not change the device password.</p>
- <label for="vaultPassword">Device password</label><input type="password" id="vaultPassword" autocomplete="new-password" maxlength="1024">
+ <div id="pendingUserFields" hidden><label for="pendingUser">SSH username</label><input id="pendingUser" autocomplete="off" maxlength="64"></div>
+ <div id="vaultPasswordFields"><label for="vaultPassword">Device password</label><input type="password" id="vaultPassword" autocomplete="new-password" maxlength="1024"></div>
  <label for="vaultPhrase">Entry passphrase · at least 16 characters</label><input type="password" id="vaultPhrase" autocomplete="new-password" maxlength="256">
- <label for="vaultRepeat">Confirm passphrase</label><input type="password" id="vaultRepeat" autocomplete="new-password" maxlength="256">
+ <div id="repeatFields"><label for="vaultRepeat">Confirm passphrase</label><input type="password" id="vaultRepeat" autocomplete="new-password" maxlength="256"></div>
  <div id="sealStatus" role="status"></div>
  <div class="actions"><button type="button" id="sealSave">Encrypt and save</button><button type="button" id="sealCancel" class="secondary">Cancel</button></div>
 </div></dialog>
@@ -94,22 +102,25 @@ const deviceAccess=(()=>{
   function pick(){
     const p=chosen();
     $('vaultBinding').textContent=p?(p.scope||'No scope')+' · '+(p.reason||'Inside boundary')+
-      (p.stale?' · Entry suspended. Review and replace.':p.saved?' · Encrypted entry saved':' · No saved credential'):'Save a collection profile with a fixed IP and the reviewed scope first.';
+      (p.suspended?' · Authentication failed. Replace the suspended entry.':p.stale?' · Entry suspended. Review and replace.':p.saved?' · Encrypted entry saved':' · No saved credential'):'Save a collection profile with a fixed IP and the reviewed scope first.';
     $('vaultApply').disabled=!p?.binding;
     $('vaultEdit').disabled=!p?.binding;
     $('vaultEdit').textContent=p?.saved?'Replace credential':'Add credential';
     $('vaultRevoke').disabled=!p?.saved;
-    neighbors();
+    updatePending();neighbors();
   }
   async function refresh(){
     const id=++seq,previous=select.value;
-    state=null;select.replaceChildren();pick();$('boundarySave').disabled=true;
+    const previousAccount=pending.value;state=null;pending.replaceChildren();select.replaceChildren();pick();$('boundarySave').disabled=true;
     $('boundarySummary').textContent='Checking device boundary…';
     $('vaultAudit').replaceChildren();$('vaultCounts').textContent='';
     try{
       const data=await api('vault');
       if(id!==seq)return;
       state=data;
+      pending.add(new Option('Choose an unassigned account',''));
+      for(const a of data.pending||[])pending.add(new Option(a.username+' · '+a.label+' · '+a.id.slice(0,6),a.id));
+      if(data.pending?.some(a=>a.id===previousAccount))pending.value=previousAccount;
       const b=state.boundary;
       $('boundarySummary').textContent=(state.scope?.label||'Mission Environment review required')+' · '+
         (b?.enabled?'Restricted to '+b.scope_label+' · '+(b.entries.join(', ')||'All pulls blocked'):'No additional restriction · vault locked');
@@ -122,7 +133,7 @@ const deviceAccess=(()=>{
       if(state.profiles.some(p=>p.profile_id===previous))select.value=previous;
       for(const e of state.events){
         const row=document.createElement('p');
-        row.textContent=e.recorded_at+' · '+e.actor+' · '+e.action+' · '+(state.profiles.find(p=>p.profile_id===e.id)?.name||'Former profile')+' v'+e.version+' · revision '+e.revision;
+        row.textContent=e.recorded_at+' · '+e.actor+' · '+e.action+' · '+(e.id.startsWith('pending-')?'Unassigned account '+e.id.slice(8,14):state.profiles.find(p=>p.profile_id===e.id)?.name||'Former profile')+' v'+e.version+' · revision '+e.revision;
         $('vaultAudit').append(row);
       }
       pick();
@@ -145,19 +156,67 @@ const deviceAccess=(()=>{
     }catch(e){notice.textContent=e.message}
   };
   $('vaultApply').onclick=async()=>{
-    const p=chosen();if(!p?.binding||!await loadCollectionProfiles(p.profile_id))return;
-    const match=deviceCollectionProfiles.find(row=>row.profile_id===p.profile_id&&row.version===p.version);
+    const p=chosen(),id=seq;if(!p?.binding)return;
+    let profiles;
+    try{profiles=await api('profiles')}
+    catch{notice.textContent='Could not load the profile. Refresh before trying again.';return}
+    if(id!==seq||chosen()!==p||panel.hidden||!panel.open||currentDeviceTask()!=='deviceVault')return;
+    const match=profiles.find(row=>row.profile_id===p.profile_id&&row.version===p.version);
     if(!match){notice.textContent='Profile changed. Refresh this review.';return}
-    applyCollectionProfile(match);notice.textContent='Profile loaded. Review the plan below.';
+    if(!confirm('Replace the current collection fields with '+label(p)+'? No device will be contacted.'))return;
+    deviceCollectionProfiles=profiles;renderCollectionProfileOptions(p.profile_id);
+    applyCollectionProfile(match);location.hash='collectionPlan';notice.textContent='Profile loaded. Review the plan in New collection.';
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(currentDeviceTask()==='collectionPlan'){$('address').focus({preventScroll:true});$('manualPlan').scrollIntoView({block:'start'})}
+    }));
   };
-  const clear=()=>{for(const id of ['vaultPassword','vaultPhrase','vaultRepeat','unlockPhrase'])$(id).value=''};
+  const clear=()=>{for(const id of ['pendingUser','vaultPassword','vaultPhrase','vaultRepeat','unlockPhrase'])$(id).value=''};
   const seal=$('sealDialog');
   $('vaultEdit').onclick=()=>{
     editing=chosen();if(!editing?.binding)return;
-    clear();$('sealStatus').textContent='';$('sealTarget').textContent=label(editing)+' · '+editing.scope;
-    $('sealTitle').textContent=editing.saved?'Replace shared credential':'Save shared credential';
-    seal.showModal();
+    openSeal(editing,editing.saved?'Replace shared credential':'Save shared credential',label(editing)+' · '+editing.scope,'profile');
   };
+  const pending=$('pendingChoice');
+  const staged=()=>state?.pending?.find(a=>a.id===pending.value);
+  const pendingRef=a=>({account_id:a.id,username:a.username,scope_id:a.scope,scope_version:a.version});
+  const stageKey=(a,revision)=>({binding:'pending '+JSON.stringify(pendingRef(a)),revision});
+  const compatible=(a,p)=>Boolean(a&&p?.binding&&a.scope===state.scope?.scope_id&&
+    a.version===state.scope?.version&&a.username===p.username);
+  function updatePending(){
+    const a=staged(),p=chosen();
+    $('addPending').disabled=!state?.scope;
+    $('discardPending').disabled=!a;
+    $('assignPending').disabled=!compatible(a,p);
+    $('pendingInfo').textContent=!a?'Save an encrypted account before choosing a device.':
+      compatible(a,p)?'Assign to '+label(p)+(p.saved?' · replaces the current entry':''):
+      'Select an eligible device profile with the same username and scope version.';
+  }
+  pending.onchange=updatePending;
+  function openSeal(item,title,target,mode){
+    clear();editing=item;$('sealStatus').textContent='';$('sealTarget').textContent=target;
+    $('sealTitle').textContent=title;
+    $('pendingUserFields').hidden=mode!=='new';
+    $('vaultPasswordFields').hidden=$('repeatFields').hidden=mode==='assign';
+    $('sealSave').textContent=mode==='assign'?'Unlock and assign':'Encrypt and save';
+    seal.showModal();
+  }
+  $('addPending').onclick=()=>{
+    if(!state?.scope)return;
+    const s=state.scope;
+    openSeal({draft:{id:crypto.randomUUID().replaceAll('-',''),scope:s.scope_id,version:s.version}},
+      'Add unassigned account',s.label+' · no device assigned','new');
+  };
+  $('assignPending').onclick=()=>{
+    const a=staged(),p=chosen();if(!compatible(a,p))return;
+    openSeal({...p,assign:a},p.saved?'Replace device credential':'Assign account',
+      label(p)+' · '+p.scope+' · moves the encrypted account to this profile only','assign');
+  };
+  $('discardPending').onclick=async()=>{
+    const a=staged();if(!a||!confirm('Remove unassigned account '+a.username+' in '+a.label+'?'))return;
+    try{await api('pending-account',{action:'discard',...pendingRef(a)});notice.textContent='Account removed.';await refresh()}
+    catch(e){notice.textContent=e.message}
+  };
+
   seal.addEventListener('cancel',e=>{if($('sealSave').disabled)e.preventDefault()});
   seal.onclose=()=>{clear();editing=null};
   $('sealCancel').onclick=()=>seal.close();
@@ -174,14 +233,28 @@ const deviceAccess=(()=>{
   }
   $('sealSave').onclick=async()=>{
     const p=editing,phrase=$('vaultPhrase').value,password=$('vaultPassword').value;
-    if(!password||/[\r\n\0]/.test(password)||phrase.length<16||phrase===password||phrase!==$('vaultRepeat').value){
+    if(!p||!seal.open)return;
+    if(p.draft){
+      p.draft.username=$('pendingUser').value.trim();
+      if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(p.draft.username)){
+        $('sealStatus').textContent='Enter a simple SSH username.';return
+      }
+    }
+    if(!p.assign&&(!password||/[\r\n\0]/.test(password)||phrase.length<16||phrase===password||phrase!==$('vaultRepeat').value)){
       $('sealStatus').textContent='Provide a device password and matching, separate passphrases of at least 16 characters.';return
     }
     clear();$('sealSave').disabled=$('sealCancel').disabled=true;
     try{
-      const envelope=await transform(p,phrase,password,false);
+      let secret=password;
+      if(p.assign){
+        const result=await api('vault',{...ref(p,'prepare'),account_id:p.assign.id});
+        try{secret=await transform(stageKey(p.assign,1),phrase,Uint8Array.from(atob(result.envelope),c=>c.charCodeAt(0)),true)}
+        catch{$('sealStatus').textContent='Unable to unlock. Check the passphrase.';return}
+      }
+      const envelope=await transform(p.draft?stageKey(p.draft,0):p,phrase,secret,false);
       if(!seal.open||editing!==p)return;
-      await api('vault',{...ref(p,'save'),envelope});
+      if(p.draft)await api('pending-account',{...pendingRef(p.draft),action:'add',envelope});
+      else await api('vault',{...ref(p,'save'),account_id:p.assign?.id,envelope});
       seal.close();notice.textContent='Encrypted entry saved.';await refresh();
     }catch(e){$('sealStatus').textContent='Save could not be confirmed. Cancel and refresh before retrying.'}
     finally{$('sealSave').disabled=$('sealCancel').disabled=false}

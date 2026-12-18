@@ -104,6 +104,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "An empty enabled list blocks all pulls" in html
     assert "unlock it for each matching prompt" in html
     assert "Reported neighbors are for review only" in html
+    assert "Device review queue" in html
+    assert "Approval never initiates contact" in html
+    assert "NCT never tries the next account automatically" in html
     assert "queues a new local calculation from the retained source" in html
     assert "keeping the older saved result as historical evidence" in html
     assert "preview lists every external command and where each action runs" in html
