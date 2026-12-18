@@ -176,6 +176,7 @@ def test_review_identity_and_stale_decisions(reviewed):
     from app.device_review import queue, ReviewDecision
     path, root, sid, add, report = reviewed
     initial = queue(path, root)
+    assert initial["scope_id"] == sid
     assert len(initial["rows"]) == 2
     assert all(r["status"] == "blocked" for r in initial["rows"])
     assert all(s not in json.dumps(initial) for s in ("unrelated", "192.0.2.99", "username", "password"))

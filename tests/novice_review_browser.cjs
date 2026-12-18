@@ -846,16 +846,20 @@ async function checkDeviceReview(page,width){
  const profile={id:'edge',account:'example',port:22,name:'Edge',version:3,vendor:'cisco'};
  peer.profiles=[profile];
  const picker='**/api/device-configs/profiles',options='**/api/nmap-assignment-scopes';
+ let profileScope='lab';
  const pickerMock=r=>r.fulfill({json:[{name:profile.name,version:profile.version,profile_id:profile.id,
-   settings:{device_address:peer.address,vendor:'cisco',device_type:'switch',username:'example',ssh_port:22,preferred_scope_id:'lab'}}]});
+   settings:{device_address:peer.address,vendor:'cisco',device_type:'switch',username:'example',ssh_port:22,preferred_scope_id:profileScope}}]});
  const optionMock=r=>r.fulfill({json:[{scope_id:'lab',label:'Lab'}]});
  const interfaces='**/api/scan-runs/interfaces',interfaceFixture=r=>r.fulfill({json:{interfaces:['test0']}});
  await page.route(interfaces,interfaceFixture);
  await page.route(picker,pickerMock);await page.route(options,optionMock);
- const other=Array.from({length:11},(_,i)=>({...peer,address:'192.0.2.'+(i+1),name:'Other '+i,status:'blocked',reason:'Global No-Strike',peer:false,reports:[]}));
+ const other=Array.from({length:11},(_,i)=>({...peer,address:'192.0.2.'+(i+1),name:'Other '+i,status:'blocked',reason:'Global No-Strike',
+   fingerprint:String(i).padStart(64,'0'),peer:false,reports:[],profiles:[],history:[],platforms:[]}));
+ Object.assign(other[0],{name:'West gateway',status:'known',platforms:['VyOS'],reason:'No reported neighbor link',
+   reports:[{kind:'Collection',roles:['router'],platform:['VyOS'],source:{reporter:'West gateway'}}]});
  let changes=0;
  const queue=async r=>{
-  if(r.request().method()==='GET')return r.fulfill({json:{scope:'Lab',enabled:true,warnings:[],rows:[...other,peer]}});
+  if(r.request().method()==='GET')return r.fulfill({json:{scope:'Lab',scope_id:'lab',enabled:true,warnings:[],rows:[...other,peer]}});
   const body=r.request().postDataJSON();assert.deepEqual(body,{fingerprint:peer.fingerprint,approve:changes===0,revision:changes});
   changes++;peer.status=body.approve?'approved':'review';peer.decision={approved:body.approve,revision:changes,actor:'reviewer',time:'2026-12-18'};
   await r.fulfill({json:peer.decision});
@@ -876,13 +880,40 @@ async function checkDeviceReview(page,width){
  await page.click('#reviewClose');
  assert.equal(await page.inputValue('#deviceName'),'Test draft');
  await page.click('#planBack');
- assert.equal(await page.locator('#reviewList summary').count(),10);
+ assert.equal(await page.locator('#reviewList .review-row').count(),10);
  assert.ok(await page.isHidden('#deviceAccess'));
- await page.click('#reviewNext');assert.equal(await page.locator('#reviewList summary').count(),2);
- await page.selectOption('#reviewSource','peer');assert.equal(await page.locator('#reviewList summary').count(),1);
- await page.fill('#reviewSearch','cisco');await page.click('#reviewList summary');
- const row=page.locator('#reviewList details[open]');
- assert.match(await row.innerText(),/switch <alpha>/);
+ await page.getByRole('button',{name:'192.0.2.2',exact:true}).click();
+ assert.ok(await page.isHidden('#planPanel'));
+ assert.match(await page.innerText('#reviewList .review-info'),/Global No-Strike/);
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'192.0.2.1',exact:true}).click();
+ assert.equal(await page.inputValue('#vendor'),'vyos');
+ assert.ok(await page.isDisabled('#reviewAccount'));
+ assert.equal(await page.inputValue('#username'),'');
+ await page.fill('#username','prior');
+ await page.fill('#additionalCommands','show arp');
+ await page.fill('#reason','private note');
+ // A profile save for the previous device may finish after the operator switches IPs.
+ let releaseSave,reportSave;
+ const savePending=new Promise(resolve=>releaseSave=resolve),saving=new Promise(resolve=>reportSave=resolve);
+ const delayedSave=async r=>{
+   if(r.request().method()!=='POST')return r.fallback();
+   reportSave();await savePending;
+   await r.fulfill({json:{name:'West',profile_id:'west',version:1,
+     settings:{device_address:'192.0.2.1',vendor:'vyos',device_type:'router',username:'prior',ssh_port:22,preferred_scope_id:'lab'}}});
+ };
+ await page.route(picker,delayedSave);
+ await page.locator('#collectionProfiles summary').click();
+ await page.fill('#collectionProfileName','West');
+ await page.evaluate(()=>{window.pendingSave=saveNewCollectionProfile()});
+ await saving;
+ await page.click('#planBack');
+ await page.click('#reviewNext');assert.equal(await page.locator('#reviewList .review-row').count(),2);
+ await page.selectOption('#reviewSource','peer');assert.equal(await page.locator('#reviewList .review-row').count(),1);
+ await page.fill('#reviewSearch','cisco');await page.click('#reviewList .review-ip');
+ assert.ok(await page.isHidden('#planPanel'));
+ const row=page.locator('#reviewList .review-info:visible');
+ assert.match(await page.innerText('#reviewList .review-row'),/switch <alpha>/);
  assert.match(await row.innerText(),/Failed \(authentication failed\)/);
  assert.match(await row.innerText(),/Completed/);
  assert.equal(await row.locator('a').getAttribute('href'),'/evidence-library?device='+'a'.repeat(32));
@@ -890,8 +921,27 @@ async function checkDeviceReview(page,width){
  page.once('dialog',d=>d.dismiss());await row.locator('button').click();assert.equal(changes,0);
  page.once('dialog',d=>d.accept());await row.locator('button').click();
  await page.locator('#reviewTotals').filter({hasText:'1 approved'}).waitFor();
- await page.click('#reviewList summary');assert.match(await row.innerText(),/Approved by reviewer/);
- page.once('dialog',d=>d.accept());await row.getByText('Load example · Edge').click();
+ await page.click('#reviewList .review-toggle');assert.match(await row.innerText(),/Approved by reviewer/);
+ page.once('dialog',d=>d.dismiss());await page.click('#reviewList .review-ip');
+ assert.equal(await page.inputValue('#username'),'prior');
+ page.once('dialog',d=>d.accept());await page.click('#reviewList .review-ip');
+ assert.equal(await page.inputValue('#address'),peer.address);
+ releaseSave();await page.evaluate(()=>window.pendingSave);
+ await page.unroute(picker,delayedSave);
+ assert.equal(await page.inputValue('#address'),peer.address);
+ assert.equal(await page.inputValue('#deviceName'),peer.name);
+ for(const id of ['username','additionalCommands','reason'])assert.equal(await page.inputValue('#'+id),'');
+ assert.equal(await page.inputValue('#vendor'),'cisco');
+ assert.equal(await page.inputValue('#type'),'switch');
+ assert.equal(await page.inputValue('#preferredScope'),'lab');
+ assert.equal(await page.locator('#reviewAccount option').count(),2);
+ profileScope='wrong';
+ page.once('dialog',d=>d.accept());await page.selectOption('#reviewAccount','edge');
+ await page.locator('#planMessage').filter({hasText:'Could not verify'}).waitFor({timeout:4000});
+ assert.equal(await page.inputValue('#username'),'');
+ profileScope='lab';
+ page.once('dialog',d=>d.accept());await page.selectOption('#reviewAccount','edge');
+ await page.locator('#planMessage').filter({hasText:'Account applied'}).waitFor({timeout:4000});
  assert.equal(await page.inputValue('#username'),'example');
  assert.equal(await page.inputValue('#address'),peer.address);assert.ok(await page.isDisabled('#startSsh'));
  await page.locator('#planPanel').waitFor();
@@ -903,25 +953,42 @@ async function checkDeviceReview(page,width){
  });
  assert.ok(!dims.clipped&&dims.overflow<2&&dims.panel>0,JSON.stringify(dims));
  if(width>=1920)assert.ok(dims.queue>0&&dims.gap>0,JSON.stringify(dims));
+ if(dims.queue){
+   assert.ok(await page.locator('#reviewTable thead').evaluate(e=>e.offsetHeight<75));
+   assert.ok(await page.locator('#reviewList .review-row').evaluate(e=>e.offsetHeight<135));
+ }
  if(width<=1024)assert.equal(dims.queue,0);
  await page.click('#planBack');
- assert.ok(await page.isVisible('#reviewList details[open]'));
+ assert.ok(await row.isVisible());
  await page.click('#reviewClose');
  assert.equal(await page.inputValue('#address'),peer.address);
  const previewURL='**/api/device-configs/preview';
  const previewFixture=r=>r.fulfill({json:{commands:['Preview example'],collection_scope_preview:{ready:true,compatible:true}}});
  await page.route(previewURL,previewFixture);
  await page.locator('#captureInterface option[value="test0"]').waitFor({state:'attached'});
+ await page.fill('#reason','Verify assignment survives collection notes');
  await page.click('#preview');
  await page.locator('#commands').filter({hasText:'Preview example'}).waitFor({timeout:4500});
  const startURL='**/api/device-configs/interactive/start';
  let releaseStart,notifyStart,starts=0;
  const holding=new Promise(r=>releaseStart=r),requested=new Promise(r=>notifyStart=r);
  const delayedStart=async r=>{
+   const plan=r.request().postDataJSON();
+   assert.equal(plan.device_address,peer.address);
+   assert.equal(plan.collection_profile_id,profile.id);
+   assert.equal(plan.collection_profile_version,profile.version);
+   assert.equal(plan.username,profile.account);
    starts++;notifyStart();await holding;
    await r.fulfill({status:409,json:{detail:'Simulated refusal'}});
  };
  await page.route(startURL,delayedStart);
+ await page.locator('#startSsh:enabled').waitFor({timeout:4000});
+ peer.status='review';
+ await page.click('#startSsh');
+ await page.locator('#planMessage').filter({hasText:'Could not verify'}).waitFor({timeout:4000});
+ assert.equal(starts,0);
+ peer.status='approved';
+ await page.click('#preview');
  await page.locator('#startSsh:enabled').waitFor({timeout:4000});
  await Promise.all([page.click('#startSsh'),requested]);
  assert.ok(await page.locator('#manualPlan').evaluate(e=>e.inert));
@@ -961,11 +1028,39 @@ async function checkDeviceReview(page,width){
  assert.ok(await page.locator('#previewBox').evaluate(e=>e.classList.contains('hidden')));
  assert.equal(await page.inputValue('#reviewSearch'),'cisco');
  assert.equal(await page.inputValue('#reviewSource'),'peer');
- await page.locator('#reviewList summary').click();
- page.once('dialog',d=>d.accept());await row.getByText('Withdraw approval').click();
- await page.locator('#reviewTotals').filter({hasText:'1 need review'}).waitFor();
+ if(!await row.isVisible())await page.locator('#reviewList .review-toggle').click();
+ // On split screens withdraw approval while the final eligibility read is in flight.
+ if(width>=1920){
+   await page.click('#reviewClose');
+   await page.route(previewURL,previewFixture);
+   await page.click('#preview');
+   await page.locator('#startSsh:enabled').waitFor({timeout:4000});
+   let releaseCheck,reportCheck;
+   const held=new Promise(resolve=>releaseCheck=resolve),started=new Promise(resolve=>reportCheck=resolve);
+   const delayedCheck=async r=>{
+     if(r.request().method()!=='GET')return r.fallback();
+     const approved=JSON.parse(JSON.stringify(peer));
+     await page.unroute(api,delayedCheck);
+     reportCheck();await held;
+     await r.fulfill({json:{scope:'Lab',scope_id:'lab',enabled:true,rows:[approved]}});
+   };
+   await page.route(api,delayedCheck);
+   await page.route(startURL,delayedStart);
+   await page.evaluate(()=>{window.pendingStart=startInteractiveSsh()});
+   await started;
+   page.once('dialog',d=>d.accept());await row.getByText('Withdraw approval').click();
+   await page.locator('#reviewTotals').filter({hasText:'1 need review'}).waitFor();
+   releaseCheck();await page.evaluate(()=>window.pendingStart);
+   assert.equal(starts,1);
+   assert.ok(await page.isDisabled('#startSsh'));
+   await page.unroute(startURL,delayedStart);await page.unroute(previewURL,previewFixture);
+   await page.click('#planBack');
+ }else{
+   page.once('dialog',d=>d.accept());await row.getByText('Withdraw approval').click();
+   await page.locator('#reviewTotals').filter({hasText:'1 need review'}).waitFor();
+ }
  await page.unroute(picker,pickerMock);await page.unroute(options,optionMock);
- await page.selectOption('#reviewFilter','blocked');assert.equal(await page.locator('#reviewList summary').count(),0);
+ await page.selectOption('#reviewFilter','blocked');assert.equal(await page.locator('#reviewList .review-row').count(),0);
  await page.click('#reviewClose');assert.equal(changes,2);
  await page.evaluate(()=>showActiveContact('Waiting','Simulated contact','fixture'));
  assert.ok(await page.isDisabled('#planBack'));
@@ -975,6 +1070,10 @@ async function checkDeviceReview(page,width){
  assert.ok(await page.isVisible('#planPanel'));
  await page.evaluate(()=>closeActiveContact());
  assert.equal(await page.inputValue('#address'),peer.address);
+ await page.fill('#address','192.0.2.55');
+ assert.ok(await page.isHidden('#reviewAccountPanel'));
+ assert.equal(await page.inputValue('#username'),'');
+ assert.ok(await page.isDisabled('#startSsh'));
  await page.click('#planBack');
  await page.goto('https://nct.invalid/device-config#deviceHistory');
  const copy=page.getByRole('button',{name:'Copy collection settings',exact:true}).first();

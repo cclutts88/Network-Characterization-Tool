@@ -17719,6 +17719,15 @@ preferences.
   and tutorial checks passed. Live settings stayed unchanged. Contact
   and cancellation used simulated responses. The optional Nmap picker
   remained empty.
+- [x] Local development. Show scoped device reports, assigned usernames,
+  pull outcomes and planning status in a searchable table. Click a
+  known or approved IP to fill the plan. Select one matching profile
+  and review the commands before submitting. Keep blocked and pending
+  rows available for evidence review. Recheck the selection before
+  submission and ignore stale replies after changing devices. Updated
+  the Operator Guide and tutorial. Independent review, 198 Linux tests,
+  two Node checks and four isolated browser configurations passed.
+  Device responses were simulated. VM 301 verification remains open.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

@@ -76,7 +76,7 @@ await eval(`(() => {
 })()`);
 
 await eval(`(() => {
-  const copySettingsSource=source.match(/function copyCollectionSettings\\(run\\) \\{[\\s\\S]*?\\r?\\n\\}\\r?\\nfunction searchTerm/)[0].replace(/\\r?\\nfunction searchTerm$/, '');
+  const copySettingsSource=source.match(/function copyCollectionSettings\\(run,fromQueue=false\\) \\{[\\s\\S]*?\\r?\\n\\}\\r?\\nfunction searchTerm/)[0].replace(/\\r?\\nfunction searchTerm$/, '');
   const controls=new Map([
     ['vendor',{value:''}],['type',{options:[{value:'router',selected:false},{value:'firewall',selected:false},{value:'switch',selected:false}]}],
     ['deviceName',{value:''}],['address',{value:''}],['username',{value:''}],['port',{value:''}],
@@ -97,7 +97,7 @@ await eval(`(() => {
   controls.set('activeDeviceContact',{hidden:true});
   let opened='',reviewedCollectionPayload={},previewRequestRevision=0;
   ${handler("invalidateCollectionPreview")}
-  const deviceReview={openPlan:id=>{opened=id}};
+  const deviceReview={clearSelection(){},openPlan:id=>{opened=id}};
   const copyCollectionSettings=eval('('+copySettingsSource.replace(/^function copyCollectionSettings/,'function')+')');
   copyCollectionSettings({vendor:'cisco',device_types:['router','firewall'],device_name:'Edge',device_address:'10.0.0.1',username:'analyst',ssh_port:2222,additional_commands:['show arp','show lldp neighbors'],device_scope_assignment:{scope_id:'scope:edge'}});
   assert.equal(opened,'vendor');
@@ -113,6 +113,7 @@ await eval(`(() => {
 await eval(`(async () => {
   const archiveSource=source.match(/async function archiveCollectionProfile\\(\\)\\{[\\s\\S]*?\\r?\\nfunction scopeAssignmentEditor/)[0].replace(/\\r?\\nfunction scopeAssignmentEditor$/, '');
   const states={previewHidden:false,emptyShown:false};
+  const deviceReview={clearSelection:()=>{states.cleared=true}};
   const controls=new Map([
     ['startSsh',{disabled:false}],
     ['previewBox',{classList:{add:value=>{states.previewHidden=value==='hidden'}}}],
@@ -128,6 +129,12 @@ await eval(`(async () => {
   const loadCollectionProfiles=async()=>{};
   const profileStatus=message=>{status=message};
   ${handler("resetCollectionProfileDelete")}
+  controls.set('activeDeviceContact',{hidden:true});
+  controls.set('collectionProfile',{value:activeCollectionProfile.profile_id});
+  let previewRequestRevision=0,reviewedCollectionPayload=null;
+  const notice=()=>{};
+  ${source.slice(source.indexOf("function profileMutationGuard("),source.indexOf("async function loadCollectionProfiles("))}
+  ${handler("invalidateCollectionPreview")}
   const archiveCollectionProfile=eval('('+archiveSource.replace(/^async function archiveCollectionProfile/,'async function')+')');
   await archiveCollectionProfile();
   assert.match(status,/Select Confirm delete/);
@@ -138,9 +145,19 @@ await eval(`(async () => {
   assert.equal(collectionProfileExact,false);
   assert.equal(current,null);
   assert.equal(controls.get('startSsh').disabled,true);
+  assert.equal(states.cleared,true);
   assert.equal(states.previewHidden,true);
   assert.equal(states.emptyShown,true);
   assert.match(status,/removed from future use/);
+  activeCollectionProfile={profile_id:'previous',name:'Previous',version:1};
+  await archiveCollectionProfile();
+  const pending=archiveCollectionProfile();
+  activeCollectionProfile={profile_id:'different',name:'Different',version:2};
+  previewRequestRevision++;
+  states.cleared=false;
+  await pending;
+  assert.equal(activeCollectionProfile.profile_id,'different');
+  assert.equal(states.cleared,false);
 })()`);
 
 await eval(`(() => {

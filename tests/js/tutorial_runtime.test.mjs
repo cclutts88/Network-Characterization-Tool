@@ -231,7 +231,7 @@ async function editedDeviceDraftCannotUseOldPreview() {
     payload: () => ({ ...draft }),
     window: { isSecureContext: true },
     activeCollectionEnabled: true,
-    $: id => id === 'startSsh' ? startButton : { textContent: '' },
+    $: id => id === 'startSsh' ? startButton : { textContent: '', hidden: true },
     notice: () => {},
     fetch: async () => { fetchCount += 1; return { ok: true, json: async () => ({}) }; },
   });
@@ -258,7 +258,7 @@ async function editDuringPreviewCannotPublishStaleResult() {
     $: id => {
       if (id === 'preview') return previewButton;
       if (id === 'startSsh') return startButton;
-      return { classList: hiddenClassList };
+      return { classList: hiddenClassList, hidden: true };
     },
     notice: () => {},
     fetch: () => response,

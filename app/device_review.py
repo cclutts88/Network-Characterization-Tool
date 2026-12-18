@@ -281,7 +281,7 @@ def build(db, path, root):
                          fingerprint=stamp, decision=decision, status=status, reason=reason))
     rows.sort(key=lambda r: (["review", "approved", "known", "blocked"].index(r["status"]),
                              int(ipaddress.IPv4Address(r["address"])) if r["address"] else 2**32))
-    return dict(scope=scope["label"], rows=rows, warnings=sorted(warnings), enabled=enabled)
+    return dict(scope=scope["label"], scope_id=sid, rows=rows, warnings=sorted(warnings), enabled=enabled)
 
 
 def queue(path, root, *, change=None, actor=None):

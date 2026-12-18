@@ -3,11 +3,14 @@
 REVIEW_PANEL = r'''
 <style>
 #collectionPlan {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;scroll-margin-top:84px}
+body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #planMessage:not([hidden])) {visibility:hidden}
 #collectionPlan [hidden] {display:none!important}
 #deviceWorkflow {container-type:inline-size;min-width:0}
 #planPanel {min-width:0;display:flex;flex-direction:column;padding:0;overflow:hidden;max-height:calc(100dvh - 108px);scroll-margin-top:84px;border-color:var(--accent)}
 #planPanel .plan-heading,#planPanel .plan-links {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 #planPanel .plan-heading {justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+#planPanel .plan-submit {margin:0;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line)}
+#planPanel .plan-submit button {flex:1 1 auto;font-size:13px}
 #planPanel .plan-heading button {font-size:12px;padding:7px 10px}
 #planBack {font-weight:700}
 #planMessage {padding:9px 16px;font-size:13px;max-height:14dvh;overflow:auto;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
@@ -36,28 +39,46 @@ REVIEW_PANEL = r'''
 }
 #deviceReview .review-body {overflow-wrap:anywhere}
 #reviewTotals {font-weight:650}
-#reviewList {max-height:440px;overflow:auto;overscroll-behavior:contain}
-#reviewList details[open] {background:color-mix(in srgb,var(--accent) 6%,transparent)}
-#reviewList summary:hover {background:color-mix(in srgb,var(--accent) 9%,transparent)}
-#manualPlan,#reviewList details,#deviceReview {scroll-margin-top:115px}
+#reviewScroll {max-height:465px;overflow:auto;overscroll-behavior:contain;scroll-padding-top:42px}
+#reviewTable {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px}
+#reviewTable :is(th,td) {text-align:left;padding:11px 8px;vertical-align:middle;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere}
+#reviewTable th {position:sticky;top:0;background:var(--panel);color:var(--muted);font-size:12px;z-index:1}
+#reviewTable th:first-child {width:142px}
+#reviewTable th:last-child {width:86px}
+#reviewTable .review-row:hover {background:color-mix(in srgb,var(--accent) 4%,transparent)}
+#reviewTable .review-row.selected {background:color-mix(in srgb,var(--accent) 9%,transparent)}
+#reviewTable .review-row.selected td:first-child {box-shadow:inset 3px 0 var(--accent)}
+#reviewList .review-ip {background:transparent!important;color:var(--accent);border:0;padding:6px 0;font:bold 13px monospace;text-decoration:underline;text-underline-offset:3px}
+#reviewList .review-ip:hover {text-decoration-thickness:2px}
+#reviewList .review-toggle {padding:6px 9px;font-size:12px}
+#reviewList small {display:block;color:var(--muted);font-size:12px;margin-top:3px}
+#reviewList .review-failure {color:var(--warn)}
+#reviewAccountPanel {border-left:3px solid var(--accent);padding:1px 12px 10px;background:color-mix(in srgb,var(--accent) 6%,transparent);margin-bottom:12px}
+#reviewAccountPanel p {margin:7px 0 0}
+#manualPlan,#deviceReview {scroll-margin-top:115px}
 #deviceWorkflow .review-steps {font-size:13px;color:var(--muted);font-weight:650}
 #deviceWorkflow .review-steps b {color:var(--accent)}
-#reviewList summary small:empty,#reviewMessage:empty,#reviewPolicy:empty {display:none}
+#reviewList small:empty,#reviewMessage:empty,#reviewPolicy:empty {display:none}
 #collectionProfiles>summary {cursor:pointer;font-weight:650}
 #deviceVault .profile-manager {max-width:820px;margin:auto}
 #reviewCount {margin:12px 0}
+#reviewScroll+.review-head {margin-top:6px;border-top:1px solid var(--line)}
 #deviceReview .review-head,#deviceReview .review-tools {display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 #deviceReview .review-head {justify-content:space-between}
 #deviceReview .review-head h2 {margin:0}
+#deviceReview .review-tools {margin:12px 0 6px}
 #deviceReview .review-tools label {flex:1 1 160px;margin:0}
 #deviceReview .review-tools label:first-child {flex:2 1 220px}
 #deviceReview .review-tools select,#deviceReview .review-tools input {margin-top:4px}
-#reviewList details {border-bottom:1px solid var(--line)}
-#reviewList summary {cursor:pointer;padding:14px 2px;display:grid;gap:10px;align-items:center;grid-template-columns:1.4fr 1fr 1fr auto}
-#reviewList summary::after {content:'+';font-size:18px}
-#reviewList details[open] summary::after {content:'−'}
-#reviewList summary strong,#reviewList summary small {display:block}
-#reviewList summary small {color:var(--muted);font-size:12px}
+#reviewTable .compact {display:none}
+@container (max-width:880px) {
+  #reviewTable .extra {width:0;max-width:0;overflow:hidden;padding:0;visibility:hidden;white-space:nowrap}
+  #reviewTable .compact {display:block}
+  #reviewTable {min-width:545px}
+  #reviewTable :is(th,td) {padding:9px 5px}
+  #reviewTable th:first-child {width:136px}
+  #reviewTable th:last-child {width:78px}
+}
 #reviewList [data-status] {font-weight:650;border-left:3px solid var(--muted);padding-left:9px}
 #reviewList [data-status="approved"] {border-color:var(--good)}
 #reviewList [data-status="review"] {border-color:var(--accent)}
@@ -65,8 +86,6 @@ REVIEW_PANEL = r'''
 #reviewList .review-info {padding:0 12px 16px;border-left:2px solid var(--line)}
 #reviewList .review-info p {margin:6px 0}
 #reviewList .review-info button {margin:8px 8px 0 0}
-@media(max-width:660px){#reviewList summary {grid-template-columns:1fr 1fr auto}
-#reviewList summary>span:nth-child(2){grid-row:2;grid-column:1/3}}
 </style>
 <section class="panel wide" id="deviceWorkflow">
 <div id="deviceReview" hidden aria-labelledby="reviewTitle"><div class="review-body">
@@ -75,14 +94,18 @@ REVIEW_PANEL = r'''
  <button type="button" id="reviewClose" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></div></div>
  <p id="reviewTotals" role="status"></p>
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
- <div class="hint">Expand an IP to review its latest report and accounts. Planning approval never starts a connection.</div>
+ <div class="hint">Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.</div>
  <p id="reviewPolicy" class="meta"></p>
  <div class="review-tools">
  <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, name, account or platform"></label>
  <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option></select></label>
  <label>Show<select id="reviewSource"><option value="">All devices</option><option value="peer">Reported neighbors</option><option value="direct">Device reports</option><option value="profile">Saved profiles</option><option value="missing">No profile</option><option value="failed">Last pull failed</option><option value="complete">Last pull completed</option></select></label>
  </div>
- <p id="reviewMessage" role="status"></p><div id="reviewResults"><div id="reviewList"></div>
+ <p id="reviewMessage" role="status"></p><div id="reviewResults"><div id="reviewScroll">
+ <table id="reviewTable" aria-labelledby="reviewTitle"><thead><tr>
+ <th scope="col">IP address</th><th class="extra" scope="col">Device</th><th scope="col">Platform / role</th>
+ <th scope="col" class="extra">Accounts</th><th scope="col">Last pull</th><th scope="col">Planning</th><th scope="col">Evidence</th>
+ </tr></thead><tbody id="reviewList"></tbody></table></div>
  <div class="review-head"><span class="meta" id="reviewCount"></span>
  <div><button id="reviewPrev" type="button" class="secondary">Previous</button>
  <button id="reviewNext" type="button" class="secondary">Next</button></div></div></div>
@@ -97,7 +120,7 @@ const deviceReview=(()=>{
   let data=null,offset=0,serial=0,busy=false;
   const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
   const action=(parent,label,fn)=>{
-    const b=add(parent,'button',label);b.type='button';b.className='secondary';b.onclick=fn;
+    const b=add(parent,'button',label);b.type='button';b.className='secondary';b.onclick=fn;return b;
   };
   const direct=o=>['Upload','Collection'].includes(o.kind);
   function lock(value){
@@ -109,6 +132,7 @@ const deviceReview=(()=>{
   async function decide(row){
     const approve=row.status==='review';
     if(busy||!confirm((approve?'Approve ':'Withdraw approval for ')+row.address+' in '+data.scope+' for planning? No device will be contacted.'))return;
+    if(selection?.row.fingerprint===row.fingerprint)invalidateCollectionPreview();
     lock(true);msg.textContent='Saving decision…';
     let message;
     try{
@@ -119,17 +143,111 @@ const deviceReview=(()=>{
     finally{lock(false)}
     await refresh(message);
   }
-  async function choose(profile,row){
-    const index=serial;
-    if(busy)return;
-    if(!await loadCollectionProfiles()){msg.textContent='Could not load the profile. Refresh and try again.';return}
-    if(busy||index!==serial||dialog.hidden||!$('activeDeviceContact').hidden||currentDeviceTask()!=='collectionPlan')return;
-    const p=deviceCollectionProfiles.find(v=>v.profile_id===profile.id&&v.version===profile.version);
-    if(!p||p.settings.device_address!==row.address){await refresh('The profile changed. Review it again.');return}
-    if(!confirm('Load '+profile.account+'@'+row.address+':'+profile.port+' · '+profile.name+'? This replaces the working fields. You still need to review and start the plan.'))return;
-    applyCollectionProfile(p);
-    openPlan();
+  const picker=$('reviewAccount');
+  let selection=null,checking=false;
+  const platforms=row=>[...new Set([...row.platforms,...row.profiles.map(p=>p.vendor),
+    ...row.reports.map(o=>o.declared)].filter(Boolean).map(v=>v.toLowerCase()))];
+  const roles=row=>[...new Set(row.reports.flatMap(o=>o.roles).filter(Boolean).map(v=>v.toLowerCase()))];
+  const eligible=row=>row.address&&!row.conflict&&activeCollectionEnabled&&['approved','known'].includes(row.status);
+  function clearSelection(){
+    selection=null;
+    $('reviewAccountPanel').hidden=true;
+    picker.replaceChildren();
+    list.querySelector('.selected')?.classList.remove('selected');
   }
+  function draftChanged(){
+    if(!selection)return;
+    if($('address').value!==selection.row.address||$('preferredScope').value!==selection.scope){
+      clearSelection();
+      $('username').value=$('additionalCommands').value='';$('port').value='22';
+      notice('Target changed. Review the device and enter the account for the new target.','warn');return;
+    }
+    picker.value='';
+  }
+  function prefill(row,link){
+    if(busy||checking||!eligible(row)||!data.enabled||!$('activeDeviceContact').hidden)return;
+    if(!data.scope_id||!deviceScopeOptions.some(s=>s.scope_id===data.scope_id)){
+      msg.textContent='The reviewed scope is unavailable. Reload the page and check Mission Environment.';return;
+    }
+    if(['address','deviceName','username','reason','additionalCommands','collectionProfileName','collectionProfileDescription']
+        .some(id=>$(id).value)&&!confirm('Replace the working plan with '+row.address+'? Unsaved device settings and notes will be cleared.'))return;
+    const hints=platforms(row),vendor=hints.length===1?hints[0]:'';
+    const supported=[...$('vendor').options].some(o=>o.value===vendor);
+    const types=roles(row);
+    copyCollectionSettings({device_address:row.address,device_name:row.name!==row.address?row.name:'',
+      vendor:supported?vendor:'',device_types:types.includes('switch')&&types.length>1?[]:types,
+      preferred_scope_id:data.scope_id},true);
+    selection={row,scope:data.scope_id};
+    link.closest('tr').classList.add('selected');
+    $('reviewAccountPanel').hidden=false;
+    $('reviewAccountLabel').textContent=['Account for '+row.address,row.name!==row.address?row.name:'',data.scope].filter(Boolean).join(' · ');
+    const available=row.profiles.length>0;
+    picker.add(new Option(available?'Select an assigned account':'No assigned accounts',''));
+    picker.options[0].disabled=true;
+    for(const p of row.profiles)picker.add(new Option(p.account+' · '+p.name+' · port '+p.port+' · v'+p.version,p.id));
+    picker.disabled=!available;
+    $('reviewAccountHint').textContent=available?
+      'Selecting a profile fills the settings. Review the commands before starting. Passwords are requested separately.':
+      'Enter an authorized username below or ask an administrator to assign a profile.';
+    $('collectionProfiles').open=false;
+    openPlan(available?'reviewAccount':'username');
+    returnTo=link;
+  }
+  async function stillEligible(chosen){
+    const response=await fetch(api,{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const next=await response.json(),row=chosen.row;
+    return next.enabled&&next.scope_id===chosen.scope&&next.rows.some(item=>eligible(item)&&
+      item.address===row.address&&item.fingerprint===row.fingerprint&&item.status===row.status&&
+      item.decision?.revision===row.decision?.revision);
+  }
+  function stale(){
+    invalidateCollectionPreview();
+    notice('Could not verify this selection. Return to the queue, refresh and select the IP again.','warn');
+  }
+  async function canSubmit(){
+    if(checking)return false;
+    if(!selection)return true;
+    if(busy){notice('Wait for the planning decision before starting.','warn');return false}
+    const chosen=selection,revision=previewRequestRevision;
+    checking=true;picker.disabled=true;$('startSsh').disabled=true;
+    try{
+      const ok=await stillEligible(chosen);
+      if(busy||selection!==chosen||revision!==previewRequestRevision||panel.hidden||currentDeviceTask()!=='collectionPlan')return false;
+      if(ok&&$('address').value===chosen.row.address&&$('preferredScope').value===chosen.scope)return true;
+    }catch{/* A failed recheck cannot authorize contact. */}
+    finally{checking=false;picker.disabled=!selection?.row.profiles.length}
+    if(chosen===selection)stale();
+    return false;
+  }
+  picker.onchange=async()=>{
+    const chosen=selection,profile=chosen?.row.profiles.find(p=>p.id===picker.value);
+    if(!profile)return;
+    const previous=collectionProfileExact?activeCollectionProfile?.profile_id:'';
+    picker.value=previous||'';
+    if(checking||busy)return;
+    if(!confirm('Apply '+profile.account+'@'+chosen.row.address+':'+profile.port+' · '+profile.name+'? This replaces device settings and commands.'))return;
+    invalidateCollectionPreview();
+    const revision=previewRequestRevision;
+    checking=picker.disabled=true;
+    notice('Checking the assigned profile…');
+    try{
+      const [ok,response]=await Promise.all([stillEligible(chosen),fetch('/api/device-configs/profiles',{cache:'no-store'})]);
+      if(!response.ok)throw Error();
+      const profiles=await response.json();
+      if(selection!==chosen||revision!==previewRequestRevision||panel.hidden||currentDeviceTask()!=='collectionPlan'||!$('activeDeviceContact').hidden)return;
+      const p=profiles.find(v=>v.profile_id===profile.id&&v.version===profile.version);
+      const s=p?.settings;
+      if(!ok||!s||s.device_address!==chosen.row.address||s.preferred_scope_id!==chosen.scope||
+          s.username!==profile.account||s.ssh_port!==profile.port||s.vendor!==profile.vendor||p.name!==profile.name||
+          $('preferredScope').value!==chosen.scope){stale();return}
+      deviceCollectionProfiles=profiles;renderCollectionProfileOptions(p.profile_id);
+      applyCollectionProfile(p,true);
+      picker.value=profile.id;
+      notice('Account applied. Check the capture interface and generate the command set.','good');
+    }catch{if(selection===chosen)stale()}
+    finally{checking=false;picker.disabled=!selection?.row.profiles.length}
+  };
   function details(box,row){
     const info=add(box,'div','');info.className='review-info';
     add(info,'p',row.reason+(row.conflict?' · Resolve conflicting identity evidence.':''));
@@ -150,11 +268,9 @@ const deviceReview=(()=>{
           h.port?'port '+h.port:'',h.version?'profile v'+h.version:'',h.time].filter(Boolean).join(' · '));
       }
     }
-    if(!row.profiles.length)add(info,'p','No matching scoped profile. Review the IP and save a named profile separately.');
+    if(!row.profiles.length)add(info,'p','No assigned profile for this scope and IP.');
     for(const p of row.profiles){
       add(info,'p','Profile · '+p.name+' v'+p.version+' · '+p.vendor+' · '+p.account+' · port '+p.port);
-      if(['approved','known'].includes(row.status)&&activeCollectionEnabled)
-        action(info,'Load '+p.account+' · '+p.name,()=>choose(p,row));
     }
     if(['review','approved'].includes(row.status))
       action(info,row.status==='review'?'Approve IP for planning':'Withdraw approval',()=>decide(row));
@@ -172,18 +288,43 @@ const deviceReview=(()=>{
     });
     offset=Math.min(offset,Math.max(0,Math.floor((rows.length-1)/size)*size));
     for(const row of rows.slice(offset,offset+size)){
-      const box=add(list,'details',''),head=add(box,'summary',''),title=add(head,'span','');
-      add(title,'strong',row.name||row.address||'Unidentified device');
-      add(title,'small',row.address&&row.name!==row.address?row.address:row.address?'':'No management IPv4');
-      const identity=add(head,'span',row.platforms.join(' / ')||'Platform unknown');
-      add(identity,'small',[...new Set(row.reports.map(o=>o.kind)),row.profiles.length?'Profile':''].filter(Boolean).join(' · '));
-      if(row.history?.length){
-        const latest=row.history[0];add(title,'small',latest.status+' · '+(latest.account||'Account unknown'));
-      }
-      const badge=add(head,'span',status[row.status]);badge.dataset.status=row.status;
-      add(badge,'small',row.conflict?'Identity conflict':row.status==='blocked'?row.reason:
-        row.profiles.length+' matching profile'+(row.profiles.length===1?'':'s'));
-      box.ontoggle=()=>{if(box.open&&box.childElementCount===1)details(box,row)};
+      const tr=add(list,'tr',''),ip=add(tr,'td',''),name=add(tr,'td',''),identity=add(tr,'td','');
+      tr.className='review-row';tr.dataset.key=row.fingerprint;
+      tr.classList.toggle('selected',selection?.row.fingerprint===row.fingerprint);
+      const accounts=add(tr,'td',''),pull=add(tr,'td',''),planning=add(tr,'td',''),more=add(tr,'td','');
+      const lower=add(list,'tr',''),box=add(lower,'td','');box.colSpan=7;
+      lower.id='review-detail-'+list.childElementCount;lower.hidden=true;
+      const toggle=action(more,'Details',()=>{
+        if(lower.hidden&&!box.childElementCount)details(box,row);
+        lower.hidden=!lower.hidden;
+        toggle.setAttribute('aria-expanded',String(!lower.hidden));
+        toggle.textContent=lower.hidden?'Details':'Hide';
+      });
+      toggle.classList.add('review-toggle');
+      toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',lower.id);
+      toggle.setAttribute('aria-label','Details for '+(row.address||row.name||'unknown device'));
+      if(row.address){
+        const ready=eligible(row);
+        const link=action(ip,row.address,()=>ready?prefill(row,link):toggle.click());
+        link.className='review-ip';link.title=ready?'Fill the next plan':row.reason;
+      }else ip.textContent='No IPv4';
+      const label=row.name&&row.name!==row.address?row.name:'Unnamed';
+      name.className=accounts.className='extra';
+      add(name,'strong',label);
+      add(ip,'small',label).className='compact';
+      add(name,'small',[...new Set(row.reports.map(o=>o.kind))].join(' · '));
+      const hints=platforms(row);
+      identity.textContent=row.platforms.join(' / ')||(hints.length?hints.map(h=>[...$('vendor').options].find(o=>o.value===h)?.textContent||h).join(' / ')+' (label)':'Unknown');
+      add(identity,'small',roles(row).join(' + '));
+      const users=[...new Set(row.profiles.map(p=>p.account))];
+      accounts.textContent=users.slice(0,2).join(', ')+(users.length>2?' +'+(users.length-2):'')||'None assigned';
+      add(identity,'small',users.length?'User · '+accounts.textContent:'No account').className='compact';
+      const last=row.history?.[0];
+      add(pull,'span',last?.status||'No pull').className=last?.status==='Failed'?'review-failure':'';
+      if(last)add(pull,'small',last.authentication_failed?'Authentication failed':last.time?.slice(0,10)||last.account||'');
+      const badge=add(planning,'div',status[row.status]);badge.dataset.status=row.status;
+      if(row.status==='blocked')add(badge,'small',row.reason);
+      if(row.conflict&&row.reason!=='Conflicting identity evidence')add(badge,'small','Identity conflict');
     }
     $('reviewPrev').disabled=!offset;$('reviewNext').disabled=offset+size>=rows.length;
     $('reviewCount').textContent=rows.length?(offset+1)+'–'+Math.min(offset+size,rows.length)+' of '+rows.length:
@@ -287,6 +428,6 @@ const deviceReview=(()=>{
       render();backToQueue();dialog.scrollIntoView({block:'start'});$('reviewSearch').focus({preventScroll:true});
     });
   }
-  return {refresh,refreshAfterCollection,openPlan,contact,jump};
+  return {refresh,refreshAfterCollection,openPlan,contact,jump,clearSelection,draftChanged,canSubmit};
 })();
 '''
