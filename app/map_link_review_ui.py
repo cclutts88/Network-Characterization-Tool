@@ -20,7 +20,7 @@ function reviewTransit(edge){
 }
 function reviewStyle(edge){
   const review=reviewTransit(edge)?.link_review;
-  if(review?.state==='confirmed')return {label:'Analyst confirmed',detail:'Analyst confirmed · '+review.medium,
+  if(review?.state==='confirmed')return {compact:true,label:'Analyst confirmed',detail:'Analyst confirmed · '+review.medium,
     color:'#ff9f44',ink:'#b65307',dash:'none'};
   if(review?.state==='disputed')return {label:'Disputed',detail:'Disputed',color:'#ff6666',ink:'#bd2830',dash:'9 6'};
   if(review?.state==='needs_review')return {label:'Review needed',detail:'Review needed',color:'#ff6666',ink:'#bd2830',dash:'9 6'};
@@ -31,7 +31,7 @@ function mountLinkReview(pane,edge){
   if(!transit)return;
   const graph=topology,review=transit.link_review,style=reviewStyle(edge);
   const version=review.revision;
-  const section=document.createElement('section');
+  const section=document.createElement(style?.compact?'details':'section');
   section.className='link-review';section.dataset.guideContext='link-review';
   const changed=review.state==='needs_review';
   const active=review.state!=='inferred';
@@ -40,7 +40,7 @@ function mountLinkReview(pane,edge){
   const end=side=>esc(nodes.get(transit[side])?.label)+' · '+esc(transit[side+'_interface_name'])+
     ' ('+esc(transit[side+'_interface_address'])+')';
   const scope=mapDisplayScopes.get(nodes.get(transit.source)?.scope_id)||'Unresolved';
-  section.innerHTML=`<h3>Connection review</h3>
+  section.innerHTML=`${style?.compact?'<summary>Connection review'+(review.neighbor_conflict?' <span class="warning">· Neighbor conflict</span>':'')+'</summary>':'<h3>Connection review</h3>'}
     <div class="review-status">${esc(style?.detail||'No active analyst decision')}</div>
     <p class="meta">${esc(scope)} · ${esc(transit.network)}</p>
     <div>${end('source')}</div><div>${end('target')}</div>

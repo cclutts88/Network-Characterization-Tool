@@ -1626,7 +1626,7 @@ function renderMap() {
       let label=null,labelLines=[];
       const vlanStyle=lens.styles.get(edge);
       if(vlanStyle||(!speedOverlay&&(edge.interface_label||isTransit||isTopology)&&!edge.hide_label)){labelLines=vlanStyle?[vlanStyle.title]:connectionLabelLines(edge)}
-      if(review&&!lens.active&&!speedOverlay&&!reachFocus)labelLines=[review.detail,...labelLines];
+      if(review&&!review.compact&&!lens.active&&!speedOverlay&&!reachFocus)labelLines=[review.detail,...labelLines];
       if(labelLines.length){label=svgEl('text',{'text-anchor':'middle',class:'edge-label',...endpointAttributes});labelLines.forEach((value,index)=>{const line=svgEl('tspan',{dy:index?13:0,class:index>1?'edge-label-line edge-label-detail':'edge-label-line'});line.textContent=short(value,index>1?38:32);label.append(line);});const labelTip=svgEl('title');labelTip.textContent=edge.evidence?`${edge.label} · ${edge.evidence}`:edge.label;label.append(labelTip);label.onpointerdown=event=>event.stopPropagation();label.onclick=event=>{event.stopPropagation();selectEdge(edgeId);};svg.append(label)}
       visibleConnections.set(edgeId,{edge,path,hit,source,target,left,right,
         labels:[label,sourceEndpointLabel,targetEndpointLabel].filter(Boolean)});
@@ -1794,7 +1794,7 @@ function renderSelectedObjectSummary(node,connection=null) {
       ['End B speed',connectionSpeed(right)||'Unknown'],
     ];
     const review=reviewStyle(edge);
-    if(reviewTransit(edge))fields.unshift(['Connection review',review?.detail||'Open full details to confirm or dispute']);
+    if(reviewTransit(edge)&&!review?.compact)fields.unshift(['Connection review',review?.detail||'Open full details to confirm or dispute']);
     if(edge.linkEvidence){
       const kinds={arp_neighbor:'ARP',next_hop:'Next hop',transit_segment:'Transit',topology_neighbor:'Neighbor',subnet_membership:'Membership',directly_connected:'Interface'};
       const labels=[...new Set(edge.linkEvidence.map(e=>kinds[e.relation]))];

@@ -1741,6 +1741,7 @@ async function checkLinkReviews(page,width){
  };
  const change=async(pane,decision,expected)=>{
    const reviewPane=page.locator(pane+' .link-review');
+   if(await reviewPane.evaluate(el=>el.matches('details:not([open])')))await reviewPane.locator(':scope > summary').click();
    assert.match(await reviewPane.locator('p.meta').innerText(),/^Range & Lab · 192\.0\.2\./);
    await reviewPane.locator('.review-editor summary').click();
    await reviewPane.locator('[name=decision]').selectOption(decision);
@@ -1752,7 +1753,7 @@ async function checkLinkReviews(page,width){
    await reviewPane.getByText(/Ready to save as Analyst-7/).waitFor({timeout:5000});
    assert.equal(events.length,n);
    await reviewPane.locator('button[type=submit]').click();
-   if(expected)await reviewPane.locator('.review-status').filter({hasText:expected}).waitFor({timeout:5000});
+   if(expected)await reviewPane.locator('.review-status').filter({hasText:expected}).waitFor({state:'attached',timeout:5000});
    if(expected)assert.equal(events.length,n+1);
  };
  const read=async id=>{
@@ -1767,7 +1768,13 @@ async function checkLinkReviews(page,width){
  assert.match(await read('#exportMapSvg'),/Analyst confirmed/);
  const scoped=JSON.parse(await read('#exportMapJson'));
  assert.deepEqual(scoped.topology.edges[0].link_review,{state:'confirmed',medium:'virtual'});
+ review.neighbor_conflict=true;
  await page.reload();await select();
+ assert.match(await page.innerText('#details details.link-review > summary'),/Neighbor conflict/);
+ assert.equal(await page.locator('#map text').filter({hasText:'Analyst confirmed'}).count(),0);
+ assert.ok(await page.isHidden('#details .review-status'));
+ await page.click('#details details.link-review > summary');
+ assert.match(await page.innerText('#details .review-status'),/Analyst confirmed/);
  await page.click('#details .review-history summary');
  await page.locator('#details .review-history article').first().waitFor({timeout:5000});
  assert.match(await page.innerText('#details .review-history'),/Private-comment <sample>/);
@@ -1790,6 +1797,9 @@ async function checkLinkReviews(page,width){
  assert.match(labelled,/em0/);
  assert.match(await read('#techVisio'),/em0/);
  await line.press('Enter');
+ assert.equal(await page.locator('#techCanvas text').filter({hasText:'Analyst confirmed ·'}).count(),0);
+ assert.ok(await page.isHidden('#techInfo .review-status'));
+ assert.match(await page.innerText('#techInfo details.link-review > summary'),/Neighbor conflict/);
  const saving=new Promise(done=>{submitted=done});
  await change('#techInfo','disputed',null);
  await saving;await page.click('#techDismiss');submitted=null;release();

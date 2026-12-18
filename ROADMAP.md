@@ -17694,7 +17694,12 @@ preferences.
   two new guided tutorials. The 170-test final focused run, four browser
   configurations and independent review passed. No automatic contact or
   credential retries.
-- [ ] Verify the queue, vault tab and tutorials on Range VM 301.
+- [x] Local review passed for quieter confirmed connections on Standard
+  and Technical maps. Show the type under collapsed Connection review.
+  Preserve the orange stroke, legend, interface labels, accessible status
+  and visible conflict or dispute warnings. Four browser configurations,
+  two Node regression checks and 116 Linux tests passed.
+- [ ] Verify the queue, vault tab, tutorials and saved physical connection on Range VM 301.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

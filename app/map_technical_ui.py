@@ -811,7 +811,7 @@ const technicalMap=(()=>{
         if(flags.VlanLabels&&vlan&&/^[0-9]{1,4}$/.test(vlan))parts.push('VLAN '+vlan);
       }
       if(vlanStyle)parts.splice(0,parts.length,lens.selected?vlanStyle.title.replace('VLAN '+lens.selected+' · ',''):vlanStyle.title);
-      if(review)parts.unshift(review.detail);
+      if(review&&!review.compact)parts.unshift(review.detail);
       if(parts.length)captions.push({path,drawn,label:parts.join(' · '),color,trunk:vlanStyle?.trunk});
     });
     const emptyFocus=lens.selected&&!lens.included.size&&!lens.dim;
@@ -823,7 +823,7 @@ const technicalMap=(()=>{
     }
     for(const {path,drawn,label,color,trunk} of captions){
       const length=path.getTotalLength();
-      placement:for(const caption of trunk?[label,'TRUNK']:drawn.review?[label,drawn.review.detail,drawn.review.label]:[label]){
+      placement:for(const caption of trunk?[label,'TRUNK']:drawn.review&&!drawn.review.compact?[label,drawn.review.detail,drawn.review.label]:[label]){
         const w=Math.min(drawn.review?278:176,16+caption.length*7.5);
         for(const ratio of [.5,.33,.67,.16,.84,.25,.75,.41,.59]){
           const p=path.getPointAtLength(length*ratio);
