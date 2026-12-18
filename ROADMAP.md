@@ -17670,7 +17670,18 @@ preferences.
   used the installed Map with synthetic VLAN data. Recovery, retained
   evidence and saved layouts passed. Independent and novice reviewers
   cleared the [installed checks and limits](docs/OFFLINE_MAP_VM301_2026-12-18.md).
-- [ ] Review retained switch reports and close collection gaps for
+- [x] Local development. Read explicit VyOS VIF and FreeBSD VLAN tags
+  and Cisco switchport, aggregation and active or pruned VLAN reports.
+  Keep port conflicts uncertain in both maps. Preserve source links and
+  separate local configuration from verified forwarding.
+- [x] Local development. Add an optional device boundary and
+  [administrator-managed encrypted server vault](docs/DEVICE_VAULT.md).
+  Require a named scope and one fixed profile per entry. Review retained
+  first-hop neighbors without credential inheritance or automatic contact.
+  Linux regression run passed 208 with one skip. The focused rerun passed
+  147, with four browser configurations and independent review cleared.
+- [ ] Validate boundary, vault controls and retained VLANs on VM 301.
+- [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
   member roles and hardware identification. Preserve partial uploads,

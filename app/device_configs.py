@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.auth import auth_enabled
 from app.active_collection import require_active_collection
+from app import device_boundary, device_vault
 from app.database import connect_database
 from app.evidence_maintenance import guarded_evidence_mutation
 from app.evidence_retirement import (
@@ -961,12 +962,15 @@ def certify_device_collection_plan(
             + ", ".join(blocked)
         )
     selected = addresses[0]
+    boundary = device_boundary.read_boundary(db_path)
+    device_boundary.enforce(boundary, setup["scope"]["scope_id"], addresses)
     certified = plan.model_copy(update={
         "device_address": selected,
         "preferred_scope_id": setup["scope"]["scope_id"],
     })
     return certified, {
         "requested_device_address": requested,
+        **({"device_boundary_revision": boundary["revision"]} if boundary else {}),
         "resolved_ipv4_addresses": addresses,
         "selected_device_address": selected,
         "scope_id": setup["scope"]["scope_id"],
@@ -995,6 +999,11 @@ def require_device_contact_manifest_ready(
         raise CollectionSafetySetupIncomplete(
             "The certified device destination is now excluded by Global No-Strike"
         )
+    boundary = device_boundary.read_boundary(db_path)
+    device_boundary.enforce(boundary, setup["scope"]["scope_id"], [destination])
+    cert = manifest.get("device_contact_certification") or {}
+    if cert.get("device_boundary_revision", 0) != (boundary or {}).get("revision", 0):
+        raise CollectionSafetySetupIncomplete("Device boundary changed. Review a fresh plan.")
     return setup
 
 
@@ -1032,6 +1041,10 @@ def require_device_contact_certification_ready(
         raise CollectionSafetySetupIncomplete(
             "The certified device destination is now excluded by Global No-Strike"
         )
+    boundary = device_boundary.read_boundary(db_path)
+    device_boundary.enforce(boundary, scope_id, [destination])
+    if certification.get("device_boundary_revision", 0) != (boundary or {}).get("revision", 0):
+        raise CollectionSafetySetupIncomplete("Device boundary changed. Review a fresh plan.")
     return setup
 
 
@@ -1692,6 +1705,7 @@ class InteractivePasswordSubmission(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     password: SecretStr = Field(min_length=1, max_length=1024)
+    vault_use: device_vault.VaultChange | None = None
 
 
 class DeviceDeleteConfirmation(BaseModel):
@@ -3757,6 +3771,64 @@ def _device_profile_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=status, detail=message)
 
 
+def _vault_actor(request: Request) -> str:
+    if not auth_enabled() or request.url.scheme != "https":
+        raise HTTPException(403, "Vault operations require an authenticated administrator over HTTPS.")
+    return _device_contact_admin(request)
+
+
+def _check_vault_prompt(session):
+    session.fence.assert_contact_allowed()
+    if (session.closed or session.master_process.poll() is not None or
+            time.monotonic() - session.created_monotonic >= PASSWORD_SESSION_TTL_SECONDS):
+        raise HTTPException(409, "The original credential prompt is no longer available.")
+
+
+@router.get("/vault")
+def vault_inventory(request: Request):
+    from fastapi.responses import JSONResponse
+    _vault_actor(request)
+    return JSONResponse(device_vault.inventory(DB_PATH), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/boundary")
+@guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
+def update_device_boundary(change: device_boundary.BoundaryRequest, request: Request):
+    actor = _vault_actor(request)
+    try:
+        return device_boundary.save_boundary(DB_PATH, change, actor)
+    except CollectionSafetySetupIncomplete as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/vault")
+@guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
+def vault_change(change: device_vault.VaultChange, request: Request):
+    from fastapi.responses import JSONResponse
+    actor = _vault_actor(request)
+    try:
+        if change.action == "use":
+            raise HTTPException(409, "Use requires an active prompt.")
+        if change.action == "release":
+            require_active_collection()
+            with _INTERACTIVE_SESSIONS_LOCK:
+                session = _INTERACTIVE_SESSIONS.get(change.session_id)
+            if not session or session.session_owner != actor:
+                raise HTTPException(409, "No matching administrator prompt.")
+            with session.action_lock:
+                if session.closed or time.monotonic() - session.created_monotonic >= PASSWORD_SESSION_TTL_SECONDS:
+                    raise HTTPException(409, "Prompt closed or expired.")
+                require_device_contact_manifest_ready(session.manifest, DB_PATH)
+                _check_vault_prompt(session)
+                result = device_vault.change(DB_PATH, change, actor, session.plan)
+                _check_vault_prompt(session)
+        else:
+            result = device_vault.change(DB_PATH, change, actor)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (CollectionSafetySetupIncomplete, DeviceContactConflict, WorkLeaseLost) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.get("/profiles")
 def collection_profiles(include_archived: bool = False) -> list[dict]:
     return list_device_collection_profiles(DB_PATH, include_archived=include_archived)
@@ -3846,6 +3918,13 @@ def preview(plan: DeviceConfigPlan, request: Request) -> dict:
         "compatible": compatible,
         "source": "reviewed_mission_environment",
     }
+    if compatible and (boundary := device_boundary.read_boundary(DB_PATH)) and boundary["enabled"]:
+        try:
+            address = ipaddress.IPv4Address(plan.device_address)
+            device_boundary.enforce(boundary, active_scope["scope_id"], [address])
+        except (ValueError, CollectionSafetySetupIncomplete):
+            hint = "Use a fixed IPv4 address inside the approved device boundary."
+            value["collection_scope_preview"].update(compatible=False, message=hint, missing_checks=[hint])
     value.pop("ssh_args", None)
     value.pop("remote_input", None)
     return value
@@ -4078,6 +4157,19 @@ def submit_interactive_password(
                     failure_class="authentication_expired",
                 )
                 raise HTTPException(status_code=410, detail="The SSH password prompt expired; start a new session")
+            if submission.vault_use:
+                use = submission.vault_use
+                try:
+                    if use.action != "use" or use.session_id != session_id:
+                        raise HTTPException(409, "Vault reference does not match the current prompt.")
+                    device_vault.change(DB_PATH, use, _vault_actor(request), session.plan)
+                    _check_vault_prompt(session)
+                except (CollectionSafetySetupIncomplete, HTTPException, DeviceContactConflict,
+                        sqlite3.Error, OSError) as exc:
+                    _finish_interactive_session(session, status="cancelled",
+                        stderr="Credential or destination approval changed before authentication.",
+                        failure_class="safety_boundary_changed")
+                    raise HTTPException(409, "Credential approval expired. Review a fresh plan.") from exc
             password_bytes = bytearray(submission.password.get_secret_value().encode("utf-8"))
             try:
                 os.write(session.pty_fd, password_bytes + b"\n")

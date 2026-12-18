@@ -27,7 +27,7 @@ from app.mac_enrichment import (
     reset_oui_database_cache,
 )
 from app.map_link_reviews import annotate_reviews
-from app.map_vlan import map_vlan_ports
+from app.map_vlan import map_vlan_ports, routed_vif
 from app.network_ownership import annotate_map_ownership
 from app.pfsense_interfaces import prefix_from_netmask
 from app.mission_environment import list_active_special_device_roles
@@ -1000,11 +1000,13 @@ def parse_config_text(text: str, *, link_details: bool = False) -> tuple[list[di
         if value not in values:
             values.append(value)
 
+    vif_section = ""
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
             continue
         if line.startswith("====="):
+            vif_section = line.strip("= ").lower()
             current_cisco_route_network = None
             current_cisco_route_code = None
             operational_iface = None
@@ -1024,6 +1026,14 @@ def parse_config_text(text: str, *, link_details: bool = False) -> tuple[list[di
         juniper_physical_header = re.match(
             r"^Physical interface:\s*([^,\s]+)", line, re.I
         )
+        if vif := routed_vif(line, vif_section):
+            current_iface = vif[0]
+            add_interface(current_iface, vif[1])
+            add_detail(current_iface, "vlan", vif[2])
+            operational_iface = None
+            continue
+        if re.match(r"^set interfaces \S+ \S+ vif ", line):
+            continue
         vyos_set_address = re.search(
             r"\bset\s+interfaces\s+\S+\s+([A-Za-z0-9_.:/-]+)\s+address\s+['\"]?((?:\d{1,3}\.){3}\d{1,3}/\d{1,2})",
             line,

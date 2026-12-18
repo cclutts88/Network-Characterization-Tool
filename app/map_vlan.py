@@ -2,10 +2,28 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 
 from app.device_vlan_observations import MAX_VLAN_SOURCE_LINES, _expand_vlan_spec
 from app.switching import interface_key
+
+
+def routed_vif(line, section):
+    """Only an explicit, addressed VIF in the retained configuration qualifies."""
+    if section not in {"", "show configuration commands"}:
+        return None
+    m = re.fullmatch(
+        r"""set interfaces (?:ethernet|bonding|bridge) ([\w-]+) vif (['"]?)(\d{1,4})\2 address (['"]?)([0-9.]+/\d{1,2})\4""",
+        line,
+    )
+    if not m or not 1 <= int(m[3]) <= 4094:
+        return None
+    try:
+        address = ipaddress.IPv4Interface(m[5])
+    except ValueError:
+        return None
+    return f"{m[1]}.{int(m[3])}", str(address), str(int(m[3]))
 
 
 def map_vlan_ports(text: str) -> dict:
@@ -14,14 +32,15 @@ def map_vlan_ports(text: str) -> dict:
     Use the active device's own command boundaries. Do not assign a VLAN from
     the address, an interface suffix, an uplink flag or a neighboring device.
     """
-    if not re.search(r"vlan|dot1q|switchport|ethernet-switching|trunking", text, re.I):
+    if not re.search(r"vlan|dot1q|switchport|ethernet-switching|trunking|\bvif\b|etherchannel|channel-group", text, re.I):
         return {}
     if text.count("\n") > MAX_VLAN_SOURCE_LINES:
         return {}
     ports = {}
     remaining = 32768
     section = ""
-    current = tree = table = None
+    current = tree = table = switch = bsd = None
+    disabled = set()
 
     def port(name):
         key = interface_key(name)
@@ -56,12 +75,71 @@ def map_vlan_ports(text: str) -> dict:
             line = raw.strip()
             if line.startswith("====="):
                 section = line.strip("= ").lower()
-                current = tree = table = None
+                current = tree = table = switch = bsd = None
                 continue
             if not line:
                 continue
             if len(line) > 4096:
                 return {}
+            if not section or section == "show configuration commands":
+                # Bind to an explicitly declared VIF, never a dotted name alone.
+                if vif := routed_vif(line, section):
+                    numbers(port(vif[0]), "routed", vif[2])
+                    continue
+                if m := re.fullmatch(r"set interfaces (?:ethernet|bonding|bridge) ([\w-]+) vif ['\"]?(\d{1,4})['\"]? disable", line):
+                    disabled.add(interface_key(f"{m[1]}.{int(m[2])}"))
+                    continue
+                if m := re.fullmatch(r"set interfaces (?:ethernet|bonding|bridge) ([\w-]+) disable", line):
+                    disabled.add(interface_key(m[1]))
+                    continue
+            if not section or section in ("ifconfig", "ifconfig -a"):
+                if m := re.match(r"^([\w.-]+):\s+flags=\d+<([^>]*)>", line):
+                    bsd = m[1]
+                    if "UP" not in m[2].split(","):
+                        disabled.add(interface_key(bsd))
+                    continue
+                if bsd and (m := re.match(r"vlan:\s*(\d{1,4})\s+.*\bparent interface:\s*[\w.-]+$", line, re.I)):
+                    numbers(port(bsd), "routed", m[1])
+                    continue
+                if not raw[0].isspace():
+                    bsd = None
+            if not section or section == "show interfaces switchport":
+                if line.lower().startswith("name:"):
+                    switch = None
+                if m := re.fullmatch(r"Name:\s*([A-Za-z][\w./:-]*)", line):
+                    switch = m[1]
+                    current = tree = table = None
+                    continue
+                if switch:
+                    if m := re.fullmatch(r"(Administrative|Operational) Mode: (?:static )?(trunk|access|down)", line, re.I):
+                        p = port(switch)
+                        mode = m[2].lower()
+                        if mode == "down":
+                            p["down"] = True
+                        else:
+                            record(p, "operational" if m[1].lower()=="operational" else "configured", mode)
+                            record(p, "mode", mode)
+                        continue
+                    if m := re.fullmatch(r"(Access Mode|Trunking Native Mode) VLAN: (\d{1,4})(?: \(.*\))?", line, re.I):
+                        numbers(port(switch), "access" if m[1].lower()=="access mode" else "native", m[2])
+                        continue
+                    if m := re.fullmatch(r"Trunking VLANs Enabled:\s*([\d,-]+|none)", line, re.I):
+                        if m[1].lower() == "none":
+                            record(port(switch), "allowed", set())
+                        else:
+                            numbers(port(switch), "allowed", m[1])
+                        continue
+                    if line.lower()=="switchport: disabled":
+                        port(switch)["uncertain"] = True
+                    if re.match(r"^(?:interface |Port\s|!|end$)", line, re.I):
+                        switch = None
+            if not section or section == "show etherchannel summary":
+                if m := re.fullmatch(r"\d+\s+(Po\d+)\([A-Za-z]+\)\s+(?:LACP|PAgP|-)\s+(.+)", line, re.I):
+                    for member, state in re.findall(r"([A-Za-z]+[\d/]+)\(([A-Za-z])\)", m[2]):
+                        p = port(member)
+                        record(p, "bundle", m[1])
+                        record(p, "bundled", state == "P")
+                    continue
             if section and not re.fullmatch(
                 r"show (?:running-config|configuration \| display set|interfaces trunk|"
                 r"interfaces switchport|spanning-tree(?: vlan [0-9, -]+)?)", section
@@ -79,6 +157,9 @@ def map_vlan_ports(text: str) -> dict:
             if current:
                 if line == "shutdown":
                     port(current)["down"] = True
+                    continue
+                if match := re.fullmatch(r"channel-group (\d+) mode \w+", line, re.I):
+                    record(port(current), "bundle", "Po"+match[1])
                     continue
                 if match := re.fullmatch(r"switchport mode (trunk|access|hybrid)", line, re.I):
                     record(port(current), "mode", match[1].lower())
@@ -121,6 +202,8 @@ def map_vlan_ports(text: str) -> dict:
                 tree = current = table = None
                 if re.search(r"Vlans allowed on trunk$", line, re.I):
                     table = "allowed"
+                elif re.search(r"Vlans allowed and active in management domain$", line, re.I):
+                    table = "active"
                 elif re.search(r"Vlans in spanning tree forwarding state and not pruned$", line, re.I):
                     table = "unpruned"
                 elif re.search(r"Status\s+Native vlan$", line, re.I):
@@ -132,7 +215,8 @@ def map_vlan_ports(text: str) -> dict:
                 numbers(p, "native", match[2])
             elif table == "native" and (match := re.match(r"(\S+)\s+\S+\s+\S+\s+not-trunking\b", line, re.I)):
                 port(match[1])["uncertain"] = True
-            elif table in {"allowed", "unpruned"} and (match := re.fullmatch(r"(\S+)\s+([\d,-]+|none)", line, re.I)):
+            elif table in {"allowed", "active", "unpruned"} and (match := re.fullmatch(r"(\S+)\s+([\d,-]+|none)", line, re.I)):
+                port(match[1])["_trunk_report"] = True
                 if match[2].lower() == "none":
                     record(port(match[1]), table, set())
                 else:
@@ -141,6 +225,25 @@ def map_vlan_ports(text: str) -> dict:
         return {}
     result = {}
     for key, p in ports.items():
+        # Dormant switchport settings are harmless on access ports. An actual
+        # trunk report on that same port conflicts with access mode.
+        if p.pop("_trunk_report", False) and p.get("mode") == "access":
+            p["uncertain"] = True
+        if p.get("mode") == "access" and not p.get("uncertain"):
+            for field in ("allowed", "native"):
+                p.pop(field, None)
+        elif p.get("mode") == "trunk" and not p.get("uncertain"):
+            p.pop("access", None)
+        if key in disabled or key.split(".")[0] in disabled:
+            p["down"] = True
+        if p.get("bundled") is False:
+            p["uncertain"] = True
+        if "active" in p:
+            excluded = (p.get("allowed", set()) | p.get("forward", set())) - p["active"]
+            if excluded:
+                p.setdefault("blocked", set()).update(excluded)
+            if p.get("unpruned", set()) - p["active"]:
+                p["uncertain"] = True
         if "unpruned" in p:
             # The narrower operational table takes precedence over raw STP.
             # A forwarding STP port can still be pruned for this VLAN.

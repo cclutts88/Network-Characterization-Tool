@@ -806,6 +806,61 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkDeviceVault(page,width){
+ const auth='**/api/auth/me',vault='**/api/device-configs/vault',profiles='**/api/device-configs/profiles';
+ const p={profile_id:'p',name:'Edge',address:'192.0.2.15',port:22,version:2,username:'operator',vendor:'vyos',
+   scope:'Lab',saved:false,binding:'a'.repeat(64),revision:0};
+ let envelope,role='admin',resumeSave;
+ const pendingSave=new Promise(resolve=>{resumeSave=resolve});
+ const phrase='long synthetic entry passphrase',dummy='synthetic password';
+ const authRoute=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role,username:'tester'},active_collection:{enabled:true}}});
+ const profileRoute=r=>r.fulfill({json:[]});
+ const mock=async r=>{
+   if(r.request().method()==='GET')return r.fulfill({json:{scope:{scope_id:'lab',label:'Lab'},
+     boundary:{enabled:true,scope_label:'Lab',entries:['192.0.2.0/24'],revision:1},profiles:[p],events:[]}});
+   const raw=r.request().postData();
+   assert.ok(!raw.includes(phrase)&&!raw.includes(dummy));
+   const data=JSON.parse(raw);
+   if(data.action==='release')return r.fulfill({json:{envelope}});
+   if(data.action==='save'){await pendingSave;envelope=data.envelope;p.saved=true;p.revision++}
+   else {assert.equal(data.action,'remove');p.saved=false;p.revision++}
+   return r.fulfill({json:{}});
+ };
+ await page.route(auth,authRoute);await page.route(vault,mock);await page.route(profiles,profileRoute);
+ await page.goto('https://nct.invalid/device-config#collectionPlan');
+ await page.click('#deviceAccess summary');
+ await page.locator('#vaultEdit:enabled').waitFor();
+ await page.click('#vaultEdit');
+ await page.fill('#vaultPassword',dummy);await page.fill('#vaultPhrase',phrase);await page.fill('#vaultRepeat',phrase);
+ const saving=page.waitForRequest(req=>req.url().endsWith('/device-configs/vault')&&req.method()==='POST');
+ await page.click('#sealSave');await saving;
+ assert.ok(await page.isDisabled('#sealCancel'));await page.keyboard.press('Escape');
+ assert.ok(await page.isVisible('#sealDialog'));resumeSave();
+ await page.locator('#vaultBinding').filter({hasText:'Encrypted entry saved'}).waitFor();
+ assert.ok(envelope);assert.equal(await page.inputValue('#vaultPassword'),'');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await page.reload();await page.locator('#deviceAccess').waitFor();
+ await page.evaluate(()=>{
+   activeSshSession='fake-prompt';
+   submitPassword=async payload=>{window.syntheticVaultTest=payload};
+   $('passwordDialog').showModal();
+   return deviceAccess.prompt(activeSshSession,{collection_profile_id:'p',collection_profile_version:2});
+ });
+ await page.click('#vaultPrompt summary');await page.fill('#unlockPhrase','wrong');await page.click('#unlockEntry');
+ await page.locator('#unlockStatus').filter({hasText:'unavailable'}).waitFor();
+ assert.equal(await page.evaluate(()=>!!window.syntheticVaultTest),false);
+ await page.fill('#unlockPhrase',phrase);await page.click('#unlockEntry');
+ await page.waitForFunction(()=>!!window.syntheticVaultTest);
+ assert.ok(await page.evaluate(d=>window.syntheticVaultTest.secret===d&&window.syntheticVaultTest.reference.action==='use',dummy));
+ await page.evaluate(()=>{activeSshSession=null;$('passwordDialog').close();delete window.syntheticVaultTest});
+ await page.click('#deviceAccess summary');await page.locator('#vaultRevoke:enabled').waitFor();
+ page.once('dialog',d=>d.accept());await page.click('#vaultRevoke');
+ await page.locator('#vaultBinding').filter({hasText:'No saved credential'}).waitFor();
+ role='analyst';await page.reload();await page.waitForFunction(()=>currentAnalystRole==='analyst');
+ assert.ok(await page.isHidden('#deviceAccess'));
+ await page.unroute(auth,authRoute);await page.unroute(vault,mock);await page.unroute(profiles,profileRoute);
+ console.log('Vault admin controls, sealed fields, reload, invalid unlock, single prompt and removal passed',width);
+}
 async function checkOfflineFile(page,check){
  await page.click('#techOffline');
  await page.locator('#offlinePreview[open]').waitFor({timeout:4000});
@@ -3706,6 +3761,7 @@ await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
 await checkEndpointTypes(page,width,guide);
 await checkLinkReviews(page,width);
+await checkDeviceVault(page,width);
 await checkConnectionEvidence(page,width);
 await checkSeparateCrossings(page,width);
 await checkSharedLines(page,width,guide);

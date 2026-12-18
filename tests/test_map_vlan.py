@@ -56,7 +56,7 @@ Port        Vlans in spanning tree forwarding state and not pruned
 Gi0/1       10
 """)
     assert ports["gi0/1"] == {"name": "Gi0/1", "mode": "trunk", "native": [10],
-                               "allowed": [10, 11, 21], "forward": [10],
+                               "allowed": [10, 11, 21], "active": [10, 11], "forward": [10],
                                "unpruned": [10], "blocked": [11, 21]}
 
 

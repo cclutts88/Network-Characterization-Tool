@@ -7,7 +7,7 @@ const vlanFocus=(()=>{
   const key=name=>String(name||'').toLowerCase().replace(/\s/g,'').replace(/^tengigabitethernet/,'te')
     .replace(/^twentyfivegige/,'twe').replace(/^gigabitethernet/,'gi').replace(/^fastethernet/,'fa')
     .replace(/^ethernet/,'eth').replace(/^port-channel/,'po');
-  const fields=['access','native','allowed','forward','blocked','routed'];
+  const fields=['access','native','allowed','active','forward','blocked','routed'];
   const ids=p=>new Set(fields.flatMap(f=>p?.[f]||[]).filter(valid));
   const carries=(p,v)=>p?.routed?.includes(v)||p?.forward?.includes(v)||
     (p?.mode==='trunk'?p.allowed?.includes(v):p?.mode==='access'&&p.access?.includes(v));
@@ -25,7 +25,7 @@ const vlanFocus=(()=>{
     const ports=pair.ends.filter(Boolean);
     if(!pair.related.has(v))return 'other';
     if(ports.some(p=>p.uncertain))return 'unknown';
-    if(ports.some(p=>p.down||p.blocked?.includes(v)||p.unpruned&&!p.unpruned.includes(v)))return 'blocked';
+    if(ports.some(p=>p.down||p.active&&!p.active.includes(v)||p.blocked?.includes(v)||p.unpruned&&!p.unpruned.includes(v)))return 'blocked';
     if(ports.some(p=>p.allowed&&!p.allowed.includes(v)||
       p.mode==='access'&&p.access&&!p.access.includes(v)))return 'mismatch';
     if(pair.learned)return a?.mode==='access'&&a.access?.includes(v)?'configured':'learned';
@@ -71,9 +71,10 @@ const vlanFocus=(()=>{
   const warning=s=>s==='blocked'||s==='mismatch';
   function describe(p){
     if(!p)return 'No matching port evidence';
-    const text=[p.name,p.mode,p.down?'Down':'',p.uncertain?'Incomplete or conflicting':''];
-    for(const [field,label] of [['access','Access'],['routed','Routed'],['native','Native'],['allowed','Allowed'],['forward','Forwarding'],['blocked','Not forwarding']]){
-      if(p[field]?.length)text.push(label+' '+compact(p[field]));
+    const text=[p.name,p.configured?'Configured '+p.configured:p.mode,p.operational?'Operating '+p.operational:'',
+      p.bundle?p.bundle+(p.bundled===true?' bundled':p.bundled===false?' not bundled':' configured'):'',p.down?'Down':'',p.uncertain?'Incomplete or conflicting':''];
+    for(const [field,label] of [['access','Access'],['routed','Routed'],['native','Native'],['allowed','Allowed'],['active','Active'],['unpruned','Forwarding after pruning'],['forward','Forwarding'],['blocked','Not forwarding']]){
+      if(p[field])text.push(label+' '+(p[field].length?compact(p[field]):'none'));
     }
     return text.filter(Boolean).join(' · ');
   }
@@ -102,7 +103,7 @@ const vlanFocus=(()=>{
       '<label>Color <input type="color" id="'+id+'VlanColor"></label>'+
       '<button type="button" class="secondary" id="'+id+'VlanReset">Clear focus</button></div>'+
       '<div class="vlan-key"></div><div class="vlan-status" role="status"></div>'+
-      '<div class="vlan-explain">Solid = forwarding at both ends · dashed = configured · red = blocked or mismatch · gray = incomplete. Matching IDs alone do not establish connectivity. '+
+      '<div class="vlan-explain">Solid = forwarding at both ends · dashed = configured · red = blocked or mismatch · gray = incomplete. A routed tag shows local configuration. Matching IDs alone do not establish connectivity. '+
       (tech?'VLAN labels appear in exports when enabled. Offline HTML omits dimmed items outside a selected VLAN. Other Technical exports include them.':'Select a line for port reports. Analyst exports may contain the full board.')+'</div>';
     if(tech)$('techFields').before(panel);else $('featureControlGrid').prepend(panel);
     const get=s=>panel.querySelector('#'+id+'Vlan'+s);

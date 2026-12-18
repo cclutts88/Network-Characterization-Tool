@@ -99,7 +99,11 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Forced or abnormal capture shutdown" in html
     assert "initial discovery capture separately" in html
     assert "not captured" in html
-    assert "password is used only for the short-lived SSH session" in html
+    assert "One-time passwords are discarded after use" in html
+    assert "Device boundary and shared vault" in html
+    assert "An empty enabled list blocks all pulls" in html
+    assert "unlock it for each matching prompt" in html
+    assert "Reported neighbors are for review only" in html
     assert "queues a new local calculation from the retained source" in html
     assert "keeping the older saved result as historical evidence" in html
     assert "preview lists every external command and where each action runs" in html
