@@ -17649,11 +17649,22 @@ preferences.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
-- [ ] Add a self-contained interactive HTML snapshot for partner review.
-  Include pan, zoom, device details, VLAN filters and layer controls.
-  Physically omit excluded records and fields before serialization.
-  Preview the disclosure and test offline with no NCT, credentials,
-  external assets or network requests.
+- [x] Local development, 18 December. Technical Map offers Offline HTML
+  in either layout for one named scope. Reuse the static sharing diagram,
+  label controls, existing VLAN assessment and download helper. A standalone
+  viewer is needed for disconnected readers. Only shared SVG, local object
+  numbers and approved link and VLAN states enter the file. No second
+  query, graph copy in the file, server dependency or evidence change.
+  Preview the same file before download. Pan, zoom, search, inspect,
+  follow links or filter a local copy. Selected VLAN exports omit dimmed
+  context. Filters inside the file only change what is displayed.
+  - Independent and novice review cleared the local build after corrections
+    to VLAN state colors, legend and out-of-focus subnet labels. Both Map
+    runtime suites passed. The Linux run passed 268 tests with three skips.
+    Four Chromium configurations passed after waiting for saved preferences
+    before selecting a connection. Six disconnected downloads per pass
+    covered both layouts, field exclusions, literal markup and VLAN modes.
+- [ ] Verify offline downloads from the installed VM 301 Technical Map.
 - [ ] Review retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

@@ -103,7 +103,7 @@ const vlanFocus=(()=>{
       '<button type="button" class="secondary" id="'+id+'VlanReset">Clear focus</button></div>'+
       '<div class="vlan-key"></div><div class="vlan-status" role="status"></div>'+
       '<div class="vlan-explain">Solid = forwarding at both ends · dashed = configured · red = blocked or mismatch · gray = incomplete. Matching IDs alone do not establish connectivity. '+
-      (tech?'VLAN labels appear in exports when enabled. Dimmed objects are included.':'Select a line for port reports. Analyst exports may contain the full board.')+'</div>';
+      (tech?'VLAN labels appear in exports when enabled. Offline HTML omits dimmed items outside a selected VLAN. Other Technical exports include them.':'Select a line for port reports. Analyst exports may contain the full board.')+'</div>';
     if(tech)$('techFields').before(panel);else $('featureControlGrid').prepend(panel);
     const get=s=>panel.querySelector('#'+id+'Vlan'+s);
     const c={panel,on:get('On'),select:get('Select'),mode:get('Mode'),dim:get('Dim'),color:get('Color'),
@@ -222,7 +222,7 @@ const vlanFocus=(()=>{
       (count||'No matching connections.')+(selected&&mode!=='review'?' Use Troubleshoot for gaps and learned endpoints.':'');
     return {active,selected,dim,styles,included,markers,mode,color,
       visible:id=>!selected||included.has(id),
-      tint:id=>{const set=markers.get(id);return active&&set?.size===1?color([...set][0]):null}};
+      tint:id=>{const set=markers.get(id);return active&&set?.size===1&&(!selected||set.has(selected))?color([...set][0]):null}};
   }
   function analyst(view){
     const nodes=view.nodes;
@@ -263,6 +263,11 @@ const vlanFocus=(()=>{
     }
     if(lens.selected)for(const el of svg.querySelectorAll('.manual-device,[data-manual-link],[data-manual-caption],.capture-marker,.gateway-compound-bridge,.gateway-compound-hull,.wan-uplink,.edge-route-handle'))conceal(el);
   }
-  return {board,tech,analyst,decorate,details,prepare,summary};
+  function sharedStates(edge,nodes,scope,selected){
+    const pair=pairFor(edge,nodes,scope);
+    if(!pair)return [];
+    return [...pair.related].filter(v=>!selected||v===selected).map(v=>[v,names[assess(pair,v)]]);
+  }
+  return {board,tech,analyst,decorate,details,prepare,summary,sharedStates};
 })();
 '''

@@ -63,7 +63,20 @@ TECHNICAL_DIALOG = r'''
 #techScopeChooser h2{margin:0}
 #techScopeChoice{display:block;width:100%;margin:.4rem 0 1rem}
 #techScopeChooser footer{display:flex;justify-content:flex-end;gap:.6rem}
+#offlinePreview{box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;width:95vw;height:94dvh;padding:16px}
+#offlinePreview[open]{display:flex;flex-direction:column;gap:10px}
+#offlinePreview h2,#offlinePreview p{margin:0}
+#offlinePreview iframe{width:100%;background:white;flex:1;min-height:220px;border:1px solid var(--line)}
+#offlinePreview footer{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+#offlinePreview::backdrop{background:#001020aa}
 </style>
+<dialog id="offlinePreview" aria-labelledby="offlineHeading">
+ <h2 id="offlineHeading">Preview offline map</h2>
+ <p id="offlineSummary"></p>
+ <p class="meta">Check all labels, icons and connections before sharing. Filters in this preview only change what you see. Return to Fields for sharing to remove information from the file.</p>
+ <iframe id="offlineFrame" sandbox="allow-scripts" title="Interactive offline map preview"></iframe>
+ <footer><button class="secondary" id="offlineBack">Back to map</button><button id="offlineSave">Download HTML</button></footer>
+</dialog>
 <dialog id="techScopeChooser" aria-labelledby="techChooseTitle">
  <h2 id="techChooseTitle">Choose a Network Scope</h2>
  <p id="techChooseHint">Technical Map shows one scope at a time. Standard Map will stay on All scopes.</p>
@@ -106,7 +119,7 @@ TECHNICAL_DIALOG = r'''
    <label><input type="checkbox" id="techRoles">Declared roles</label>
    <label><input type="checkbox" id="techScopeName">Scope name</label>
   </div>
-  <p>Exports show the selected device icons. Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window. Visio uses editable shapes, text and connectors. It includes dimmed items. Line jumps and icons can look different in Visio.</p>
+  <p>Exports show the selected device icons. Review visible labels before sharing. Names, manual equipment labels, roles and interfaces can contain sensitive text. Exports include the full diagram, even outside the window. Offline HTML excludes dimmed items outside the selected VLAN. Visio uses editable shapes, text and connectors. It includes dimmed items. Line jumps and icons can look different in Visio.</p>
  </details>
  <div id="techStage">
   <div id="techCanvas" tabindex="0" aria-label="Topology diagram"></div>
@@ -124,6 +137,7 @@ TECHNICAL_DIALOG = r'''
   <button id="techSvg">Download SVG</button>
   <button id="techVisio" type="button" title="Editable Microsoft Visio drawing (.vsdx) of this entire scope view" disabled>Download Visio</button>
   <button id="techBundle" type="button" title="One ZIP with the editable drawing and a PDF snapshot of the same diagram" disabled>Visio + PDF (.zip)</button>
+  <button id="techOffline" type="button" disabled>Offline HTML</button>
  </footer>
 </dialog>
 '''
@@ -263,7 +277,7 @@ const technicalMap=(()=>{
   const dialog=$('technicalMap'),canvas=$('techCanvas'),scope=$('techScope'),labels=$('techLabels'),
     layout=$('techLayout'),mode=$('techHosts'),note=$('techNote'),hint=note.textContent;
   const fields=['Names','Networks','Ownership','Equipment','Addresses','Interfaces','VlanLabels','Roles','ScopeName'];
-  let scene,zoom=1,width,height,svg,makeVisio,bundling=false;
+  let scene,zoom=1,width,height,svg,makeVisio,makeOffline,bundling=false;
   const folded=new Set();
   const colors=[['#086c9c','#eaf6fc'],['#137668','#e7f7f3'],['#7657a3','#f3eefe'],['#965214','#fdf2e6']];
   const shapes={
@@ -735,7 +749,7 @@ const technicalMap=(()=>{
     const ports=mapEvidenceIndex().ports;
     const captions=[],drawnLinks=[],reviewKeys=new Map();
     reviewPaths.clear();
-    makeVisio=null;
+    makeVisio=makeOffline=null;
     links.forEach((e,i)=>{
       const a=boxes.get(e.source),b=boxes.get(e.target);
       const member=e.relation==='subnet_membership',manual=e.relation==='manual_subnet';
@@ -745,7 +759,8 @@ const technicalMap=(()=>{
       if(review)reviewKeys.set(review.label,review);
       const color=vlanStyle?vlanStyle.stroke:review?review.ink:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
       const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:review?review.dash:member?'5 6':uncertain?'11 6':'none');
-      const drawn={path,source:e.source,target:e.target,points:paths[i],review};
+      const layer=member?'Membership':manual?'Manual':review?.label||(uncertain?'Logical':'Confirmed');
+      const drawn={path,source:e.source,target:e.target,points:paths[i],review,edge:e,layer};
       drawnLinks.push(drawn);
       if(vlanStyle){
         path.setAttribute('stroke-width',vlanStyle.trunk?5:3);
@@ -817,6 +832,7 @@ const technicalMap=(()=>{
           svg.append(rect(p.x-w/2,p.y-10,w,20,'#fff',{rx:4}));
           text(svg,p.x,p.y+5,caption,14,600,color,w-6);
           drawn.caption={at:[p.x,p.y],text:svg.lastElementChild.textContent};
+          drawn.label=svg.lastElementChild;
           if(path.onclick&&!trunk)for(const el of [svg.lastElementChild,svg.lastElementChild.previousElementSibling]){
             el.style.cursor='pointer';el.onclick=path.onclick;
           }
@@ -907,6 +923,7 @@ const technicalMap=(()=>{
       action(g,'Inspect '+(name||alias)+' on Map',()=>inspect(n));
     }
     // Keep the key separate from the network drawing.
+    const beforeLegend=svg.lastElementChild;
     const y=height-39;
     edge('M 35 '+(y-31)+' H '+(width-35),'#dce4eb');
     const keyItems=lens.active?[[36,'#177d7a','none','Verified'],[202,'#177d7a','11 8','Configured'],
@@ -944,6 +961,17 @@ const technicalMap=(()=>{
     for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size||!!emptyFocus;
     $('techVisio').disabled=$('techSvg').disabled||unresolved||!mapDisplayScopes.has(scope.value);
     $('techBundle').disabled=$('techVisio').disabled||bundling;
+    $('techOffline').disabled=$('techVisio').disabled||!!(lens.selected&&!lens.included.size);
+    if(!$('techOffline').disabled)makeOffline=()=>{
+      const refs=new Map(),copy=staticDiagram(refs);
+      const output=offlineSnapshot({copy,refs,beforeLegend,boxes,drawnLinks,lens,flags,scope:scope.value,
+        devices:scene.devices,groups:scene.groups,types,isNet,symbol});
+      const shared=fields.filter(k=>flags[k]).map(k=>$('tech'+k).parentElement.textContent.trim());
+      const summary=[scope.selectedOptions[0].textContent,output.count+' objects',output.connections+' connections',
+        output.vlans+' filterable VLANs',lens.selected?'Only VLAN '+lens.selected+' focus matches':'Entire diagram',
+        shared.length?'Shared fields include '+shared.join(', '):'Basic symbols and diagram labels only'];
+      return {html:output.html,summary:summary.join(' · ')};
+    };
     $('techVisio').title=unresolved?'Choose a named scope for Visio':'Editable Microsoft Visio drawing (.vsdx) of this entire scope view';
     // Keep the original route before decorative crossing jumps. Hand only
     // already displayed text, geometry and colors to the file writer.
@@ -1293,9 +1321,10 @@ const technicalMap=(()=>{
     e.preventDefault();e.stopPropagation();
     $(e.shiftKey||e.key.toLowerCase()==='y'?'techRedo':'techUndo').click();
   });
-  function staticDiagram(){
+  function staticDiagram(refs){
     // No analyst SVG, titles, source identifiers, links or hidden labels.
     const copy=svg.cloneNode(true);
+    if(refs)Array.from(svg.children).forEach((el,i)=>refs.set(el,copy.children[i]));
     for(const hit of copy.querySelectorAll('.tech-link-hit'))hit.remove();
     for(const selected of copy.querySelectorAll('.tech-selected'))selected.removeAttribute('class');
     for(const el of [copy,...copy.querySelectorAll('*')]){
@@ -1453,9 +1482,29 @@ const technicalMap=(()=>{
     }
   };
   $('techBundle').onclick=downloadBundle;
+  const preview=$('offlinePreview'),frame=$('offlineFrame');
+  $('techOffline').onclick=()=>{
+    if(!makeOffline||!dialog.open||!mapSnapshotReady)return;
+    const snapshot=makeOffline;
+    try{
+      const {html,summary}=snapshot();
+      $('offlineSummary').textContent=summary;
+      frame.srcdoc=html;
+      $('offlineSave').onclick=()=>{
+        if(snapshot===makeOffline&&dialog.open&&mapSnapshotReady){
+          NCTExport.download('Network-Topology','html',html,'text/html;charset=utf-8');
+          note.textContent='Offline snapshot downloaded. Open the HTML file in a browser.';
+        }else note.textContent='The map changed. Preview the offline file again.';
+        preview.close();
+      };
+      preview.showModal();
+    }catch{note.textContent='Offline preview unavailable. Check the selected scope and visible connections.'}
+  };
+  $('offlineBack').onclick=()=>preview.close();
+  preview.onclose=()=>{frame.removeAttribute('srcdoc');$('offlineSave').onclick=null};
   $('techPng').onclick=png;
   $('techPrint').onclick=printDiagram;
-  dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=makeVisio=null;folded.clear()};
+  dialog.onclose=()=>{clearViews();locator.replaceChildren();viewport=null;overviewLinks=[];dismiss();gesture=null;canvas.replaceChildren();diagramBoxes=new Map();scene=svg=makeVisio=makeOffline=null;folded.clear()};
   const resize=new ResizeObserver(()=>{if(dialog.open&&svg){if(autoFit)fit();else paint()}});
   resize.observe(canvas);
   return {reviewChanged(key){

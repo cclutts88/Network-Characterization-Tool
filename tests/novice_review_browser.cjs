@@ -806,6 +806,41 @@ async function checkMapModes(page,width,guide){
  await page.click('#redoLayout');await settle();await topDown();
  console.log('Hierarchy and center-out Spider web in compact and expanded Map, Undo and Redo passed',width,guide);
 }
+async function checkOfflineFile(page,check){
+ await page.click('#techOffline');
+ await page.locator('#offlinePreview[open]').waitFor({timeout:4000});
+ const frame=page.frameLocator('#offlineFrame');
+ await frame.locator('#status').filter({hasText:'links'}).waitFor({timeout:5000});
+ const html=await page.locator('#offlineFrame').getAttribute('srcdoc');
+ const [download]=await Promise.all([page.waitForEvent('download'),page.click('#offlineSave')]);
+ assert.match(download.suggestedFilename(),/\.html$/);
+ const file=require('node:path').join(require('node:os').tmpdir(),require('node:crypto').randomUUID()+'.html');
+ await download.saveAs(file);
+ const raw=fs.readFileSync(file,'utf8');
+ assert.equal(raw,html);
+ assert.doesNotMatch(raw,/private-|private port|hidden-name|other-site|parked-name|wrong-device-port|\/reports\/|\/api\/|data-node|nct\.invalid|link_key|fingerprint/i);
+ const context=await page.context().browser().newContext({offline:true});
+ try{
+   const copy=await context.newPage(),issues=[];
+   copy.on('pageerror',e=>issues.push(e.message));
+   copy.on('request',r=>{if(!r.url().startsWith('file:'))issues.push(r.url())});
+   await copy.goto(require('node:url').pathToFileURL(file).href);
+   assert.deepEqual(issues,[]);
+   assert.match(await copy.innerText('#status'),/objects .* links/);
+   const view=()=>copy.getAttribute('svg','viewBox');
+   const start=await view();await copy.click('#plus');assert.notEqual(await view(),start);
+   const zoomed=await view(),b=await copy.locator('#stage').boundingBox();
+   await copy.mouse.move(50,b.y+30);await copy.mouse.down();await copy.mouse.move(120,b.y+60);await copy.mouse.up();
+   assert.notEqual(await view(),zoomed);await copy.click('#fit');assert.equal(await view(),start);
+   const node=copy.locator('[data-item]').first();
+   await node.press('Enter');assert.ok(await copy.isVisible('#details'));await copy.click('#close');
+   const toggle=copy.locator('#layers input').first();
+   await toggle.uncheck();assert.ok(await copy.locator('[data-layer].off').count());
+   await copy.click('#reset');
+   await check(copy,raw);
+   assert.deepEqual(issues,[]);
+ }finally{await context.close();fs.unlinkSync(file)}
+}
 async function checkVlans(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const base={kind:'device',scope_id:'north',scope_label:'North',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
@@ -871,6 +906,28 @@ async function checkVlans(page,width,guide){
  assert.match(await page.innerText('#techInfo'),/Filter or access-list text/);
  await page.click('#techDismiss');
  await page.click('#techVlanPanel summary');await page.check('#techVlanOn');
+ await checkOfflineFile(page,async copy=>{
+   assert.deepEqual(await copy.locator('#vlan option').evaluateAll(o=>o.map(e=>e.value)),['','10','20','30']);
+   await copy.selectOption('#vlan','30');
+   assert.equal(await copy.locator('[data-layer]:visible').count(),6);
+   assert.ok(await copy.isVisible('#vlanKey'));
+   assert.deepEqual(await copy.locator('#vlanKey span').evaluateAll(keys=>keys.map(key=>{
+     const style=getComputedStyle(key,'::before');return [style.borderTopColor,style.borderTopStyle];
+   })),[['rgb(0, 121, 105)','solid'],['rgb(0, 121, 105)','dashed'],['rgb(197, 44, 57)','dashed'],['rgb(100, 116, 139)','dotted']]);
+   assert.ok(await copy.locator('[data-original-key]').first().isHidden());
+   for(const state of ['Blocked','Mismatch']){
+     assert.equal(await copy.locator('[data-state='+state+']>path').first().evaluate(p=>getComputedStyle(p).stroke),'rgb(197, 44, 57)');
+   }
+   await copy.selectOption('#quality','verified');
+   assert.equal(await copy.locator('[data-layer]:visible').count(),1);
+   assert.equal(await copy.locator('[data-layer]:visible>path').evaluate(p=>getComputedStyle(p).strokeDasharray),'none');
+   await copy.selectOption('#quality','configured');
+   assert.equal(await copy.locator('[data-layer]:visible').count(),3);
+   assert.equal(await copy.locator('[data-state=Configured]>path').first().evaluate(p=>getComputedStyle(p).strokeDasharray),'11px, 8px');
+   await copy.click('#reset');
+   assert.equal(await copy.locator('[data-state]').count(),0);
+   assert.ok(await copy.isHidden('#vlanKey'));
+ });
  assert.ok(await diagram.locator('path[stroke="#94a3b0"][stroke-dasharray="2 7"]').count());
  await page.selectOption('#techVlanSelect','30');
  assert.equal(await page.inputValue('#techVlanColor'),'#007476');
@@ -885,6 +942,11 @@ async function checkVlans(page,width,guide){
    return require('node:fs').readFileSync(await dl.path(),'utf8')};
  const svg=await save();
  assert.match(svg,/VLAN 30/);assert.doesNotMatch(svg,/Distribution|Partial|client20|private-other|\/reports\/|Private port/);
+ await checkOfflineFile(page,async(copy,raw)=>{
+   assert.doesNotMatch(raw,/Distribution|Partial|client20|private-other/);
+   assert.equal(await copy.locator('[data-item]').count(),2);
+   assert.deepEqual(await copy.locator('#vlan option').evaluateAll(o=>o.map(e=>e.value)),['','30']);
+ });
  const [drawing]=await Promise.all([page.waitForEvent('download'),page.click('#techVisio')]);
  assert.match(drawing.suggestedFilename(),/\.vsdx$/);
  const visio=fs.readFileSync(await drawing.path(),'utf8');
@@ -892,6 +954,15 @@ async function checkVlans(page,width,guide){
  await page.selectOption('#techLayout','web');
  await page.selectOption('#techVlanMode','review');assert.equal(await paths.count(),6);
  assert.match(await diagram.textContent(),/client30/);assert.doesNotMatch(await diagram.textContent(),/client20/);
+ await page.selectOption('#techVlanSelect','20');
+ await page.click('#techFields summary');await page.uncheck('#techAddresses');await page.click('#techFields summary');
+ await page.check('#techVlanDim');
+ await checkOfflineFile(page,async(copy,raw)=>{
+   assert.match(raw,/Spider web/);assert.match(raw,/client20/);
+   assert.doesNotMatch(raw,/VLAN 30|client30|10\.0\.30\./);
+   assert.deepEqual(await copy.locator('#vlan option').evaluateAll(o=>o.map(e=>e.value)),['','20']);
+ });
+ await page.uncheck('#techVlanDim');await page.selectOption('#techVlanSelect','30');
  await page.selectOption('#techHosts','group');assert.ok(await page.isEnabled('#techBack'));
  await page.click('#techFields summary');await page.uncheck('#techVlanLabels');
  assert.ok(await page.isDisabled('#techBack'));
@@ -1114,6 +1185,10 @@ async function checkTechnical(page,width,guide){
    return raw;
  };
  const anonymous=await vsdx();
+ await checkOfflineFile(page,async(copy,raw)=>{
+   assert.doesNotMatch(raw,/10\.0\.|192\.0\.|unit-|North campus|Cisco|Office LAN|DNS server|Gi0\/|Likely internal/);
+   assert.ok(await copy.isDisabled('#vlan'));
+ });
  const pair=await save('#techBundle');
  assert.equal(pair.readUInt32LE(),0x04034b50);
  assert.ok(pair.includes('NCT-Topology.vsdx')&&pair.includes('NCT-Topology.pdf'));
@@ -1154,6 +1229,13 @@ async function checkTechnical(page,width,guide){
  assert.match(await read(),/10\.0\.1\.1/);
  assert.doesNotMatch(await read(),/hidden-name|other-site|parked-name|private/);
  const fullVisio=await vsdx();
+ await checkOfflineFile(page,async(copy,raw)=>{
+   for(const s of ['unit-0','Cisco ISR4331-K9','North campus','Office LAN','DNS server','10.0.1.1'])assert.ok(raw.includes(s),s);
+   await copy.fill('#find','unit-0');await copy.press('#find','Enter');
+   assert.equal(await copy.innerText('#heading'),'unit-0');
+   assert.match(await copy.innerText('#info'),/ISR4331-K9/);
+   assert.ok(await copy.locator('#info button').count());
+ });
  for(const s of ['unit-0','Cisco ISR4331-K9','DNS server','North campus','Office LAN','Likely internal','10.0.1.1'])assert.ok(fullVisio.includes(s),s);
  const detail=(await save('#techSvg')).toString();
  assert.match(detail,/Likely internal/);
@@ -1173,6 +1255,17 @@ async function checkTechnical(page,width,guide){
  const wiredVisio=await vsdx();
  assert.ok((wiredVisio.match(/FromCell="BeginX"/g)||[]).length<(fullVisio.match(/FromCell="BeginX"/g)||[]).length);
  const physical=(await save('#techSvg')).toString();
+ await page.locator('#techScope').evaluate(s=>{
+   s.selectedOptions[0].textContent='Lab </svg><img src=x onerror=alert(1)>';
+   document.querySelector('#techLogical').dispatchEvent(new Event('change'));
+ });
+ await checkOfflineFile(page,async(copy,raw)=>{
+   assert.match(raw,/Logical links hidden/);
+   assert.equal(await copy.locator('[data-layer=Logical],img').count(),0);
+   assert.match(await copy.locator('svg').textContent(),/Lab <\/svg><img/);
+   assert.equal(await copy.locator('script').count(),1);
+ });
+ await page.locator('#techScope').evaluate(s=>s.selectedOptions[0].textContent='North campus');
  assert.match(physical,/Logical links hidden/);
  assert.doesNotMatch(physical,/#875189|Inferred or logical/);
  assert.match(physical,/Gi0\/1/);
@@ -1475,6 +1568,9 @@ async function checkLinkReviews(page,width){
  await page.goto('https://nct.invalid/network-map?mapScope=lab');
  const edge=page.locator('#map .edge-hit[data-edge-relation=transit_segment]');
  const select=async()=>{
+   // Wait for both topology and presentation preferences before targeting an SVG link.
+   await page.locator('#openPresets:enabled').waitFor({state:'attached'});
+   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
    await edge.press('Enter');
    if(await page.isVisible('#openSelectedDetails'))await page.click('#openSelectedDetails');
  };

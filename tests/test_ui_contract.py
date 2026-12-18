@@ -2295,6 +2295,9 @@ def test_every_analysis_stage_has_a_local_export_path_including_map():
     assert 'id="exportMapSvg"' in map_html
     assert 'id="previewVisio"' in map_html
     assert 'id="techVisio"' in map_html
+    assert 'id="techOffline"' in map_html
+    assert 'sandbox="allow-scripts"' in map_html
+    assert "NCTExport.download('Network-Topology','html',html" in map_html
     assert "NCTExport.download('NCT-Topology','vsdx',blob)" in map_html
     assert 'id="exportMapJson"' in map_html
     assert 'id="mapFilesStatus"' in map_html

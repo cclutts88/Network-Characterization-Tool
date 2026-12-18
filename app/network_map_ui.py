@@ -10,6 +10,7 @@ from .map_link_review_ui import REVIEW_SCRIPT, REVIEW_STYLE
 from .map_vlan_ui import VLAN_SCRIPT
 from .map_technical_ui import TECHNICAL_DIALOG, TECHNICAL_SCRIPT
 from .map_visio_ui import VISIO_SCRIPT
+from .map_offline_ui import OFFLINE_SCRIPT
 from .map_expansion_ui import EXPANSION_SCRIPT
 from .map_presets_ui import PRESET_DIALOG, PRESET_SCRIPT
 
@@ -2369,7 +2370,7 @@ if(mapCaptureLayer.root){
 </script>
 {COMMUNICATIONS}
 </body></html>'''.replace('{COMMUNICATIONS}', COMMUNICATIONS + IP_QUICK).replace('{MANUAL_MAP}', MANUAL_MAP)
-        .replace('{TECHNICAL_DIALOG}', TECHNICAL_DIALOG).replace('{TECHNICAL_SCRIPT}', VISIO_SCRIPT + TECHNICAL_SCRIPT)
+        .replace('{TECHNICAL_DIALOG}', TECHNICAL_DIALOG).replace('{TECHNICAL_SCRIPT}', VISIO_SCRIPT + OFFLINE_SCRIPT + TECHNICAL_SCRIPT)
         .replace('{VLAN_SCRIPT}', VLAN_SCRIPT)
         .replace('{LINE_DIALOG}', REVIEW_STYLE + LINE_DIALOG).replace('{LINE_SCRIPT}', REVIEW_SCRIPT + LINE_SCRIPT)
         .replace('{EXPANSION_SCRIPT}', EXPANSION_SCRIPT)
