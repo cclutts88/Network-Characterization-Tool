@@ -1,6 +1,6 @@
 # Device boundary and shared vault
 
-Open **Device Configuration → Build a collection plan → Device boundary and shared vault** as an authenticated administrator over HTTPS. Use a trusted workstation. Expanding this panel reads NCT data only.
+Sign in as an administrator over HTTPS. Open **Collect → Device collections → New collection**. Under **Build a collection plan**, expand **Device boundary and shared vault**. Use a trusted workstation. Expanding this panel reads NCT data only.
 
 ## Set a boundary
 

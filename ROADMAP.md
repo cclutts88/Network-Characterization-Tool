@@ -17680,7 +17680,10 @@ preferences.
   first-hop neighbors without credential inheritance or automatic contact.
   Linux regression run passed 208 with one skip. The focused rerun passed
   147, with four browser configurations and independent review cleared.
-- [ ] Validate boundary, vault controls and retained VLANs on VM 301.
+- [x] [Range VM 301 verification](docs/DEVICE_BOUNDARY_VM301_2026-12-18.md)
+  passed on d6a1bf1. Five VLAN IDs and four configured links agreed in
+  both views. Default vault lock verified. Simulated prompt and boundary
+  checks used synthetic data. No live configuration pulls or policy edits.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
