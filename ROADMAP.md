@@ -17741,6 +17741,11 @@ preferences.
   with an explicit target choice. Updated the guide and tutorial. Independent
   review, 202 Linux tests, two Node checks and four isolated browser
   configurations passed. Live settings remained unchanged.
+- [x] [Range VM 301 collection boundary and credential assignment checks](docs/DEVICE_ACCESS_VM301_2026-12-18.md)
+  passed on b9f303f. Chrome opened the administrator controls from New
+  Collection. A live single-IP preview showed the VyOS profile as eligible.
+  Both tutorials passed. Saves and assignment used simulated responses.
+  The boundary stayed off and the vault stayed locked. No device was contacted.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
