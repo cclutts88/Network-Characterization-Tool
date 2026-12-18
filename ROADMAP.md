@@ -17713,7 +17713,12 @@ preferences.
   cases locked. Update the guide and tutorial. Independent review,
   198 Linux tests, the Node history check and four isolated browser
   configurations passed with simulated device responses.
-- [ ] Verify the collection plan panel on Range VM 301.
+- [x] [Range VM 301 collection panel verification](docs/COLLECTION_PANEL_VM301_2026-12-18.md)
+  passed on 12dde4f. Chrome showed the panel next to the saved queue
+  and preserved the expanded row on return. Draft, filter, keyboard
+  and tutorial checks passed. Live settings stayed unchanged. Contact
+  and cancellation used simulated responses. The optional Nmap picker
+  remained empty.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
