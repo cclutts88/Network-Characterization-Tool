@@ -17644,8 +17644,8 @@ preferences.
   decisions or exports. Both Node suites and four Chromium configurations
   passed, including missing device labels and duplicate names in All scopes.
   Independent review cleared local development.
-- [ ] Check the saved scope name beside the transit subnet in both panels
-  on VM 301 with the next Map update.
+- [x] On 18 December both installed Connection review panels showed Range
+  beside the transit subnet. Both previews left decision history empty.
 - [ ] Test both layouts in Microsoft Visio. Check for repair prompts,
   edit labels, move devices, check attached lines, save and reopen .vsdx
   files. Verify disclosure choices again before any partner release.
@@ -17664,7 +17664,12 @@ preferences.
     Four Chromium configurations passed after waiting for saved preferences
     before selecting a connection. Six disconnected downloads per pass
     covered both layouts, field exclusions, literal markup and VLAN modes.
-- [ ] Verify offline downloads from the installed VM 301 Technical Map.
+- [x] VM 301 Range verification, 18 December. Installed `6b853c5`.
+  Basic Hierarchy and Detailed Spider web each reopened offline with 30
+  objects, 12 links and zero network requests. Three additional downloads
+  used the installed Map with synthetic VLAN data. Recovery, retained
+  evidence and saved layouts passed. Independent and novice reviewers
+  cleared the [installed checks and limits](docs/OFFLINE_MAP_VM301_2026-12-18.md).
 - [ ] Review retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
