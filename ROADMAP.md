@@ -17760,6 +17760,18 @@ preferences.
     fits in two lines in Amber CRT. Map keeps VLAN controls disabled until
     scope eligibility is known. All four browser layouts passed on Linux.
     No changes to evidence matching, device permissions or network policy.
+  - 22 December VM 301 acceptance resumed on `169d20c`. Chrome stopped at
+    ERR_CERT_AUTHORITY_INVALID before sign-in. Verify server identity,
+    installed build, Recovery, scope, exclusions, boundary, both profiles,
+    active work and prior evidence before contact. No update or live change.
+    For VyOS and pfSense separately, preview, authentication and retained
+    report verification remain pending, as does controlled cancellation.
+  - All 26 JavaScript suites passed again. Novice and backend review of
+    saved Linux runs found one start and one cancellation per simulated
+    VyOS scenario. pfSense was checked for account exclusion only in that
+    walkthrough. Selected vault text clipped at 1440 with the guide open,
+    with the destination still visible below. No fresh Linux or recovery
+    rehearsal here (WSL access denied and Docker engine unavailable).
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
