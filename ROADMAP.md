@@ -17791,6 +17791,26 @@ preferences.
     WSL also returned `Wsl/E_ACCESSDENIED`. The disposable update and
     restore rehearsal could not start. Resume in a Docker-enabled local
     session and verify Linux server access before running acceptance.
+  - 22 December VM 301 browser tests on the installed build only. Live
+    `/health` reported `b9f303fb6ca25e5adde6a76cb5d8529fdb3e2f81`
+    at both ends. Startup, readiness and liveness were healthy before
+    and after the first pair of previews. From separate drafts:
+    - VyOS v1: preview passed twice. Live contact scope Range, suggested
+      retained scope Range. No device authentication or new retained result.
+    - pfSense Firewall v1: preview passed twice with the same two scope
+      labels. No device authentication or new retained result. Editing an
+      optional note disabled Start SSH and required a fresh preview.
+    - Checked the actual scope and profile text on repeat. Preview ready
+      alone does not establish compatible scope. Both showed no execution.
+      Three history IDs matched after the first pair. Final count remained
+      three and six displayed vault/boundary rows matched the initial view.
+      Neither profile had a current credential. No reset or update needed
+      for these tests. No worker shutdown or artifact integrity claim.
+    - Novice and backend reviewers compared reported UI results to source.
+      Two local history runtime suites passed. Browser access worked while
+      the managed shell denied even a read of the VM health socket. No
+      isolated candidate host run, update or restore. Keep exact `169d20c`
+      acceptance open, including prompt cancellation and history closure.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
