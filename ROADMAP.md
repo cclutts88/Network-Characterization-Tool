@@ -17746,6 +17746,20 @@ preferences.
   Collection. A live single-IP preview showed the VyOS profile as eligible.
   Both tutorials passed. Saves and assignment used simulated responses.
   The boundary stayed off and the vault stayed locked. No device was contacted.
+- [ ] Device collection safeguards · 22 December desktop verification.
+  Rehearse scoped account assignment, cancellation, neighbor approval and
+  withdrawal in isolated Linux. Check private vault lock handling and stop
+  acknowledgments. After clearance, compare the saved Range scope, boundary
+  and eligible VyOS and pfSense profiles on VM 301 before live verification.
+  Record preview, actual authentication and retained results separately.
+  - The vault now uses the existing database lock policy. A stop request
+    waits for an acknowledgment for its own run. In three isolated browser
+    trials (acknowledged, lost and mismatched replies) history had to confirm
+    closure before the operator could return to planning.
+  - The wider walkthrough exposed two display issues. The Hunt badge now
+    fits in two lines in Amber CRT. Map keeps VLAN controls disabled until
+    scope eligibility is known. All four browser layouts passed on Linux.
+    No changes to evidence matching, device permissions or network policy.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,

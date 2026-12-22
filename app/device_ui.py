@@ -520,11 +520,23 @@ async function checkDeviceStop(){
   }finally{if(runId===activeSshRunId)button.disabled=false}
 }
 $('checkDeviceStop').onclick=checkDeviceStop;
-async function cancelPassword() { const sessionId=activeSshSession,runId=activeSshRunId,atPrompt=!$('submitPassword').disabled; $('sessionPassword').value=''; if($('passwordDialog').open) $('passwordDialog').close(); if(!runId&&!sessionId)return; showActiveContact('Cancelling','The stop request is saved. NCT will keep this state until it proves SSH and packet capture stopped.'); try { const url=runId?`/api/device-configs/contact-runs/${encodeURIComponent(runId)}/cancel`:`/api/device-configs/interactive/${encodeURIComponent(sessionId)}/cancel`,response=await fetch(url,{method:'POST'}),data=await response.json();if(runId!==activeSshRunId)return;
-    if(!response.ok)throw new Error(apiError(data,'Cancellation could not be saved'));
-    notice(data.message||'Cancellation is saved.','warn');
+async function cancelPassword() {
+  const sessionId=activeSshSession,runId=activeSshRunId,atPrompt=!$('submitPassword').disabled;
+  $('sessionPassword').value='';
+  if($('passwordDialog').open)$('passwordDialog').close();
+  if(!runId&&!sessionId)return;
+  showActiveContact('Cancelling','Sending the stop request. Waiting for confirmation.');
+  try {
+    const url=runId?`/api/device-configs/contact-runs/${encodeURIComponent(runId)}/cancel`:`/api/device-configs/interactive/${encodeURIComponent(sessionId)}/cancel`;
+    const response=await fetch(url,{method:'POST'}),data=await response.json();
+    if(runId!==activeSshRunId)return;
+    if(!response.ok)throw new Error(apiError(data,'Cancellation could not be confirmed.'));
+    if(runId && (data.run_id!==runId || data.status!=='cancelling'))throw new Error('Unexpected stop response. Check Collection history.');
+    $('activeDeviceContactDetail').textContent='Stop request saved. Waiting for SSH and packet capture to stop.';
+    notice(data.message||'Stop request saved.','warn');
   }catch(error){
     if(runId!==activeSshRunId)return;
+    $('activeDeviceContactDetail').textContent='Stop request unconfirmed. Check Collection history before retrying.';
     notice(error.message,'bad');$('stopDeviceContact').disabled=false;
   }
   if(atPrompt&&runId){$('checkDeviceStop').hidden=false;await checkDeviceStop()}

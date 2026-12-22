@@ -111,7 +111,11 @@ const vlanFocus=(()=>{
       key:panel.querySelector('.vlan-key'),status:panel.querySelector('.vlan-status'),tech};
     const change=()=>{if(tech)technicalMap.vlanChanged();else renderMap()};
     panel.ontoggle=()=>{if(panel.open&&!c.on.checked&&(!tech||$('technicalMap').open))change()};
-    c.reset=()=>{c.on.checked=c.dim.checked=false;c.select.value='';c.mode.value='configured'};
+    c.reset=()=>{
+      c.on.checked=c.dim.checked=false;c.select.value='';c.mode.value='configured';
+      c.on.disabled=c.select.disabled=c.mode.disabled=c.dim.disabled=c.color.disabled=true;
+    };
+    c.reset();
     c.select.onchange=()=>{c.on.checked=true;change()};
     c.mode.onchange=c.dim.onchange=change;
     c.on.onchange=()=>{if(!c.on.checked)c.reset();change()};

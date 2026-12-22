@@ -129,6 +129,25 @@ def test_boundary_fail_closed_and_mid_review_change(lab):
                 device_contact_certification=cert),path)
 
 
+def test_vault_keeps_private_storage_timeout_and_rolls_back_failed_write(lab):
+    path, *_ = lab
+    with vault._store(path, create=False) as store:
+        assert store is None
+    with vault._store(path, create=True) as store:
+        assert store.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+        assert store.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert store.execute("PRAGMA secure_delete").fetchone()[0] == 1
+        assert store.execute("PRAGMA database_list").fetchone()[2] == str(
+            (path.parent / ".nct-device-vault" / "vault.sqlite3").resolve()
+        )
+    with pytest.raises(RuntimeError, match="interrupted"):
+        with vault._store(path, create=True) as store:
+            store.execute("INSERT INTO entries(id, version, binding, revision) VALUES ('sample', 1, 'test', 1)")
+            raise RuntimeError("interrupted")
+    with vault._store(path, create=False) as store:
+        assert store.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == 0
+
+
 def test_vault_binding_audit_replace_and_revoke(lab):
     path,sid,plan,settings=lab
     allow(path,sid)

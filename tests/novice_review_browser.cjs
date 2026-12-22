@@ -1005,7 +1005,12 @@ async function checkDeviceReview(page,width){
  const runId='d'.repeat(32),cancelURL='**/api/device-configs/contact-runs/'+runId+'/cancel';
  const promptFixture=r=>r.fulfill({json:{status:'waiting_for_password',run_id:runId,session_id:'mock',username:'example',
    device_address:peer.address,ssh_port:22,password_prompt:true,expires_in_seconds:60}});
- const cancelFixture=r=>r.fulfill({json:{status:'cancelling',run_id:runId}});
+ let acknowledgeStop;
+ const stopReply=new Promise(resolve=>{acknowledgeStop=resolve});
+ const cancelFixture=async r=>{
+   await stopReply;
+   return r.fulfill({json:{status:'cancelling',run_id:runId}});
+ };
  const historyURL='**/api/device-configs?limit=100&offset=0';
  let stopped=false;
  const historyFixture=r=>r.fulfill({json:[{run_id:'unrelated',contact_state:'Cancelled'},
@@ -1014,6 +1019,10 @@ async function checkDeviceReview(page,width){
  await page.click('#startSsh');
  await page.locator('#passwordDialog[open]').waitFor({timeout:4000});
  await page.keyboard.press('Escape');
+ await page.locator('#activeDeviceContactDetail').filter({hasText:'Waiting for confirmation'}).waitFor({timeout:4000});
+ assert.ok(await page.isDisabled('#stopDeviceContact'));
+ assert.doesNotMatch(await page.innerText('#activeDeviceContactDetail'),/saved/i);
+ acknowledgeStop();
  await page.locator('#checkDeviceStop:enabled').waitFor({timeout:4000});
  assert.ok(await page.isDisabled('#planBack'));
  assert.ok(await page.isHidden('#passwordDialog'));

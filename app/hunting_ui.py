@@ -27,7 +27,7 @@ details.panel>summary.panel-summary{display:flex;align-items:center;justify-cont
 #capabilityView #hunt-heading-dataset{width:clamp(142px,18%,224px)}
 #capabilityView .dataset-options{display:block;container-type:inline-size}
 #capabilityView .dataset-filter{width:fit-content;max-width:calc(100% - 4px);text-align:center;text-wrap:balance;line-height:1.35}
-@container (width < 190px){#capabilityView .dataset-filter{max-width:min(100% - 4px,10em)}}
+@container (width < 190px){#capabilityView .dataset-filter{max-width:min(100% - 4px,11em);padding-inline:5px}}
 button.chip.inferred[title]{color:#ffe3a8;border:0;cursor:pointer;font-weight:400;text-decoration:none}
 button.chip.inferred::after{content:" ⓘ"}
 button.chip.inferred:is(:hover,:focus-visible){outline:2px solid var(--accent);outline-offset:1px}

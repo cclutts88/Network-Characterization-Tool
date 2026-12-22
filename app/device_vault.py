@@ -11,7 +11,7 @@ import ipaddress
 import json
 import os
 import sqlite3
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -125,7 +125,7 @@ def _store(path, *, create):
         os.close(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     if os.name == "posix" and (folder.stat().st_mode & 0o077 or file.stat().st_mode & 0o077):
         raise HTTPException(503, "Vault storage permissions need administrator review.")
-    with closing(sqlite3.connect(file, timeout=5)) as vault, vault:
+    with connect_database(file, busy_timeout_ms=5000) as vault:
         vault.row_factory = sqlite3.Row
         if create:
             vault.execute("PRAGMA secure_delete=ON")
