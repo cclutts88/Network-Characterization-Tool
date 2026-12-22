@@ -17772,6 +17772,46 @@ preferences.
     walkthrough. Selected vault text clipped at 1440 with the guide open,
     with the destination still visible below. No fresh Linux or recovery
     rehearsal here (WSL access denied and Docker engine unavailable).
+  - 22 December follow-up after operator sign-in. The live Range queue
+    showed two Known devices, both v1 and eligible. The boundary listed
+    only VyOS 172.22.10.1/32 and pfSense 172.22.70.1/32. Global No-Strike
+    was reviewed with zero entries. No assigned or unassigned credentials.
+    History showed three distinct records. VyOS `6912dade` and pfSense
+    `01959bda` showed completed contact, exit 0 and analysis Ready.
+    The latter's 19 Nov 21:18 Chicago time corresponds to 20 Nov UTC.
+    The newer 25 Nov pfSense entry `e0881ca8` is a retained Map state
+    file with no device contact. These IDs are prefixes for comparison,
+    not new pulls or proof that the underlying files have been verified.
+    Recovery showed a running container, no active recovery step and last
+    verified build `b9f303f` (18 Dec). This does not establish current source
+    identity or idle collection workers. Closed the temporary workspace.
+    No update, settings change, new preview, login to either device or pull.
+- [ ] Approved design direction (22 December), pending VM 301 baseline
+  acceptance and independent review before implementation. In Mission
+  Environment, administrators set the maximum authorized scope. Crew leads
+  may narrow it, suspend work and approve plans. Analysts operate within it.
+  No mandatory expiration. Remind leads to review authority until revoked.
+  Preserve restrictions over restart and require confirmation to resume.
+  - Reuse Network Scope, Global No-Strike, device boundary and review
+    revisions across manual, scheduled and queued scans and device pulls.
+    Refuse missing, stale or ambiguous authorization and invalidate pending
+    plans after changes. Exclusions win. Preserve offline evidence access.
+    Test narrower scopes, revocation, restart, concurrent edits and stop.
+  - Use retained reports and existing scoped device review for automatic
+    classification. Show source, time, uncertainty and conflicts in the
+    queue and Map. Keep newly observed neighbors review-only. Device
+    contact requires explicit approval and a matching profile for vault
+    use. No credential cycling, propagation or automatic neighbor contact.
+  - After baseline clearance, inventory spare lab capacity and isolation.
+    Add one fixture at a time in a separate test scope, beginning with
+    Open vSwitch and FRRouting, then MikroTik CHR, OPNsense, Linux bridge
+    and licensed Cisco images when available. Preserve the two-host Range
+    boundary. Use an isolated simulated excluded segment and independent
+    traffic observations with a positive control. Missing visibility fails
+    verification. Require zero unauthorized contacts. Compare labeled
+    inventory and links with observed classifications, unknowns, duplicates,
+    false matches, attribution, evidence preservation and resource cost.
+    No change to participating exercise deployments or mission readiness.
 - [ ] Continue reviewing retained switch reports and close collection gaps for
   configured and operational port modes, allowed, active and forwarding
   VLANs after pruning, per-VLAN spanning tree state, aggregated links,
