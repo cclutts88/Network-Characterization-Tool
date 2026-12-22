@@ -17894,6 +17894,54 @@ preferences.
     - The green Recovery result on return was dated 18 December. Health
       still identified `b9f303f` and Docker reported four days of uptime.
       Submitted the rehearsed archive for standard validation on 22 Dec.
+      Recovery automatically archived one previous upload. The guest
+      reported validated, the exact SHA-256 above and zero active jobs.
+      Confirmed source and target commits, applied once and observed
+      the cold backup complete at 16:40 Chicago. Independent verification
+      began on a separately extracted copy.
+      The restored copy matched at 16:43. Recovery verified the running
+      commit, evidence and existing account. All ten steps passed with
+      final restart and readiness at 16:47:46 Chicago. Closed Recovery.
+      Health identified `169d20c` and all three lifecycle probes passed.
+      Maintenance pause was null, with zero blockers, scans or device
+      contacts. The independent file check first encountered the stopped
+      container during restart. After completion the combined SHA-256
+      over device-configs and scan-runs matched the pre-update value.
+      Range, No-Strike review 3, both /32 limits, both v1 profiles,
+      eligibility, empty credential state and all three old IDs matched.
+      Independent review cleared this deployment with the archived-layer
+      deviation for VM 301 only. Device acceptance remains a separate gate.
+    - Both live previews matched Range, the exact /32 target, SSH port
+      22 and v1. Cancelled at each prompt without submitting a secret.
+      The server issued different IDs from the previews. History and
+      the backend agreed on VyOS `ec4281ae` and pfSense `e95e40cf`.
+      Both showed Cancelled, cancellation requested, no pending contact
+      review and zero active contacts afterward. All three prior IDs
+      remained. VyOS displayed a password prompt. pfSense displayed a
+      manual challenge without its requested response. Withheld credentials
+      pending clarification. No new vault entry or neighbor approval.
+    - Separate VyOS collection `313b9d2f`, 22 Dec 16:55:11 Chicago.
+      One explicitly matched SSH account authenticated. Exit 0,
+      contact Complete, remote cleanup completed, retained files
+      verified and reusable analysis Ready. History linked seven files
+      to this run including the manifest, capture and configuration.
+      The saved report reopened with the full source ID. Live contact
+      used Range and the preferred evidence scope was Range. The separate
+      evidence assignment remained unset. No automatic assignment.
+      After the pull, all three original IDs and statuses matched and
+      both prior completed reports reopened by full ID. Six history
+      entries, no pause, blockers, live scans or device contacts. Health
+      and all lifecycle checks passed again. The two-host boundary,
+      profiles and empty vault were unchanged. Independent review cleared
+      previews, cancellations and VyOS only. Hold overall acceptance
+      and dependent implementation for pfSense authentication and report.
+    - Open novice issue from this run. Recovery displays a previous
+      success prominently without naming the build in the status.
+      Include the verified running build from the saved receipt and
+      direct operators to current health. Cover missing identities,
+      restore and failed uploads in recovery_feedback_runtime.mjs.
+      Qualify the independent console separately. Keep the current
+      installed helper and the application under test unchanged.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
