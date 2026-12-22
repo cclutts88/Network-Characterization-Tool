@@ -17830,8 +17830,37 @@ preferences.
       no capabilities and temporary storage passed all 183 file hashes,
       vault privacy, 5 s timeout and interrupted-write rollback (exit 0).
       Ejected the ISO. Staging clearance only, with the above deviation.
-      Guest sudo authentication is required for protected helper checks
-      and the update/restore rehearsal. No live Apply or device contact.
+      No live Apply or device contact.
+    - The guest verified the installed helper and both companion hashes,
+      source, idle work, stopped console, ports and free space. The first
+      rehearsal timed out at the initial readiness check on an empty
+      database. Logs ended at application startup. No update ran. The
+      service and console identities, helper, configuration and recovery
+      state matched afterward. Retained the first isolated directory.
+    - Independent review cleared an isolated retry with five additional
+      first-start waits before the original mandatory readiness check.
+      Temporary fixture SHA-256
+      `4961d92393984e0e27ca7d9250f126d7791f886932857e4b9dffc386e755a109`.
+      The helper, TLS checks and update and restore deadlines are unchanged.
+      Rechecked live readiness, both /32 boundaries and two eligible v1
+      profiles with no assigned or unassigned accounts during the retry.
+    - The retry also timed out before source readiness. At 269 seconds
+      the disposable Uvicorn process was waiting in the filesystem
+      journal (D state, jbd2). Eight 4 KiB writes with fsync in a temporary
+      file on the same filesystem took 5.256 s and 2.971 s in two trials.
+      This suggests storage delay but does not identify its cause. The
+      live baseline again matched. All three history IDs, active Range
+      and No-Strike review 3 matched. Both history JS suites passed again.
+    - Independent review found that the old fixture initialized a source
+      without the retirement guard. The installed helper would add the
+      guard at replacement and invalidate the exact runtime comparison.
+      The corrected fixture provisions it in the isolated directory and
+      checks the real runtime read-only. It allows 900 s for first boot
+      only, checks zero restarts, retains normal helper deadlines and
+      streams sanitized checkpoints. No disk, SQLite or helper changes.
+      Reviewed runner `c14e693d` and fixture `f3b60c2c` matched on VM 301.
+      Verified the new ISO and all five files, returned ide2 to empty and
+      started the guarded rehearsal. The live guard configuration passed.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
