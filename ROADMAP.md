@@ -17880,6 +17880,20 @@ preferences.
       intermediate guest copy before transfer. The corrected test client
       `4471e201` and runner `09d13786` passed review for isolation only.
       Matched all five inputs, ejected media and started a fresh rehearsal.
+    - The corrected rehearsal passed on VM 301. Test commit `c089b25`
+      passed all four cases independently. The protected source took
+      302 s to start with zero restarts. Warm restart, synthetic evidence,
+      backup, exact update, both single sign-ins and explicit restore
+      passed. Recovery returned complete and restored with pass=True.
+      The 183 files and vault checks passed, the package hash matched
+      and the wrapper exited 0 with the live baseline unchanged.
+      Active work was zero. Independent review cleared standard Apply
+      on this VM only with the archived-layer deviation above. Verify
+      validation and idle state again before replacement. Preserve the
+      original Map tab and compare evidence before any device test.
+    - The green Recovery result on return was dated 18 December. Health
+      still identified `b9f303f` and Docker reported four days of uptime.
+      Submitted the rehearsed archive for standard validation on 22 Dec.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
