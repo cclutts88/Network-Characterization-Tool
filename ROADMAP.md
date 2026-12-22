@@ -17786,6 +17786,11 @@ preferences.
     verified build `b9f303f` (18 Dec). This does not establish current source
     identity or idle collection workers. Closed the temporary workspace.
     No update, settings change, new preview, login to either device or pull.
+  - After the operator started Docker Desktop, both local Docker contexts
+    (`desktop-linux` and `default`) denied API access from this session.
+    WSL also returned `Wsl/E_ACCESSDENIED`. The disposable update and
+    restore rehearsal could not start. Resume in a Docker-enabled local
+    session and verify Linux server access before running acceptance.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
