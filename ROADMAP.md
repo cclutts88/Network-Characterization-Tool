@@ -17861,6 +17861,25 @@ preferences.
       Reviewed runner `c14e693d` and fixture `f3b60c2c` matched on VM 301.
       Verified the new ISO and all five files, returned ide2 to empty and
       started the guarded rehearsal. The live guard configuration passed.
+    - The guarded source became ready after 377 s with zero restarts.
+      Warm restart, synthetic evidence setup, package validation and
+      application replacement passed. Two candidate startups returned
+      HTTP 200 on health and readiness. Recovery saved awaiting_sign_in
+      but returned HTTP 409 on verification. No application authentication
+      request appeared in the candidate logs. The fixture stopped and the
+      live snapshot matched. No accepted update or restore receipt.
+    - Started a test-only correction. A saved phase can precede release
+      of the helper locks. Use the installed sign-in readiness check and
+      bind both verification requests to the reviewed operation and phase.
+      Do not resubmit automatically. The cause of the 409 remains unproven.
+      Four unittest checks passed for both sign-in phases, busy timeout,
+      changed operation and the legacy helper without a readiness method.
+      Only the test client waits 120 s for the console's 90 s synchronous
+      verification call. No changes to the installed helper or deadlines.
+      Independent review caught an omitted operation ID assignment in an
+      intermediate guest copy before transfer. The corrected test client
+      `4471e201` and runner `09d13786` passed review for isolation only.
+      Matched all five inputs, ejected media and started a fresh rehearsal.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads

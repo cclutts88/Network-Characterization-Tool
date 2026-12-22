@@ -24,6 +24,21 @@ import urllib.request
 import urllib.parse
 
 
+def wait_for_sign_in(host, operation_id, expected, attempts=180):
+    """A published phase may still have a writer finishing its receipt."""
+    ready = getattr(host, 'sign_in_ready', None)
+    for _ in range(attempts):
+        operation = host.read()
+        if operation['id'] != operation_id:
+            raise AssertionError('Recovery operation changed before verification')
+        if operation['phase'] == expected:
+            # Older sealed helpers predate the readiness and binding contract.
+            if ready is None or ready(operation):
+                return operation
+        time.sleep(1)
+    raise AssertionError(f'Recovery did not accept verification for {expected}')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, required=True)
@@ -145,9 +160,11 @@ def main():
     browser = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), urllib.request.ProxyHandler({}))
 
     def request(path, body=None, *, console=False):
+        # The console gives the synchronous verification and restart 90 seconds.
+        timeout = 120 if console and path == '/api/verify-sign-in' else 60
         with browser.open(urllib.request.Request(config['console_url' if console else 'application_url'] + path,
                           data=None if body is None else json.dumps(body).encode(),
-                          headers={'Content-Type': 'application/json', 'X-NCT-Recovery': '1'}), timeout=60) as response:
+                          headers={'Content-Type': 'application/json', 'X-NCT-Recovery': '1'}), timeout=timeout) as response:
             return json.load(response)
 
     request('/api/auth/login', {'username': 'preview-operator', 'password': password})
@@ -245,12 +262,11 @@ def main():
         handoff = request('/api/updates/launch', {})
         request('/api/exchange', {'code': handoff['url'].split('#handoff=')[1]}, console=True)
 
-        def wait_phase(expected):
-            for _ in range(180):
-                if host.read()['phase'] == expected:
-                    return
-                time.sleep(1)
-            raise AssertionError(host.public())
+        def verify_account(operation):
+            body = {'username': 'preview-operator', 'password': password}
+            if hasattr(host, 'sign_in_ready'):
+                body.update(operation_id=operation['id'], phase=operation['phase'])
+            request('/api/verify-sign-in', body, console=True)
 
         def verify_xml():
             # A restored backup cannot contain browser sessions created after
@@ -271,8 +287,7 @@ def main():
                     plan = json.load(response)
             assert plan['phase'] == 'validated'
             request('/api/apply', {'plan_digest': plan['plan_digest']}, console=True)
-            wait_phase(expected)
-            operation = host.read()
+            operation = wait_for_sign_in(host, plan['id'], expected)
             assert operation['package_sha256'] == module.digest_file(package)
             candidate = engine.inspect(operation['candidate_id'])
             candidate_env = dict(x.split('=', 1) for x in candidate['Config']['Env'] if '=' in x)
@@ -283,7 +298,7 @@ def main():
                 assert candidate['State']['ExitCode'] != 0
                 assert operation['backup_verified'] and Path(operation['quarantine_path']).is_dir()
                 assert engine.inspect(name)['Image'] == app_id
-            request('/api/verify-sign-in', {'username': 'preview-operator', 'password': password}, console=True)
+            verify_account(operation)
             verify_xml()
             record()
             return release
@@ -323,9 +338,9 @@ def main():
         later = data / 'post-update-evidence.txt'
         later.write_bytes(b'Isolated evidence created after the verified update backup')
         later_sha = module.digest_file(later)
+        update_id = host.read()['id']
         request('/api/rollback', {'confirm': 'RESTORE'}, console=True)
-        wait_phase('awaiting_restore_sign_in')
-        request('/api/verify-sign-in', {'username': 'preview-operator', 'password': password}, console=True)
+        verify_account(wait_for_sign_in(host, update_id, 'awaiting_restore_sign_in'))
         assert not later.exists()
         assert module.digest_file(Path(host.read()['quarantine_path']) / later.name) == later_sha
         verify_xml()
