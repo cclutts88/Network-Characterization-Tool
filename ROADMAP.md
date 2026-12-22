@@ -17811,6 +17811,27 @@ preferences.
       the managed shell denied even a read of the VM health socket. No
       isolated candidate host run, update or restore. Keep exact `169d20c`
       acceptance open, including prompt cancellation and history closure.
+  - VM 301 console qualification started 22 December. Desktop Docker is
+    inaccessible. For this local test only, staged a tagless update from
+    the archived R9 dependency layers and the exact 176 application files
+    and seven tools at `169d20c`. The requirements differ only by CRLF.
+    Require all eight base layer identities to match the installed image.
+    Reuse the exact-update fixture on guest loopback with disposable data,
+    the installed helper and console. Use the guest's protected scratch
+    directory and default seccomp with NET_RAW dropped. Verify the candidate
+    files, vault rollback, sign-in, evidence and restore before live Apply.
+    This is a local qualification artifact, not a general release.
+    - Proxmox and guest SHA-256 matched the read-only ISO. VM 301 reported
+      Python 3.12.3, 50 GiB free and eight of eight matching base layers
+      on `b9f303f`. All five staged files matched. Rehearsal update SHA-256
+      `06f13544ee49d70040c931036541ae02922fd3a3a80732aedc895cfaefb15fac`.
+      The tagless candidate loaded alongside the live service. On the
+      guest, a disposable read-only container with networking disabled,
+      no capabilities and temporary storage passed all 183 file hashes,
+      vault privacy, 5 s timeout and interrupted-write rollback (exit 0).
+      Ejected the ISO. Staging clearance only, with the above deviation.
+      Guest sudo authentication is required for protected helper checks
+      and the update/restore rehearsal. No live Apply or device contact.
 - [ ] Approved design direction (22 December), pending VM 301 baseline
   acceptance and independent review before implementation. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
