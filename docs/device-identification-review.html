@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>NCT · Review device identification</title>
+<style>
+:root{color-scheme:dark;--bg:#0a141c;--panel:#10222e;--edge:#2a4351;--ink:#eff8fc;--muted:#afc5d1;--accent:#65e5c9;--warn:#ffd086}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f0f4f6;--panel:#fff;--edge:#bdcdd3;--ink:#112f3b;--muted:#425c6a;--accent:#006353;--warn:#924900}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui}
+main{max-width:990px;padding:clamp(14px,4vw,40px);margin:auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--edge);padding-bottom:14px}h1,h2,p{margin:.35em 0}h1{font-size:clamp(24px,4vw,33px)}h2{font-size:20px}
+small,dt,.muted{color:var(--muted)}small{font-size:14px}b,.ok{color:var(--accent)}.warn{color:var(--warn)}
+article,details{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px;margin:14px 0}
+dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:0}
+dt{font-size:14px}dd{margin:0;font-weight:650}dd small{display:block;font-weight:400}
+button,select{font:inherit;border:1px solid var(--edge);padding:.55rem .75rem;border-radius:7px;background:var(--panel);color:var(--ink);cursor:pointer;max-width:100%}
+button.primary{background:var(--accent);color:var(--bg);font-weight:700}summary{cursor:pointer;font-weight:650}
+:focus-visible{outline:3px solid var(--warn);outline-offset:4px}
+#decision{border-left:4px solid var(--warn)}#decision.match{border-left-color:var(--accent)}
+#outcome{font-weight:650;margin-top:1rem}#source{padding-top:.6em;overflow-wrap:anywhere}
+#source a{color:var(--accent);margin-right:.8em}#source p{padding:.5rem 0;border-top:1px solid var(--edge)}
+#receipt{margin:1em 0}#receipt select{margin:.6em 0}#receipt h2{margin-top:1em}
+@media(max-width:600px){dl{grid-template-columns:1fr}select{width:100%}article{padding:14px}}
+</style>
+</head>
+<body><main>
+<header><b>NCT &nbsp; / &nbsp; Host Inventory</b><small>Offline design review · Fictional data · No network activity</small></header>
+<h1>Identify before collection</h1>
+<p class="muted">Select a case. Compare the evidence and rehearse the decision for one host. No commands run and nothing is saved.</p>
+<article>
+<div class="row"><label for="cases">Sample device</label><select id="cases"></select></div>
+<p id="where" class="muted"></p>
+</article>
+<article aria-labelledby="device">
+<div class="row"><h2 id="device"></h2><b id="status"></b></div>
+<dl id="facts"></dl>
+<details id="evidence"><summary>Review evidence</summary><div id="source"></div></details>
+</article>
+<article id="decision">
+<h2 id="heading"></h2><p id="reason"></p>
+<p class="muted" id="plan"></p>
+<div id="preview" hidden>
+<p><b>Identification plan</b> · Check the selected identity against the approved record. Any mismatch stops the sample.</p>
+<p><b>Collection plan</b> · One host, one attempt, no retries. The following labels stand in for the exact commands an analyst would review in NCT.</p>
+<ol><li>Read platform summary</li><li>Read configuration snapshot</li></ol>
+<p>Training East · Lab account A · Required traffic capture from first contact through closure. No ingest until analyst review.</p>
+</div>
+<div id="receipt" hidden>
+<h2>Attempt log · Sample run 01</h2>
+<p id="audit"></p>
+<p>At attempt completion · <span id="result"></span></p>
+<p id="publication"></p>
+<div id="review" hidden>
+<h2>Review before ingestion</h2>
+<p id="original"></p>
+<label for="role">Analyst classification</label>
+<select id="role"><option>Router</option><option>Firewall</option><option>Router + Firewall</option><option>Switch</option><option>Unknown</option></select>
+<p class="muted">Corrections are attributed separately. They never change the original result or run more commands.</p>
+<button id="commit">Simulate commit to NCT</button>
+</div>
+</div>
+<div class="row"><button class="primary" id="next"></button><button id="reset">Reset case</button></div>
+<p id="outcome" role="status"></p>
+</article>
+<small>Preview only. All source links stay inside this sample. Scannable alone never authorizes contact.</small>
+</main>
+<script>
+const cases=[
+ {title:'Known router',name:'Edge East',ip:'192.0.2.10',state:'Matched',kind:'match',
+  fields:['Example Networks','R-200','VyOS','Router'],
+  notes:['Verified asset record','Same chassis as asset record','Direct version evidence','Active routing evidence'],
+  source:'Training East · Report E17 · 14:10 UTC. Edge East reported its own platform and routing state. Asset record A12 matches its hardware identity. Profile East v3 agrees. The stored SSH identity matches in this example.',
+  reason:'The same device, platform, role and approved profile agree. Review the authorized plan for this host.',
+  plan:'East v3 · VyOS · Router · One configuration pull. If any approved detail changes, stop for review.'},
+ {title:'Virtual firewall',name:'Gateway East',ip:'192.0.2.20',state:'Confirm hardware gap',kind:'confirm',
+  fields:['Unknown','Unknown','pfSense','Router + Firewall'],
+  notes:['Virtual adapter vendor only','No hardware record','Direct platform evidence','Active routing and filtering evidence'],
+  source:'Training East · Report E22 · 14:14 UTC. Gateway East supplied platform evidence and active routing and filtering state. A virtual adapter label cannot identify the underlying server. Both roles are supported in this example.',
+  reason:'The platform and both roles are supported. Confirm that the manufacturer and model will remain Unknown before viewing a proposed plan.',
+  plan:'Gateway v2 · pfSense · Router + Firewall · Preview only until separately approved.'},
+ {title:'Neighbor report',name:'Access West',ip:'192.0.2.30',state:'Unconfirmed',kind:'unknown',
+  fields:['Unknown','Unknown','Unknown','Switch reported'],
+  notes:['Cisco reported by a peer','No direct model evidence','Software family unresolved','Neighbor claim only'],
+  source:'Training East · Report E17 · 14:10 UTC. Edge East reported Access West as a Cisco switch. This is a statement about Access West. It does not describe Edge East or prove the switch software.',
+  reason:'A neighbor alone cannot establish the platform. Keep this lead for analyst review. No commands recommended.',
+  plan:'Review an assigned device report or use the existing manual planning workflow under its normal safeguards.'},
+ {title:'Unknown host',name:'Unclassified host',ip:'192.0.2.40',state:'Insufficient evidence',kind:'unknown',
+  fields:['Unknown','Unknown','Unknown','Unknown'],
+  notes:['Adapter vendor only','No asset match','Generic Linux clue','No direct role evidence'],
+  source:'Training East · Inventory I04 · 14:21 UTC. Only a generic operating system hint and adapter prefix are available. A record at the same IP in Training West was excluded.',
+  reason:'There is no compatible plan yet. Do not infer the device from its address, hostname or open service.',
+  plan:'Review the evidence scope or provide verified inventory information. Manual planning remains separate.'},
+ {title:'Profile conflict',name:'Gateway North',ip:'192.0.2.50',state:'Conflict',kind:'conflict',
+  fields:['Unknown','Unknown','Conflict','Firewall declared'],
+  notes:['Unconfirmed','Chassis changed','Report and profile disagree','Prior selection only'],
+  source:'Training East · Report E31 · 14:27 UTC. Direct software evidence indicates VyOS. The saved profile expects pfSense. The last verified chassis also differs. No source takes precedence automatically.',
+  reason:'The prior plan is invalid. Resolve device identity and review the assigned profile before trying again.',
+  plan:'No collection approval carries forward. Keep both observations available to authorized reviewers.'},
+ {title:'Multiple roles',name:'Distribution East',ip:'192.0.2.60',state:'Unsupported combination',kind:'conflict',
+  fields:['Example Networks','S-400','Example OS','Switch + Router'],
+  notes:['Verified asset record','Verified asset record','Unmapped software','Two roles observed'],
+  source:'Training East · Report E34 · 14:31 UTC. This fictional platform has switching and routing evidence. The current catalog cannot represent this combination.',
+  reason:'Keep both roles visible. NCT must not silently discard switching or choose the first matching role.',
+  plan:'No automatic plan. Review supported collection options manually.'},
+ {title:'Unavailable evidence',name:'Edge South',ip:'192.0.2.65',state:'Source unavailable',kind:'blocked',
+  fields:['Unknown','Unknown','Unknown','Unknown'],notes:['—','—','—','—'],
+  source:'Training East · A prior source is unavailable. Its content and link are withheld.',
+  reason:'The prior recommendation has been withdrawn.',plan:'Review current authorized evidence before planning.'},
+ {title:'Excluded host',name:'Restricted East',ip:'192.0.2.70',state:'Blocked',kind:'blocked',
+  fields:['Unknown','Unknown','Unknown','Unknown'],notes:['—','—','—','—'],
+  source:'Training East · Scope review S08 · 14:33 UTC. Global No-Strike applies. No restricted report details are shown.',
+  reason:'Identification and collection are blocked. No approval can override the exclusion.',
+  plan:'Check the current scope with the crew lead.'}
+];
+cases.push({...cases[0],title:'Capture interrupted',failure:true});
+const references={
+ 'Edge East':[
+   ['E17','14:10 · Direct report · Platform section identifies VyOS on Edge East.'],
+   ['A12','14:11 · Hardware inventory · Matched chassis lists Example Networks R-200.'],
+   ['R08','14:12 · Routing assessment · Forwarding between networks observed independently of the saved role.'],
+   ['P03','14:13 · East v3 · Approved settings and the verified SSH identity agree with this device.']
+ ],
+ 'Gateway East':[
+   ['E22','14:14 · Platform report · Gateway East identifies pfSense. Physical hardware is unreported.'],
+   ['R09','14:15 · Routing assessment · Active forwarding observed.'],
+   ['F14','14:16 · Filtering assessment · Active policy enforcement observed.'],
+   ['P02','14:17 · Gateway v2 · Approved settings and the verified SSH identity agree with this device.']
+ ]
+};
+const $=id=>document.getElementById(id);
+cases.forEach((c,i)=>$('cases').add(new Option(c.title,i)));
+function render(){
+ const c=cases[$('cases').selectedIndex],matched=c.kind==='match',confirm=c.kind==='confirm';
+ $('where').textContent='Training East · '+c.ip;
+ $('device').textContent=c.name;
+ $('status').textContent=c.state;
+ $('status').className=matched?'ok':'warn';
+ $('decision').className=matched?'match':'';
+ $('facts').replaceChildren();
+ ['Manufacturer','Model','Software platform','Operational role'].forEach((label,i)=>{
+   const box=document.createElement('div'),title=document.createElement('dt'),value=document.createElement('dd'),hint=document.createElement('small');
+   title.textContent=label;value.textContent=c.fields[i];hint.textContent=c.notes[i];
+   value.append(hint);box.append(title,value);$('facts').append(box);
+ });
+ $('evidence').open=false;$('source').replaceChildren();
+ const items=references[c.name]||[[c.kind==='blocked'?'':'Report',c.source]];
+ for(const [ref,description] of items){
+   if(!ref)continue;
+   const a=document.createElement('a');a.href='#sample-'+ref;a.textContent=ref;$('source').append(a);
+ }
+ for(const [ref,description] of items){
+   const p=document.createElement('p');p.tabIndex=-1;
+   if(ref)p.id='sample-'+ref;
+   p.textContent=ref&&references[c.name]?'Training East · '+ref+' · '+description:description;
+   $('source').append(p);
+ }
+ $('heading').textContent=matched?'Review the plan':confirm?'Analyst confirmation required':'Hold for review';
+ $('reason').textContent=c.reason;$('plan').textContent=confirm?'':c.plan;
+ $('outcome').textContent='';$('preview').hidden=!matched;$('receipt').hidden=$('review').hidden=true;
+ $('publication').textContent=$('result').textContent=$('audit').textContent=$('original').textContent='';
+ $('commit').disabled=false;$('role').disabled=false;
+ let previewed=matched;
+ $('next').hidden=!(matched||confirm);
+ $('next').textContent=matched?'Simulate one approval':'Confirm Unknown and preview';
+ $('next').onclick=()=>{
+   if(!previewed){
+     $('plan').textContent=c.plan;$('preview').hidden=false;previewed=true;
+     $('outcome').textContent='Preview only. Hardware remains Unknown. No collection approved.';
+     $('next').textContent='Simulate one approval';return;
+   }
+   $('next').hidden=true;$('receipt').hidden=false;
+   $('audit').textContent='Analyst Lee · 14:40 UTC · Training East · '+c.ip+' · '+(matched?'East v3':'Gateway v2')+' · One approval · Interface Lab A';
+   $('result').textContent=c.failure?'Capture started · Identity passed · Platform summary passed · Capture lost · Snapshot skipped · Attempt failed · Accountability incomplete · Ingestion blocked.':'Capture started · Identity passed · Platform summary passed · Configuration snapshot passed · Capture verified · Attempt passed · Pending ingestion.';
+   $('publication').textContent=c.failure?'Current state · Blocked':'Current state · Waiting for analyst review';
+   $('outcome').textContent='No SSH session opened. This is a simulation.';
+   if(c.failure)return;
+   $('review').hidden=false;$('original').textContent='Observed roles · '+c.fields[3];
+   $('role').value=c.fields[3];
+ };
+ $('commit').onclick=()=>{
+   $('publication').textContent='Current state · Committed · 14:43 UTC · Lee · '+$('role').value;
+   $('outcome').textContent='Sample committed by Lee · '+$('role').value+' · Original evidence preserved. No new contact.';
+   $('commit').disabled=$('role').disabled=true;
+ };
+}
+$('cases').onchange=render;$('reset').onclick=render;render();
+</script>
+</body></html>
