@@ -31,6 +31,15 @@ def _clean_text(value: str, field: str, maximum: int) -> str:
     return cleaned
 
 
+def current_device_boundary(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").fetchone():
+        return None
+    row = db.execute(
+        "SELECT value_json FROM app_settings WHERE key GLOB 'device_boundary:*' ORDER BY key DESC LIMIT 1"
+    ).fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def _latest_no_strike(db: sqlite3.Connection) -> dict:
     if not db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='global_no_strike_history'"

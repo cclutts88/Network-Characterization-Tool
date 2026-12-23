@@ -32,7 +32,18 @@
 
 The sample compares scope, IP, verified name, type, OS and services. It uses a fixed conflict example. A live decision would also need trustworthy identity evidence and an unchanged approval revision. Never infer identity solely from reuse of an address. Keep uncertain matches pending. Preserve source IDs, collection times and original observations independently of the analyst's display name. Do not publish a pending suggestion as a verified label in Map or exports.
 
-Use the existing revision-aware inventory page in `network_inventory.page_network_inventory` and the host rows in `analysis_ui.renderNetworkInventory` when reviewing integration. Keep the selection, filters and open review stable as observations arrive. No live feed, persistent approval, backend review timer or mass collection has been implemented.
+### Integrated development workflow, 22 December
+
+Open Analysis → Host Inventory. The existing Current Network page requests review metadata on visible page copies from `network_inventory.page_network_inventory`. It checks for changes every 30 seconds while visible. Open details, review dialogs and focused controls pause automatic replacement. Filters and page selection remain in effect. The target is an advisory flag only. The demo clock and sample batch controls are absent.
+
+1. Check the evidence scope and source. Resolve missing assignments at the source. The target requires a reviewed active scope, an enabled exact /32 entry, no Global No-Strike match and no reported identity conflict. A wider device subnet alone does not qualify.
+2. Select the target to mark one address Scannable. Select Withdraw approval to remove the marker. Only authenticated analysts and administrators can write. There is no scope-membership list beyond the installation's active reviewed scope.
+3. Choose Review host to compare prior verified fields and current evidence. Confirm the evidence scope and enter a display name. Keep pending pauses verification only. Mark verified records a manual decision. The label is local to Host Inventory. Neither action changes the source, shared identities, maps or exports.
+4. Review stale approvals again. A changed host snapshot, policy revision or retirement lineage invalidates a match. A lineage change hides the prior summary even when an unrelated host was retired in those source families. This conservative behavior trades extra review for avoiding retired details.
+
+`inventory_review.record` appends scoped revisions to `app_settings` using the shared database connection. It compares the source revision before obtaining the writer lock and checks the same connection's SQLite data version under lock. Review tokens bind evidence, safety state and the prior decision. Shared evidence and assignment paths never consume these flags.
+
+The isolated VM tests used a synthetic evidence model, source adapter and session identities. The protected retirement authority and SQLite writes were real. Browser checks used intercepted responses. Before a live upgrade, check the complete session-to-browser flow with populated retained inputs, revision capture under representative write load, restart and upgrade/restore on an isolated copy. Automatic acceptance remains on hold until a qualifying result and its review-ready timestamp can be established. No acceptance timer runs on merged rows.
 
 ## Proposed workflow and acceptance
 

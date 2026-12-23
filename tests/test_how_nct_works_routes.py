@@ -4,6 +4,21 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_live_host_inventory_guide_separates_marker_and_manual_review():
+    html = how_nct_works_page().body.decode()
+    for phrase in (
+        "Live updates check retained evidence every 30 seconds",
+        "advisory flag never starts a scan or login",
+        "enabled exact /32 device entry, no Global No-Strike match",
+        "Withdraw approval removes the flag",
+        "Keep pending pauses verification only",
+        "Inventory names do not change original evidence",
+        "There is no automatic acceptance",
+    ):
+        assert phrase in html
+    assert "Advance 1 hour" not in html
+
+
 def test_update_sign_in_guide_explains_wait_and_uncertain_result():
     html = how_nct_works_page().body.decode()
     assert "password field clears after submission; this alone does not mean success or failure" in html

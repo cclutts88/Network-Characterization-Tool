@@ -17969,20 +17969,49 @@ preferences.
   may narrow it, suspend work and approve plans. Analysts operate within it.
   No mandatory expiration. Remind leads to review authority until revoked.
   Preserve restrictions over restart and require confirmation to resume.
-  - [ ] Live Host Inventory design started 22 December. The operator
-    chose one click on a corner target to mark one eligible host
-    Scannable for the active scope. All analysts in that scope may do
-    this. No scan starts, no device login is approved and no boundary
-    expands. The operator chose Mass Scan as the repeat-check event and
-    one hour of analyst review before accepting unchanged verified
-    records. Preserve raw evidence immediately. New or changed records
-    remain pending for scope and device name review.
-    [Offline sample](docs/host-inventory-preview.html) and
-    [design decisions](docs/PROTECTION_BOUNDARY_REVIEW.md) use fictional
-    data and a simulated clock. No operational scan, pull, persistent
-    approval, background timer or deployment. Node interaction checks
-    passed. Browser access to the loopback preview timed out and local
-    file navigation was blocked. Layout and live acceptance remain open.
+  - [ ] Live Host Inventory, started 22 December at operator request.
+    Current Network now refreshes retained evidence every 30 seconds.
+    The scoped advisory target, withdrawal, comparison, name, scope
+    confirmation and review hold are integrated on the development branch.
+    All signed-in analysts and administrators may mark one eligible IP
+    Scannable. Only explicit enabled device /32 entries in the reviewed
+    scope qualify. No scan starts, credentials are never used and no
+    boundary expands. Scope correction stays with source assignment.
+    - Independent review halted automatic acceptance pending immutable
+      Mass Scan result identity and review-ready time. A merged row cannot
+      establish either. The approved hour applies to unchanged, complete,
+      previously verified results only. New or changed records require
+      review. Advance 1 hour is confined to the [offline sample](docs/host-inventory-preview.html).
+    - Novice operator and backend review found ambiguous hold wording and
+      missing MAC conflicts. Fixed and retested. Independent review also
+      caught a long SQLite writer lock and possible visibility of retired
+      summaries. The fixes passed re-review for isolated qualification.
+      Chrome intercepted all requests for Graphite at 1680, Amber at 1024
+      with Guide open, and viewer controls. Analyst/admin review, refresh,
+      excluded IP, table alignment, changed services and hold passed.
+      Current Network paging and Hunt runtime regression checks passed.
+    - Local Proxmox VM 301, 22 December. Tree ffaf9d3b correctly refused
+      an unprovisioned API fixture (503). Test-only revision a7504af4b71d
+      retained app tree d27feca26337dc99ff38ddbafa83b495fc0825fa.
+      ISO SHA-256 ea8d011013232bd2a4a5382841325561c8baac5a9549973785295fd8c3f766c1
+      matched in Proxmox and guest. Two fresh network-disabled disposable
+      containers using the installed runtime passed nine inventory and four
+      safety tests each, rendered Analysis and exercised the ASGI routes
+      with synthetic identities and retained evidence. Required guard
+      refusal, provisioning, roles, stale writes, hold, withdrawal, a real
+      retirement event with a fixture adapter and summary suppression passed.
+      Both exited zero. No live data mounts. Running NCT ID, image and start
+      time unchanged. Optical drive restored to empty.
+    - Final guide correction and contract check in candidate 99bb8949b0ce.
+      VM 301 reverified exact app tree e1c23c0b4cb38316fd817cac04be391382e19a2d
+      with ISO SHA-256 ca20232eb9dbfffdd6d2c46e06f95d6298cca2afb02b2f78c53d28895b4c9877.
+      Rendered guide and Analysis excluded the demo clock. The 13 tests
+      and guarded API checks passed again with exit zero. Live container
+      unchanged and optical drive empty. Five local guide contracts passed
+      with an HTML response shim. This is an isolated development result.
+    - [Design and remaining checks](docs/PROTECTION_BOUNDARY_REVIEW.md).
+      No live upgrade or mission clearance. The Obsidian vault write is
+      blocked in this workspace. Use the root handoff for the latest status.
   - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
     maps the current checks and open design decisions. Four isolated
     SQLite tests in test_collection_review_persistence.py passed for

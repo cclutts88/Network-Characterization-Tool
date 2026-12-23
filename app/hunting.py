@@ -599,6 +599,7 @@ def merge_hunting_analyses(
 ) -> dict:
     """Combine newest-first hunting results while retaining one current host/service view."""
     hosts: dict[str, dict] = {}
+    observed_macs = defaultdict(set)
     findings: dict[tuple[str, str, int, str], dict] = {}
     warnings = []
     for analysis in analyses:
@@ -607,9 +608,13 @@ def merge_hunting_analyses(
             key = str(host.get("host_key") or "")
             if not key:
                 continue
+            if host.get("mac"):
+                observed_macs[key].add(host["mac"].casefold().replace("-", ":"))
             if key not in hosts:
                 hosts[key] = dict(host)
             else:
+                if host.get("mac_conflict") or len(observed_macs[key]) > 1:
+                    hosts[key]["mac_conflict"] = True
                 known_sources = {
                     item.get("url") for item in hosts[key].get("source_refs") or []
                 }
@@ -651,10 +656,16 @@ def correlate_hunting_identity(
 ) -> dict:
     """Add attributable topology identity without replacing direct scan evidence."""
     nodes_by_ip = {}
+    conflicting_addresses = set()
     for node in topology.get("nodes") or []:
         for value in [node.get("ip"), *(node.get("addresses") or [])]:
             if value:
-                nodes_by_ip[scoped_address(node, value)] = node
+                address = scoped_address(node, value)
+                if node.get("mac_conflict") or (
+                    address in nodes_by_ip and nodes_by_ip[address] is not node
+                ):
+                    conflicting_addresses.add(address)
+                nodes_by_ip[address] = node
 
     hosts = [dict(item) for item in result.get("hosts") or []]
     hosts_by_key = {}
@@ -679,6 +690,11 @@ def correlate_hunting_identity(
         node = nodes_by_ip.get(scoped_address(host))
         if not node:
             continue
+        if scoped_address(host) in conflicting_addresses or (direct_mac and any(
+            item.get("mac") and item["mac"].casefold() != direct_mac.casefold()
+            for item in node.get("mac_observations") or []
+        )):
+            host["mac_conflict"] = True
         if not host.get("hostname") and node.get("hostname"):
             host["hostname"] = node["hostname"]
         if not host.get("vendor") and node.get("vendor"):
@@ -806,6 +822,8 @@ def correlate_hunting_identity(
                 if timestamp and timestamp > str(host.get("last_observed") or ""):
                     host["last_observed"] = timestamp
 
+            if any(scoped_address(node, value) in conflicting_addresses for value in addresses):
+                host["mac_conflict"] = True
             configuration_findings = []
             for category, basis in _configuration_categories(node):
                 configuration_findings.append({

@@ -390,6 +390,7 @@ from app.network_evidence_cache import (
     capture_network_evidence_snapshot,
 )
 from app.passive_inventory import passive_inventory
+from app import inventory_review
 from app.network_inventory import (
     NETWORK_INVENTORY_SORTS,
     NetworkEvidenceUnavailableError,
@@ -6117,6 +6118,31 @@ def passive_inventory_page(
         raise HTTPException(status_code=503, detail="Passive inventory is unavailable. Check evidence storage.") from exc
 
 
+class InventoryDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scope_id: str = Field(min_length=1, max_length=200)
+    ip: str = Field(min_length=1, max_length=45)
+    token: str = Field(pattern="^[a-f0-9]{64}$")
+    action: Literal["approve", "withdraw", "hold", "verify"]
+    name: str = Field(default="", max_length=128)
+
+
+@app.post("/api/analysis/network/review")
+def review_inventory_host(change: InventoryDecision, request: Request) -> dict:
+    if not auth_enabled():
+        raise HTTPException(403, "Sign in as an analyst or administrator to review inventory.")
+    actor = require_saved_analysis_operator(request)
+    try:
+        return inventory_review.record(
+            DB_PATH, _latest_network_evidence(), lambda: _capture_network_evidence_snapshot().key,
+            actor=actor, **change.model_dump(),
+        )
+    except inventory_review.ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (sqlite3.Error, EvidenceRetirementError, ValueError) as exc:
+        raise HTTPException(503, "Review unavailable. Refresh and check evidence storage.") from exc
+
+
 @app.get("/api/analysis/network/page")
 def analyze_current_network_page(
     limit: int = Query(default=25, ge=1, le=100),
@@ -6126,14 +6152,16 @@ def analyze_current_network_page(
     scope: str = Query(default="", max_length=200),
     sort: str = Query(default="ip"),
     revision: str | None = Query(default=None, min_length=64, max_length=64),
+    reviews: bool = Query(default=False),
 ) -> dict:
     """Return one exact-source page of the current host/device inventory."""
     if sort not in NETWORK_INVENTORY_SORTS:
         raise HTTPException(status_code=422, detail="Unsupported inventory sort")
     try:
-        return {
+        model = _latest_network_evidence()
+        page = {
             **page_network_inventory(
-                _latest_network_evidence(),
+                model,
                 limit=limit,
                 offset=offset,
                 search=search,
@@ -6144,6 +6172,14 @@ def analyze_current_network_page(
             ),
             "status": "analysis_network_page_complete",
         }
+        if reviews is True:
+            try:
+                inventory_review.annotate_page(DB_PATH, model, page)
+            except (sqlite3.Error, EvidenceRetirementError, ValueError):
+                for host in page["hosts"]:
+                    host.pop("inventory_review", None)
+                page["review_unavailable"] = True
+        return page
     except (
         NetworkEvidenceUnavailableError,
         StaleNetworkEvidenceError,

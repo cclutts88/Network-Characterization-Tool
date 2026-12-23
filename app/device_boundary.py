@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.collection_safety_setup import (
     CollectionSafetySetupIncomplete,
+    current_device_boundary as current,
     require_collection_safety_ready_on_connection,
 )
 from app.database import connect_database
@@ -26,15 +27,6 @@ class BoundaryRequest(BaseModel):
 class BoundaryCommit(BoundaryRequest):
     scope_version: int = Field(ge=1)
     no_strike_revision: int = Field(ge=0)
-
-
-def current(db):
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").fetchone():
-        return None
-    row = db.execute(
-        "SELECT value_json FROM app_settings WHERE key GLOB 'device_boundary:*' ORDER BY key DESC LIMIT 1"
-    ).fetchone()
-    return json.loads(row[0]) if row else None
 
 
 def read_boundary(path):
