@@ -18010,8 +18010,18 @@ preferences.
       unchanged and optical drive empty. Five local guide contracts passed
       with an HTML response shim. This is an isolated development result.
     - [Design and remaining checks](docs/PROTECTION_BOUNDARY_REVIEW.md).
-      No live upgrade or mission clearance. The Obsidian vault write is
-      blocked in this workspace. Use the root handoff for the latest status.
+      The prior session lacked vault write access. The desktop session
+      verified access and reconciled the project hub on 22 December.
+    - [~] 22 December 2026, 19:10 Central. Qualify the exact 52998b8
+      update for local VM 301 from 169d20c. Preserve the archived runtime
+      exception, existing evidence, settings, accounts and open Map draft.
+      Signed-in browser review and populated restart checks passed locally.
+      Rehearse protected update and restore, then require independent
+      deployment review. Automatic acceptance and mission use remain held.
+    - [ ] 22 December · [Daybreak Blue handoff](docs/DAYBREAK_BLUE_DEVICE_IDENTIFICATION.md).
+      Review manufacturer, software platform and role suggestions before
+      command preview. Start with scoped evidence. Show Chris the unknown
+      and conflicting cases before introducing any device contact.
   - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
     maps the current checks and open design decisions. Four isolated
     SQLite tests in test_collection_review_persistence.py passed for
