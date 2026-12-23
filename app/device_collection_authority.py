@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Callable
 
+from app.accountability import capture_allows_verification
 from app.artifacts import init_artifact_storage, utc_now
 from app.database import (
     connect_database,
@@ -533,6 +534,10 @@ def collected_device_manifest_semantics(manifest: dict) -> dict:
         "output_truncated": bool(manifest.get("output_truncated")),
         "command_history_truncated": bool(manifest.get("command_history_truncated")),
     }
+    if not capture_allows_verification(manifest):
+        raise DeviceCollectionIntegrityError("Device capture receipt failed verification")
+    if "accountability_capture" in manifest:
+        semantics["accountability_capture"] = dict(manifest["accountability_capture"])
     if manifest.get("command_receipt_schema_version") is not None:
         receipts = manifest.get("command_execution_receipts") or []
         if not isinstance(receipts, list) or not all(isinstance(item, dict) for item in receipts):

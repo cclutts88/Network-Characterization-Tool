@@ -69,7 +69,7 @@ def hostname_files(directory: Path, manifest: dict) -> list[str]:
 
 def device_files(directory: Path, manifest: dict) -> list[str]:
     """Called only during device index rebuild or publication, never per catalog GET."""
-    from app.device_configs import _configuration_source_names, capture_is_valid
+    from app.device_configs import _configuration_source_names
 
     keys = []
     operation = manifest.get("operation")
@@ -97,6 +97,12 @@ def device_files(directory: Path, manifest: dict) -> list[str]:
                     if suffix in (".json", ".csv"):
                         keys.append(suffix[1:])
                 break
-    if _retained(directory / "accountability.pcap") and capture_is_valid(directory):
+    capture = directory / "accountability.pcap"
+    receipt = manifest.get("accountability_capture")
+    # Legacy navigation only. Never grant authority or rescan a PCAP on listing.
+    if _retained(capture) and (
+        (receipt is None and capture.stat().st_size > 40)
+        or (isinstance(receipt, dict) and receipt.get("status") == "validated")
+    ):
         keys.append("pcap")
     return keys

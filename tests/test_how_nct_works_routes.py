@@ -108,6 +108,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "header-only, truncated, unreadable, or empty requested capture" in html
     assert "results and capture diagnostics remain retained for review" in html
     assert "new scans stay blocked until the unfinished work is safely recovered" in html
+    assert "Device capture checks:" in html
     assert "Failed accountability capture:" in html
     assert "do not substitute a header-only or damaged capture" in html
     assert "Emergency Stop &amp; Clear workflow" in html

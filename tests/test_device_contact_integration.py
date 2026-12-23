@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -95,7 +96,10 @@ def _capture_stub(
     ssh_port: int,
 ):
     work_dir.mkdir(parents=True, exist_ok=True)
-    (work_dir / "accountability.pcap").write_bytes(b"P" * 96)
+    (work_dir / "accountability.pcap").write_bytes(
+        struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 0, 1, 1) + b"x"
+    )
     (work_dir / "capture-stderr.txt").write_text("capture test\n")
     return _FakeProcess(), None, [
         "tcpdump", "-i", interface,
@@ -383,15 +387,22 @@ def test_admin_file_review_includes_exact_attempt_private_evidence(
     fence.stop()
 
 
+@pytest.mark.parametrize("damaged", [False, True])
 def test_password_http_lifecycle_completes_without_retaining_secret(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool,
 ) -> None:
     db_path, config_dir = _isolate_http_device_storage(tmp_path, monkeypatch)
     secret = "NCT-unique-password-never-retain-7419"
     reads = iter(("Password:", "Authentication succeeded"))
     checks = iter((False, True))
-    monkeypatch.setattr(device_configs, "start_accountability_capture", _capture_stub)
-    monkeypatch.setattr(device_configs, "stop_accountability_capture", lambda *_: None)
+    def capture(*args):
+        started = _capture_stub(*args)
+        if damaged:
+            with (args[1] / "accountability.pcap").open("ab") as handle:
+                handle.write(b"broken tail")
+        return started
+
+    monkeypatch.setattr(device_configs, "start_accountability_capture", capture)
     monkeypatch.setattr(device_configs.subprocess, "Popen", lambda *_a, **_k: _FakeProcess())
     monkeypatch.setattr(device_configs, "_read_pty", lambda *_a, **_k: next(reads))
     monkeypatch.setattr(device_configs, "_control_check", lambda *_a, **_k: next(checks))
@@ -432,6 +443,18 @@ def test_password_http_lifecycle_completes_without_retaining_secret(
 
     assert submitted.status_code == 200, submitted.text
     result = submitted.json()
+    directory = config_dir / run_id
+    receipt = json.loads((directory / "manifest.json").read_text())
+    if damaged:
+        assert result["status"] == "failed"
+        assert receipt["status"] == "failed"
+        assert receipt["failure_class"] == "accountability_capture_problem"
+        assert receipt["accountability_capture"]["status"] == "failed"
+        assert (directory / "accountability.pcap").read_bytes().endswith(b"broken tail")
+        assert (directory / "capture-stderr.txt").is_file()
+        assert not device_configs._verified_collection_eligible(receipt)
+        return
+    assert receipt["accountability_capture"]["status"] == "validated"
     assert result["status"] == "completed"
     assert result["credentials_stored"] is False
     durable = get_device_contact_run(db_path, run_id)
@@ -451,8 +474,9 @@ def test_password_http_lifecycle_completes_without_retaining_secret(
     assert all(secret_bytes not in path.read_bytes() for path in retained_files)
 
 
+@pytest.mark.parametrize("damaged", [False, True])
 def test_key_preflight_http_lifecycle_reaches_terminal_publication(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool,
 ) -> None:
     db_path, config_dir = _isolate_http_device_storage(tmp_path, monkeypatch)
     monkeypatch.setattr(
@@ -460,8 +484,14 @@ def test_key_preflight_http_lifecycle_reaches_terminal_publication(
         "key_preflight",
         lambda _path: {"status": "ready", "message": "Test key is readable"},
     )
-    monkeypatch.setattr(device_configs, "start_accountability_capture", _capture_stub)
-    monkeypatch.setattr(device_configs, "stop_accountability_capture", lambda *_: None)
+    def capture(*args):
+        started = _capture_stub(*args)
+        if damaged:
+            with (args[1] / "accountability.pcap").open("ab") as handle:
+                handle.write(b"broken tail")
+        return started
+
+    monkeypatch.setattr(device_configs, "start_accountability_capture", capture)
     monkeypatch.setattr(
         device_configs,
         "_run_fenced_process",
@@ -475,8 +505,20 @@ def test_key_preflight_http_lifecycle_reaches_terminal_publication(
 
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["status"] == "ready"
     run_id = result["accountability_run_id"]
+    directory = config_dir / run_id
+    receipt = json.loads((directory / "manifest.json").read_text())
+    if damaged:
+        assert result["status"] == "blocked"
+        assert receipt["status"] == "failed"
+        assert receipt["failure_class"] == "accountability_capture_problem"
+        assert receipt["accountability_capture"]["status"] == "failed"
+        assert (directory / "accountability.pcap").read_bytes().endswith(b"broken tail")
+        assert (directory / "capture-stderr.txt").is_file()
+        assert not device_configs._verified_collection_eligible(receipt)
+        return
+    assert receipt["accountability_capture"]["status"] == "validated"
+    assert result["status"] == "ready"
     durable = get_device_contact_run(db_path, run_id)
     assert durable is not None and durable["state"] == "complete"
     assert durable["attempts"][0]["contact_started_at"]
@@ -490,8 +532,9 @@ def test_key_preflight_http_lifecycle_reaches_terminal_publication(
     }
 
 
+@pytest.mark.parametrize("damaged", [False, True])
 def test_key_collection_http_lifecycle_reaches_terminal_publication(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool,
 ) -> None:
     db_path, config_dir = _isolate_http_device_storage(tmp_path, monkeypatch)
     monkeypatch.setattr(
@@ -499,8 +542,14 @@ def test_key_collection_http_lifecycle_reaches_terminal_publication(
         "key_preflight",
         lambda _path: {"status": "ready", "message": "Test key is readable"},
     )
-    monkeypatch.setattr(device_configs, "start_accountability_capture", _capture_stub)
-    monkeypatch.setattr(device_configs, "stop_accountability_capture", lambda *_: None)
+    def capture(*args):
+        started = _capture_stub(*args)
+        if damaged:
+            with (args[1] / "accountability.pcap").open("ab") as handle:
+                handle.write(b"broken tail")
+        return started
+
+    monkeypatch.setattr(device_configs, "start_accountability_capture", capture)
 
     def history(_args, _input, path, _fence=None):
         path.write_text("show configuration\n")
@@ -523,8 +572,20 @@ def test_key_collection_http_lifecycle_reaches_terminal_publication(
 
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["status"] == "completed"
     run_id = result["run_id"]
+    directory = config_dir / run_id
+    receipt = json.loads((directory / "manifest.json").read_text())
+    if damaged:
+        assert result["status"] == "failed"
+        assert receipt["status"] == "failed"
+        assert receipt["failure_class"] == "accountability_capture_problem"
+        assert receipt["accountability_capture"]["status"] == "failed"
+        assert (directory / "accountability.pcap").read_bytes().endswith(b"broken tail")
+        assert (directory / "capture-stderr.txt").is_file()
+        assert not device_configs._verified_collection_eligible(receipt)
+        return
+    assert receipt["accountability_capture"]["status"] == "validated"
+    assert result["status"] == "completed"
     durable = get_device_contact_run(db_path, run_id)
     assert durable is not None and durable["state"] == "complete"
     assert durable["attempts"][0]["state"] == "complete"
@@ -537,3 +598,52 @@ def test_key_collection_http_lifecycle_reaches_terminal_publication(
     assert "accountability.pcap" in names
     assert "command-history.txt" in names
     assert any(name.endswith("-config.txt") for name in names)
+
+def test_capture_unconfirmed_stays_private(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    process, fence = Mock(), Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr(device_configs, "stop_accountability_capture", lambda *_: "unconfirmed")
+    manifest = {}
+    with pytest.raises(device_configs.WorkLeaseLost):
+        device_configs._finish_device_capture(fence, process, None, tmp_path, manifest, None)
+    fence.request_stop.assert_called_once()
+    fence.stop.assert_called_once()
+    fence.unregister_process.assert_not_called()
+    assert manifest == {}
+
+
+def test_password_start_failure_preserves_diagnostics(tmp_path, monkeypatch):
+    _, root = _isolate_http_device_storage(tmp_path, monkeypatch)
+
+    def capture(*args):
+        process, handle, argv = _capture_stub(*args)
+        process.returncode = 0
+        return process, handle, argv
+
+    def fail(*args, **kwargs):
+        raise OSError("simulated startup failure")
+
+    monkeypatch.setattr(device_configs, "start_accountability_capture", capture)
+    monkeypatch.setattr(device_configs.subprocess, "Popen", fail)
+    with TestClient(_http_app(), base_url="https://testserver") as client:
+        response = client.post("/api/device-configs/interactive/start", json=PASSWORD_PLAN)
+    assert response.status_code >= 400
+    manifest, = root.glob("*/manifest.json")
+    stored = json.loads(manifest.read_text())
+    assert stored["status"] == "failed"
+    assert stored["accountability_capture"]["shutdown"] == "early_exit"
+    assert stored["accountability_capture"]["original_failure_class"] == "session_start_failed"
+    assert stored["failure_class"] == "accountability_capture_problem"
+
+def test_capture_exited_during_start(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    process = _FakeProcess()
+    process.returncode = 0
+    monkeypatch.setattr(device_configs, "validate_runtime_interface", lambda *_: None)
+    monkeypatch.setattr(device_configs.subprocess, "Popen", lambda *_a, **_kw: process)
+    manifest = {}
+    with pytest.raises(device_configs.CaptureExited):
+        device_configs._start_device_capture(manifest, "test", tmp_path, "192.0.2.1", 22)
+    assert not device_configs._finish_device_capture(Mock(), None, None, tmp_path, manifest, "startup")
+    assert manifest["accountability_capture"]["shutdown"] == "early_exit"

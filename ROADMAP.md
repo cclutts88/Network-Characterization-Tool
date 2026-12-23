@@ -18036,6 +18036,15 @@ preferences.
       evidence, disclosure of sample plan labels and a dated commit event.
       Design only. No contact, application change, deployment or release.
       Obsidian write blocked by workspace permissions. Sync from handoff.
+    - [~] 22 December - Chris approved the hybrid direction. First repair
+      device PCAP validation and process shutdown accounting. Then review
+      retained identity and analyst classification separately. Use isolated
+      fixtures only. Protected VM rehearsal and live data stay separate.
+      Six synthetic tests passed for structure, shutdown, loss counters
+      and receipt checks. Bind the new device receipt to frozen authority.
+      Existing contracts without a receipt stay legacy. Unknown drops
+      remain unknown. This does not establish complete packet coverage.
+      Linux integration and VM checks pending.
   - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
     maps the current checks and open design decisions. Four isolated
     SQLite tests in test_collection_review_persistence.py passed for

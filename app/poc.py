@@ -14,7 +14,6 @@ import secrets
 import socket
 import sqlite3
 import stat
-import struct
 import subprocess
 import shutil
 import tempfile
@@ -34,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.comparison import compare_analyses, coverage_warnings
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
+from app.accountability import inspect_scan_accountability_capture
 from app.database import configure_database, connect_database
 from app.evidence_maintenance import (
     EvidenceMaintenanceBlocked,
@@ -5935,73 +5935,6 @@ def stop_scan_accountability_capture(
         control.capture_exit_code = process.poll()
         control.capture_process = None
     return stopped
-
-
-def inspect_scan_accountability_capture(
-    path: Path,
-    *,
-    cancel_event: threading.Event | None = None,
-    max_seconds: float | None = None,
-    monotonic_fn: Callable[[], float] = time.monotonic,
-) -> tuple[int, str | None]:
-    """Return the number of complete classic-PCAP packet records, or an error."""
-    if not path.is_file():
-        return 0, "The accountability capture file was not created."
-    byte_orders = {
-        b"\xd4\xc3\xb2\xa1": "<",
-        b"\xa1\xb2\xc3\xd4": ">",
-        b"\x4d\x3c\xb2\xa1": "<",
-        b"\xa1\xb2\x3c\x4d": ">",
-    }
-    try:
-        validation_deadline = (
-            monotonic_fn() + max_seconds if max_seconds is not None else None
-        )
-        file_size = path.stat().st_size
-        with path.open("rb") as handle:
-            header = handle.read(24)
-            if len(header) < 24:
-                return 0, "The accountability capture is missing its complete PCAP header."
-            byte_order = byte_orders.get(header[:4])
-            if byte_order is None:
-                return 0, "The accountability capture is not a supported classic PCAP file."
-            major, minor, _zone, _accuracy, snaplen, _linktype = struct.unpack(
-                f"{byte_order}HHiIII", header[4:]
-            )
-            if (major, minor) != (2, 4) or snaplen == 0:
-                return 0, "The accountability capture has an invalid PCAP version or snapshot length."
-            packet_count = 0
-            while True:
-                if packet_count % 1024 == 0:
-                    if cancel_event is not None and cancel_event.is_set():
-                        return packet_count, "Accountability capture validation was cancelled."
-                    if (
-                        validation_deadline is not None
-                        and monotonic_fn() > validation_deadline
-                    ):
-                        return packet_count, "Accountability capture validation exceeded its time limit."
-                record_header = handle.read(16)
-                if not record_header:
-                    break
-                if len(record_header) != 16:
-                    return packet_count, "The accountability capture has a truncated packet header."
-                _seconds, _fraction, captured_length, _wire_length = struct.unpack(
-                    f"{byte_order}IIII", record_header
-                )
-                if captured_length < 1:
-                    return packet_count, "The accountability capture contains an empty packet record."
-                remaining = file_size - handle.tell()
-                if captured_length > remaining:
-                    return packet_count, "The accountability capture has a truncated packet payload."
-                if captured_length > snaplen or captured_length > _wire_length:
-                    return packet_count, "The accountability capture has an invalid packet length."
-                handle.seek(captured_length, os.SEEK_CUR)
-                packet_count += 1
-    except OSError as exc:
-        return 0, f"The accountability capture could not be read: {exc}"
-    if packet_count == 0:
-        return 0, "The accountability capture contains no packet records."
-    return packet_count, None
 
 
 def finalize_scan_accountability_capture(

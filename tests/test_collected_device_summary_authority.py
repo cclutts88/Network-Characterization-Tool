@@ -46,7 +46,7 @@ ip route 0.0.0.0 0.0.0.0 192.0.2.1
 """
 
 
-def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True,
+def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True, capture=None,
                          config=CONFIG, raw_output="bounded response preview\n", vendor="cisco", device_type="router"):
     db_path = tmp_path / "analyzer.db"
     config_dir = tmp_path / "device-configs"
@@ -83,6 +83,8 @@ def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True
         "commands": ["show running-config", "show startup-config", "show history"],
         "local_output_name": "router-config.txt",
     }
+    if capture is not None:
+        manifest["accountability_capture"] = capture
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     assert device_configs._finalize_device_collection(run_dir, manifest) is True
     return db_path, config_dir, run_dir, manifest
@@ -359,8 +361,7 @@ def test_interactive_finalization_uses_same_verified_authority(tmp_path, monkeyp
     config_dir = tmp_path / "device-configs"
     monkeypatch.setattr(device_configs, "DB_PATH", db_path)
     monkeypatch.setattr(device_configs, "CONFIG_DIR", config_dir)
-    monkeypatch.setattr(device_configs, "_close_interactive_resources", lambda session: None)
-    monkeypatch.setattr(device_configs, "capture_is_valid", lambda run_dir: True)
+    monkeypatch.setattr(device_configs, "_close_interactive_resources", lambda session, failure: True)
     monkeypatch.setattr(jobs, "start_derived_job_worker", lambda *args, **kwargs: None)
     plan = device_configs.DeviceConfigPlan(
         vendor="cisco", device_type="router", device_address="10.88.0.1",
@@ -642,3 +643,20 @@ def test_incomplete_collections_never_fall_back_to_old_analysis(
         from app.device_analysis import _device_summary_snapshot
 
         _device_summary_snapshot(run_id, config_dir, db_path)
+
+@pytest.mark.parametrize("change", ["remove", "alter", "failed"])
+def test_activation_binds_capture_receipt(tmp_path, monkeypatch, change):
+    capture = dict(status="validated", shutdown="clean", packet_count=2,
+                   kernel_drops=None, structure_valid=True, original_failure_class=None)
+    path, _, folder, manifest = finalized_collection(tmp_path, monkeypatch, capture=capture)
+    analyze_collected_device_summary(path, folder.name, folder)
+    if change == "remove":
+        del manifest["accountability_capture"]
+    elif change == "alter":
+        manifest["accountability_capture"]["packet_count"] = 5
+    else:
+        manifest["accountability_capture"]["status"] = "failed"
+        assert not device_configs._verified_collection_eligible(manifest)
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(DeviceCollectionIntegrityError):
+        analyze_collected_device_summary(path, folder.name, folder)

@@ -387,8 +387,7 @@ def test_cisco_key_collection_retains_history_first(tmp_path, monkeypatch):
     monkeypatch.setattr(device_configs, 'DB_PATH', tmp_path/'analyzer.db')
     monkeypatch.setattr(device_configs, 'key_preflight', lambda _: {'status': 'ready'})
     monkeypatch.setattr(device_configs, 'start_accountability_capture', lambda *args: (None, None, None))
-    monkeypatch.setattr(device_configs, 'stop_accountability_capture', lambda *args: None)
-    monkeypatch.setattr(device_configs, 'capture_is_valid', lambda *args: True)
+    monkeypatch.setattr(device_configs, '_finish_device_capture', lambda *args: True)
     def collect(prefix, commands, output, fence=None):
         assert commands[0] == 'show history all'
         output.write_text('===== show history all =====\n1 show version\n===== show running-config =====\nhostname test-router\nend\n')

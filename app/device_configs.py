@@ -26,6 +26,9 @@ from typing import Callable, Iterable, Literal
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from app.accountability import (
+    capture_allows_verification, device_capture_receipt, stop_accountability_capture,
+)
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.auth import auth_enabled
 from app.active_collection import require_active_collection
@@ -290,6 +293,9 @@ class DeviceContactFence:
             return
         with self._process_lock:
             self._processes = [item for item in self._processes if item is not process]
+
+    def capture_interrupted(self) -> bool:
+        return self._lost.is_set() or self._cancel_requested.is_set()
 
     def request_stop(self) -> None:
         self._cancel_requested.set()
@@ -1645,6 +1651,18 @@ def capture_argv(
     ]
 
 
+class CaptureExited(RuntimeError):
+    """tcpdump started but exited before the contact began."""
+
+
+def _start_device_capture(manifest, *args):
+    try:
+        return start_accountability_capture(*args)
+    except CaptureExited:
+        manifest["capture_start_failure"] = "early_exit"
+        raise
+
+
 def start_accountability_capture(
     interface: str,
     run_dir: Path,
@@ -1665,7 +1683,7 @@ def start_accountability_capture(
         if process.poll() is not None:
             stderr_handle.close()
             detail = (run_dir / "capture-stderr.txt").read_text(errors="replace")[:4000]
-            raise RuntimeError(detail or f"tcpdump exited with status {process.returncode}")
+            raise CaptureExited(detail or f"tcpdump exited with status {process.returncode}")
         return process, stderr_handle, args
     except Exception:
         if not stderr_handle.closed:
@@ -1673,32 +1691,25 @@ def start_accountability_capture(
         raise
 
 
-def stop_accountability_capture(process: object | None, stderr_handle: object | None) -> None:
-    if process is not None:
-        try:
-            if process.poll() is None:
-                # Give libpcap time to deliver the final outbound packets from its
-                # kernel buffer before stopping tcpdump. Without this drain window,
-                # very short SSH preflight connections can leave a header-only PCAP.
-                time.sleep(1.0)
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-        finally:
-            if stderr_handle is not None and not stderr_handle.closed:
-                stderr_handle.close()
-    elif stderr_handle is not None and not stderr_handle.closed:
-        stderr_handle.close()
-
-
-def capture_is_valid(run_dir: Path) -> bool:
-    path = run_dir / "accountability.pcap"
-    # 24 bytes is only the global PCAP header. Accountability evidence must
-    # contain at least one packet record (16-byte record header plus payload).
-    return path.is_file() and path.stat().st_size > 40
+def _finish_device_capture(fence, process, handle, directory, manifest, failure) -> bool:
+    shutdown = stop_accountability_capture(process, handle)
+    try:
+        stopped = process is None or process.poll() is not None
+    except OSError:
+        stopped = False
+    if not stopped:
+        # Leave the staging directory and the durable contact claim for recovery.
+        fence.request_stop()
+        fence.stop()
+        raise WorkLeaseLost("Capture shutdown was not confirmed. Review the unfinished contact.")
+    fence.unregister_process(process)
+    if shutdown == "not_started" and manifest.get("capture_start_failure") == "early_exit":
+        shutdown = "early_exit"
+    if shutdown == "clean" and fence.capture_interrupted():
+        shutdown = "interrupted"
+    receipt = device_capture_receipt(directory, shutdown, failure)
+    manifest["accountability_capture"] = receipt
+    return receipt["status"] == "validated"
 
 
 class InteractivePasswordSubmission(BaseModel):
@@ -1814,7 +1825,7 @@ def _control_check(session: InteractiveSshSession) -> bool:
     return checked.returncode == 0
 
 
-def _close_interactive_resources(session: InteractiveSshSession) -> None:
+def _close_interactive_resources(session: InteractiveSshSession, failure=None) -> bool:
     if session.timer is not None:
         session.timer.cancel()
     # Terminating the locally owned control master closes the transport without
@@ -1825,9 +1836,11 @@ def _close_interactive_resources(session: InteractiveSshSession) -> None:
         os.close(session.pty_fd)
     except OSError:
         pass
-    stop_accountability_capture(session.capture_process, session.capture_stderr)
-    session.fence.unregister_process(session.capture_process)
     shutil.rmtree(session.control_dir, ignore_errors=True)
+    return _finish_device_capture(
+        session.fence, session.capture_process, session.capture_stderr,
+        session.run_dir, session.manifest, failure,
+    )
 
 
 @guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
@@ -1845,15 +1858,15 @@ def _finish_interactive_session(
     session.closed = True
     with _INTERACTIVE_SESSIONS_LOCK:
         _INTERACTIVE_SESSIONS.pop(session.session_id, None)
-    _close_interactive_resources(session)
+    capture_ok = _close_interactive_resources(session, failure_class)
     if (
         status != "cancelled"
         and failure_class != "accountability_capture_problem"
-        and not capture_is_valid(session.run_dir)
+        and not capture_ok
     ):
         status = "failed"
         failure_class = "accountability_capture_problem"
-        stderr = (stderr + "\n" if stderr else "") + "Mandatory tcpdump accountability did not produce a valid PCAP."
+        stderr = (stderr + "\n" if stderr else "") + "Mandatory tcpdump accountability failed capture integrity or shutdown checks."
     stdout_path = session.run_dir / "stdout.txt"
     stderr_path = session.run_dir / "stderr.txt"
     if not stdout_path.exists():
@@ -2568,6 +2581,7 @@ def _verified_collection_eligible(manifest: dict) -> bool:
             "configuration_pull", "interactive_configuration_pull",
         }
         and manifest.get("status") == "completed"
+        and capture_allows_verification(manifest)
         and manifest.get("output_complete") is True
         and not manifest.get("output_truncated")
         and not manifest.get("command_history_truncated")
@@ -4048,8 +4062,8 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
     master_process: subprocess.Popen[bytes] | None = None
     try:
         publish_device_contact_starting(run_dir, manifest, fence)
-        capture_process, capture_stderr, _ = start_accountability_capture(
-            plan.accountability_interface,
+        capture_process, capture_stderr, _ = _start_device_capture(
+            manifest, plan.accountability_interface,
             work_dir,
             plan.device_address,
             plan.ssh_port,
@@ -4139,19 +4153,21 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
                 pass
         _stop_owned_process(master_process)
         fence.unregister_process(master_process)
-        stop_accountability_capture(capture_process, capture_stderr)
-        fence.unregister_process(capture_process)
         if control_dir is not None:
             shutil.rmtree(control_dir, ignore_errors=True)
         cancelled = (
             isinstance(exc, DeviceContactConflict)
             and fence.cancellation_requested()
         )
+        startup_failure = "operator_cancelled" if cancelled else "session_start_failed"
+        capture_ok = _finish_device_capture(
+            fence, capture_process, capture_stderr, work_dir, manifest, startup_failure
+        )
         manifest.update(
             {
                 "status": "cancelled" if cancelled else "failed",
                 "completed_at": utc_now(),
-                "failure_class": "operator_cancelled" if cancelled else "session_start_failed",
+                "failure_class": startup_failure if cancelled or capture_ok else "accountability_capture_problem",
                 "credentials_stored": False,
             }
         )
@@ -4601,8 +4617,8 @@ def preflight(plan: DeviceConfigPlan, request: Request) -> dict:
     try:
         publish_device_contact_starting(run_dir, manifest, fence)
         manifest["status"] = "running"
-        process, capture_stderr, _ = start_accountability_capture(
-            plan.accountability_interface,
+        process, capture_stderr, _ = _start_device_capture(
+            manifest, plan.accountability_interface,
             work_dir,
             plan.device_address,
             plan.ssh_port,
@@ -4629,14 +4645,15 @@ def preflight(plan: DeviceConfigPlan, request: Request) -> dict:
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         result.update({"status": "blocked", "failure_class": "accountability_capture_problem", "message": f"Mandatory tcpdump accountability could not start: {exc}"})
     finally:
-        stop_accountability_capture(process, capture_stderr)
-        fence.unregister_process(process)
+        capture_ok = _finish_device_capture(
+            fence, process, capture_stderr, work_dir, manifest, result.get("failure_class")
+        )
     if (
         result.get("status") != "cancelled"
         and result.get("failure_class") != "accountability_capture_problem"
-        and not capture_is_valid(work_dir)
+        and not capture_ok
     ):
-        result.update({"status": "blocked", "failure_class": "accountability_capture_problem", "message": "Mandatory tcpdump accountability did not produce a valid PCAP."})
+        result.update({"status": "blocked", "failure_class": "accountability_capture_problem", "message": "Mandatory tcpdump accountability failed capture integrity or shutdown checks."})
     manifest_status = (
         "completed" if result.get("status") == "ready"
         else "cancelled" if result.get("status") == "cancelled"
@@ -4733,8 +4750,8 @@ def execute(plan: DeviceConfigPlan, request: Request) -> dict:
     try:
         publish_device_contact_starting(run_dir, manifest, fence)
         manifest["status"] = "running"
-        process, capture_stderr, _ = start_accountability_capture(
-            plan.accountability_interface,
+        process, capture_stderr, _ = _start_device_capture(
+            manifest, plan.accountability_interface,
             work_dir,
             plan.device_address,
             plan.ssh_port,
@@ -4816,16 +4833,17 @@ def execute(plan: DeviceConfigPlan, request: Request) -> dict:
         status = "failed"
         failure_class = "accountability_capture_problem"
     finally:
-        stop_accountability_capture(process, capture_stderr)
-        fence.unregister_process(process)
+        capture_ok = _finish_device_capture(
+            fence, process, capture_stderr, work_dir, manifest, failure_class
+        )
     if (
         status != "cancelled"
         and failure_class != "accountability_capture_problem"
-        and not capture_is_valid(work_dir)
+        and not capture_ok
     ):
         status = "failed"
         failure_class = "accountability_capture_problem"
-        stderr = (stderr + "\n" if stderr else "") + "Mandatory tcpdump accountability did not produce a valid PCAP."
+        stderr = (stderr + "\n" if stderr else "") + "Mandatory tcpdump accountability failed capture integrity or shutdown checks."
     stdout = _read_text_prefix(local_output, MAX_RESPONSE_OUTPUT_CHARS)
     (work_dir / "stdout.txt").write_text(stdout)
     (work_dir / "stderr.txt").write_text(stderr)
