@@ -17969,6 +17969,17 @@ preferences.
   may narrow it, suspend work and approve plans. Analysts operate within it.
   No mandatory expiration. Remind leads to review authority until revoked.
   Preserve restrictions over restart and require confirmation to resume.
+  - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
+    maps the current checks and open design decisions. Four isolated
+    SQLite tests in test_collection_review_persistence.py passed for
+    identity, scope edits, scope switches and changed exclusions after
+    reopening. Four Recovery tests and two JS history suites also passed.
+    Backend review repeated the four checks independently. Five passes
+    in one process succeeded (20 cases). The synthetic exclusion history
+    tests revision handling only. Novice review clarified how narrower
+    limits preserve profiles and how reminders affect paused work.
+    No live contact or policy change in this step. Address containment,
+    service restart and the new authority rules remain untested.
   - Reuse Network Scope, Global No-Strike, device boundary and review
     revisions across manual, scheduled and queued scans and device pulls.
     Refuse missing, stale or ambiguous authorization and invalidate pending
