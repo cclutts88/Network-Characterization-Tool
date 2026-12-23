@@ -14,13 +14,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.collection_safety_setup import collection_safety_status_on_connection
 from app.database import connect_database
 from app.device_boundary import current
+from app.device_identity import assess
 from app.device_collection_authority import (
     require_available_collection, manual_upload_manifest_semantics,
     collected_device_manifest_semantics, COLLECTED_DEVICE_SELECTION_CONTRACT,
     MANUAL_UPLOAD_SELECTION_CONTRACT,
 )
 from app.device_collection_profiles import _select_sql, _snapshot
-from app.evidence_retirement import retired_encounter_ids
+from app.evidence_retirement import (
+    retired_encounter_ids, retirement_cache_token_for_sources_on_connection,
+)
 from app.evidence_retirement_sources import DEVICE_COLLECTION
 from app.network_evidence_cache import select_map_configuration_records
 from app.topology_neighbors import parse_topology_neighbors
@@ -31,6 +34,15 @@ class ReviewDecision(BaseModel):
     fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     revision: int = Field(ge=0)
     approve: bool
+
+
+class Classification(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    revision: int = Field(ge=0)
+    roles: list[str] = Field(min_length=1, max_length=3)
+    reason: str = Field(min_length=1, max_length=200)
+    confirm_unknown: bool = False
 
 
 def digest(value):
@@ -53,7 +65,7 @@ def platform_names(text):
     ) if re.search(pattern, text, re.I)]
 
 
-def identify(text):
+def identify(text, *, include_assessment=False):
     """Keep local reports separate from peer claims and command history."""
     from app.device_configs import _labeled_command_sections
     sections = _labeled_command_sections(text)
@@ -89,7 +101,8 @@ def identify(text):
                                   roles=roles, kind=peer["protocol"].upper(),
                                   local=peer.get("local_interface"), remote=peer.get("remote_port"),
                                   chassis=peer.get("chassis_mac") or peer.get("chassis_id")))
-    return sorted(facts), peers
+    result = sorted(facts), peers
+    return (*result, assess(sections, result[0])) if include_assessment else result
 
 
 def reports(db, path, root, scope, warnings):
@@ -120,6 +133,7 @@ def reports(db, path, root, scope, warnings):
         try:
             if m.get("output_truncated") or m.get("output_complete") is False:
                 raise ValueError
+            identity = None
             authority = require_available_collection(path, run, manifest=m)
             if authority:
                 stored = json.loads(authority["semantic_manifest_json"])
@@ -153,7 +167,15 @@ def reports(db, path, root, scope, warnings):
             continue
         if address:
             seen.add(address)
-        facts, neighbors = identify(raw.decode("utf-8", errors="replace"))
+        facts, neighbors, assessment = identify(
+            raw.decode("utf-8", errors="replace"), include_assessment=True
+        )
+        if assessment:
+            assessment["bound"] = bool(
+                authority and identity and identity.get("scope_id") == scope
+                and identity.get("device_address") == address
+                and stored.get("accountability_capture", {}).get("status") == "validated"
+            )
         source = dict(run=run, time=m.get("completed_at") or m.get("created_at"),
                       reporter=m.get("device_name") or m.get("device_address") or "Unnamed device",
                       address=address, digest=fingerprint,
@@ -161,7 +183,7 @@ def reports(db, path, root, scope, warnings):
         yield dict(address=address, name=m.get("device_name") or m.get("device_address"),
                    platform=facts, roles=m.get("device_types") or [m.get("device_type") or ""],
                    declared=m.get("vendor"), kind="Upload" if m["operation"] == "manual_upload" else "Collection",
-                   source=source)
+                   source=source, assessment=assessment)
         for peer in neighbors:
             yield dict(peer, source=source)
 
@@ -236,6 +258,7 @@ def build(db, path, root):
             id=profile["profile_id"], version=profile["version"], name=profile["name"],
             vendor=s["vendor"], account=s["username"], port=s["ssh_port"], label=s.get("device_name") or s.get("device_address")))
     activity = outcomes(db, sid)
+    lineage = retirement_cache_token_for_sources_on_connection(db, (DEVICE_COLLECTION,))
     for address in activity:
         group(address, address)
     blocked = [ipaddress.ip_network(v, strict=False) for v in setup["no_strike"]["entries"]]
@@ -269,6 +292,8 @@ def build(db, path, root):
             status, reason = "known", "No reported neighbor link"
         else:
             status, reason = "review", "Eligible for planning review"
+        # Keep the existing planning decision fingerprint independent of classification.
+        evidence = [o.pop("assessment") for o in observations if "assessment" in o]
         stamp = digest([scope["version"], sid, setup["review"], boundary, row])
         latest = db.execute("SELECT value_json FROM app_settings WHERE key GLOB ? ORDER BY key DESC LIMIT 1",
                             (f"device_review:{stamp}:*",)).fetchone() if peer else None
@@ -276,7 +301,21 @@ def build(db, path, root):
         if status == "review" and decision and decision["approved"]:
             status, reason = "approved", "Approved for planning only"
         name = next(iter(names), None) or (profiles[0]["label"] if profiles else None)
-        rows.append(dict(**row, name=name, peer=peer, platforms=facts, conflict=conflict,
+        assessment = evidence[0] if len(evidence) == 1 else None
+        if assessment:
+            from app.device_configs import DEVICE_TYPES_BY_VENDOR
+            choices = sorted(DEVICE_TYPES_BY_VENDOR.get(assessment["family"].lower(), ()))
+            assessment["choices"] = choices
+            if (status != "blocked" and assessment["bound"] and assessment["indicators"]
+                    and set(assessment["indicators"]).issubset(choices)):
+                token = digest(["classification:1", lineage, stamp, assessment])
+                assessment["token"] = token
+                previous = db.execute(
+                    "SELECT value_json FROM app_settings WHERE key GLOB ? ORDER BY key DESC LIMIT 1",
+                    (f"device_classification:{token}:*",),
+                ).fetchone()
+                assessment["decision"] = json.loads(previous[0]) if previous else None
+        rows.append(dict(**row, assessment=assessment, name=name, peer=peer, platforms=facts, conflict=conflict,
                          history=activity.get(address, []),
                          fingerprint=stamp, decision=decision, status=status, reason=reason))
     rows.sort(key=lambda r: (["review", "approved", "known", "blocked"].index(r["status"]),
@@ -286,8 +325,42 @@ def build(db, path, root):
 
 def queue(path, root, *, change=None, actor=None):
     with connect_database(path, read_only=change is None) as db:
-        db.execute("BEGIN IMMEDIATE" if change else "BEGIN")
+        # Keep file checks and parsing outside the writer transaction. Compare
+        # data_version on the same connection, as in inventory_review.record.
+        if change:
+            version = db.execute("PRAGMA data_version").fetchone()[0]
+        else:
+            db.execute("BEGIN")
         data = build(db, path, root)
+        if change:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("PRAGMA data_version").fetchone()[0] != version:
+                raise HTTPException(409, "Storage changed during review. Refresh the queue.")
+        if isinstance(change, Classification):
+            row = next((r for r in data["rows"]
+                        if (r["assessment"] or {}).get("token") == change.token), None)
+            if not row or not actor:
+                raise HTTPException(409, "The evidence or scope changed. Refresh the queue.")
+            proposal = row["assessment"]
+            prior = proposal.get("decision") or {}
+            roles = sorted(set(change.roles))
+            if prior.get("revision", 0) != change.revision:
+                raise HTTPException(409, "Another analyst changed the classification.")
+            if (not change.reason.strip() or not change.reason.isprintable() or len(roles) != len(change.roles)
+                    or not set(roles).issubset(proposal["choices"])
+                    or (not change.confirm_unknown and (not proposal["make"] or not proposal["model"]))):
+                raise HTTPException(422, "Check the roles, reason and unknown hardware confirmation.")
+            now = datetime.now(timezone.utc).isoformat()
+            source, = [o["source"] for o in row["reports"] if o["kind"] == "Collection"]
+            decision = dict(revision=change.revision+1, actor=actor, time=now,
+                            scope_id=data["scope_id"], address=row["address"], source=source,
+                            observed={k: proposal[k] for k in ("family", "platform", "make", "model", "indicators")},
+                            previous=prior.get("roles", sorted(proposal["indicators"])),
+                            roles=roles, reason=change.reason.strip(), confirm_unknown=change.confirm_unknown)
+            db.execute("INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)",
+                       (f"device_classification:{change.token}:{decision['revision']:020d}",
+                        json.dumps(decision), actor, now))
+            return decision
         if change:
             row = next((r for r in data["rows"] if r["fingerprint"] == change.fingerprint), None)
             if (not row or row["status"] != ("review" if change.approve else "approved")

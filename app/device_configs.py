@@ -3886,7 +3886,7 @@ def device_review_queue(request: Request):
 
 @router.post("/review-queue")
 @guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
-def decide_device_review(change: device_review.ReviewDecision, request: Request):
+def decide_device_review(change: device_review.ReviewDecision | device_review.Classification, request: Request):
     actor = _device_profile_actor(request)
     if not auth_enabled() or request.url.scheme != "https":
         raise HTTPException(403, "A signed-in analyst over HTTPS is required.")

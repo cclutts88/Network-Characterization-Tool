@@ -84,6 +84,10 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
 #reviewList [data-status="review"] {border-color:var(--accent)}
 #reviewList [data-status="blocked"] {border-color:#d7a347}
 #reviewList .review-info {padding:0 12px 16px;border-left:2px solid var(--line)}
+#reviewList .review-info fieldset {min-width:0;border:1px solid var(--line);padding:12px;margin:10px 0}
+#reviewList .review-info fieldset label {display:block;margin:8px 0;overflow-wrap:anywhere}
+#reviewList .review-info fieldset input[type=checkbox] {width:auto;margin:0 6px 0 0}
+#reviewList .review-info fieldset input[type=text] {display:block;max-width:100%;width:36em}
 #reviewList .review-info p {margin:6px 0}
 #reviewList .review-info button {margin:8px 8px 0 0}
 </style>
@@ -94,7 +98,7 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
  <button type="button" id="reviewClose" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></div></div>
  <p id="reviewTotals" role="status"></p>
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
- <div class="hint">Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.</div>
+ <div class="hint">Open Details to review hardware, software and roles from retained reports. Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.</div>
  <p id="reviewPolicy" class="meta"></p>
  <button type="button" class="secondary" id="reviewAccess" hidden>Manage boundary and credentials</button>
  <div class="review-tools">
@@ -249,9 +253,62 @@ const deviceReview=(()=>{
     }catch{if(selection===chosen)stale()}
     finally{checking=false;picker.disabled=!selection?.row.profiles.length}
   };
+  function identityReview(info,row){
+    const a=row.assessment;
+    if(!a){add(info,'p','No unambiguous local software report. Labels and neighbor claims are hints only.');return}
+    const box=add(info,'fieldset',''),prior=a.decision,observed=Object.keys(a.indicators);
+    add(box,'legend','Device identity · '+row.address);
+    add(box,'p',[a.family,a.platform].filter((v,i,x)=>x.indexOf(v)===i).join(' · ')+
+      ' · Make: '+(a.make||'Unknown')+' · Model: '+(a.model||'Unknown'));
+    add(box,'p','Configuration indicators: '+(Object.entries(a.indicators).map(([role,why])=>role+' ('+why+')').join(', ')||'None confirmed'));
+    if(!a.token){
+      add(box,'p',row.status==='blocked'?row.reason:!a.bound?'Read only. Open Collection History to check the scope, device address and capture receipt. If capture failed, leave this result unverified and ask an administrator to review the run before retrying.':
+        'No supported role evidence. Leave this device unclassified.');return;
+    }
+    if(prior)add(box,'p','Saved by '+prior.actor+' · '+prior.time+' · '+prior.previous.join(' + ')+' → '+prior.roles.join(' + ')+' · '+prior.reason);
+    add(box,'p','Check every role that applies. Saving changes only this classification. It does not authorize a connection or change the source report.');
+    const tick=(text,checked=false)=>{
+      const label=add(box,'label',''),input=add(label,'input','');
+      input.type='checkbox';input.checked=checked;label.append(text);return input;
+    };
+    const roles=a.choices.map(r=>[r,tick(r,(prior?.roles||observed).includes(r))]);
+    const unknown=(!a.make||!a.model)?tick('I confirm that the missing hardware details should remain Unknown.'):null;
+    const label=add(box,'label','Reason for this decision (no secrets)'),reason=add(label,'input','');
+    reason.type='text';reason.maxLength=200;reason.autocomplete='off';
+    const preview=add(box,'p',''),note=add(box,'p','');note.setAttribute('role','status');
+    function update(){
+      const selected=roles.filter(([,input])=>input.checked).map(([role])=>role);
+      const gap=selected.some(r=>!observed.includes(r))||observed.some(r=>!selected.includes(r));
+      preview.textContent=!selected.length?'Choose at least one role.':selected.includes('switch')&&selected.length>1?
+        'No combined switch template. Keep the roles for classification only.':gap?
+        'Roles differ from the report. Review the evidence before choosing a template.':
+        unknown&&!unknown.checked?'Confirm Unknown to preview the template family.':
+        'Template family for review: '+a.family+' · '+selected.join(' + ')+'. Review the actual commands in the collection plan.';
+      return selected;
+    }
+    box.onchange=update;update();
+    action(box,'Save classification',async()=>{
+      if(busy)return;
+      const selected=update();
+      if(!selected.length||!reason.value.trim()||(unknown&&!unknown.checked)){
+        note.textContent='Select a role, confirm any unknown hardware and give a reason.';return;
+      }
+      const body={token:a.token,revision:prior?.revision||0,roles:selected,
+                  reason:reason.value.trim(),confirm_unknown:!!unknown?.checked};
+      lock(true);box.disabled=true;let message;
+      try{
+        const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        message=r.ok?'Classification saved for '+row.address+'.':r.status===409?
+          'Evidence or review changed. No classification saved.':'Classification could not be saved.';
+      }catch{message='Save could not be confirmed. Check Details before retrying.'}
+      finally{lock(false)}
+      await refresh(message);
+    });
+  }
   function details(box,row){
     const info=add(box,'div','');info.className='review-info';
     add(info,'p',row.reason+(row.conflict?' · Resolve conflicting identity evidence.':''));
+    identityReview(info,row);
     if(row.decision)add(info,'p',(row.decision.approved?'Approved':'Withdrawn')+' by '+row.decision.actor+' · '+row.decision.time);
     for(const report of row.reports){
       const src=report.source,line=add(info,'p','');
@@ -316,7 +373,10 @@ const deviceReview=(()=>{
       add(name,'small',[...new Set(row.reports.map(o=>o.kind))].join(' · '));
       const hints=platforms(row);
       identity.textContent=row.platforms.join(' / ')||(hints.length?hints.map(h=>[...$('vendor').options].find(o=>o.value===h)?.textContent||h).join(' / ')+' (label)':'Unknown');
-      add(identity,'small',roles(row).join(' + '));
+      const assessment=row.assessment;
+      if(assessment)add(identity,'small',(assessment.decision?'Reviewed: ':'Suggested: ')+
+        ((assessment.decision?.roles||Object.keys(assessment.indicators)).join(' + ')||'Unknown'));
+      if(roles(row).length)add(identity,'small','Labels: '+roles(row).join(' + '));
       const users=[...new Set(row.profiles.map(p=>p.account))];
       accounts.textContent=users.slice(0,2).join(', ')+(users.length>2?' +'+(users.length-2):'')||'None assigned';
       add(identity,'small',users.length?'User · '+accounts.textContent:'No account').className='compact';

@@ -18044,7 +18044,45 @@ preferences.
       and receipt checks. Bind the new device receipt to frozen authority.
       Existing contracts without a receipt stay legacy. Unknown drops
       remain unknown. This does not establish complete packet coverage.
-      Linux integration and VM checks pending.
+      The full Linux regression and contact lifecycle suites remain pending.
+      Capture checkpoint 89f832f. Independent review cleared isolated
+      testing. Device review now proposes identity from local retained
+      sections. A separate versioned decision requires matching authority,
+      scope, address and capture receipt. No probing, vault changes, new
+      contacts, command dispatch or delay to existing manual publication.
+      Desktop browser coverage only per Chris. Review identified long
+      writer holds and reappearing decisions after retirement. Compare
+      data_version across the read phase and bind classification to device
+      retirement history. Restored the shared SQLite timeout. The novice
+      check improved the read-only recovery message. Backend review added
+      unlabeled VyOS coverage and suppressed unsupported switch combinations.
+      Both reviewers rechecked bf4d3c75. Saved classification is scoped to
+      the report and current context. It does not establish chassis continuity,
+      an exact profile or SSH identity. Unknown hardware requires confirmation.
+      - VM 301 twice passed candidate bf4d3c7525379a03a5e37a33b9e19c9c9d83c3b8,
+        app fba0a92b8271f53e00f1c10dfaef5299a7749a9b. ISO NCT-id-bf4d3c75.iso
+        SHA-256 df82cfefac79369986852b6059ef53cdd44608cc75b8214b2e257cd3477b6745.
+        Disposable Linux containers used the installed image, network none,
+        dropped capabilities, private synthetic data and no live mounts.
+        Both exits 0. Container, image and start time unchanged. ide2 empty.
+        Each run passed 5 identity tests including pfSense and joined VyOS,
+        6 capture tests, 9 inventory and 4 review persistence tests. Both
+        guarded ASGI scenarios passed with synthetic signed-in roles. A
+        damaged capture retained diagnostics only. A competing write, stale
+        edit, missing receipt and changed boundary blocked classification.
+        Retirement of a newer report did not reinstate the prior decision.
+      - Focused Chrome panel and full rendered Device shell with intercepted
+        data passed at 1366 and 1920 px. Graphite SOC and Amber CRT with
+        Operator Guide open and closed. Desktop only going forward. The
+        final browser harness and roadmap edits leave the VM app tree intact.
+      - Local Docker Desktop pipe access denied. Full pytest, device contact
+        integration, scan and scheduler regression and real-device testing
+        are outstanding. No live update, main change, Range or mission
+        qualification. Obsidian write outside the workspace is blocked.
+        Preserve the independent VM rehearsal and sync from NCT-HANDOFF.md.
+      - Next review gate covers pending evidence publication across consumers.
+        Existing manual pulls still activate normally. This change does not
+        provide automated interrogation, credential use or one-click pulls.
   - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
     maps the current checks and open design decisions. Four isolated
     SQLite tests in test_collection_review_persistence.py passed for
