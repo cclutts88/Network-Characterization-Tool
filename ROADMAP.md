@@ -17746,7 +17746,7 @@ preferences.
   Collection. A live single-IP preview showed the VyOS profile as eligible.
   Both tutorials passed. Saves and assignment used simulated responses.
   The boundary stayed off and the vault stayed locked. No device was contacted.
-- [ ] Device collection safeguards · 22 December desktop verification.
+- [x] Device collection safeguards · 22 December desktop verification.
   Rehearse scoped account assignment, cancellation, neighbor approval and
   withdrawal in isolated Linux. Check private vault lock handling and stop
   acknowledgments. After clearance, compare the saved Range scope, boundary
@@ -17935,15 +17935,36 @@ preferences.
       profiles and empty vault were unchanged. Independent review cleared
       previews, cancellations and VyOS only. Hold overall acceptance
       and dependent implementation for pfSense authentication and report.
-    - Open novice issue from this run. Recovery displays a previous
-      success prominently without naming the build in the status.
-      Include the verified running build from the saved receipt and
-      direct operators to current health. Cover missing identities,
-      restore and failed uploads in recovery_feedback_runtime.mjs.
-      Qualify the independent console separately. Keep the current
-      installed helper and the application under test unchanged.
-- [ ] Approved design direction (22 December), pending VM 301 baseline
-  acceptance and independent review before implementation. In Mission
+    - VM 301 pfSense follow-up on 22 Dec at 18:06:56 Chicago. The operator
+      confirmed the expected password for this manual challenge. A fresh
+      v1 preview matched the single authorized firewall and Range. One
+      manual sign-in completed run `9726a710` with exit 0. Remote cleanup
+      completed. Analysis was Ready, verified and supported. Seven links
+      included the manifest, capture and configuration for the full ID.
+      The manifest reported complete, untruncated output and no credential
+      storage. Command history was unavailable. A limited check of the
+      96-byte stderr found command and history markers. No claim of
+      warning-free output. Range was preferred, evidence assignment unset.
+    - Seven records. All six earlier IDs, statuses and exit codes matched.
+      All four completed reports reopened by full ID without truncation.
+      Health, startup, liveness and readiness passed. No maintenance
+      pause, blockers, live scans or device contacts. Both /32 limits,
+      No-Strike review 3, profile versions and empty vault were unchanged.
+      Live logins used one-time manual entry. Vault cases were isolated.
+      Independent verdict CLEAR — DOCUMENTED DEVIATION for local VM 301
+      at `169d20c` only, with archived dependency layers as recorded above.
+      No broader Range, main, exercise or mission release.
+- [ ] Novice follow-up. Use neutral wording for a manual SSH challenge
+  throughout the form. Advise cancellation when the expected response
+  is unknown. Keep vault use limited to recognized password prompts.
+- [ ] Recovery displays a previous success prominently without naming
+  the build in the status. Include the verified running build from the
+  saved receipt and direct operators to current health. Cover missing
+  identities, restore and failed uploads in recovery_feedback_runtime.mjs.
+  Qualify the independent console separately.
+- [ ] Approved design direction (22 December). Local baseline accepted.
+  Started authority and isolation review. Confirm the relationship
+  between scan and device limits and the upgrade workflow. In Mission
   Environment, administrators set the maximum authorized scope. Crew leads
   may narrow it, suspend work and approve plans. Analysts operate within it.
   No mandatory expiration. Remind leads to review authority until revoked.
@@ -17959,6 +17980,12 @@ preferences.
     contact requires explicit approval and a matching profile for vault
     use. No credential cycling, propagation or automatic neighbor contact.
   - After baseline clearance, inventory spare lab capacity and isolation.
+    Read-only check on Rachael around 18:10 Chicago on 22 December.
+    CPU 1.69% of 32 logical CPUs, 100.77 of 125.58 GiB RAM used, I/O
+    delay 6.52%, Das_Boot 1.67 of 12.00 TB used. One sample does not
+    reserve capacity. Ten active Linux bridges. Seven lacked a listed
+    uplink or host address, including the existing VM 301 bridge. None
+    proven isolated from other guests. No provisioning or network edits.
     Add one fixture at a time in a separate test scope, beginning with
     Open vSwitch and FRRouting, then MikroTik CHR, OPNsense, Linux bridge
     and licensed Cisco images when available. Preserve the two-host Range
