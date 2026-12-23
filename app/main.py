@@ -6153,6 +6153,7 @@ def analyze_current_network_page(
     sort: str = Query(default="ip"),
     revision: str | None = Query(default=None, min_length=64, max_length=64),
     reviews: bool = Query(default=False),
+    request: Request = None,
 ) -> dict:
     """Return one exact-source page of the current host/device inventory."""
     if sort not in NETWORK_INVENTORY_SORTS:
@@ -6174,7 +6175,10 @@ def analyze_current_network_page(
         }
         if reviews is True:
             try:
-                inventory_review.annotate_page(DB_PATH, model, page)
+                analyst = getattr(request.state, "analyst", None) if request else None
+                include_mass = bool(analyst and analyst.get("role") in {"admin", "analyst"}
+                                    and request.url.scheme == "https" and auth_enabled())
+                inventory_review.annotate_page(DB_PATH, model, page, include_mass=include_mass)
             except (sqlite3.Error, EvidenceRetirementError, ValueError):
                 for host in page["hosts"]:
                     host.pop("inventory_review", None)

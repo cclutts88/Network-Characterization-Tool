@@ -1696,6 +1696,8 @@ async function checkTechnical(page,width,guide){
  assert.doesNotMatch(physical,/#875189|Inferred or logical/);
  assert.match(physical,/Gi0\/1/);
  await page.check('#techLogical');assert.ok(await logical.count()>1);
+ // The export status changes the footer height. Let auto-fit finish before measuring the drag.
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  assert.equal((detail.match(/10\.0\.2\.0\/24/g)||[]).length,1,'a saved name with the CIDR shows the range once');
  assert.match(detail,/Office LAN/);assert.match(detail,/10\.0\.0\.0\/24/);
  assert.doesNotMatch(detail,/Gi0\/0|conflict|wrong-device-port|VLAN 28[12]/);

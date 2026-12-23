@@ -20,7 +20,7 @@ from inventory_review_asgi import request
 from test_inventory_review import InventoryReview
 
 
-def collection(fixture, root, damaged, letter=None):
+def collection(fixture, root, damaged, letter=None, *, staged=False):
     folder = root / ((letter or ("b" if damaged else "a")) * 32)
     folder.mkdir(parents=True)
     name = "router-config.txt"
@@ -52,6 +52,8 @@ def collection(fixture, root, damaged, letter=None):
     fence.capture_interrupted.return_value = False
     assert dc._finish_device_capture(fence, process, None, folder, m, None) is not damaged
     assert dc._verified_collection_eligible(m) is not damaged
+    if staged:
+        return folder, m
     (folder / "manifest.json").write_text(json.dumps(m))
     assert dc._finalize_device_collection(folder, m, strict=True, start_worker=False) is not damaged
     authority = get_device_collection_authority(fixture.path, folder.name)

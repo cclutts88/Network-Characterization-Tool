@@ -30,9 +30,9 @@ from app.accountability import (
     capture_allows_verification, device_capture_receipt, stop_accountability_capture,
 )
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
-from app.auth import auth_enabled
+from app.auth import SESSION_COOKIE, auth_enabled
 from app.active_collection import require_active_collection
-from app import device_boundary, device_vault, device_review
+from app import device_boundary, device_vault, device_review, device_publication
 from app.database import connect_database
 from app.evidence_maintenance import guarded_evidence_mutation
 from app.evidence_retirement import (
@@ -331,6 +331,7 @@ def acquire_device_contact_fence(
     created_by: str,
     contact_certification: dict[str, object] | None = None,
     db_path: Path | None = None,
+    mass_batch_id: str | None = None,
 ) -> DeviceContactFence:
     db_path = DB_PATH if db_path is None else db_path
     from app.scan_work_recovery import device_contact_paused
@@ -345,6 +346,7 @@ def acquire_device_contact_fence(
         request=request,
         created_by=created_by,
         run_id=run_id,
+        mass_batch_id=mass_batch_id,
     )
     claim = claim_device_contact_run(
         db_path,
@@ -478,16 +480,18 @@ def finalize_device_contact(
             # the selector immediately and forces Hunt to refuse otherwise valid
             # evidence until a restart rebuilds the selector.
             manifest["work_claim"] = fence.claim_summary()
-            verified = _finalize_device_collection(
-                run_dir,
-                manifest,
-                transaction_guard=fence.assert_on_connection,
-                publication_guard=None,
-                connection=connection,
-                strict=True,
-                start_worker=False,
-                write_manifest=False,
-            )
+            held = device_publication.retain_mass_result(connection, manifest, fence.claim.run_id)
+            if not held and publication_id is not None:
+                verified = _finalize_device_collection(
+                    run_dir,
+                    manifest,
+                    transaction_guard=fence.assert_on_connection,
+                    publication_guard=None,
+                    connection=connection,
+                    strict=True,
+                    start_worker=False,
+                    write_manifest=False,
+                )
             if publication_id is not None:
                 commit_device_contact_publication_on_connection(
                     connection, fence.claim, publication_id
@@ -507,7 +511,7 @@ def finalize_device_contact(
             fence.claim,
             outcome=outcome,
             reason=f"Device contact ended {status}",
-            transaction_callback=publish if publication_id is not None else None,
+            transaction_callback=publish,
             terminal_manifest=manifest,
         )
         fence.stop()
@@ -2675,8 +2679,16 @@ def _finalize_device_collection(
     strict: bool = False,
     start_worker: bool = True,
     write_manifest: bool = True,
+    retained_files: list[dict] | None = None,
 ) -> bool:
     """Register and activate a completed collection without invalidating evidence on failure."""
+    if connection is not None:
+        device_publication.check_release(connection, run_dir.name, manifest)
+    elif DB_PATH.is_file():
+        with connect_database(DB_PATH, read_only=True) as check:
+            device_publication.check_release(check, run_dir.name, manifest)
+    elif manifest.get("operation") == "mass_result" or "mass_publication" in manifest:
+        raise DeviceCollectionIntegrityError("Missing mass result authority")
     if publication_guard is not None:
         publication_guard()
     filenames = [item["name"] for item in artifact_records(manifest["run_id"], run_dir)]
@@ -2701,6 +2713,10 @@ def _finalize_device_collection(
         current_contract = _collection_verification_contract(
             run_dir, manifest, filenames
         )
+        if retained_files is not None:
+            ordered = lambda files: sorted(files, key=lambda item: item["filename"])
+            if ordered(current_contract["files"]) != ordered(retained_files):
+                raise DeviceCollectionIntegrityError("The mass result file journal changed")
         frozen_contract = manifest.get("summary_verification_contract")
         if frozen_contract is not None and frozen_contract != current_contract:
             raise DeviceCollectionIntegrityError(
@@ -3871,6 +3887,32 @@ def pending_account(change: device_vault.PendingChange, request: Request):
         return device_vault.pending_change(DB_PATH, change, actor)
     except CollectionSafetySetupIncomplete as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+def _mass_actor(request: Request):
+    if not auth_enabled() or request.url.scheme != "https":
+        raise HTTPException(403, "Sign in over HTTPS to review mass device results.")
+    return _device_profile_actor(request)
+
+
+@router.get("/mass-results/{run_id}")
+def mass_review(run_id: str, request: Request):
+    from fastapi.responses import JSONResponse
+
+    result = device_publication.review(run_id, actor=_mass_actor(request))
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/mass-results/{run_id}/files/{filename}")
+def mass_file(run_id: str, filename: str, request: Request):
+    return device_publication.review(run_id, actor=_mass_actor(request), filename=filename)
+
+
+@router.post("/mass-results/{run_id}/publish")
+@guarded_evidence_mutation(lambda *args, **kwargs: DB_PATH)
+def mass_publish(run_id: str, change: device_publication.PublishDecision, request: Request):
+    return device_publication.review(run_id, actor=_mass_actor(request), change=change,
+                                     session_token=request.cookies.get(SESSION_COOKIE))
 
 
 @router.get("/review-queue")
@@ -5091,7 +5133,7 @@ def history(limit: int = Query(default=25, ge=1, le=100), offset: int = 0) -> li
     for path in sorted(CONFIG_DIR.glob("*/manifest.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
             value = json.loads(path.read_text())
-            if value.get("operation") == "ssh_preflight":
+            if value.get("operation") in {"ssh_preflight", "mass_result"}:
                 continue
             if str(value.get("run_id") or "") in retired_collection_ids:
                 continue

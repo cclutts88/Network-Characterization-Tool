@@ -18036,6 +18036,48 @@ preferences.
       evidence, disclosure of sample plan labels and a dated commit event.
       Design only. No contact, application change, deployment or release.
       Obsidian write blocked by workspace permissions. Sync from handoff.
+    - [x] 2026-12-22 20:54:50 Central · Review retained mass results inline from bf6c97e.
+      Reconciled the Daybreak Blue handoff and Obsidian. Keep the attempt
+      and raw files immediately. Separate explicit analyst publication
+      from permission to contact a device. Recheck review, scope, integrity,
+      restart, concurrency and downstream visibility in isolated Linux and
+      on disposable local Proxmox before acceptance.
+      Clarified by Chris. Only results obtained by the mass device method
+      require approval. Show Review result in the matching Host Inventory
+      row, expand that row in place, and keep it pending until approval.
+      No second table. Do not intercept single pulls or manual uploads.
+      This checkpoint exercises retained results with a synthetic producer.
+      Live mass dispatch, identity binding before contact and deployment
+      remain separate. No live device activity.
+      Validation on tree f4a62b321656, app 03c7f4a87efe. Linux passed
+      3,315 tests and 27 JS checks. One sealed-package check skipped.
+      Removed a proposed schema addition after upgrade failures at versions
+      9, 11 and 13. Reused the existing append-only settings pattern and
+      inventory poll. Rechecked permissions and intervening writes at commit.
+      Reran upgrades, single pulls, manual uploads, stale/duplicate approvals,
+      retirement, file changes and restart repair. Narrow layout initially
+      clipped the form. Moved Review result to the address cell and constrained
+      the form to the visible width. Chromium checks at 900, 1024 and 1680
+      plus viewer read-only passed. Device identity review passed in both
+      themes with the guide open and closed using bundled Linux Chromium.
+      Disposable VM 301 passed twice on b2fc5951 and again with the final UI
+      on f4a62b32. Each ran 24 tests and three isolated application workflows
+      with synthetic data. Live container, image and start time unchanged.
+      Restored empty ide2. No live deployment or mission readiness claim.
+      Signed-in novice and backend observer cleared the same application.
+      At 900 px the analyst closed and reopened an unapproved result,
+      corrected a role with a reason, acknowledged unknown hardware and
+      released the result once. The 1024 px viewer had no controls. Both
+      original attempts stayed intact. The failed one remained inactive.
+      Stability review found no additional polling or duplicate processor.
+      The broad Map test measured during auto-fit after an export. Waited
+      for the layout before taking the initial measurement and kept the
+      drag tolerance unchanged. All four Linux browser scenarios passed.
+    - [ ] Correlate retained device identity with the selected inventory row.
+      Distinguish direct evidence, analyst declarations, peer claims and
+      conflicts. Keep unknown make and model explicit. The scoped IP is
+      a row locator only. No live batch producer or new contact authorized
+      by this checkpoint. Preserve the separate 52998b8 rehearsal.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated

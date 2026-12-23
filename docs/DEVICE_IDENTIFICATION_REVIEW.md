@@ -6,13 +6,37 @@
 
 **Recommendation.** Use a device's reported platform and independently supported operational roles to recommend one compatible plan. Parse results to check that conclusion. A successful command only shows that the session accepted it. Failure may reflect permissions or incomplete output. Neither outcome establishes a device type. Avoid a broad command trial.
 
+## Desktop integration checkpoint · 22 December 2026
+
+The walkthrough below is the original proposal. Chris narrowed approval to results
+from the mass device method. Individual collections and manual configuration uploads
+continue to take effect after their ordinary checks. An inventory flag, host
+verification and approval of a result are separate decisions.
+
+In Host Inventory, use **Review result** under the matching device address.
+Check the scope, batch, original report and supported roles in the expanded row.
+Explain any role change and acknowledge unknown hardware. **Approve and publish**
+releases only that attempt. Closing the row, pausing updates or restarting NCT
+leaves the decision pending. Failed attempts are viewable under **Attempt only**.
+No timer, automatic retry, second table or visit to Collection History is required.
+
+Only an internally marked mass result can enter this path. Its original record is
+kept separately from the analyst decision. The published collection uses the
+existing verification and analysis path. Only a single matching row in the original
+active scope can display a result. Missing or ambiguous rows do not release evidence.
+Scope and IP locate the row and cannot establish physical identity on their own.
+
+This checkpoint covers retained synthetic results. The live batch producer,
+independent identity binding and command-plan handoff are still outstanding.
+No new live connection or automatic credential use is enabled.
+
 ## Operator decisions
 
 1. **Review one host.** Show its scope, address, hardware make, model, software platform, active roles and any uncertainty. Distinguish a physical manufacturer from an adapter vendor. Keep unknown values explicit. A role may be observed, declared by an analyst or reported by a neighbor. Do not collapse those labels.
 2. **Review the plan once.** For a verified match show the identity evidence, authorized account reference, intended identification and collection actions, exact expanded commands, purpose, scope, exclusions and accountability interface. One explicit approval covers one unchanged plan and one attempt for that device. A Scannable marker is separate. Recheck authorization, identity and plan before contact and before any transition to collection. A changed plan needs fresh approval. No credential trials, other hosts, retries or replay on restart.
 3. **Stop on uncertainty.** Unknown make or model may stay Unknown when identity, software and roles are independently supported. Require analyst confirmation for that preview. If the platform or role remains ambiguous, show the missing proof. Do not infer a command set from a brand or extend authority to fill gaps. Any future identification-only contact needs its own reviewed plan when the collection plan cannot be specified up front. No such method is approved by this document.
 4. **Log the attempt immediately.** Preserve the original result, raw evidence and accountability receipt independently of the inventory decision. Show whether each planned step passed, failed, was skipped or has an uncertain outcome. A connection success cannot stand in for command success. Unavailable command history stays unavailable.
-5. **Review before ingestion.** An analyst can correct the proposed device type or roles, then explicitly commit or leave the result pending. Keep original observations, actor, time, previous and revised values and the decision reason. A correction affects classification only. It never retries contact, rewrites command history or converts failure into success. If a correction would require different evidence, flag the gap. This decision does not authorize a new pull. No timed acceptance.
+5. **Review mass results before publication.** An analyst can correct the proposed device type or roles, then explicitly commit or leave the result pending. Keep original observations, actor, time, previous and revised values and the decision reason. A correction affects classification only. It never retries contact, rewrites command history or converts failure into success. If a correction would require different evidence, flag the gap. This decision does not authorize a new pull. No timed acceptance.
 
 ## Walkthrough
 

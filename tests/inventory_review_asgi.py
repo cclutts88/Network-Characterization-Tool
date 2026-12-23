@@ -14,7 +14,7 @@ from app.retirement_runtime import require_retirement_startup_ready
 from test_inventory_review import InventoryReview
 
 
-async def request(path, body=None, status=200):
+async def request(path, body=None, status=200, *, session=None):
     sent = []
     delivered = False
 
@@ -32,7 +32,8 @@ async def request(path, body=None, status=200):
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
         "http_version": "1.1", "method": "POST" if body else "GET", "scheme": "https",
         "path": path, "query_string": b"reviews=true" if not body else b"",
-        "headers": [(b"host", b"fixture.invalid"), (b"content-type", b"application/json")],
+        "headers": [(b"host", b"fixture.invalid"), (b"content-type", b"application/json")]
+                   + ([(b"cookie", ("nct_session=" + session).encode())] if session else []),
         "server": ("fixture.invalid", 443), "client": ("127.0.0.1", 1),
     }, receive, send)
     result = b"".join(event.get("body", b"") for event in sent)

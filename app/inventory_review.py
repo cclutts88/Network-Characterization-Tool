@@ -113,13 +113,16 @@ def _review(db, host, context):
     return review, previous, prefix, snapshot, lineage
 
 
-def annotate_page(path, model, page):
+def annotate_page(path, model, page, *, include_mass=False):
     """Only decorate page copies. Keep shared cached evidence immutable."""
     with connect_database(path, read_only=True) as db:
         db.execute("BEGIN")
         context = _context(db, model)
         for host in page["hosts"]:
             host["inventory_review"] = _review(db, host, context)[0]
+        if include_mass:
+            from app.device_publication import annotate_results
+            annotate_results(db, page["hosts"], context[0].get("scope"), context[3])
 
 
 def record(path, model, current_revision, *, scope_id, ip, token, action, name, actor):

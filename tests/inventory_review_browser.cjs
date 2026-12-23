@@ -14,6 +14,9 @@ async function exercise(browser,width,preset,guide,role){
   const r={token:'a'.repeat(64),scope:scope_label,state:'Pending',actions:['approve','verify','hold'],current};
   const host={ip,scope_id,scope_label,hostname:'router',mac:current.MAC,inventory_review:r,
     services:[{port:443,protocol:'tcp',service:'https'}]};
+  const result='b'.repeat(32),urlBase='/api/device-configs/mass-results/'+result;
+  r.mass_results=[{run_id:result,batch:'Training',complete:true}];
+  let published=0;
   const files={'/analysis':'analysis','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references'};
   let reads=0,extra=[];
   await page.route('**/*',async route=>{
@@ -26,6 +29,17 @@ async function exercise(browser,width,preset,guide,role){
       assert.equal(url.searchParams.get('reviews'),'true');
       return route.fulfill({json:{source_revision:'a'.repeat(64),network_scopes:[{scope_id,label:scope_label}],
         hosts:[host,...extra],pagination:{limit:25,total:1+extra.length,offset:0},host_count:1+extra.length}});
+    }
+    if(path===urlBase)return route.fulfill({json:{
+      run_id:result,batch:'Training',address:ip,scope:scope_label,token:'c'.repeat(64),eligible:true,
+      original_roles:['router'],choices:['router'],identity:{platform:'VyOS',indicators:{router:'Routing'}},
+      files:['router-config.txt'],detail:'Confirm the role.'}});
+    if(path===urlBase+'/publish'){
+      assert.equal(req.method(),'POST');
+      assert.deepEqual(req.postDataJSON(),{token:'c'.repeat(64),roles:['router'],reason:'',confirm_unknown:true});
+      if(++published===1)return route.fulfill({status:409,json:{detail:'Evidence changed. Reopen the result.'}});
+      delete r.mass_results;
+      return route.fulfill({json:{published:true}});
     }
     if(path==='/api/analysis/network/review'){
       const body=req.postDataJSON();
@@ -47,11 +61,41 @@ async function exercise(browser,width,preset,guide,role){
     assert.equal(await page.locator('html').getAttribute('data-nct-theme'),preset);
     assert.equal(await page.locator('#nct-guide-description').isVisible(),guide);
     const action=key=>row.locator('[data-review="'+key+'"]');
-    if(role==='viewer'){assert.equal(await row.locator('[data-review]').count(),0);return}
+    if(role==='viewer'){assert.equal(await row.locator('[data-review],[data-result]').count(),0);return}
     if(guide){
       await page.focus('#inventoryLive');
       await page.locator('#nct-guide-description').filter({hasText:'retained evidence every 30 seconds'}).waitFor();
     }
+    const open=row.getByRole('button',{name:'Review result'});
+    const expanded=page.locator('#networkHostRows .network-host-row + tr#massReview');
+    const submit=expanded.getByRole('button',{name:'Approve and publish'});
+    await open.click();
+    await submit.waitFor();
+    assert.equal(await open.evaluate(b=>b.closest('td').cellIndex),0);
+    assert.ok(await expanded.evaluate(tr=>{
+      const view=tr.closest('.table-wrap').getBoundingClientRect();
+      return Array.from(tr.querySelectorAll('form,button,input,a')).every(el=>{
+        const r=el.getBoundingClientRect();
+        return r.left>=view.left-1 && r.right<=view.right+1;
+      });
+    }));
+    assert.equal(await expanded.locator('table').count(),0);
+    assert.equal(await expanded.locator('a').getAttribute('href'),urlBase+'/files/router-config.txt');
+    const before=reads;
+    await page.evaluate(()=>{document.activeElement.blur();return refreshInventory()});
+    assert.equal(reads,before);
+    await submit.click();
+    assert.equal(published,0);
+    await expanded.locator('[name=unknown]').check();
+    await submit.click();
+    await expanded.getByText('Evidence changed. Reopen the result.').waitFor();
+    await expanded.getByText('Close review').click();
+    await open.click();
+    await expanded.locator('[name=unknown]').check();
+    await submit.click();
+    await open.waitFor({state:'detached'});
+    await page.getByText('Approved and published',{exact:false}).waitFor();
+    assert.equal(published,2);
     extra=[{...host,ip:'192.0.2.9',inventory_review:{...r,actions:[],reason:'Excluded by Global No-Strike.'}}];
     await page.evaluate(()=>{document.activeElement.blur();return refreshInventory()});
     await page.getByText('Excluded by Global No-Strike.').waitFor();
@@ -99,6 +143,7 @@ async function exercise(browser,width,preset,guide,role){
   try{
     await exercise(browser,1680,'graphite_soc',false,'analyst');
     await exercise(browser,1024,'amber_crt',true,'admin');
+    await exercise(browser,900,'graphite_soc',true,'analyst');
     await exercise(browser,1024,'graphite_soc',false,'viewer');
     console.log('PASS viewer read-only');
   }finally{await browser.close()}

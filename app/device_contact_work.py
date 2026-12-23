@@ -203,11 +203,22 @@ def create_device_contact_run(
     request: dict[str, object],
     created_by: str,
     run_id: str | None = None,
+    mass_batch_id: str | None = None,
 ) -> str:
     init_device_contact_work_storage(db_path)
     identity = run_id or uuid.uuid4().hex
     if len(identity) != 32:
         raise ValueError("Run identity is invalid")
+    # Only the internal batch producer can opt in, never a plan or upload field.
+    if "mass_batch_id" in request:
+        raise ValueError("Reserved batch origin")
+    if mass_batch_id is not None:
+        if operation_kind not in {"configuration_pull", "interactive_configuration_pull"}:
+            raise ValueError("Only device pulls can be mass results")
+        mass_batch_id = _bounded(mass_batch_id, "Batch identity")
+        _bounded(request.get("preferred_scope_id") or "", "Batch scope")
+        _bounded(request.get("device_address") or "", "Device address")
+        request = dict(request, mass_batch_id=mass_batch_id)
     request_json = _canonical(request)
     with connect_database(db_path) as connection:
         now = _db_now(connection)

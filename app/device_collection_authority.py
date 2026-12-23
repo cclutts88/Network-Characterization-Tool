@@ -466,6 +466,8 @@ def activate_manual_upload_authority(
     activated_at = utc_now()
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
+        from app.device_publication import check_release
+        check_release(db, run_id, manifest)
         authority = _authority_record(_authority_row(db, run_id))
         if authority is None:
             raise DeviceCollectionIntegrityError("Device upload authority is missing")
@@ -534,6 +536,9 @@ def collected_device_manifest_semantics(manifest: dict) -> dict:
         "output_truncated": bool(manifest.get("output_truncated")),
         "command_history_truncated": bool(manifest.get("command_history_truncated")),
     }
+    if "mass_publication" in manifest:
+        semantics["mass_publication"] = manifest["mass_publication"]
+        semantics["device_types"] = manifest["device_types"]
     if not capture_allows_verification(manifest):
         raise DeviceCollectionIntegrityError("Device capture receipt failed verification")
     if "accountability_capture" in manifest:
@@ -626,6 +631,8 @@ def activate_collected_device_authority(
             db.execute("BEGIN IMMEDIATE")
         if transaction_guard is not None:
             transaction_guard(db)
+        from app.device_publication import check_release
+        check_release(db, run_id, manifest)
         authority = _authority_record(_authority_row(db, run_id))
         if authority is None:
             raise DeviceCollectionIntegrityError("Device collection authority is missing")
@@ -680,6 +687,11 @@ def require_available_collection(
 ) -> dict | None:
     authority = get_device_collection_authority(db_path, run_id)
     if authority is None:
+        if Path(db_path).is_file() and not manifest_requires_authority(manifest):
+            # An edited placeholder must never turn a held result into legacy data.
+            from app.device_publication import check_release
+            with connect_database(db_path, read_only=True) as db:
+                check_release(db, run_id, manifest or {})
         if manifest_requires_authority(manifest):
             raise DeviceCollectionIntegrityError(
                 "This device upload expects verified authority, but its lifecycle record is missing"
