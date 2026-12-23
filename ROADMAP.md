@@ -18050,7 +18050,7 @@ preferences.
       sections. A separate versioned decision requires matching authority,
       scope, address and capture receipt. No probing, vault changes, new
       contacts, command dispatch or delay to existing manual publication.
-      Desktop browser coverage only per Chris. Review identified long
+      This chat used desktop browser checks only. Review identified long
       writer holds and reappearing decisions after retirement. Compare
       data_version across the read phase and bind classification to device
       retirement history. Restored the shared SQLite timeout. The novice
@@ -18073,7 +18073,8 @@ preferences.
         Retirement of a newer report did not reinstate the prior decision.
       - Focused Chrome panel and full rendered Device shell with intercepted
         data passed at 1366 and 1920 px. Graphite SOC and Amber CRT with
-        Operator Guide open and closed. Desktop only going forward. The
+        Operator Guide open and closed. Other sessions follow the normal
+        NCT testing process, including standard layout coverage. The
         final browser harness and roadmap edits leave the VM app tree intact.
       - Local Docker Desktop pipe access denied. Full pytest, device contact
         integration, scan and scheduler regression and real-device testing
