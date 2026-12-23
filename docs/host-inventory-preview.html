@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>NCT · Live host inventory concept</title>
+<style>
+/* Standalone design review, using the Midnight Circuit palette from shell_ui.py. */
+:root{color-scheme:dark;--background:#0b1020;--panel:#151c31;--sidebar:#1b2540;--header:#070b16;--text:#eef4ff;--muted:#a4b0ca;--accent:#47c7ff;--line:#344464;--good:#72e1b2;--warn:#ffd38c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+header,.bar,.actions,nav,.heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:var(--header);padding:15px 4vw;border-bottom:1px solid var(--line)}
+header b{font-size:20px;letter-spacing:.13em;color:var(--accent)}
+.muted,small,p{color:var(--muted)}
+small{display:block;font-size:13px;margin-top:4px}
+header small{margin:0 0 0 auto}
+main{max-width:1460px;margin:0 auto;padding:32px 4vw}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,3vw,34px);letter-spacing:-.035em}
+h2{font-size:22px}
+.heading,.bar{justify-content:space-between}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+p{margin:8px 0 18px}
+button,select,input{font:inherit;color:var(--text);border:1px solid var(--line);border-radius:7px;background:var(--sidebar);padding:8px 12px;min-height:40px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.primary{color:var(--header);background:var(--accent);border-color:var(--accent)}
+nav{gap:5px}
+nav button{background:none;border-color:transparent;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--accent);border-color:var(--line);background:var(--sidebar)}
+#notice{margin:16px 0 12px;border-left:3px solid var(--accent);padding:10px 14px;background:var(--panel);color:var(--text)}
+.wrap{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}
+th{color:var(--muted);font-size:12px;font-weight:650;letter-spacing:.055em;text-transform:uppercase}
+th,td{padding:16px 13px;vertical-align:middle}
+td{border-top:1px solid var(--line);overflow-wrap:anywhere}
+td:first-child,th:first-child{padding-left:20px}
+td:last-child{padding-right:20px}
+td.host{position:relative;min-width:190px;padding-right:51px}
+.host b{font:600 15px ui-monospace,Consolas,monospace}
+tr:hover td{background:var(--sidebar)}
+.target{position:absolute;top:8px;right:5px;width:40px;height:40px;padding:7px;color:var(--accent);display:grid;place-items:center;border-color:var(--accent)}
+.target svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.7;fill:none}
+.link{background:none;border:none;padding:0;color:var(--accent);text-align:left;min-height:32px;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+.good{color:var(--good)}
+.wait{color:var(--warn)}
+.new{color:var(--accent)}
+.pill{border:1px solid var(--line);padding:5px 10px;border-radius:20px;font-size:13px;background:var(--panel)}
+dialog{background:var(--panel);color:var(--text);width:min(470px,94vw);border:1px solid var(--line);border-radius:14px;padding:24px}
+dialog::backdrop{background:#020511bb}
+dialog ul{padding-left:20px;color:var(--muted);max-height:32vh;overflow:auto}dialog li{margin:7px 0}dialog label{display:block;margin:15px 0}
+dialog input,dialog select{display:block;width:100%;margin-top:6px}
+dialog .actions{margin-top:22px;justify-content:flex-end}
+footer{font-size:13px;color:var(--muted);margin-top:16px}
+@media(max-width:960px){
+  main{padding:20px 3vw}.wrap{background:none;border:0}
+  table,tbody{display:block}thead{position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
+  tr{display:grid;grid-template-columns:1fr 1fr;margin-bottom:13px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+  td{padding:12px;min-width:0}td.host{grid-column:1/-1;border:0;padding-left:12px}
+  td:not(.host)::before{content:attr(data-field);display:block;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}
+  td:last-child{padding-right:10px}header small{margin:0}nav{gap:0}nav button{padding:6px 9px}
+}
+</style>
+</head>
+<body>
+<header><b>NCT</b><span class="muted">Current network</span><span aria-hidden="true">/</span> Host inventory
+<small>Design preview · Fictional records · No network access</small></header>
+<main>
+<div class="heading"><div><div class="eyebrow">Active scope · Training East</div><h1>Live host inventory</h1></div>
+<div class="actions"><span class="pill">Analyst</span><button id="reset">Reset demo</button></div></div>
+<p>Click a target to mark one address scannable. Review saved results before they update the verified inventory.</p>
+<div class="bar"><nav aria-label="Inventory filters" id="filters"></nav>
+<div class="actions"><button id="observe">Show new IP</button><button id="advance">Advance 1 hour</button><button class="primary" id="replay">Mass Scan preview</button></div></div>
+<div id="notice" role="status" aria-live="polite"></div>
+<div class="wrap"><table aria-label="Training East host inventory"><thead><tr><th>IP address</th><th>Scan permission</th><th>Device / OS</th><th>Services / source</th><th>Inventory record</th></tr></thead><tbody id="hosts"></tbody></table></div>
+<footer>Sample times are local. A target changes permission only. No scan runs, no credentials are used and no data leaves this page. Reset or reload to discard changes.</footer>
+</main>
+<dialog id="batch" aria-labelledby="batchTitle">
+<div class="eyebrow">Simulation · Training East</div>
+<h2 id="batchTitle">Mass Scan preview</h2>
+<p id="counts"></p>
+<ul id="members"></ul>
+<small>Includes all eligible hosts in Training East, even those hidden by filters. This preview uses sample results only. It never logs in or makes network requests.</small>
+<div class="actions"><button id="back">Back</button><button class="primary" id="apply">Show sample results</button></div>
+</dialog>
+<dialog id="review" aria-labelledby="title">
+<form id="reviewForm">
+<div class="eyebrow">Saved evidence · Pending review</div>
+<h2 id="title">Review record</h2>
+<p id="evidence"></p>
+<div id="comparison"></div>
+<label>Evidence scope<select id="scope" required><option value="">Confirm the scope</option><option>Training East</option></select></label>
+<label>Device name<input id="device" autocomplete="off" required maxlength="80" placeholder="Enter a name or confirm the suggestion"></label>
+<small id="explain"></small>
+<div class="actions"><button type="button" id="cancel">Hold for review</button><button class="primary" type="submit">Mark good</button></div>
+</form>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const scopeName='Training East';
+const seed=[
+ {ip:'192.0.2.18',seen:'18:12',source:'Passive observation'},
+ {ip:'192.0.2.41',seen:'18:10',source:'Saved scan 042',allowed:true,pending:true,suggestion:'east-print-01',device:'Printer',os:'Unconfirmed',services:'IPP · 631/TCP'},
+ {ip:'192.0.2.9',seen:'18:08',source:'Saved scan 039',allowed:true,name:'east-core-01',device:'Router',os:'VyOS',services:'SSH · 22/TCP'},
+ {ip:'192.0.2.35',seen:'18:05',source:'Saved scan 038',allowed:true,name:'east-files-01',device:'File server',os:'Linux',services:'SMB · 445/TCP',sampleChange:'SMB · 445/TCP, HTTPS · 443/TCP'},
+ {ip:'192.0.2.60',seen:'18:03',source:'Passive observation',blocked:'Global No-Strike'},
+ {ip:'192.0.2.27',seen:'17:56',source:'Identity conflict',blocked:'Identity changed',name:'east-lab-02',device:'Prior record',os:'New identity unknown'},
+ {ip:'198.51.100.4',seen:'17:52',source:'Passive observation',blocked:'Outside approved area'}
+];
+const target='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v6m0 12v6M0 12h6m12 0h6"/></svg>';
+let hosts,filter,selected,serial,clock,batchNumber;
+const time=minutes=>String(Math.floor(minutes/60)%24).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+const eligible=h=>h.allowed&&!h.blocked;
+const snapshot=h=>JSON.stringify([scopeName,h.ip,h.name,h.device,h.os,h.services]);
+const automatic=h=>h.pending&&h.baseline&&h.baseline===snapshot(h)&&!h.hold&&eligible(h);
+
+const filters={'All':()=>true,'New':h=>!h.blocked&&!h.allowed&&!h.name&&!h.pending&&!h.withdrawn,'Review':h=>h.pending,'Blocked':h=>h.blocked};
+function text(parent,tag,value,style=''){
+ const el=document.createElement(tag);el.textContent=value;el.className=style;parent.append(el);return el;
+}
+function action(parent,title,style,fn){
+ const b=text(parent,'button',title,style);b.type='button';b.onclick=fn;return b;
+}
+function show(message,focus){
+ $('notice').textContent=message;
+ $('filters').replaceChildren();
+ for(const [key,match] of Object.entries(filters)){
+  const button=action($('filters'),key+' '+hosts.filter(match).length,'',()=>{filter=key;show('Showing '+key.toLowerCase()+' hosts.',key)});
+  button.setAttribute('aria-pressed',String(filter===key));button.dataset.focus=key;
+ }
+ $('hosts').replaceChildren();
+ for(const h of hosts.filter(filters[filter])){
+  const row=$('hosts').insertRow();
+  const cell=label=>{const col=row.insertCell();col.dataset.field=label;return col};
+  const ip=cell('IP address');ip.className='host';text(ip,'b',h.ip);
+  text(ip,'small','Seen '+h.seen+' · '+(h.blocked==='Outside approved area'?'External':scopeName));
+  if(!h.allowed&&!h.blocked){
+   const label='Mark '+h.ip+' scannable in '+scopeName;
+   const button=action(ip,label,'target',()=>{
+    h.allowed=true;filter='All';show(h.ip+' is scannable. No scan started. You can withdraw permission in this row.',h.ip);
+   });
+   button.innerHTML=target;button.title=label;button.setAttribute('aria-label',label);button.dataset.focus=h.ip;
+  }
+  const perm=cell('Scan permission');
+  if(h.blocked){text(perm,'strong','Blocked','wait');text(perm,'small',h.blocked)}
+  else if(h.allowed){
+   text(perm,'strong','Scannable','good');text(perm,'br','');
+   action(perm,'Withdraw','link',()=>{h.allowed=false;h.withdrawn=true;h.hold=true;show('Permission withdrawn for '+h.ip+'. Saved evidence is unchanged.',h.ip)}).dataset.focus=h.ip;
+  }else{text(perm,'strong',h.name||h.pending||h.withdrawn?'Not approved':'New','new');text(perm,'small','Awaiting approval')}
+  const dev=cell('Device / OS');text(dev,'strong',h.device||'Unknown');text(dev,'small',h.os||'No OS evidence');
+  const srv=cell('Services / source');text(srv,'span',h.services||'No service evidence');text(srv,'small',h.source);
+  const status=cell('Inventory record');
+  if(h.pending){
+   action(status,'Review result','primary',()=>openReview(h));
+   text(status,'small',h.name?'Last good · '+h.name:'Evidence saved');
+   text(status,'small',automatic(h)?'Unchanged · auto-accept '+time(h.due):h.hold?'Review held · analyst required':h.baseline?'Changed · analyst required':'Analyst required','wait');
+  }else if(h.name&&!h.blocked){text(status,'strong',h.name);text(status,'small',(h.auto?'Auto-accepted':'Verified')+' · '+scopeName,'good')}
+  else{text(status,'span',h.name?'Prior · '+h.name:'Observation only','muted');if(h.name)text(status,'small','Recheck on hold','wait')}
+ }
+ if(!$('hosts').rows.length){const c=$('hosts').insertRow().insertCell();c.colSpan=5;c.textContent='No hosts in this view.'}
+ if(focus)document.querySelector('[data-focus="'+focus+'"]')?.focus({preventScroll:true});
+}
+function reset(){hosts=seed.map(h=>({...h,baseline:h.name&&!h.blocked?snapshot(h):null}));filter='All';serial=0;clock=18*60+12;batchNumber=0;show('Click the target beside 192.0.2.18, then open Mass Scan preview. Only unchanged results can be accepted after one hour.')}
+function openReview(h){
+ selected=h;$('title').textContent='Review '+h.ip;
+ $('evidence').textContent=[h.source,h.seen,h.device,h.services].join(' · ');
+ $('comparison').replaceChildren();
+ if(h.baseline){
+  const previous=JSON.parse(h.baseline);
+  const current=JSON.parse(snapshot(h));
+  const fields=['Scope','IP','Name','Device type','OS','Services'];
+  fields.forEach((label,i)=>{
+   if(previous[i]===current[i])return;
+   text($('comparison'),'strong',label+' changed','wait');
+   text($('comparison'),'small','Last good · '+previous[i]);
+   text($('comparison'),'small','Proposed · '+current[i]);
+  });
+ }
+ $('explain').textContent=automatic(h)?'Unchanged since the last verified record. Hold for review stops automatic acceptance at '+time(h.due)+'.':'Confirm both fields to verify this record. New or changed identities stay pending until reviewed.';
+ $('scope').value=h.name?scopeName:'';$('device').value=h.name||h.suggestion||'';$('device').setCustomValidity('');
+ $('review').showModal();
+}
+function hold(){selected.hold=true;$('review').close();show(selected.ip+' held for analyst review. Scan permission unchanged.')}
+$('cancel').onclick=hold;
+$('review').oncancel=e=>{e.preventDefault();hold()};
+$('device').oninput=()=>$('device').setCustomValidity('');
+$('reviewForm').onsubmit=e=>{
+ e.preventDefault();const name=$('device').value.trim();
+ if(!name){$('device').setCustomValidity('Enter a device name.');$('device').reportValidity();return}
+ if(!selected.pending||$('scope').value!==scopeName)return;
+ selected.name=name;selected.baseline=snapshot(selected);selected.pending=false;selected.auto=false;selected.hold=false;$('review').close();filter='All';
+ show('Verified '+selected.ip+' as '+name+' in '+scopeName+'. Original evidence retained.');
+};
+$('reset').onclick=reset;
+$('observe').onclick=()=>{
+ if(serial>=5){$('notice').textContent='End of sample observations. Reset the demo to replay.';return}
+ const h={ip:'192.0.2.'+(81+serial),seen:time(clock),source:'Passive observation'};serial++;
+ hosts.push(h);filter='All';show(h.ip+' identified. Click its target to mark it scannable.',h.ip);
+};
+$('replay').onclick=()=>{
+ const count=hosts.filter(eligible).length;
+ $('counts').textContent=count+' eligible · '+(hosts.length-count)+' excluded from this batch. Existing approvals apply only to this scope and the same host identity.';
+ $('members').replaceChildren();
+ for(const h of hosts){
+  const reason=h.blocked||(h.allowed?(h.name?'Repeat · previously verified':'Scannable'):'Approval needed');
+  text($('members'),'li',h.ip+' · '+reason,eligible(h)?'good':'muted');
+ }
+ $('apply').disabled=!count;$('batch').showModal();
+};
+$('back').onclick=()=>$('batch').close();
+$('apply').onclick=()=>{
+ $('batch').close();batchNumber++;
+ const rows=hosts.filter(eligible);
+ for(const h of rows){
+  if(!h.pending){
+   if(h.sampleChange){h.services=h.sampleChange;delete h.sampleChange}
+   h.due=clock+60;
+   h.hold=false;
+  }
+  if(!h.device)Object.assign(h,{device:'Workstation',os:'Linux · inferred',services:'HTTPS · 443/TCP',suggestion:'east-ws-'+h.ip.split('.').pop()});
+  h.pending=true;h.seen=time(clock);h.source='Sample batch '+batchNumber+' · '+h.ip.split('.').pop();
+ }
+ filter='All';show(rows.length+' sample results saved at '+time(clock)+'. Review names and scopes. Unchanged records have a one-hour review window.');
+};
+$('advance').onclick=()=>{
+ clock+=60;let count=0;
+ for(const h of hosts){
+  if(!automatic(h)||h.due>clock)continue;
+  h.pending=false;h.auto=true;count++;
+ }
+ filter='All';show('Demo time '+time(clock)+' · '+count+' unchanged '+(count===1?'record':'records')+' auto-accepted. '+hosts.filter(h=>h.pending).length+' still need analyst review.');
+};
+reset();
+</script>
+</body>
+</html>

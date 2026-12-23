@@ -18,6 +18,22 @@
 | Device plans | `device_boundary.enforce` requires an enabled boundary for vault use. The manual path currently allows a disabled boundary. `device_configs.certify_device_collection_plan` checks all returned IPv4 addresses. | Apply the approved restrictions equally to both paths. Require a single unambiguous reviewed destination and recheck the same identity before contact. |
 | Evidence and reports | History distinguishes the reviewed contact scope from subsequent evidence assignment. | Preserve both. Keep imports, saved analysis and reporting available during suspension. A discovered neighbor stays review-only. |
 
+## Live Host Inventory decisions
+
+[Open the offline design preview](host-inventory-preview.html). It uses fictional observations and a manual clock. It makes no network requests, records no live permissions and does not persist changes.
+
+1. **Identify.** Reuse Current network → Host inventory. A new in-bounds address has a target in the corner of the IP cell. Keep the existing IP details action distinct. Show a reason instead of a target for a No-Strike match, out-of-area address, unresolved scope or changed identity. A repeat IP in a different scope is a separate host.
+2. **Approve.** All analysts in the active scope may click once to mark that eligible host **Scannable**. Show the address and a withdrawal action immediately. This is separate from approving a scan plan, device access, credential use or assigning evidence. Prior scan history alone grants no permission.
+3. **Review a batch.** The operator chose Mass Scan as the repeat-check event. The preview lists every eligible host, including previously approved hosts, and explains each hold. It replays sample results only. New IPs stay unapproved. Existing device reports remain evidence, independent of permission to scan.
+4. **Inspect the result.** Preserve the original observation and its source immediately. Display the last verified name alongside the proposed result. Analysts may confirm the evidence scope, give the device a name, mark it good or keep it pending. An evidence assignment cannot extend operating permission.
+5. **Wait one hour.** Only a complete, unchanged result for a previously verified identity can be accepted automatically. New, changed, conflicting, incomplete, withdrawn or held records require review. A hold must survive later observations. The hour starts when the result is ready for review. It never expires or renews permission. Record manual and automatic decisions separately.
+
+### Limits of the demonstration
+
+The sample compares scope, IP, verified name, type, OS and services. It uses a fixed conflict example. A live decision would also need trustworthy identity evidence and an unchanged approval revision. Never infer identity solely from reuse of an address. Keep uncertain matches pending. Preserve source IDs, collection times and original observations independently of the analyst's display name. Do not publish a pending suggestion as a verified label in Map or exports.
+
+Use the existing revision-aware inventory page in `network_inventory.page_network_inventory` and the host rows in `analysis_ui.renderNetworkInventory` when reviewing integration. Keep the selection, filters and open review stable as observations arrive. No live feed, persistent approval, backend review timer or mass collection has been implemented.
+
 ## Proposed workflow and acceptance
 
 Show the maximum area, narrower limits, exclusions, reviewer and current revision in Mission Environment. A crew lead can narrow or suspend within the delegated scope. Approval remains valid until revoked or invalidated. A reminder never renews approval or resumes paused work. Record actor, reason, time and old and new revisions. Warn about affected work before saving. On restart, retain restrictions and require explicit confirmation before resuming.

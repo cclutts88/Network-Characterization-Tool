@@ -17969,6 +17969,20 @@ preferences.
   may narrow it, suspend work and approve plans. Analysts operate within it.
   No mandatory expiration. Remind leads to review authority until revoked.
   Preserve restrictions over restart and require confirmation to resume.
+  - [ ] Live Host Inventory design started 22 December. The operator
+    chose one click on a corner target to mark one eligible host
+    Scannable for the active scope. All analysts in that scope may do
+    this. No scan starts, no device login is approved and no boundary
+    expands. The operator chose Mass Scan as the repeat-check event and
+    one hour of analyst review before accepting unchanged verified
+    records. Preserve raw evidence immediately. New or changed records
+    remain pending for scope and device name review.
+    [Offline sample](docs/host-inventory-preview.html) and
+    [design decisions](docs/PROTECTION_BOUNDARY_REVIEW.md) use fictional
+    data and a simulated clock. No operational scan, pull, persistent
+    approval, background timer or deployment. Node interaction checks
+    passed. Browser access to the loopback preview timed out and local
+    file navigation was blocked. Layout and live acceptance remain open.
   - [Protection boundary review](docs/PROTECTION_BOUNDARY_REVIEW.md)
     maps the current checks and open design decisions. Four isolated
     SQLite tests in test_collection_review_persistence.py passed for
