@@ -18143,6 +18143,31 @@ preferences.
       backend and stability checks passed. Disposable local Proxmox VM 301
       passed 31 tests and four workflows. Live installation unchanged.
       Local Range acceptance only. No mission clearance or release.
+    - [x] 26 December - VM 301 updated from 169d20c to 639ae27 through
+      Update and Recovery. Local Range only. Reused eight matching runtime
+      layers from a prior verified archive. Populated isolated upgrade,
+      sign-in, competing reviews, restart and explicit restore passed.
+      Live backup, sign-in, healthy restart and pause release verified.
+      Separate audit translated container data paths and checked runtime
+      and configuration identifiers separately. All 96,053 files, 190
+      registered artifacts and 4,873 original rows across 131 tables matched
+      twice. Only one new sign-in session. Installed helper unchanged.
+      pfSense matched router and firewall in the browser. Its dated link
+      opened one original report. VyOS showed a role mismatch in a direct
+      read-only check using the installed comparison logic and saved report.
+      The router-only profile does not match the observed router and
+      firewall roles. Command coverage remains unverified. No device
+      contact or changes to profiles, approvals, settings or evidence
+      assignments. Independent review cleared this local deployment
+      with the documented browser limitation below.
+    - [ ] Keep the scoped management address reachable for Compare profiles
+      when only another interface appears in scan results. On 639ae27 the
+      original VyOS report opens in Collection History but its management
+      IP has no Host Inventory row. Reproduced on Linux with synthetic data.
+      Do not infer the management target from an interface or transfer
+      approval, scan results or roles across addresses or scopes. Verify the
+      VyOS mismatch and original report link in the browser on local Proxmox.
+      Keep pfSense, overlapping scopes and configuration-only cases covered.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated
