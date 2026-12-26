@@ -65,7 +65,7 @@ def platform_names(text):
     ) if re.search(pattern, text, re.I)]
 
 
-def identify(text, *, include_assessment=False):
+def identify(text, *, include_assessment=False, observations=None):
     """Keep local reports separate from peer claims and command history."""
     from app.device_configs import _labeled_command_sections
     sections = _labeled_command_sections(text)
@@ -76,6 +76,14 @@ def identify(text, *, include_assessment=False):
         title = " ".join(title.lower().split()).removesuffix(" | no-more")
         unmarked_peers = not title and re.search(
             r"(?im)^\s*(?:device id|local intf|local interface|chassis id|interface)\s*:", body)
+        if (observations is not None and observations.get("check_interface")
+                and not unmarked_peers and title in {
+                    "", "show running-config", "show configuration commands", "cat /cf/conf/config.xml"}):
+            from app.device_observations import extract_device_interface_addresses
+            for receipt in extract_device_interface_addresses(body)["receipts"]:
+                if (receipt["address"] == observations["check_interface"]
+                        and receipt["routing_context_status"] == "default"):
+                    observations["interface"] = True
         if title in {"", "show version"} and not unmarked_peers:
             for line in body.splitlines():
                 if re.match(r"^(?:Cisco (?:IOS|Nexus)|Junos:|Version:\s*VyOS\b|VyOS \d|Juniper Networks\b)", line.strip(), re.I):
@@ -102,10 +110,10 @@ def identify(text, *, include_assessment=False):
                                   local=peer.get("local_interface"), remote=peer.get("remote_port"),
                                   chassis=peer.get("chassis_mac") or peer.get("chassis_id")))
     result = sorted(facts), peers
-    return (*result, assess(sections, result[0])) if include_assessment else result
+    return (*result, assess(sections, result[0], observations=observations)) if include_assessment else result
 
 
-def reports(db, path, root, scope, warnings):
+def reports(db, path, root, scope, warnings, *, correlation=None):
     from app.device_configs import RUN_ID_RE, _configuration_source_names
     from app.device_observations import _current_assignment
     retired = retired_encounter_ids(db, source_family=DEVICE_COLLECTION)
@@ -128,7 +136,8 @@ def reports(db, path, root, scope, warnings):
         if sid != scope:
             continue
         address = ip(m.get("device_address"))
-        if address and address in seen:
+        older = address and address in seen
+        if older and correlation is None:
             continue
         try:
             if m.get("output_truncated") or m.get("output_complete") is False:
@@ -156,7 +165,12 @@ def reports(db, path, root, scope, warnings):
             candidate = next(file.parent / name for name in names if (file.parent / name).is_file())
             if candidate.is_symlink() or candidate.stat().st_size > min(budget, 8 * 1024 * 1024):
                 raise ValueError
-            raw = candidate.read_bytes()
+            if correlation is not None:
+                from app.device_observations import _safe_bytes
+                raw = _safe_bytes(candidate, root=file.parent, label="Device report",
+                                  maximum=min(budget, 8 * 1024 * 1024))
+            else:
+                raw = candidate.read_bytes()
             budget -= len(raw)
             fingerprint = hashlib.sha256(raw).hexdigest()
             if authority and (candidate.name != authority["retained_filename"]
@@ -167,9 +181,20 @@ def reports(db, path, root, scope, warnings):
             continue
         if address:
             seen.add(address)
+        details = {} if correlation is not None else None
+        if details is not None and assignment and m["operation"] == "manual_upload":
+            details["check_interface"] = correlation.address
         facts, neighbors, assessment = identify(
-            raw.decode("utf-8", errors="replace"), include_assessment=True
+            raw.decode("utf-8", errors="replace"), include_assessment=True, observations=details
         )
+        if correlation is not None:
+            if (authority and authority["state"] == "active" and m.get("run_id") == run
+                    and (assignment or (identity and identity.get("scope_id") == scope))):
+                correlation.observe(run, authority, stored, assignment, facts, details, neighbors)
+            elif address == correlation.address or any(p["address"] == correlation.address for p in neighbors):
+                correlation.incomplete = True
+        if older:
+            continue
         if assessment:
             assessment["bound"] = bool(
                 authority and identity and identity.get("scope_id") == scope
@@ -229,7 +254,7 @@ def outcomes(db, scope):
     return history
 
 
-def build(db, path, root):
+def build(db, path, root, *, correlation=None):
     db.row_factory = sqlite3.Row
     setup = collection_safety_status_on_connection(db)
     scope = setup.get("scope")
@@ -243,8 +268,10 @@ def build(db, path, root):
     def group(address, key):
         return groups.setdefault(address or key, dict(address=address, reports=[], profiles=[]))
 
-    for i, observation in enumerate(reports(db, path, root, sid, warnings)):
+    for i, observation in enumerate(reports(db, path, root, sid, warnings, correlation=correlation)):
         if i >= 5000:
+            if correlation is not None:
+                correlation.incomplete = True
             warnings.add("Only the first 5,000 observations are included. Review the source reports.")
             break
         group(observation["address"], str(i))["reports"].append(observation)
@@ -257,6 +284,8 @@ def build(db, path, root):
         group(ip(s["device_address"]), profile["profile_id"])["profiles"].append(dict(
             id=profile["profile_id"], version=profile["version"], name=profile["name"],
             vendor=s["vendor"], account=s["username"], port=s["ssh_port"], label=s.get("device_name") or s.get("device_address")))
+    if correlation is not None and warnings - set(setup["missing_checks"]):
+        correlation.incomplete = True
     activity = outcomes(db, sid)
     lineage = retirement_cache_token_for_sources_on_connection(db, (DEVICE_COLLECTION,))
     for address in activity:

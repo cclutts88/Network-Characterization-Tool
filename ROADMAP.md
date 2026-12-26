@@ -18073,11 +18073,48 @@ preferences.
       The broad Map test measured during auto-fit after an export. Waited
       for the layout before taking the initial measurement and kept the
       drag tolerance unchanged. All four Linux browser scenarios passed.
-    - [ ] Correlate retained device identity with the selected inventory row.
+    - [x] Correlate retained device identity with the selected inventory row.
+      Started 2026-12-26 11:58:31 Central from 3e60eb6. Read-only review.
+      Device identity opens inside the existing Host Inventory row for
+      a signed-in analyst or administrator in the active scope. Reuses
+      the inventory token, current device review, local and peer parsers,
+      assigned interfaces, active authority, retirement and evidence links.
+      A read-only request keeps report parsing off the 30-second poll.
+      No new storage, worker or cache. No changes to decision fingerprints,
+      collection permissions, commands, publication, Map or Hunt.
+      Source claims stay separate by report. The existing queue still
+      uses the newest eligible record. Never complete an unknown make
+      from a profile or borrow values from an earlier device at the IP.
+      Reviewer found a stale neighbor marker during upload matching.
+      Fixed and rechecked reordered sections and scope correction.
+      Candidate b2d76960bbfb (app 76a497de659a). Four Linux browser
+      scenarios and scoped identity checks at 900, 1024 and 1680 passed.
+      Linux passed 3,318 tests and 27 JavaScript checks. One comparison
+      requires a sealed package. Ten recovery checks initially lacked
+      writable storage and passed on rerun with a private data directory.
+      Signed-in HTTPS at 900 and 1024 px verified analyst access and viewer
+      restrictions. The single matching Evidence Library entry opened via
+      Files and context. Both downloaded configurations matched the source
+      byte for byte. The browser check initially expected the ID inline.
+      Backend observation found no new evidence, assignment or pipeline
+      rows. The comparison introduces no extra background reads.
+      Local Proxmox acceptance on VM 301 used NCT-id-b2d76960.iso,
+      SHA-256 d752cc267a1fdea0f2cb3a09f4e3c9c9b7fa846dbcc8303ac3bb7aee7fee56f2.
+      The guest verified the same image. A disposable container with
+      networking disabled, no live data mounts and synthetic data passed
+      26 checks, the guide and three guarded workflows. These included IP
+      reuse, competing writes, tamper, retirement and publication checks.
+      Exit 0. Live container, image and start time unchanged. Test copies
+      removed from guest and ide2 restored empty. No live update, release
+      or mission qualification. This validates the comparison only.
       Distinguish direct evidence, analyst declarations, peer claims and
       conflicts. Keep unknown make and model explicit. The scoped IP is
       a row locator only. No live batch producer or new contact authorized
       by this checkpoint. Preserve the separate 52998b8 rehearsal.
+    - [ ] Review a read-only compatibility preview with Chris. Show how
+      retained identity, reviewed roles and existing profile constraints
+      could be compared, including conflicts and missing coverage.
+      Agree the design before changing profile selection or execution.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated

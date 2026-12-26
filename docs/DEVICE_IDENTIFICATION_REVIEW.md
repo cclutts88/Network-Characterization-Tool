@@ -6,6 +6,37 @@
 
 **Recommendation.** Use a device's reported platform and independently supported operational roles to recommend one compatible plan. Parse results to check that conclusion. A successful command only shows that the session accepted it. Failure may reflect permissions or incomplete output. Neither outcome establishes a device type. Avoid a broad command trial.
 
+## Compare saved device identity · 26 December 2026
+
+In **Host Inventory**, an analyst or administrator can open **Device identity**
+below a unique address in the active scope. The inline view reads retained
+reports on demand and pauses the normal refresh while open. Close and reopen
+to compare the latest evidence. No Scannable flag or device contact is needed.
+
+- Follow a dated collection or assigned upload to the Evidence Library. Each
+  report keeps its own hardware make, model, software platform and configured
+  roles. Hardware requires explicit evidence. The date for an upload is its
+  activation time in NCT, not when the configuration was observed.
+- Open **Other direct reports** to compare historical claims for that address.
+  Never fill missing hardware from an older report. **Needs review** can
+  indicate a changed configuration or a replacement device. It is not proof
+  of either. Unknown means the source did not establish a value.
+- **Neighbor reports** and **Saved profile labels** provide context only.
+  An analyst decision is shown separately from the original indicators when
+  its source and review are still current. A new scope assignment supersedes
+  its predecessor. An upload requires an explicit matching local interface
+  in the default routing context and an active assignment.
+- The shared reader considers up to 300 records, 8 MiB per file and 48 MiB in
+  total. Limited coverage is disclosed. A missing match does not prove that
+  the device is absent. Unresolved and duplicate inventory rows remain outside
+  the comparison until their scope and evidence are resolved.
+
+The comparison uses the existing inventory revision, scope checks, device
+review, source verification and retirement rules. Its read-only response
+does not alter classification, publication, Map, Hunt, profile selection
+or command execution. Keep the separate device review and mass result
+approval actions for their original purposes.
+
 ## Desktop integration checkpoint · 22 December 2026
 
 The walkthrough below is the original proposal. Chris narrowed approval to results

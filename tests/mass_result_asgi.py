@@ -69,6 +69,7 @@ async def exercise(fixture):
                    NCT_RETIREMENT_DATA_IDENTITY="fixture:mass"),
         patch.object(main,"DATA_DIR",fixture.path.parent),
         patch.object(main,"DB_PATH",fixture.path),
+        patch.object(main,"CONFIG_DIR",root),
         patch.object(dc,"DB_PATH",fixture.path),
         patch.object(dc,"CONFIG_DIR",root),
         patch.object(dc,"auth_enabled", return_value=True),
@@ -96,6 +97,10 @@ async def exercise(fixture):
         assert {i["run_id"] for i in await results()} == {a,b}
         assert not get_device_collection_authority(fixture.path,a)
         assert not worker.called
+        row = (await request("/api/analysis/network/page"))["hosts"][0]
+        hidden = await request("/api/analysis/network/identity", dict(
+            scope_id=fixture.scope, ip=row["ip"], token=row["inventory_review"]["token"]))
+        assert not hidden["reports"] and not hidden["neighbors"]
         assert not (await request(api+"/review-queue"))["rows"]
         assert not await request(api)
         await request(api+"/"+a+"/retry-summary-verification", {"retry":True},409)

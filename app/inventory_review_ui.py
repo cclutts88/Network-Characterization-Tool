@@ -7,13 +7,17 @@ REVIEW_PANEL = r"""
 .inventory-live input,#hostReview input[type=checkbox]{width:auto}
 #networkHostRows .inventory-target{float:right;padding:.2em .38em;line-height:1.2;font-size:1.2rem}
 .inventory-decision{display:grid;justify-items:start;gap:.3rem;margin-top:.55rem;overflow-wrap:anywhere}
-.table-wrap:has(#massReview){container-type:inline-size}
-#massReview td{white-space:normal;overflow-wrap:anywhere}
-#massReview form{position:sticky;left:.5rem;width:min(100%,calc(100cqi - 1rem));box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;padding:.75rem;border-left:3px solid var(--accent)}
+.table-wrap:has(#massReview,#identityReview){container-type:inline-size}
+#identityReview td,#massReview td{white-space:normal;overflow-wrap:anywhere}
+#identityReview section,#massReview form{position:sticky;left:.5rem;width:min(100%,calc(100cqi - 1rem));box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;padding:.75rem;border-left:3px solid var(--accent)}
+#identityReview [role=status]{display:grid;gap:.48rem;line-height:1.45}
+#identityReview summary{cursor:pointer;color:var(--accent)}
+#identityReview details[open]{padding:.5rem;border-left:2px solid var(--line)}
+#identityReview [role=alert]{font-weight:600}
 #massReview fieldset{min-width:0;display:flex;gap:.8rem;flex-wrap:wrap;border:1px solid var(--line)}
 #massReview input[type=checkbox]{width:auto}
 #massReview input[type=text]{display:block;max-width:40rem}
-#massReview p{margin:0}
+#identityReview p,#massReview p{margin:0}
 #hostReview{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(94vw,44rem);max-height:88vh;overflow:auto}
 #hostReview::backdrop{background:#08121bb3}
 #hostReview table{width:100%;min-width:0;table-layout:fixed}
@@ -64,6 +68,65 @@ function inventoryDecision(host,index){
     ${button('verify','Review host')}${button('withdraw','Withdraw approval')}
     ${!r.actions.includes('verify')?button('hold','Keep pending'):''}</div>`;
 }
+function identityAction(host,index){
+  if(!canReview()||!host.inventory_review?.identity_available)return '';
+  return '<div class="inventory-decision"><button type="button" class="secondary" data-identity="'+index+
+    '" aria-expanded="false">Device identity</button></div>';
+}
+function identityContent(data){
+  const list=values=>values.map(esc).join(' / ')||'Unknown';
+  const link=r=>'<a target="_blank" rel="noopener" href="/evidence-library?device='+encodeURIComponent(r.run)+
+    '">'+esc(r.kind)+' · '+esc(networkWhen(r.time))+'</a>';
+  const direct=r=>{
+    const roles=Object.entries(r.indicators).map(([role,why])=>esc(role)+' ('+esc(why)+')').join(', ');
+    return '<p>'+link(r)+' · '+(r.assignment?'Assigned scope':'Recorded scope')+'</p>'+
+      '<p><strong>Make</strong> '+list(r.make)+' · <strong>Model</strong> '+list(r.model)+
+      ' · <strong>Platform</strong> '+list(r.platform)+'</p>'+
+      '<p><strong>Configured roles</strong> '+(roles||'Unknown')+'</p>'+
+      (r.analyst_roles.length?'<p>Analyst decision · '+list(r.analyst_roles)+' · '+esc(networkWhen(r.assessed_at))+'</p>':'')+
+      '<details><summary>Source details</summary><p>Report '+esc(r.run)+' · SHA-256 '+esc(r.digest)+'</p>'+
+      '<p>Reported family · '+list(r.families)+' · Saved label · '+esc(r.declared||'Unknown')+'</p>'+
+      '<p>Identity source · '+esc(r.section||'Unknown')+'. Roles describe saved configuration, not live operation.</p></details>';
+  };
+  const [first,...older]=data.reports;
+  return '<strong>'+esc(data.address)+' · '+esc(data.scope)+'</strong>'+
+    (data.conflicts.length?'<p role="alert">Needs review · Sources disagree on '+list(data.conflicts)+'. Compare the sources below.</p>':'')+
+    (data.incomplete?'<p>Partial coverage. Some saved reports could not be included. Check the Evidence Library.</p>':'')+
+    (first?direct(first):'<p>Make, model, platform and roles unknown. No verified direct report matched this address in this scope.</p>')+
+    (older.length?'<details><summary>Other direct reports ('+older.length+')</summary>'+older.map(direct).join('')+'</details>':'')+
+    (data.neighbors.length?'<details><summary>Neighbor reports ('+data.neighbors.length+')</summary>'+
+      data.neighbors.map(r=>'<p>'+link(r)+' · Reported by '+esc(r.reporter||'assigned upload')+
+        ' · Family '+list(r.families)+' · Roles '+list(r.roles)+'</p>').join('')+'</details>':'')+
+    (data.profiles.length?'<details><summary>Saved profile labels</summary>'+data.profiles.map(p=>
+      '<p>'+esc(p.name)+' v'+esc(p.version)+' · '+esc(p.family)+'</p>').join('')+'</details>':'')+
+    '<p class="meta">An address can be reused. Neighbor claims, profile labels and adapter vendors cannot confirm device identity. Viewing this does not contact or approve a device.</p>';
+}
+async function openIdentity(button){
+  const host=currentNetwork?.hosts[button.dataset.identity];
+  if(!host?.inventory_review?.identity_available)return;
+  const closing=button.getAttribute('aria-expanded')==='true';
+  $('identityReview')?.remove();
+  $('networkHostRows').querySelector('[data-identity][aria-expanded=true]')?.setAttribute('aria-expanded','false');
+  if(closing)return;
+  button.setAttribute('aria-expanded','true');
+  const row=document.createElement('tr');
+  row.id='identityReview';
+  const cell=row.insertCell();
+  cell.colSpan=6;
+  button.closest('tr').after(row);
+  cell.innerHTML='<section aria-label="Device identity"><div role="status">Comparing saved reports…</div>'+
+    '<div><button type="button" class="secondary">Close identity</button></div></section>';
+  const panel=cell.querySelector('[role=status]');
+  cell.querySelector('button').onclick=()=>{button.click();button.focus()};
+  try{
+    const data=await inventoryRequest('/api/analysis/network/identity',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ip:host.ip,scope_id:host.scope_id,token:host.inventory_review.token})});
+    if(!row.isConnected)return;
+    if(data.address!==host.ip||data.scope_id!==host.scope_id)throw new Error('Device changed. Refresh inventory.');
+    panel.innerHTML=identityContent(data);
+  }catch(error){panel.textContent=error.message}
+}
 function massActions(host){
   const results=host.inventory_review?.mass_results;
   if(!canReview()||!results?.length)return '';
@@ -76,7 +139,7 @@ function massActions(host){
     (failed.length?'<details><summary>Attempt only · '+failed.length+'</summary>'+
       failed.map(x=>action(x,'View attempt')).join('')+'</details>':'')+'</div>';
 }
-async function massRequest(url,options){
+async function inventoryRequest(url,options){
   const response=await fetch(url,options);
   const data=await response.json();
   if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Check the review fields and reopen the result.');
@@ -97,7 +160,7 @@ async function openMassResult(button){
   button.closest('tr').after(row);
   cell.textContent='Opening retained result…';
   try{
-    const item=await massRequest(url);
+    const item=await inventoryRequest(url);
     if(!row.isConnected)return;
     const id=item.identity||{};
     const unknown=!id.make||!id.model;
@@ -136,7 +199,7 @@ async function openMassResult(button){
       submit.disabled=true;
       feedback.textContent='Saving approval…';
       try{
-        const saved=await massRequest(url+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},
+        const saved=await inventoryRequest(url+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({token:item.token,roles,reason,confirm_unknown:fields.has('unknown')})});
         if(!saved.published)throw new Error('Publication was not confirmed. Reopen this result.');
         const message='Approved and published · '+item.address+' · '+item.scope;
@@ -168,7 +231,7 @@ function showHostReview(host){
 }
 function liveAllowed(){
   return $('inventoryLive').checked&&!document.hidden&&currentAnalysisTask()==='networkOverview'
-    &&!savingReview&&!$('massReview')&&!reviewDialog.open&&!document.querySelector('#networkHostRows details[open],dialog[open]')
+    &&!savingReview&&!$('identityReview')&&!$('massReview')&&!reviewDialog.open&&!document.querySelector('#networkHostRows details[open],dialog[open]')
     &&!$('networkOutliersPanel').open&&!$('networkHostRows').contains(document.activeElement)
     &&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]');
 }
@@ -204,6 +267,8 @@ async function saveInventoryReview(host,action){
   finally{savingReview=false}
 }
 $('networkHostRows').addEventListener('click',event=>{
+  const identity=event.target.closest('button[data-identity]');
+  if(identity&&canReview()&&!savingReview){openIdentity(identity);return}
   const result=event.target.closest('button[data-result]');
   if(result&&canReview()&&!savingReview){openMassResult(result);return}
   const b=event.target.closest('button[data-review]');

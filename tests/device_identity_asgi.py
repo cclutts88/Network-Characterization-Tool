@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import struct
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -20,11 +21,11 @@ from inventory_review_asgi import request
 from test_inventory_review import InventoryReview
 
 
-def collection(fixture, root, damaged, letter=None, *, staged=False):
+def collection(fixture, root, damaged, letter=None, *, staged=False, text=None, vendor="vyos"):
     folder = root / ((letter or ("b" if damaged else "a")) * 32)
     folder.mkdir(parents=True)
     name = "router-config.txt"
-    text = ("Version: VyOS 1.4\n"
+    text = text or ("Version: VyOS 1.4\n"
             "set interfaces ethernet eth0 address 192.0.2.1/24\n"
             "set protocols static route 192.0.2.0/24 next-hop 192.0.2.254\n")
     for filename, content in [(name, text), ("stdout.txt", text), ("stderr.txt", ""),
@@ -35,7 +36,7 @@ def collection(fixture, root, damaged, letter=None, *, staged=False):
     (folder / "accountability.pcap").write_bytes(capture + (b"bad" if damaged else b""))
     m = dict(run_id=folder.name, created_at="2026-10-03T20:00:00+00:00",
              contact_started_at="2026-10-03T20:00:01+00:00", completed_at="2026-10-03T20:01:00+00:00",
-             operator="fixture", originating_host="fixture", vendor="vyos", device_type="router",
+             operator="fixture", originating_host="fixture", vendor=vendor, device_type="router",
              device_address="192.0.2.1", device_name="Lab", username="fixture", ssh_port=22,
              collection_safety_setup={"scope_id":fixture.scope}, preferred_scope_id=fixture.scope,
              operation="configuration_pull", status="completed", output_complete=True,
@@ -82,6 +83,10 @@ async def exercise(fixture):
                    NCT_RETIREMENT_DATA_IDENTITY="fixture:identity"),
         patch.object(main, "DATA_DIR", fixture.path.parent),
         patch.object(main, "DB_PATH", fixture.path),
+        patch.object(main, "CONFIG_DIR", root),
+        patch.object(main, "_latest_network_evidence", return_value=fixture.model),
+        patch.object(main, "_capture_network_evidence_snapshot",
+                     return_value=SimpleNamespace(key=fixture.model["source_revision"])),
         patch.object(dc, "DB_PATH", fixture.path),
         patch.object(dc, "CONFIG_DIR", root),
         patch.object(dc, "auth_enabled", return_value=True),
@@ -102,6 +107,37 @@ async def exercise(fixture):
             row, = data["rows"]
             assert row["assessment"] and row["assessment"].get("token"), (row["reason"], data["warnings"])
             return row["assessment"]
+        endpoint = "/api/analysis/network/identity"
+        async def subject():
+            review = (await request("/api/analysis/network/page"))["hosts"][0]["inventory_review"]
+            assert review["identity_available"]
+            return dict(ip=fixture.host["ip"], scope_id=fixture.scope, token=review["token"])
+
+        async def compare():
+            return await request(endpoint, await subject())
+
+        selected = await subject()
+        result = await compare()
+        assert "username" not in json.dumps(result) and "fixture" not in json.dumps(result)
+        direct, = result["reports"]
+        assert direct["platform"] == ["VyOS"] and direct["run"] == folder.name and not direct["make"]
+        identity["role"] = "viewer"
+        await request(endpoint, selected, 403)
+        identity["role"] = "analyst"
+        await request(endpoint, dict(selected, token="0"*64), 409)
+        fixture.model["hosts"].append(dict(fixture.host, scope_id="other"))
+        await request(endpoint, dict(selected, scope_id="other"), 409)
+        assert (await compare()) == result
+        fixture.model["hosts"].append(dict(fixture.host))
+        await request(endpoint, selected, 409)
+        fixture.model["hosts"] = [fixture.host]
+        config = folder / "router-config.txt"
+        raw = config.read_bytes()
+        config.write_bytes(raw + b"changed")
+        suspect = await compare()
+        assert not suspect["reports"] and suspect["incomplete"]
+        config.write_bytes(raw)
+        print("PASS scoped address, stale, duplicate, viewer and tampered source", flush=True)
         a = await read()
         assert a["platform"] == "VyOS" and not a["model"] and list(a["indicators"]) == ["router"]
         change = dict(token=a["token"], revision=0, roles=["firewall","router"],
@@ -120,6 +156,13 @@ async def exercise(fixture):
             return data
         with patch.object(device_review, "build", competing_write):
             await request(api, change, 409)
+        def changed_during_read(*args, **kwargs):
+            data = build(*args, **kwargs)
+            with connect_database(fixture.path, busy_timeout_ms=250) as other:
+                other.execute("INSERT INTO app_settings VALUES ('changed_read', '{}', 'fixture', 'now')")
+            return data
+        with patch.object(device_review, "build", changed_during_read):
+            await request(endpoint, selected, 409)
         assert not (await read())["decision"]
         print("PASS competing write completed, stale transaction rejected", flush=True)
         await request(api, change)
@@ -128,13 +171,23 @@ async def exercise(fixture):
         assert saved["actor"] == "fixture" and saved["previous"] == ["router"]
         assert saved["roles"] == ["firewall", "router"] and manifest.read_bytes() == original
         print("PASS ASGI actor, Unknown, unsupported roles, correction, stale replay, evidence unchanged",flush=True)
+        annotated = await compare()
+        assert annotated["reports"][0]["analyst_roles"] == ["firewall", "router"]
+        assert annotated["conflicts"] == ["analyst roles"]
         changed = json.loads(original)
         del changed["accountability_capture"]
         manifest.write_text(json.dumps(changed))
         assert not (await request(api))["rows"]
         await request(api, dict(change, revision=1), 409)
         manifest.write_bytes(original)
-        newer = collection(fixture, root, False, "c")
+        newer = collection(fixture, root, False, "c", vendor="cisco", text=(
+            "===== show version =====\nCisco IOS XE Software\nManufacturer: Cisco\nModel: Lab 1\n"
+            "===== show running-config =====\nswitchport mode access\n"))
+        mixed = await compare()
+        assert {r["run"] for r in mixed["reports"]} == {newer.name, folder.name}
+        assert mixed["reports"][0]["make"] == ["Cisco"] and not mixed["reports"][1]["make"]
+        assert {"platform", "configured roles", "platform family"} <= set(mixed["conflicts"])
+        print("PASS address reuse preserved both reports without filling unknown hardware", flush=True)
         assert not (await read())["decision"]
         assert (await request(api))["rows"][0]["reports"][0]["source"]["run"] == newer.name
         retire_evidence(
@@ -146,6 +199,9 @@ async def exercise(fixture):
             ),
         )
         assert require_retirement_startup_ready(fixture.path, fixture.path.parent).ready
+        restored = await compare()
+        assert [r["run"] for r in restored["reports"]] == [folder.name]
+        assert not restored["reports"][0]["analyst_roles"]
         after = await read()
         assert not after["decision"] and after["token"] != change["token"]
         await request(api, dict(change, revision=1), 409)

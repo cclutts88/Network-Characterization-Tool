@@ -34,6 +34,33 @@ class IdentityChecks(unittest.TestCase):
         self.assertIsNone(assess({"":raw + "\nChassis ID: peer"}, ["VyOS"]))
         self.assertIsNone(assess({"":"History\n" + raw}, ["VyOS"]))
 
+    def test_mixed_section_order_never_binds_an_upload_to_a_neighbor(self):
+        from unittest.mock import patch
+        from app.device_review import identify
+        peer = "Chassis ID: neighbor\ninterface Ethernet0\n ip address 192.0.2.5 255.255.255.0"
+        local = "interface Ethernet1\n ip address 192.0.2.1 255.255.255.0"
+        sections = [("", peer), ("show version", "Cisco IOS XE"), ("show running-config", local),
+                    ("show cdp neighbors detail", peer)]
+        for order in (sections, sections[::-1], sections[1:] + sections[:1]):
+            with patch("app.device_configs._labeled_command_sections", return_value=dict(order)):
+                for address, expected in [("192.0.2.5", False), ("192.0.2.1", True)]:
+                    observed = {"check_interface": address}
+                    identify("synthetic", include_assessment=True, observations=observed)
+                    self.assertEqual(bool(observed.get("interface")), expected)
+
+    def test_software_is_not_hardware_and_unsupported_labels_remain_unknown(self):
+        from app.device_review import identify
+        observed = {}
+        identify("===== show version =====\nCisco IOS XE Software\n"
+                 "===== show history =====\nManufacturer: Invented", include_assessment=True,
+                 observations=observed)
+        self.assertFalse(observed["make"])
+        identify("===== show version =====\nCisco IOS XE Software\n"
+                 "cisco C9300-48P (X86) processor with 1024K bytes of memory.",
+                 include_assessment=True, observations=observed)
+        self.assertEqual(observed["make"], {"Cisco"})
+        self.assertEqual(observed["model"], {"C9300-48P"})
+
     def test_named_switch(self):
         result = assess({"show version": "Cisco IOS XE Software\nModel: Example",
                          "show running-config": " switchport mode trunk"}, ["Cisco"])

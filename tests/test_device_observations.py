@@ -1832,3 +1832,40 @@ def test_archived_scope_keeps_existing_rechecks_readable_only(tmp_path, monkeypa
     assert not get_mission_environment(db_path)["observed_networks"]
     history = get_mission_environment(db_path, include_archived=True)["observed_networks"]
     assert len(history) == (2 if save_first else 0)
+
+
+def test_assigned_upload_identity_uses_reported_interface_and_keeps_peer_separate(tmp_path, monkeypatch):
+    from app.device_review import reports
+    from app.device_identity import EvidenceComparison
+    db_path, run_id = _complete_summary(tmp_path, monkeypatch, (
+        "===== show version =====\nCisco IOS XE Software\nManufacturer: Cisco\nModel: Test 1\n"
+        "===== show running-config =====\ninterface Ethernet0\n ip address 192.0.2.1 255.255.255.0\n"
+        " switchport mode access\n"
+        "===== show cdp neighbors detail =====\nDevice ID: peer\nEntry address(es):\n"
+        "  IP address: 192.0.2.2\nPlatform: cisco WS-C3850, Capabilities: Router Switch IGMP\n"
+        "Interface: GigabitEthernet0/1, Port ID (outgoing port): GigabitEthernet1/0/24\n"))
+    old = _scope(db_path, "Old")["scope_id"]
+    new = _scope(db_path, "New")["scope_id"]
+
+    def compare(scope, address):
+        with connect_database(db_path, read_only=True) as db:
+            view = EvidenceComparison(address)
+            warnings = set()
+            list(reports(db, db_path, tmp_path / "device-configs", scope, warnings, correlation=view))
+            assert not warnings
+            return view
+
+    assert not compare(old, "192.0.2.1").direct
+    original = assign_device_scope(db_path, run_id=run_id, scope_id=old, actor="analyst",
+                                   reason="First context", whole_collection_confirmed=True)
+    assert not compare(old, "192.0.2.90").direct  # saved label alone
+    local, = compare(old, "192.0.2.1").direct
+    assert local["make"] == ["Cisco"] and local["assignment"] == original["assignment_id"]
+    peer = compare(old, "192.0.2.2")
+    assert not peer.direct and peer.peers[0]["run"] == run_id
+    assert peer.peers[0]["roles"] == ["Switch", "Router"]
+    correct_device_scope(db_path, expected_assignment_id=original["assignment_id"],
+                         destination_scope_id=new, actor="analyst",
+                         reason="Corrected context", whole_collection_confirmed=True)
+    assert not compare(old, "192.0.2.1").direct and not compare(old, "192.0.2.2").peers
+    assert compare(new, "192.0.2.1").direct[0]["run"] == run_id

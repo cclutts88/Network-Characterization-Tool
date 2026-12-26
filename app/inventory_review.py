@@ -119,10 +119,40 @@ def annotate_page(path, model, page, *, include_mass=False):
         db.execute("BEGIN")
         context = _context(db, model)
         for host in page["hosts"]:
-            host["inventory_review"] = _review(db, host, context)[0]
+            review = host["inventory_review"] = _review(db, host, context)[0]
+            active = context[0].get("scope") or {}
+            if (include_mass and active.get("active") and active["scope_id"] == host.get("scope_id")
+                    and host.get("ip") and context[3][_key(host)] == 1):
+                review["identity_available"] = True
         if include_mass:
             from app.device_publication import annotate_results
             annotate_results(db, page["hosts"], context[0].get("scope"), context[3])
+
+
+def device_evidence(path, root, model, current_revision, *, scope_id, ip, token):
+    """Compare only the current, unambiguous selected row. No write or network activity."""
+    from app.device_identity import EvidenceComparison
+    from app.device_review import build
+    hosts = [host for host in model["hosts"] if _key(host) == (scope_id, ip)]
+    conflict = "Inventory or evidence changed. Refresh inventory and reopen Device identity."
+    if len(hosts) != 1 or not model.get("source_revision"):
+        raise ReviewConflict(conflict)
+    with connect_database(path, read_only=True) as db:
+        before = db.execute("PRAGMA data_version").fetchone()[0]
+        db.execute("BEGIN")
+        context = _context(db, model)
+        scope = context[0].get("scope") or {}
+        if not scope.get("active") or scope.get("scope_id") != scope_id:
+            raise ReviewConflict("Select the matching active Network Scope and refresh inventory.")
+        if _review(db, hosts[0], context)[0]["token"] != token:
+            raise ReviewConflict(conflict)
+        comparison = EvidenceComparison(ip)
+        review = build(db, path, root, correlation=comparison)
+        result = comparison.result(review)
+        db.rollback()
+        if current_revision() != context[4] or db.execute("PRAGMA data_version").fetchone()[0] != before:
+            raise ReviewConflict(conflict)
+        return result
 
 
 def record(path, model, current_revision, *, scope_id, ip, token, action, name, actor):

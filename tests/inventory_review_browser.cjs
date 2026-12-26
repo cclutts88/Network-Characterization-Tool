@@ -11,7 +11,7 @@ async function exercise(browser,width,preset,guide,role){
   page.on('pageerror',e=>errors.push(e.message));
   const ip='192.0.2.1',scope_id='lab',scope_label='Training';
   const current={Hostname:'router',Services:'443/tcp https',MAC:'02:00:00:00:00:01'};
-  const r={token:'a'.repeat(64),scope:scope_label,state:'Pending',actions:['approve','verify','hold'],current};
+  const r={identity_available:true,token:'a'.repeat(64),scope:scope_label,state:'Pending',actions:['approve','verify','hold'],current};
   const host={ip,scope_id,scope_label,hostname:'router',mac:current.MAC,inventory_review:r,
     services:[{port:443,protocol:'tcp',service:'https'}]};
   const result='b'.repeat(32),urlBase='/api/device-configs/mass-results/'+result;
@@ -29,6 +29,15 @@ async function exercise(browser,width,preset,guide,role){
       assert.equal(url.searchParams.get('reviews'),'true');
       return route.fulfill({json:{source_revision:'a'.repeat(64),network_scopes:[{scope_id,label:scope_label}],
         hosts:[host,...extra],pagination:{limit:25,total:1+extra.length,offset:0},host_count:1+extra.length}});
+    }
+    if(path==='/api/analysis/network/identity'){
+      assert.deepEqual(req.postDataJSON(),{scope_id,ip,token:r.token});
+      const report={run:result,time:'2026-10-03T20:00:00Z',kind:'Collection',digest:'a'.repeat(64),
+        families:['VyOS'],platform:['VyOS'],make:[],model:[],indicators:{router:'Static route'},analyst_roles:[]};
+      return route.fulfill({json:{scope_id,scope:scope_label,address:ip,conflicts:['platform'],incomplete:false,
+        reports:[report,{...report,platform:['IOS XE'],make:['Cisco'],run:'d'.repeat(32)}],
+        neighbors:[{...report,kind:'LLDP',roles:['Router'],reporter:'192.0.2.55'}],
+        profiles:[{name:'Test <b>profile</b>',version:1,family:'vyos'}]}});
     }
     if(path===urlBase)return route.fulfill({json:{
       run_id:result,batch:'Training',address:ip,scope:scope_label,token:'c'.repeat(64),eligible:true,
@@ -61,11 +70,33 @@ async function exercise(browser,width,preset,guide,role){
     assert.equal(await page.locator('html').getAttribute('data-nct-theme'),preset);
     assert.equal(await page.locator('#nct-guide-description').isVisible(),guide);
     const action=key=>row.locator('[data-review="'+key+'"]');
-    if(role==='viewer'){assert.equal(await row.locator('[data-review],[data-result]').count(),0);return}
+    if(role==='viewer'){assert.equal(await row.locator('[data-review],[data-result],[data-identity]').count(),0);return}
     if(guide){
       await page.focus('#inventoryLive');
       await page.locator('#nct-guide-description').filter({hasText:'retained evidence every 30 seconds'}).waitFor();
     }
+    const inspect=row.getByRole('button',{name:'Device identity'});
+    const identity=page.locator('#identityReview');
+    await inspect.click();
+    await identity.getByText('Needs review',{exact:false}).waitFor();
+    assert.match(await identity.innerText(),/Make Unknown/);
+    assert.equal(await identity.locator('table,b').count(),0);
+    assert.equal(await identity.locator('a').first().getAttribute('href'),'/evidence-library?device='+result);
+    await identity.locator('summary').filter({hasText:'Other direct reports'}).click();
+    assert.match(await identity.innerText(),/IOS XE/);
+    await identity.locator('summary').filter({hasText:'Neighbor reports'}).click();
+    assert.match(await identity.innerText(),/192\.0\.2\.55/);
+    const polls=reads;
+    await page.evaluate(()=>{document.activeElement.blur();return refreshInventory()});
+    assert.equal(reads,polls);
+    const close=identity.getByRole('button',{name:'Close identity'});
+    assert.ok(await close.evaluate(el=>{
+      const rect=el.getBoundingClientRect(),view=el.closest('.table-wrap').getBoundingClientRect();
+      return rect.left>=view.left-1 && rect.right<=view.right+1;
+    }));
+    if(process.env.NCT_IDENTITY_SHOT && width===1024)await identity.locator('section').screenshot({path:process.env.NCT_IDENTITY_SHOT});
+    await close.click();
+    assert.equal(await identity.count(),0);
     const open=row.getByRole('button',{name:'Review result'});
     const expanded=page.locator('#networkHostRows .network-host-row + tr#massReview');
     const submit=expanded.getByRole('button',{name:'Approve and publish'});

@@ -6118,13 +6118,35 @@ def passive_inventory_page(
         raise HTTPException(status_code=503, detail="Passive inventory is unavailable. Check evidence storage.") from exc
 
 
-class InventoryDecision(BaseModel):
+class InventorySubject(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     scope_id: str = Field(min_length=1, max_length=200)
     ip: str = Field(min_length=1, max_length=45)
     token: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class InventoryDecision(InventorySubject):
     action: Literal["approve", "withdraw", "hold", "verify"]
     name: str = Field(default="", max_length=128)
+
+
+@app.post("/api/analysis/network/identity")
+def inventory_device_identity(subject: InventorySubject, request: Request):
+    if not auth_enabled() or request.url.scheme != "https":
+        raise HTTPException(403, "Sign in as an analyst over HTTPS to review device identity.")
+    require_saved_analysis_operator(request)
+    try:
+        result = inventory_review.device_evidence(
+            DB_PATH, CONFIG_DIR, _latest_network_evidence(), lambda: _capture_network_evidence_snapshot().key,
+            **subject.model_dump(),
+        )
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except inventory_review.ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (NetworkEvidenceUnavailableError, StaleNetworkEvidenceError, NetworkEvidenceSourceChanged) as exc:
+        _current_network_revision_conflict(exc)
+    except (sqlite3.Error, EvidenceRetirementError, ValueError, OSError, KeyError, TypeError) as exc:
+        raise HTTPException(503, "Device identity unavailable. Check evidence storage.") from exc
 
 
 @app.post("/api/analysis/network/review")
