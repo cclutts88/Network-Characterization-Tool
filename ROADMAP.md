@@ -18129,10 +18129,20 @@ preferences.
     - [ ] Separately check storage job status during completion under load.
       One parallel test saw interrupted. All 675 tests in its group passed
       on rerun and the affected test passed ten further times. Cause open.
-    - [ ] Review a read-only compatibility preview with Chris. Show how
-      retained identity, reviewed roles and existing profile constraints
-      could be compared, including conflicts and missing coverage.
-      Agree the design before changing profile selection or execution.
+    - [x] 26 December - Compare profiles in Host Inventory / Device identity.
+      Compare one verified report against current profiles for the exact
+      management IP and scope. Preserve overlapping routing contexts.
+      Unknown hardware and unresolved downstream attachments are advisory.
+      Conflicting identity or management scope puts the comparison on hold.
+      Independent review narrowed the claim to family and observed roles.
+      Profiles do not distinguish Cisco IOS, IOS XE and NX-OS. Software
+      and command compatibility remain unverified. No selection, contact,
+      change to approvals or publication. Guide and regression tests updated.
+      Linux tree a6ea53602a0a, app dc5b6b88b936. 3,323 passed, one sealed
+      package check reserved. Signed browser at 900 and 1024, novice,
+      backend and stability checks passed. Disposable local Proxmox VM 301
+      passed 31 tests and four workflows. Live installation unchanged.
+      Local Range acceptance only. No mission clearance or release.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated

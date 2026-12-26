@@ -1,5 +1,11 @@
 """Disposable interface scope acceptance with real configuration, database and API."""
 import asyncio
+import json
+from types import SimpleNamespace
+from app.device_collection_profiles import (
+    create_device_collection_profile, create_device_collection_profile_version,
+    archive_device_collection_profile, init_device_collection_profile_storage,
+)
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +36,7 @@ set interfaces ethernet eth2 address 10.0.0.1/24
 set interfaces ethernet eth2 vrf USERS
 set interfaces ethernet eth3 address 198.51.100.1/30
 set interfaces ethernet eth4 address 203.0.113.1/24
+set protocols static route 198.51.100.0/24 next-hop 192.0.2.254
 """
 
 
@@ -73,6 +80,14 @@ def body(item, network=None, decision="network", reason="Training record"):
                 saved_network_id=network, decision=decision, reason=reason)
 
 
+def sample_profile(f, name="Training router", **settings):
+    fields = dict(device_address="192.0.2.1", preferred_scope_id=f.scope, device_name="Training",
+                  username="private_profile_account", ssh_port=22, additional_commands=["show version"],
+                  vendor="vyos", device_type="router", device_types=["router"])
+    fields.update(settings)
+    return create_device_collection_profile(f.path, name=name, settings=fields, description="", created_by="test")
+
+
 async def exercise(f):
     root = f.path.parent / "device-configs"
     actor = {"role": "analyst", "username": "fixture"}
@@ -82,6 +97,8 @@ async def exercise(f):
                      NCT_RETIREMENT_DATA_IDENTITY="fixture:ports"),
           patch.object(main, "DATA_DIR", f.path.parent), patch.object(main, "DB_PATH", f.path),
           patch.object(main, "CONFIG_DIR", root), patch.object(nm, "DB_PATH", f.path),
+          patch.object(main, "_latest_network_evidence", return_value=f.model),
+          patch.object(main, "_capture_network_evidence_snapshot", return_value=SimpleNamespace(key=f.model["source_revision"])),
           patch.object(nm, "CONFIG_DIR", root), patch.object(nm, "DATA_DIR", f.path.parent),
           patch.object(dc, "DB_PATH", f.path), patch.object(dc, "CONFIG_DIR", root),
           patch.object(main, "auth_enabled", return_value=True),
@@ -94,6 +111,46 @@ async def exercise(f):
         folder = collection(f, root, False, text=CONFIG)
         files = {p: p.read_bytes() for p in folder.iterdir() if p.is_file()}
         before = saved(f.path)
+        init_device_collection_profile_storage(f.path)
+        endpoint = "/api/analysis/network/identity"
+
+        async def selection():
+            host = (await request("/api/analysis/network/page"))["hosts"][0]
+            params = dict(ip=f.host["ip"], scope_id=f.scope, token=host["inventory_review"]["token"])
+            report, = (await request(endpoint, params))["reports"]
+            return dict(params, compare=report["selection"])
+
+        async def compare():
+            data = await request(endpoint, await selection())
+            assert not any(x in json.dumps(data) for x in ("private_profile_account", "show version", "Other profile"))
+            return data["comparison"]
+
+        sample_profile(f, "Other profile", preferred_scope_id=ids["Users"][1])
+        sample_profile(f, "Other profile DNS", device_address="router.example")
+        sample_profile(f, "Other profile IP", device_address="10.0.0.1")
+        assert (await compare())["title"] == "No scoped profile"
+        record = sample_profile(f)
+        selected = await selection()
+        actor["role"] = "viewer"
+        await request(endpoint, selected, 403)
+        actor["role"] = "analyst"
+        await request(endpoint, dict(selected, compare="0"*64), 409)
+        view = await compare()
+        assert view["title"] == "Possible match · Hardware unknown", view["holds"]
+        assert len(view["interfaces"]) == 5 and view["candidates"] == 1
+        create_device_collection_profile_version(
+            f.path, profile_id=record["profile_id"], expected_version=1, name="Training router",
+            description="", created_by="test", settings={k: v for k, v in record["settings"].items() if k != "preferred_scope_label"})
+        await request(endpoint, selected, 409)
+        assert (await compare())["profiles"][0]["version"] == 2
+        alt = sample_profile(f, "Alternate")
+        assert (await compare())["candidates"] == 2
+        selected = await selection()
+        archive_device_collection_profile(f.path, profile_id=alt["profile_id"], expected_version=1, archived_by="test")
+        await request(endpoint, selected, 409)
+        sample_profile(f, "Another vendor", vendor="cisco")
+        assert (await compare())["candidates"] == 1
+        print("PASS exact scoped profile, privacy, unknown hardware, alternatives, version and archive", flush=True)
         graph = await request(URL)
         observed = ports(graph)
         assert len(observed) == 5, list(observed)
@@ -118,6 +175,12 @@ async def exercise(f):
         with patch.object(nm, "_MAP_TOPOLOGY_CACHE", nm.NetworkEvidenceCache()):
             current = await request(URL)
         fresh = ports(current)
+        checked = await compare()
+        assert checked["candidates"] == 1 and view["snapshot"] != checked["snapshot"]
+        contexts = {p["context"]: p["scope"] for p in checked["interfaces"]}
+        assert contexts["DEV"] == "Development" and contexts["USERS"] == "Users"
+        assert any(p["state"] == "infrastructure" for p in checked["interfaces"])
+        print("PASS reviewed routing contexts, unresolved interface and infrastructure", flush=True)
         for i, name in enumerate(ids):
             port = fresh["eth"+str(i)]
             assert port["scope_id"] == f.scope
@@ -183,6 +246,9 @@ async def exercise(f):
         await change_during_read(reassign)
         stale = ports(await request(URL))["eth2"]["scope_attachments"][0]
         assert stale["state"] == "stale" and not stale["selected"]
+        checked = await compare()
+        assert checked["candidates"] == 1 and any(p["state"] == "stale" for p in checked["interfaces"])
+        prior = await selection()
         await change_during_read(lambda: retire_evidence(
             f.path, source_family=DEVICE_COLLECTION, encounter_id=folder.name, actor="fixture",
             reason="Retire sample", adapter=EvidenceRetirementAdapter(
@@ -190,6 +256,8 @@ async def exercise(f):
                 active_work_detail=lambda db, key: None)))
         print("PASS concurrent reassignment and retirement reject stale projections", flush=True)
         assert require_retirement_startup_ready(f.path, f.path.parent).ready
+        await request(endpoint, prior, 409)
+        print("PASS stale downstream remains advisory, retired report rejects comparison", flush=True)
         assert not ports(await request(URL))
         await request(REVIEW, body(stale, decision="unresolved"), 409)
         print("PASS history, tamper, changed assignment eligibility and retirement", flush=True)

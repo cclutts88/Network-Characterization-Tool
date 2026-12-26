@@ -11,6 +11,12 @@ REVIEW_PANEL = r"""
 #identityReview td,#massReview td{white-space:normal;overflow-wrap:anywhere}
 #identityReview section,#massReview form{position:sticky;left:.5rem;width:min(100%,calc(100cqi - 1rem));box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;padding:.75rem;border-left:3px solid var(--accent)}
 #identityReview [role=status]{display:grid;gap:.48rem;line-height:1.45}
+#identityReview [role=status]{grid-template-columns:minmax(0,1fr)}
+#identityReview .comparison-row{display:grid;grid-template-columns:1fr 1.6fr 1.35fr;gap:.6rem;padding:.4rem 0;border-bottom:1px solid var(--line)}
+#identityReview .comparison-row span:last-child{text-align:right}
+#identityReview .comparison-result{border-left:3px solid var(--warning,#d79c39);background:var(--panel);padding:.65rem}
+#identityReview .comparison-result[data-candidate=true]{border-left-color:var(--accent)}
+#identityReview .comparison-profile{margin-bottom:.4rem}
 #identityReview summary{cursor:pointer;color:var(--accent)}
 #identityReview details[open]{padding:.5rem;border-left:2px solid var(--line)}
 #identityReview [role=alert]{font-weight:600}
@@ -84,6 +90,7 @@ function identityContent(data){
       ' · <strong>Platform</strong> '+list(r.platform)+'</p>'+
       '<p><strong>Configured roles</strong> '+(roles||'Unknown')+'</p>'+
       (r.analyst_roles.length?'<p>Analyst decision · '+list(r.analyst_roles)+' · '+esc(networkWhen(r.assessed_at))+'</p>':'')+
+      (r.selection?'<div><button type="button" class="secondary" data-compare-profile="'+esc(r.selection)+'">Compare profiles</button></div>':'')+
       '<details><summary>Source details</summary><p>Report '+esc(r.run)+' · SHA-256 '+esc(r.digest)+'</p>'+
       '<p>Reported family · '+list(r.families)+' · Saved label · '+esc(r.declared||'Unknown')+'</p>'+
       '<p>Identity source · '+esc(r.section||'Unknown')+'. Roles describe saved configuration, not live operation.</p></details>';
@@ -100,6 +107,50 @@ function identityContent(data){
     (data.profiles.length?'<details><summary>Saved profile labels</summary>'+data.profiles.map(p=>
       '<p>'+esc(p.name)+' v'+esc(p.version)+' · '+esc(p.family)+'</p>').join('')+'</details>':'')+
     '<p class="meta">An address can be reused. Neighbor claims, profile labels and adapter vendors cannot confirm device identity. Viewing this does not contact or approve a device.</p>';
+}
+function comparisonContent(data){
+  const view=data.comparison, report=data.reports.find(r=>r.selection===view.selection);
+  const list=items=>items.map(esc).join(' / ')||'Unknown';
+  const row=(label,left,right)=>'<div class="comparison-row"><strong>'+label+'</strong><span>'+left+
+    '</span><span>'+right+'</span></div>';
+  const source=r=>'<a href="/evidence-library?device='+encodeURIComponent(r.run)+'" target="_blank" rel="noopener">'+
+    esc(r.kind)+' · '+esc(networkWhen(r.time))+'</a>';
+  const profile=p=>{
+    const status=p.differences.length?p.differences.map(esc).join(' · '):p.candidate?'Family + roles':'On hold';
+    return '<div class="comparison-profile">'+
+      row(status,'Device evidence','<strong>'+esc(p.name)+' · v'+esc(p.version)+'</strong>')+
+      row('Management',esc(data.scope)+' · '+esc(data.address),'Same scope and IP')+
+      row('Make / model',list(report.make)+' · '+list(report.model),'Not required')+
+      row('Software',list(report.platform),esc(p.family)+' family only')+
+      row('Roles',list(Object.keys(report.indicators)),list(p.roles))+'</div>';
+  };
+  const port=p=>{
+    const name=esc(p.interface)+(p.context==='default'?'':p.address?' · VRF '+esc(p.context):' · '+esc(p.context));
+    const state={infrastructure:'Infrastructure',stale:'Review again',suggested:'Suggested · Unconfirmed',
+      transit:'Transit · Unconfirmed',unknown:'Unknown'}[p.state]||'Needs review';
+    return row(name,esc(p.address||'')+(p.vlan?' · VLAN '+esc(p.vlan):''),p.scope?esc(p.scope):state);
+  };
+  return '<div><button type="button" class="secondary" data-back-identity>Back to identity</button></div>'+
+    '<strong>Compare profiles · '+esc(data.address)+' · Collection scope · '+esc(data.scope)+'</strong>'+
+    '<p>Selected report · '+source(report)+'</p>'+
+    '<div class="comparison-result" data-candidate="'+(view.candidates>0)+'"><strong>'+esc(view.title)+'</strong>'+
+    view.holds.map(reason=>'<p>'+esc(reason)+'</p>').join('')+
+    (!view.profiles.length?'<p>No current profile has this exact IP and scope.</p>':'')+
+    (view.candidates?'<p>Family and observed roles agree. '+esc(view.software_check)+'</p>':'')+
+    (view.hardware_unknown?'<p>Hardware details are optional.</p>':'')+'</div>'+
+    view.profiles.map(profile).join('')+
+    '<details><summary>Compare sources ('+data.reports.length+')</summary>'+
+    data.reports.map(r=>'<p>'+(r===report?'Selected · ':'')+source(r)+' · '+list(r.make)+' · '+list(r.model)+
+      ' · '+list(r.platform)+' · Configured roles · '+list(Object.keys(r.indicators))+
+      (r.analyst_roles.length?' · Reviewed roles · '+list(r.analyst_roles):'')+'</p>').join('')+
+    '<p>Return to identity for source details and neighbor claims.</p></details>'+
+    '<strong>Interface scopes</strong><p>Connected networks do not change the collection scope.</p>'+
+    (view.interfaces.length?view.interfaces.map(port).join(''):'<p>No verified interface links for this report.</p>')+
+    '<details><summary>View interface evidence</summary><p>Original report · '+source(report)+'</p>'+
+    view.interfaces.map(p=>'<p>'+esc(p.interface)+' · '+esc(p.context)+' · '+esc(p.address||p.vlan)+
+      ' · '+esc(p.network||'No linked network')+' · '+(p.revision?'Review '+esc(p.revision):'No review')+'</p>').join('')+
+    '<p>Review unresolved attachments separately in the Map interface scopes overlay.</p></details>'+
+    '<p class="meta">Comparison only · No profile selected · No device contact · No change to approvals</p>';
 }
 async function openIdentity(button){
   const host=currentNetwork?.hosts[button.dataset.identity];
@@ -118,14 +169,25 @@ async function openIdentity(button){
     '<div><button type="button" class="secondary">Close identity</button></div></section>';
   const panel=cell.querySelector('[role=status]');
   cell.querySelector('button').onclick=()=>{button.click();button.focus()};
-  try{
-    const data=await inventoryRequest('/api/analysis/network/identity',{method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ip:host.ip,scope_id:host.scope_id,token:host.inventory_review.token})});
-    if(!row.isConnected)return;
-    if(data.address!==host.ip||data.scope_id!==host.scope_id)throw new Error('Device changed. Refresh inventory.');
-    panel.innerHTML=identityContent(data);
-  }catch(error){panel.textContent=error.message}
+  async function loadIdentity(compare){
+    panel.textContent=compare?'Comparing profiles with the selected report…':'Comparing saved reports…';
+    try{
+      const data=await inventoryRequest('/api/analysis/network/identity',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ip:host.ip,scope_id:host.scope_id,token:host.inventory_review.token,compare})});
+      if(!row.isConnected)return;
+      if(data.address!==host.ip||data.scope_id!==host.scope_id||(compare&&data.comparison?.selection!==compare))
+        throw new Error('Device changed. Refresh inventory.');
+      panel.innerHTML=compare?comparisonContent(data):identityContent(data);
+      panel.querySelectorAll('[data-compare-profile]').forEach(b=>b.onclick=()=>loadIdentity(b.dataset.compareProfile));
+      if(compare){
+        const back=panel.querySelector('[data-back-identity]');
+        back.onclick=()=>loadIdentity();
+        back.focus();
+      }
+    }catch(error){panel.textContent=error.message}
+  }
+  await loadIdentity();
 }
 function massActions(host){
   const results=host.inventory_review?.mass_results;

@@ -100,6 +100,7 @@ class EvidenceComparison:
         self.address = address
         self.direct = []
         self.peers = []
+        self.constraints = []
         self.incomplete = False
 
     def observe(self, run, authority, stored, assignment, families, fields, neighbors):
@@ -109,7 +110,7 @@ class EvidenceComparison:
         source = dict(run=run, digest=authority["artifact_sha256"],
                       time=stored.get("contact_completed_at") or authority["activated_at"],
                       assignment=assignment["assignment_id"] if assignment else None,
-                      reporter=reporter)
+                      reporter=reporter, revision=authority["revision"])
         if upload or reporter == self.address:
             data = {}
             for key in ("make", "model", "platform"):
@@ -153,9 +154,9 @@ class EvidenceComparison:
         if len({tuple(sorted(r["indicators"])) for r in self.direct if r["indicators"]}) > 1:
             conflicts.append("configured roles")
         families = {v.casefold() for r in self.direct + self.peers for v in r["families"]}
-        labels = {p["family"].casefold() for p in profiles if p["family"]}
-        labels.update(r["declared"].casefold() for r in self.direct if r["declared"])
-        if len(families | labels) > 1:
+        # Profile labels are alternatives to compare, never observations of this host.
+        families.update(r["declared"].casefold() for r in self.direct if r["declared"])
+        if len(families) > 1:
             conflicts.append("platform family")
         if any(r["analyst_roles"] and set(r["analyst_roles"]) != set(r["indicators"]) for r in self.direct):
             conflicts.append("analyst roles")

@@ -281,6 +281,11 @@ def build(db, path, root, *, correlation=None):
         s = profile["settings"]
         if s.get("preferred_scope_id") != sid:
             continue
+        # Keep comparison inputs out of the planning and approval fingerprints.
+        if correlation is not None and s["device_address"] == correlation.address:
+            correlation.constraints.append(dict(
+                id=profile["profile_id"], version=profile["version"], name=profile["name"],
+                family=s["vendor"], roles=s.get("device_types") or []))
         group(ip(s["device_address"]), profile["profile_id"])["profiles"].append(dict(
             id=profile["profile_id"], version=profile["version"], name=profile["name"],
             vendor=s["vendor"], account=s["username"], port=s["ssh_port"], label=s.get("device_name") or s.get("device_address")))

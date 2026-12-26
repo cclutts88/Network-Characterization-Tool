@@ -129,7 +129,7 @@ def annotate_page(path, model, page, *, include_mass=False):
             annotate_results(db, page["hosts"], context[0].get("scope"), context[3])
 
 
-def device_evidence(path, root, model, current_revision, *, scope_id, ip, token):
+def device_evidence(path, root, model, current_revision, *, scope_id, ip, token, compare=None):
     """Compare only the current, unambiguous selected row. No write or network activity."""
     from app.device_identity import EvidenceComparison
     from app.device_review import build
@@ -149,6 +149,17 @@ def device_evidence(path, root, model, current_revision, *, scope_id, ip, token)
         comparison = EvidenceComparison(ip)
         review = build(db, path, root, correlation=comparison)
         result = comparison.result(review)
+        # Bind the click to the displayed sources, assessments and current profile versions.
+        stamp = _digest([scope["version"], result, comparison.constraints])
+        for report in result["reports"]:
+            report["selection"] = _digest([stamp, report["run"]])
+        if compare is not None:
+            from app.profile_comparison import preview, report_interfaces
+            selected = [r for r in result["reports"] if r["selection"] == compare]
+            if len(selected) != 1:
+                raise ReviewConflict("Reports or profiles changed. Refresh inventory and reopen Device identity.")
+            ports = report_interfaces(path, root, selected[0], scope_id)
+            result["comparison"] = preview(result, selected[0], comparison.constraints, ports)
         db.rollback()
         if current_revision() != context[4] or db.execute("PRAGMA data_version").fetchone()[0] != before:
             raise ReviewConflict(conflict)

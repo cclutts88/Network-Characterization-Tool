@@ -6130,8 +6130,12 @@ class InventoryDecision(InventorySubject):
     name: str = Field(default="", max_length=128)
 
 
+class InventoryIdentity(InventorySubject):
+    compare: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
 @app.post("/api/analysis/network/identity")
-def inventory_device_identity(subject: InventorySubject, request: Request):
+def inventory_device_identity(subject: InventoryIdentity, request: Request):
     if not auth_enabled() or request.url.scheme != "https":
         raise HTTPException(403, "Sign in as an analyst over HTTPS to review device identity.")
     require_saved_analysis_operator(request)

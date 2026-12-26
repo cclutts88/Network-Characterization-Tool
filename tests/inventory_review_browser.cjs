@@ -31,11 +31,16 @@ async function exercise(browser,width,preset,guide,role){
         hosts:[host,...extra],pagination:{limit:25,total:1+extra.length,offset:0},host_count:1+extra.length}});
     }
     if(path==='/api/analysis/network/identity'){
-      assert.deepEqual(req.postDataJSON(),{scope_id,ip,token:r.token});
-      const report={run:result,time:'2026-10-03T20:00:00Z',kind:'Collection',digest:'a'.repeat(64),
+      const {compare,...subject}=req.postDataJSON(),selection='e'.repeat(64);
+      assert.deepEqual(subject,{scope_id,ip,token:r.token});
+      if(compare)assert.equal(compare,selection);
+      const comparison=compare?{selection,candidates:0,title:'Hold · Needs review',holds:['Sources disagree on platform.'],
+        profiles:[{name:'Test <b>profile</b>',version:1,family:'vyos',roles:['router'],differences:[]}],
+        interfaces:[{interface:'eth1',context:'DEV',address:'10.0.0.1/24',state:'needs_review'}]}:undefined;
+      const report={selection,run:result,time:'2026-10-03T20:00:00Z',kind:'Collection',digest:'a'.repeat(64),
         families:['VyOS'],platform:['VyOS'],make:[],model:[],indicators:{router:'Static route'},analyst_roles:[]};
       return route.fulfill({json:{scope_id,scope:scope_label,address:ip,conflicts:['platform'],incomplete:false,
-        reports:[report,{...report,platform:['IOS XE'],make:['Cisco'],run:'d'.repeat(32)}],
+        comparison,reports:[report,{...report,selection:'f'.repeat(64),platform:['IOS XE'],make:['Cisco'],run:'d'.repeat(32)}],
         neighbors:[{...report,kind:'LLDP',roles:['Router'],reporter:'192.0.2.55'}],
         profiles:[{name:'Test <b>profile</b>',version:1,family:'vyos'}]}});
     }
@@ -86,6 +91,17 @@ async function exercise(browser,width,preset,guide,role){
     assert.match(await identity.innerText(),/IOS XE/);
     await identity.locator('summary').filter({hasText:'Neighbor reports'}).click();
     assert.match(await identity.innerText(),/192\.0\.2\.55/);
+    await identity.getByRole('button',{name:'Compare profiles'}).first().click();
+    await identity.getByText('Hold · Needs review').waitFor();
+    assert.match(await identity.innerText(),/Sources disagree on platform/);
+    assert.equal(await identity.locator('input,select,b').count(),0);
+    assert.match(await identity.innerText(),/Test <b>profile/);
+    assert.match(await identity.innerText(),/VRF DEV/);
+    await identity.getByText('Compare sources (2)').click();
+    assert.match(await identity.innerText(),/IOS XE/);
+    await identity.getByRole('button',{name:'Back to identity'}).click();
+    await identity.getByText('Other direct reports',{exact:false}).waitFor();
+    assert.deepEqual(writes,[]);
     const polls=reads;
     await page.evaluate(()=>{document.activeElement.blur();return refreshInventory()});
     assert.equal(reads,polls);
