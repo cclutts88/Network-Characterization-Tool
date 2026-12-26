@@ -216,6 +216,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Reusing a saved reading never skips or starts a network scan" in html
     assert "Map and Network Devices use a separate verified topology reading" in html
     assert "Map starts with separate lines" in html
+    assert "Overlay: Interface scopes" in html
+    assert "Review interface scope" in html
+    assert "When ranges overlap" in html
     assert "Technical topology" in html and "make and model" in html
     assert "Start grouped" in html and "Back to view" in html
     assert "The overview stays out of shared diagrams" in html

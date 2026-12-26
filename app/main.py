@@ -8277,6 +8277,7 @@ def reachability():
 from app.network_map import build_topology as build_map_topology, router as network_map_router
 from app.network_map_ui import network_map_page
 from app.map_link_reviews import LinkReview, review_connection, review_history
+from app.map_interface_scopes import InterfaceReview, interface_history, review_interface
 from app.map_capture_evidence import (
     Placement, SessionComparison, capture_placements, compare_capture_sessions, save_capture_placement,
     TrafficComparison, TrafficPlacement, read_comparison_traffic, read_placement_traffic,
@@ -8299,6 +8300,28 @@ def map_review_link(payload: LinkReview, request: Request) -> dict:
         raise HTTPException(status_code=403, detail="Cross-origin changes are not allowed")
     try:
         return review_connection(DB_PATH, build_topology, payload, actor, request.cookies.get(SESSION_COOKIE))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (ValueError, NetworkEvidenceSourceChanged, EvidenceRetirementError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/network-map/interface-scopes")
+def map_interface_history(request: Request, key: str = Query(pattern="^[a-f0-9]{64}$")) -> list[dict]:
+    require_saved_analysis_operator(request)
+    return interface_history(DB_PATH, key)
+
+
+@app.post("/api/network-map/interface-scopes")
+def map_review_interface(payload: InterfaceReview, request: Request) -> dict:
+    from app.network_map import build_topology
+
+    actor = require_saved_analysis_operator(request)
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/").split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(status_code=403, detail="Cross-origin changes are not allowed")
+    try:
+        return review_interface(DB_PATH, CONFIG_DIR, build_topology, payload, actor, request.cookies.get(SESSION_COOKIE))
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except (ValueError, NetworkEvidenceSourceChanged, EvidenceRetirementError) as exc:

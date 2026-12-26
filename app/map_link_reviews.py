@@ -1,5 +1,6 @@
 """Append-only, scope-bound human decisions about configured transit links."""
 
+from contextlib import contextmanager
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -83,10 +84,10 @@ def _targets(graph):
     return {k: v for k, v in result.items() if v}
 
 
-def _history(db, key):
+def _history(db, key, prefix=_PREFIX):
     return [json.loads(r[0]) for r in db.execute(
         "SELECT value_json FROM app_settings WHERE key GLOB ? ORDER BY key DESC LIMIT 50",
-        (_PREFIX + key + ":*",),
+        (prefix + key + ":*",),
     )]
 
 
@@ -130,16 +131,13 @@ def review_history(db_path, key):
         return _history(db, key)
 
 
-def review_connection(db_path, build, request, actor, session_token=None):
+@contextmanager
+def map_review_transaction(db_path, build, actor, session_token, resolve):
+    """Read evidence outside the writer lock, then fence intervening commits."""
     with evidence_mutation(db_path):
         with connect_database(db_path) as db:
-            # Build outside the writer lock. Reject intervening commits, including
-            # evidence retirement, before trusting that snapshot for this decision.
             version = db.execute("PRAGMA data_version").fetchone()
-            target = _targets(build()).get(request.link_key)
-            if not target:
-                raise ValueError("The connection is no longer available. Refresh the map.")
-            _, identity = target
+            targets = resolve(build())
             db.execute("BEGIN IMMEDIATE")
             if version != db.execute("PRAGMA data_version").fetchone():
                 raise ValueError("Data changed while checking the connection. Refresh and try again.")
@@ -147,23 +145,34 @@ def review_connection(db_path, build, request, actor, session_token=None):
                 user = session_identity(db_path, session_token, connection=db)
                 if not user or user["username"] != actor or user["role"] not in {"admin", "analyst"}:
                     raise PermissionError("Sign in again as an analyst or administrator.")
-            if not db.execute("SELECT 1 FROM network_scopes WHERE active=1 AND scope_id=?",
-                              (identity["scope_id"],)).fetchone():
-                raise ValueError("The network scope is inactive.")
-            prior = _history(db, request.link_key)
-            current = _summary(request.link_key, identity, prior[0] if prior else None)
-            if current["fingerprint"] != request.fingerprint or current["revision"] != request.revision:
-                raise ValueError("The interfaces, evidence or review changed. Refresh the map before reviewing.")
-            if request.decision == "revoked" and current["state"] == "inferred":
-                raise ValueError("There is no active review to revoke.")
-            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            event = dict(request.model_dump(exclude={"preview", "revision"}),
-                         revision=request.revision + 1, actor=actor, recorded_at=now, **identity)
-            if request.preview:
-                return {"preview": True, "actor": actor, "decision": request.decision}
-            db.execute(
-                "INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)",
-                (f"{_PREFIX}{request.link_key}:{event['revision']:012d}", json.dumps(event), actor, now),
-            )
-            db.commit()
-            return {"preview": False, "review": _summary(request.link_key, identity, event)}
+            yield db, targets
+
+
+def review_connection(db_path, build, request, actor, session_token=None):
+    def resolve(graph):
+        target = _targets(graph).get(request.link_key)
+        if not target:
+            raise ValueError("The connection is no longer available. Refresh the map.")
+        return target[1]
+
+    with map_review_transaction(db_path, build, actor, session_token, resolve) as (db, identity):
+        if not db.execute("SELECT 1 FROM network_scopes WHERE active=1 AND scope_id=?",
+                          (identity["scope_id"],)).fetchone():
+            raise ValueError("The network scope is inactive.")
+        prior = _history(db, request.link_key)
+        current = _summary(request.link_key, identity, prior[0] if prior else None)
+        if current["fingerprint"] != request.fingerprint or current["revision"] != request.revision:
+            raise ValueError("The interfaces, evidence or review changed. Refresh the map before reviewing.")
+        if request.decision == "revoked" and current["state"] == "inferred":
+            raise ValueError("There is no active review to revoke.")
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        event = dict(request.model_dump(exclude={"preview", "revision"}),
+                     revision=request.revision + 1, actor=actor, recorded_at=now, **identity)
+        if request.preview:
+            return {"preview": True, "actor": actor, "decision": request.decision}
+        db.execute(
+            "INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)",
+            (f"{_PREFIX}{request.link_key}:{event['revision']:012d}", json.dumps(event), actor, now),
+        )
+        db.commit()
+        return {"preview": False, "review": _summary(request.link_key, identity, event)}

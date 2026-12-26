@@ -18111,6 +18111,24 @@ preferences.
       conflicts. Keep unknown make and model explicit. The scoped IP is
       a row locator only. No live batch producer or new contact authorized
       by this checkpoint. Preserve the separate 52998b8 rehearsal.
+    - [x] Interface scope and infrastructure links. Started 26 December
+      2026 at 12:44 Central. Local Proxmox run passed at 13:12 Central.
+      Map now offers inline review and an optional Interface scopes overlay.
+      Exact ranges are suggestions. Overlaps and explicit VLANs require
+      review. Infrastructure does not establish forwarding or authority.
+      Verified reports and current Saved Networks support the overlay.
+      Original collection scope, host identities, files and permissions
+      stay separate. A device retirement can suspend other device reviews
+      pending another check. Unsupported reports stay unknown.
+      App 006c056b490c passed isolated Linux and disposable VM 301 checks.
+      Linux passed 3,318 tests across runs, 28 script checks and four
+      browser scenarios. One sealed-package comparison skipped. Analyst
+      and viewer tested at 900 and 1024 px. Fixed stale reads during
+      reassignment and retirement. On 301, 26 tests and four synthetic
+      workflows passed without changing live NCT. No deployment or push.
+    - [ ] Separately check storage job status during completion under load.
+      One parallel test saw interrupted. All 675 tests in its group passed
+      on rerun and the affected test passed ten further times. Cause open.
     - [ ] Review a read-only compatibility preview with Chris. Show how
       retained identity, reviewed roles and existing profile constraints
       could be compared, including conflicts and missing coverage.

@@ -13,6 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 
 from app.database import connect_database
+from app.map_interface_scopes import report_proof, annotate_interfaces
 from app.device_configs import CONFIG_DIR, _labeled_command_sections, active_configuration_text
 from app.evidence_retirement import (
     EvidenceRetirementError,
@@ -1904,6 +1905,9 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         )
         if evidence_url:
             add_source(node, output_source)
+            proof = report_proof(manifest, text, filename)
+            if proof:
+                node["interface_report"] = proof
             if (collection_scope and node.get("scope_id") == collection_scope
                     and manifest.get("status") in ("completed", "uploaded")):
                 vlan_ports = map_vlan_ports(text)
@@ -2678,6 +2682,7 @@ def build_topology() -> dict:
 @router.get("")
 def topology() -> dict:
     try:
-        return annotate_reviews(DB_PATH, annotate_map_ownership(DB_PATH, build_topology()))
+        graph = annotate_reviews(DB_PATH, annotate_map_ownership(DB_PATH, build_topology()))
+        return annotate_interfaces(DB_PATH, CONFIG_DIR, graph)
     except (EvidenceRetirementError, NetworkEvidenceSourceChanged) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
