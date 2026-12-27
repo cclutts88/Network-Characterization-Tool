@@ -237,10 +237,13 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.waitForFunction(()=>window.NCTShell);
   await page.locator('main a[href="/access"]').click();
   await page.waitForFunction(()=>window.NCTShell);
+  await page.getByRole('button',{name:'Device Collections',exact:true}).waitFor();
+  assert.equal(await scope.locator('option').count(),1);
+  await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('#nct-sidebar a[href="/network-map"]').count(),0);
   assert.deepEqual(restrictedRequests.filter(path=>!path.startsWith('/api/access/')&&
     !['/access','/help/how-nct-works','/api/auth/me','/assets/nct-session.js'].includes(path)),[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: saved account, section toggles, review, assigned scope, locked plan and cancellation, six layouts');
- }finally{proc.stdin.end();await browser.close()}
+ }finally{try{await browser.close()}finally{proc.stdin.end()}}
 })().catch(e=>{console.error(e);proc.stdin.end();process.exitCode=1});

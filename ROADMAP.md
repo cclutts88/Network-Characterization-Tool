@@ -18450,6 +18450,13 @@ preferences.
         scope-specific edits are covered. Linux passed 3,365 tests and the browser walkthrough
         at 900, 1024 and 1366. Disposable VM 301 passed 20 synthetic tests on tree bbc6cc1.
         Live 301 remains eda659b. No permission or evidence changes and no deployment.
+      - [ ] 2026-12-27 16:26:47 Chicago. Qualify 8d3478e update and rollback from eda659b, then verify
+        the dropdown, permissions, vault and saved evidence on local Range VM 301.
+        2026-12-27 16:43:39 Chicago. Exact package passed 176 focused Linux tests and three clean
+        six-layout browser runs after fixing a test shutdown race. Disposable local 301 HTTPS
+        update, sign-in, dropdown, restart, scope isolation, stale review and explicit rollback
+        passed. Original access and evidence restored, later changes kept separately. Live
+        eda659b baseline recorded before replacement. See Obsidian Scope dropdown deployment.
       - [ ] Review Recovery feedback during independent backup comparison. The console showed
         Waiting for progress for part of a roughly one-minute check that succeeded automatically.
       - [ ] Consider putting assigned workspace guidance first in Help.
