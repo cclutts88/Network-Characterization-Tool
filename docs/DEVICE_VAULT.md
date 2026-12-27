@@ -2,6 +2,12 @@
 
 Sign in as an administrator over HTTPS. Open **Collect → Device collections → Credential vault**. The admin panel opens automatically. For a walkthrough, use **Account and settings → Guided Setup & Tutorials → Manage the Credential Vault**. Use a trusted workstation. Expanding this panel reads NCT data only.
 
+## Check which accounts are saved
+
+In **Credential assignment → Accounts**, check the username, device address, port and scope together. **No password saved** means the profile can fill connection settings only. A password used for one collection is never saved automatically. **Unassigned** means a saved account has no device yet. A saved password can also be blocked, suspended or due for review. Refresh review to check current status.
+
+For an existing eligible profile, select it under **Device and account** and use **Add credential** directly. The entry passphrase protects the stored copy. You choose it when saving and need it again when unlocking. If you only need one collection, use the device password at the prompt instead.
+
 ## Set a boundary
 
 1. Check the active Network Scope and Global No-Strike review in Mission Environment.

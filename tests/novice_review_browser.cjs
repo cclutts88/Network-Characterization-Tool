@@ -954,6 +954,18 @@ async function checkDeviceReview(page,width){
      clipped:a.top<62||a.right>innerWidth+1||a.left<0||a.bottom>innerHeight+1};
  });
  assert.ok(!dims.clipped&&dims.overflow<2&&dims.panel>0,JSON.stringify(dims));
+ for(const [kind,message] of [['good','Collection completed and the exact retained files are verified for analysis.'],
+   ['warn','Check the scope and device before continuing. Review the selected account and collection settings.'],
+   ['bad','Unable to complete the collection. Check the original device report and review the retained files.']]){
+   const ok=await page.evaluate(([kind,message])=>{
+     notice(message,kind);
+     const e=document.getElementById('planMessage'),r=e.getBoundingClientRect();
+     return e.clientHeight>0 && e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1 &&
+       r.top>=document.querySelector('.plan-heading').getBoundingClientRect().bottom-1 &&
+       r.bottom<=document.getElementById('planBody').getBoundingClientRect().top+1;
+   },[kind,message]);
+   assert.ok(ok,'Entire '+kind+' notice must fit at '+width);
+ }
  if(width>=1920)assert.ok(dims.queue>0&&dims.gap>0,JSON.stringify(dims));
  if(dims.queue){
    assert.ok(await page.locator('#reviewTable thead').evaluate(e=>e.offsetHeight<75));
@@ -1165,6 +1177,9 @@ async function checkDeviceVault(page,width){
  assert.equal(saves,1);
  await page.locator('#boundaryEditor summary').click();
  await page.locator('#vaultEdit:enabled').waitFor();
+ assert.match(await page.innerText('#vaultCounts'),/No passwords saved/);
+ assert.equal(await page.locator('#vaultAccounts li').count(),3);
+ assert.match(await page.innerText('#vaultAccounts'),/No password saved · Blocked/);
  await page.evaluate(()=>{$('address').value='192.0.2.99'});
  const cancelled=page.waitForEvent('dialog').then(d=>d.dismiss());
  await page.click('#vaultApply');await cancelled;
@@ -1176,12 +1191,15 @@ async function checkDeviceVault(page,width){
  assert.ok(await page.isDisabled('#sealCancel'));await page.keyboard.press('Escape');
  assert.ok(await page.isVisible('#sealDialog'));resumeSave();
  await page.locator('#vaultBinding').filter({hasText:'Encrypted entry saved'}).waitFor();
+ assert.match(await page.locator('#vaultAccounts li').first().innerText(),/Password saved/);
+ for(const secret of [phrase,dummy,envelope])assert.ok(!(await page.innerText('#vaultAccounts')).includes(secret));
  assert.ok(envelope);assert.equal(await page.inputValue('#vaultPassword'),'');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await page.click('#addPending');await page.fill('#pendingUser','operator');
  await page.fill('#vaultPassword',dummy);await page.fill('#vaultPhrase',phrase);await page.fill('#vaultRepeat',phrase);
  await page.click('#sealSave');
  await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
+ assert.match(await page.innerText('#vaultAccounts'),/Password saved · no device/);
  account.version=2;
  await page.click('#refreshAccess');
  await page.locator('#pendingChoice option').nth(1).waitFor({state:'attached'});
@@ -3402,7 +3420,8 @@ await button('Analyze traffic').first().click();
 await utilizationStarted;
 await page.locator('#trafficContext').waitFor();
 const selected=await page.innerText('#trafficContext');
-assert.ok(selected.includes(retained.import_id)&&selected.includes('Observation point')&&selected.includes('Lab')&&selected.includes('10:00'),selected);
+assert.ok(selected.includes(retained.import_id)&&selected.includes('Observation point')&&selected.includes('Lab')&&
+  selected.includes('2026-01-01 00:00:00 UTC through 2026-01-01 01:00:00 UTC'),selected);
 assert.ok((await page.locator('#trafficContext').boundingBox()).y<(await page.locator('#trafficExpressionInput').boundingBox()).y);
 const pendingUtilization=await page.locator('#serviceComparisonResult').elementHandle();
 assert.deepEqual(utilizationRequests,[retained.import_id]);

@@ -18289,10 +18289,23 @@ preferences.
       expanded Map passed isolated Linux browser checks. Disposable Proxmox
       301 verified app tree 5217e9d, saved preferences and original sample
       DNS bytes across restart. Live 2751316 unchanged. Qualify separately.
-    - [~] Finish Guide and tutorial coverage from Arkime setup to source
-      verification. Hostname import and saved DNS steps are covered above.
-      Check unscoped totals, empty exports, distinct originals, missing
-      prerequisites, first-pull defaults and Map handoff.
+    - [x] 27 December · Plan messages now keep their full line height.
+      Added checks for populated results, warnings and errors. The admin
+      vault lists existing profile and unassigned account metadata with
+      password status. Same vault, permissions and unlock rules.
+    - [x] 27 December · Completed Arkime setup, saved window and Map
+      guidance. Reused saved receipts and Guide progress. New browser
+      drafts start paused with ten minutes and zero overlap. Existing
+      settings and direct API defaults retained. Show UTC and the saved
+      filter. Fixed return to a selected row below the first screen.
+      Linux 993 passed, 25 JS suites, tutorial and browser checks passed.
+      Novice and backend cleared. Disposable Proxmox 301 app 2aa342c
+      verified scoped windows, unchanged source bytes, exact receipt,
+      tutorial progress and denied analyst vault access across restart.
+      No live pull or deployment. Live 2751316 unchanged.
+    - [ ] Design user-specific access across NCT before enabling delegated
+      saved credential use. Separate visible data, collection, retirement,
+      publishing, vault use and vault management. Preserve legacy entries.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair

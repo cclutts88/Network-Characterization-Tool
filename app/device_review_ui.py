@@ -13,6 +13,7 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
 #planPanel .plan-submit button {flex:1 1 auto;font-size:13px}
 #planPanel .plan-heading button {font-size:12px;padding:7px 10px}
 #planBack {font-weight:700}
+#planPanel .plan-heading,#planPanel .plan-submit,#planMessage {flex:none}
 #planMessage {padding:9px 16px;font-size:13px;max-height:14dvh;overflow:auto;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
 #planMessage.bad {color:var(--bad)}
 #planMessage.warn {color:var(--warn)}
@@ -192,7 +193,7 @@ const deviceReview=(()=>{
     for(const p of row.profiles)picker.add(new Option(p.account+' · '+p.name+' · port '+p.port+' · v'+p.version,p.id));
     picker.disabled=!available;
     $('reviewAccountHint').textContent=available?
-      'Selecting a profile fills the settings. Review the commands before starting. Passwords are requested separately.':
+      'Select an account to load its settings. Enter the device password when prompted. Administrators can unlock a matching saved credential over HTTPS.':
       'Enter an authorized username below or ask an administrator to assign a profile.';
     $('collectionProfiles').open=false;
     openPlan(available?'reviewAccount':'username');

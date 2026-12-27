@@ -8,17 +8,25 @@ const run={connector_id:'viewer',dataset_identity:'one',actor:'analyst',request_
   operator_sensor:'East mirror',query_start:'2026-01-01T12:00:00Z',query_end:'2026-01-01T12:10:00Z',
   queued_at:'2026-01-01T12:11:00Z',completed_at:'2026-01-01T12:11:02Z',state:'complete',import_id:importId};
 async function check(browser,width){
- const p=await browser.newPage({viewport:{width,height:930},serviceWorkers:'block'});
+ const p=await browser.newPage({viewport:{width,height:930},timezoneId:'America/Chicago',serviceWorkers:'block'});
  p.setDefaultTimeout(5500);
  const errors=[],writes=[],files={'/arkime':'view-arkime','/network-map':'view-map','/analysis':'view-analysis',
    '/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references'};
  let configured=false,failed=false,retired=false,empty=false,dataset='one',items=[],profiles=[],hold,started;
+ let snapshot={guide_enabled:width===1366};
+ const saved={...run,scope:{label:'Training',version:1},imported_at:'2026-01-01T12:11:02Z',
+    bounding_mode:'both',query_expression:'vlan == 10',returned_count:1,records_filtered:1,
+    raw_url:'/api/arkime/imports/'+importId+'/raw',source_method:'api_pull',source_kind:'sessions_json',
+    continuity:'not_comparable',gap_seconds:null,stream_basis:'Training',parser_version:'test',
+    capture_coverage:'unknown',operator_export_assessment:'unknown',export_completeness:'complete',
+    calculated_export_completeness:'complete'};
  const list=items=>({items,pagination:{offset:0,total:items.length,has_more:false}});
  p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',async route=>{
    const req=route.request(),u=new URL(req.url()),path=u.pathname;
    const reply=(json,status=200)=>route.fulfill({json,status});
    if(req.method()!=='GET'){
+     if(path==='/api/workspaces/shell-preferences')snapshot=req.postDataJSON().snapshot;
      if(path.includes('preferences'))return reply({});
      writes.push(path);
      if(path==='/api/arkime/pull-profiles'){
@@ -33,11 +41,12 @@ async function check(browser,width){
    }
    if(files[path])return route.fulfill({body:fs.readFileSync(dir+'/'+files[path]),contentType:path.endsWith('.js')?'application/javascript':'text/html'});
    if(path==='/api/auth/me')return reply({authentication_enabled:true,analyst:{username:'Training Admin',role:'admin'}});
-   if(path==='/api/workspaces/shell-preferences')return reply({server_persistence:true,preference:{snapshot:{guide_enabled:width===1366}}});
+   if(path==='/api/workspaces/shell-preferences')return reply({server_persistence:true,preference:{snapshot}});
    if(path==='/api/nmap-assignment-scopes')return reply([{scope_id:'lab',label:'Range'},{scope_id:'training',label:'Training'}]);
    if(path==='/api/arkime/connector')return failed?reply({detail:'offline'},503):reply({configured,connector_id:'viewer',dataset_identity:dataset,endpoint:'viewer.invalid'});
    if(path==='/api/arkime/pull-profiles')return reply(list(profiles));
    if(path==='/api/arkime/pull-runs')return reply(list(items));
+   if(path==='/api/arkime/imports'||path==='/api/arkime/coverage-windows')return reply(list(items.length?[saved]:[]));
    if(path==='/api/arkime/imports/'+importId+'/raw')return route.fulfill({body:'{"recordsFiltered":1}',contentType:'application/json',headers:{'Content-Disposition':'attachment; filename=receipt.json'}});
    if(path==='/api/arkime/imports/'+importId+'/sessions/'+receipt+'/dns')return reply({state:'ready'});
    if(path==='/api/arkime/imports/'+importId){
@@ -47,6 +56,7 @@ async function check(browser,width){
      if(hold){const wait=hold;hold=null;started();await wait;data.operator_sensor='Stale response'}
      return reply(data);
    }
+   if(path==='/api/network-map/capture-placements')return reply({placements:[],has_more:false});
    if(path==='/api/network-map')return reply({nodes:[],edges:[],warnings:[],summary:{}});
    if(path==='/api/analysis/network/page')return reply({hosts:[],network_scopes:[],pagination:{total:0,offset:0,limit:25}});
    return reply(list([]));
@@ -84,9 +94,15 @@ async function check(browser,width){
    await tutorial('Save and Review an Arkime Pull',7);
    assert.deepEqual(writes,[]);
    await p.fill('#pullName','Test window');await p.selectOption('#pullScope','training');await p.fill('#pullSensor','East mirror');
-   await p.fill('#pullLookback','10');await p.fill('#pullOverlap','0');
+   for(const [control,value] of Object.entries({pullLookback:'10',pullOverlap:'0',pullCadence:'60',pullDelay:'60',pullBounding:'both',pullExpression:''})){
+     assert.equal(await p.inputValue('#'+control),value);
+   }
+   await p.fill('#pullExpression','vlan == 10');
    await p.locator('#pullProfileForm').evaluate(f=>{f.requestSubmit();f.requestSubmit()});
    await text('#pullRows','Next scheduled window (paused)');
+   await text('#pullRows','Filter · vlan == 10');await text('#pullRows','Bounding · both');
+   assert.equal(await p.inputValue('#pullLookback'),'10');assert.equal(await p.inputValue('#pullOverlap'),'0');
+   assert.equal(profiles[0].lookback_minutes,10);assert.equal(profiles[0].overlap_minutes,0);
    await p.getByRole('button',{name:'Pull now',exact:true}).click();await text('#pullRunRows','queued');
    items=[run];await p.click('#refreshPulls');await text('#connectorStatus','Latest complete pull');
    await text('#pullRunRows','Actual query');await text('#pullRunRows','12:10:00 UTC');
@@ -116,10 +132,25 @@ async function check(browser,width){
      await text('#nct-operator-guide','Check the session and scope first');
    }
    await shot('session-dns');
-   await p.getByText('Use saved session on Map',{exact:true}).click();
-   await p.getByText('Record or revise a capture placement',{exact:true}).click();
+   const original=await p.locator('#pullRunRows [data-arkime-receipt]').getAttribute('href');
+   assert.ok(original.includes(importId)&&original.includes(receipt));
+   await p.click('#refresh');await text('#rows','12:11:02 UTC');await text('#rows','12:00:00 UTC');
+   await p.click('#rows [data-arkime-show-session-receipts]');
+   await text('#rows','Use saved session on Map');
+   await tutorial('Take a Saved Session to Map',4);
+   await p.click('#rows [data-arkime-map]');
    await text('#mapSessionContext','Recorded in Training · East mirror');
    await text('#mapSessionContext',session.first_packet);
+   assert.equal(await p.locator('#mapSessionContext a').getAttribute('href'),original);
+   assert.equal(await p.locator('#mapCapturePlacement').isVisible(),false);
+   await p.waitForFunction(()=>{const r=document.getElementById('mapSessionContext').getBoundingClientRect();
+     return r.top>=document.querySelector('header').getBoundingClientRect().bottom && r.bottom<=innerHeight});
+   await text('#mapCaptureStatus','No reviewed capture placements in this view.');
+   assert.doesNotMatch(await p.innerText('#mapCaptureCoverage'),/undefined|cannot read properties/i);
+   await shot('map-receipt');
+   assert.equal(await p.inputValue('#mapCaptureCompare [name=before]'),original);
+   assert.equal(await p.inputValue('#mapCaptureCompare [name=after]'),'');
+   await p.getByText('Record or revise a capture placement',{exact:true}).click();
    const field=p.locator('#mapCapturePlacement [name=session]'),a=await field.inputValue();
    const change=async v=>{await field.fill(v);await field.dispatchEvent('change')};
    let release;hold=new Promise(resolve=>release=resolve);
@@ -130,6 +161,25 @@ async function check(browser,width){
    const done=p.waitForResponse(r=>r.url().includes('/imports/'+importId));release();await (await done).finished();
    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
    assert.match(await p.innerText('#mapSessionContext'),/East mirror/);
+   await p.route('**/api/arkime/imports/'+importId+'?*',async route=>{
+     const sessions=Array.from({length:12},(_,i)=>i===8?{...session,source_ordinal:i}:
+       {...session,source_ordinal:i,receipt_id:String(i+1).padStart(64,'0'),session_id:'other-'+i});
+     await route.fulfill({json:{...run,scope:{label:'Training'},sessions,returned_count:12,pagination:{offset:0,total:12}}});
+   });
+   await p.click('#mapSessionContext a');
+   await text('#arkimeLinkedSessionRows .focused-session','training-1');
+   await p.waitForLoadState('load');
+   await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done)))));
+   assert.ok(await p.locator('#arkimeLinkedSessionRows .focused-session').evaluate(row=>{
+     const r=row.getBoundingClientRect();
+     return row.rowIndex===9 && r.top>=document.querySelector('header').getBoundingClientRect().bottom && r.bottom<=innerHeight;
+   }),'Returned session should be visible below the header');
+   await shot('returned-receipt');
+   await p.goto(base+'/arkime#arkimeCoverageWindows');
+   await text('#coverageRows','12:00:00 UTC');await text('#coverageRows','vlan == 10');
+   assert.equal(await p.locator('#coverageRows a').first().getAttribute('href'),saved.raw_url);
+   await shot('saved-windows');
+   await tutorial('Read Arkime Windows and Traffic',3);
    await p.goto(base+'/analysis#networkOverview');
    await tutorial('Review a Host and Hand Off Evidence',6);
    assert.deepEqual(errors,[]);

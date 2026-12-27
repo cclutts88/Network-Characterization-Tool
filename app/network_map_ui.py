@@ -143,7 +143,7 @@ def network_map_page() -> HTMLResponse:
           <summary>Record or revise a capture placement</summary>
           <form id="mapCapturePlacement" class="capture-form">
             <label class="capture-wide">Saved Arkime session link <input name="session" required placeholder="Open a saved session in Arkime and copy its link" aria-describedby="mapSessionContext"></label>
-            <p class="capture-wide" role="status" id="mapSessionContext" hidden></p>
+            <p id="mapSessionContext" class="capture-wide meta" role="status" hidden data-guide-heading="Saved session handoff" data-guide-note="Open saved session returns to the exact row. Verify the capture interface separately before recording a placement. For a comparison, confirm the first link and add a second saved session. A matching address alone cannot establish a common scope or a translation."></p>
             <label>Sensor location <input name="location" required maxlength="160" placeholder="Lab rack"></label>
             <label>Capture point <input name="capture_point" required maxlength="160" placeholder="Switch port or firewall link"></label>
             <label>Attachment and routing context <input name="attachment" required maxlength="160" placeholder="Device / interface / routing context"></label>
@@ -2231,9 +2231,12 @@ async function showSavedSessionContext(input) {
     if(request!==sessionContextRead||input.value!==value)return;
     const session=data.sessions.find(r=>r.receipt_id===ref.receipt_id);
     if(!session||data.import_id!==ref.import_id)throw new Error();
-    output.textContent='Recorded in '+data.scope.label+' · '+data.operator_sensor+
-      ' · Packets '+(session.first_packet||'unknown')+' – '+(session.last_packet||'unknown')+
-      '. Check the attachment separately. The session does not establish sensor coverage.';
+    const original=document.createElement('a');
+    original.href='/arkime?'+new URLSearchParams({sessions:ref.import_id,receipt:ref.receipt_id})+'#arkimeConnector';
+    original.textContent='Open saved session';
+    output.textContent='Recorded in '+data.scope.label+' · '+(data.operator_sensor||'Unknown observation point')+
+      ' · '+mapCaptureSessionDescription(session)+' · Packets '+(session.first_packet||'unknown')+' – '+(session.last_packet||'unknown');
+    output.append(' · ',original,document.createElement('br'),'Check the interface before recording a placement, or expand Compare retained sessions to check a second link.');
   }catch{
     if(request===sessionContextRead&&input.value===value)output.textContent='Saved session unavailable. Reopen the original receipt in Arkime before recording a placement.';
   }
@@ -2285,12 +2288,14 @@ async function refreshMapCaptureLayer({redraw=false}={}) {
     const url='/api/network-map/capture-placements'+(scope?'?'+new URLSearchParams({scope_id:scope}):'');
     const data=await mapCaptureApi(url);
     if(sequence!==mapCaptureLayer.request||!mapCaptureLayer.open||scope!==$('mapScopeFilter').value)return;
+    if(!Array.isArray(data.placements))throw new Error('Capture placements unavailable. Refresh the map to try again.');
     mapCaptureLayer.placements=data.placements;
     const overlap=mapCaptureLayer.placements.some((a,i)=>a.status==='Reviewed placement'&&a.network&&
       mapCaptureLayer.placements.slice(i+1).some(b=>b.status==='Reviewed placement'&&a.scope_id===b.scope_id&&
         a.network===b.network&&a.attachment!==b.attachment));
     status.textContent=overlap?'Possible coverage overlap. Compare the original sessions before combining counts.':
       data.placements.length?'Select a feed to see its placement, visibility and saved example.':
+      mapCaptureLayer.handoff?'No reviewed capture placements in this view.':
       'No reviewed capture placements. Open a saved Arkime session to record a SPAN, tap or other feed.';
     if(data.placements.length)status.textContent+=' Map markers require a verified device reference.';
     if(data.has_more)status.textContent+=' Showing 100 placements. Select a scope to narrow results.';
@@ -2419,6 +2424,11 @@ if(mapCaptureLayer.root){
     $('mapCaptureCompare').elements.before.value=parameter;
     mapCaptureLayer.handoff=true;
     syncMapCaptureLayer();
+    // A receipt opens for review only. Keep both editing forms collapsed.
+    const context=$('mapSessionContext');
+    $('mapCaptureStatus').before(context);
+    context.tabIndex=-1;
+    context.focus({preventScroll:true});
   }
 }
 </script>

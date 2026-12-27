@@ -11,6 +11,8 @@ VAULT_PANEL = r'''
 #deviceAccess .access-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 @container(min-width:650px){#deviceAccess .access-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 #deviceAccess :is(input,select,textarea,button) {min-width:0;max-width:100%}
+#vaultAccounts {list-style:none;margin:0;padding:0;max-height:32dvh;overflow:auto}
+#vaultAccounts li {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line)}
 #deviceAccess #boundaryEnabled {width:auto}
 #deviceAccess :is(#boundaryReview,#assignmentTarget) {padding:12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);margin:12px 0}
 #deviceAccess #boundaryImpact {max-height:210px;overflow:auto;white-space:pre-wrap}
@@ -48,7 +50,9 @@ VAULT_PANEL = r'''
  </section>
  <section id="vaultControls" class="access-section">
  <h3>2 · Credential assignment</h3>
- <p class="meta" id="vaultCounts"></p>
+ <h4 id="vaultAccountsTitle">Accounts</h4>
+ <p class="meta" id="vaultCounts" role="status"></p>
+ <ul id="vaultAccounts" aria-labelledby="vaultAccountsTitle"></ul>
  <p class="hint">Choose an unassigned account to find matching profiles, or choose a profile directly to manage its credential.</p>
  <div class="access-grid">
   <div>
@@ -141,6 +145,27 @@ const deviceAccess=(()=>{
       if(listed.length>100)out.append('First 100 shown. Use Map for the full view.');
     }catch{out.textContent='Retained topology unavailable.'}
   }
+  function renderAccounts(){
+    const list=$('vaultAccounts'),pendingAccounts=state.pending||[];
+    const add=(account,target,status)=>{
+      const row=document.createElement('li');
+      for(const text of [account,target,status]){
+        const part=document.createElement('span');
+        part.textContent=text;row.append(part);
+      }
+      list.append(row);
+    };
+    for(const p of state.profiles){
+      const status=!p.saved?'No password saved':p.suspended?'Saved · suspended':p.stale?'Saved · review required':'Password saved';
+      add(p.name+' v'+p.version+' · '+p.vendor,p.username+'@'+p.address+':'+p.port+' · '+(p.scope||'No scope'),
+        status+(!p.binding?' · Blocked':''));
+    }
+    for(const a of pendingAccounts)add('Unassigned · '+a.id.slice(0,6),a.username+' · '+a.label,'Password saved · no device');
+    const count=state.profiles.filter(p=>p.saved).length+pendingAccounts.length;
+    $('vaultCounts').textContent=state.profiles.length+' profiles · '+pendingAccounts.length+' unassigned · '+
+      (count?count+' saved '+(count===1?'password':'passwords'):'No passwords saved')+' · '+
+      state.profiles.filter(p=>p.binding&&p.saved&&!p.stale&&!p.suspended).length+' with a current credential';
+  }
   function choices(previous=''){
     const a=staged(),items=state.profiles.filter(p=>!a||compatible(a,p));
     select.replaceChildren();
@@ -172,7 +197,7 @@ const deviceAccess=(()=>{
     $('boundaryEntries').value='';$('boundaryEnabled').checked=false;
     const previousAccount=pending.value;state=null;pending.replaceChildren();select.replaceChildren();pick();$('boundarySave').disabled=true;
     $('boundarySummary').textContent='Checking device boundary…';
-    $('vaultAudit').replaceChildren();$('vaultCounts').textContent='';
+    $('vaultAudit').replaceChildren();$('vaultAccounts').replaceChildren();$('vaultCounts').textContent='';
     try{
       const data=await api('vault');
       if(id!==seq)return;
@@ -193,8 +218,7 @@ const deviceAccess=(()=>{
       $('boundaryEntries').value=different?'':(b?.entries||[]).join('\n');
       $('boundaryEnabled').checked=!!b?.enabled;
       $('boundaryFields').disabled=$('boundarySave').disabled=!state.scope;
-      $('vaultCounts').textContent=state.profiles.length+' profiles · '+state.profiles.filter(p=>p.binding).length+' eligible · '+
-        state.profiles.filter(p=>p.binding&&p.saved&&!p.stale).length+' with a current credential';
+      renderAccounts();
       for(const e of state.events){
         const row=document.createElement('p');
         row.textContent=e.recorded_at+' · '+e.actor+' · '+e.action+' · '+(e.id.startsWith('pending-')?'Unassigned account '+e.id.slice(8,14):state.profiles.find(p=>p.profile_id===e.id)?.name||'Former profile')+' v'+e.version+' · revision '+e.revision;

@@ -13,6 +13,18 @@ def test_guide_explains_source_dates_scope_and_gaps():
         assert phrase in html.lower()
 
 
+def test_arkime_handoff_distinguishes_saved_rows_from_live_requests():
+    html = how_nct_works_page().body.decode()
+    for phrase in ("Take a Saved Session to Map", "Read Arkime Windows and Traffic",
+                   "Show session receipts", "Open saved session", "Use saved session on Map",
+                   "Retry same window", "Download exact source"):
+        assert phrase in html and phrase in SHELL_SCRIPT
+    assert "Import time comes from the NCT host clock" in html
+    assert "browser local time" in html
+    assert "Retry same window contacts Arkime again" in html
+    assert "Nothing is saved by following a link" in html
+
+
 def test_tutorial_topics_match_the_guide_and_explain_upload_destinations():
     html = how_nct_works_page().body.decode()
     assert "Guided Setup &amp; Tutorials" in html

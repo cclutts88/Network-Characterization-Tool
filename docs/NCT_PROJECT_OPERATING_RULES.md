@@ -390,6 +390,10 @@ The gate requires, as applicable:
   change can affect those states.
 - Novice-operator browser validation for any user-visible workflow, including visible
   guidance, selected themes, narrow layouts and the Operator Guide where relevant.
+  Exercise populated forms and completed results with the Guide open and closed.
+  At desktop, narrow and zoomed widths, check the full text of success, warning
+  and error messages, fixed controls and the selected row after navigation.
+  Test for clipping and overlap inside panels as well as page overflow.
 - Read-only backend observation for stateful or background changes, checking request
   duplication, queue ownership, database locks, transaction length, errors, resource
   pressure, restart behavior and evidence integrity.
