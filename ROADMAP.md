@@ -18226,6 +18226,19 @@ preferences.
       and cold readback. No live Viewer request, deployment or mission
       qualification. Live 324905e unchanged. Include the installation
       guide from docs in any offline image built outside the Dockerfile.
+    - [x] 27 December - Qualified the 2751316 Update and Recovery package
+      from 324905e on a populated, isolated copy on local Proxmox VM 301.
+      SHA-256 2cc3fa218b74df67b60d446b4464d804bd213bb011e5eae2ecc32054637c31d5.
+      Verified eight reused runtime layers, all 193 files and unchanged helper.
+      Linux passed 3,330 tests after a shorter temporary socket path, with
+      one sealed R4 skip. Signed-in checks opened the guide, original Arkime
+      responses and scoped Map links with old data. Session rows require
+      sideways scrolling at 1024 pixels. Duplicate approvals conflicted
+      safely. Restart preserved decisions and overlapping IP separation.
+      Explicit restore recovered the prior build, account and evidence and
+      kept the newer test file separately. No failed-package injection,
+      live Viewer contact, full installer or mission qualification.
+      Live 301 remains on 324905e. Deploy separately through Recovery.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
