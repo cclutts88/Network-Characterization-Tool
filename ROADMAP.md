@@ -18433,7 +18433,12 @@ preferences.
         explanations, the tutorial at 900/1024/1366, and restricted Help.
         Disposable local Proxmox 301 passed 19 synthetic tests. Development
         and isolated Range only. Live a3f8231, no user or device changes.
-      - [ ] Qualify the Accounts update and rollback before live installation.
+      - [x] 2026-12-27 15:14 to 15:31 Chicago. Accounts eda659b qualified on a disposable copy on 301.
+        Linux 175 and six browser layouts passed. Signed-in update from a3f8231 and explicit restore passed.
+        Verified protected access, conflicting writes, restart, original accounts and later data separation.
+        Independent installation gate CLEAR. Live source and settings unchanged during rehearsal.
+      - [ ] Install eda659b through Recovery after the protected image approval change. Compare all
+        accounts, permissions and evidence with the private baseline and check the Accounts workspace.
         Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
