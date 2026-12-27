@@ -18190,10 +18190,15 @@ preferences.
       Arkime setup with isolated examples on 324905e. See
       [novice assessment](docs/NOVICE_OPERATOR_REVIEW_2026-12-26.md).
       Assessment only. No live setup, new collection or release acceptance.
-    - [ ] Protect pending mass review drafts from manual and delayed reads.
-      Distinguish stale inventory from the time evidence was observed.
-    - [ ] Repair false Arkime coverage disagreement for equal timestamps
-      without weakening provenance checks. Verify the cause on 301 separately.
+    - [x] Protect pending mass review drafts from manual and delayed reads.
+      Label stale inventory, preserve the last successful read time and
+      require a fresh review after a conflicting change.
+    - [x] Compare equivalent Arkime query times without rewriting receipts
+      or treating unknown capture coverage as continuous. Verify the cause
+      of the installed system's warnings separately after qualification.
+      Both fixes passed isolated Linux checks (3,325 passed, one sealed R4
+      package check skipped), browser checks and disposable VM 301 tests
+      using synthetic evidence. Installed 324905e unchanged. No release.
     - [ ] Review scope design with Chris. Preserve the chosen view through
       detours, distinguish evidence scope and collection rules, label exports.
     - [ ] Improve first-time setup handoff, receipt visibility, inventory
