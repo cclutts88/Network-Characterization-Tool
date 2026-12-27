@@ -18424,14 +18424,17 @@ preferences.
       - [ ] After routing stabilizes, verify each device identity independently
         before any approved enrollment or contact. Arrange separate off-VM
         key recovery before mission use. Keep legacy entries intact.
-      - [~] Accounts workspace · 27 December. Use the common theme,
-        navigation and contextual Guide. Review one person's permissions
-        across all current active scopes without copying account assignments
-        or changing scope-wide rules. Isolated checks pending.
-      - [ ] Access opens the first scope alphabetically. Prefer the active
-        scope when permitted, without changing collection scope. Cover the
-        admin-only case in the Guide. Permissions appears once a non-admin
-        account exists. No new accounts were created during acceptance.
+      - [x] Accounts workspace · 27 December · eda659b. Shared navigation,
+        theme controls and Operator Guide. Access prefers the permitted active
+        scope. Review one person's permission changes across all current active
+        scopes. Keep review rules and account assignments local. Removing
+        assignments requires confirmation. No future grants or schema change.
+        Linux 3,364 passed. Chrome exercised both account routes, 18 permission
+        explanations, the tutorial at 900/1024/1366, and restricted Help.
+        Disposable local Proxmox 301 passed 19 synthetic tests. Development
+        and isolated Range only. Live a3f8231, no user or device changes.
+      - [ ] Qualify the Accounts update and rollback before live installation.
+        Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
         mixed views or delegated account assignment. Those remain closed to
