@@ -1457,8 +1457,8 @@ async function checkVlans(page,width,guide){
 async function checkEndpointTypes(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const nodes=[],edges=[];
- for(const scope of ['blue','gold']){
-   const base={scope_id:scope,scope_label:scope,services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ for(const scope of ['blue','gold','third']){
+   const base={scope_id:scope,scope_label:scope==='blue'?'Blue network':scope==='gold'?'Gold network':'Third network',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
    const target='net-'+scope;
    nodes.push({...base,id:target,kind:'subnet',label:'LAN',network:'192.0.2.0/24'});
    for(const [i,details] of [{os:'Microsoft Windows 11'},{},{os:'Windows Server 2022'},
@@ -1470,6 +1470,13 @@ async function checkEndpointTypes(page,width,guide){
    }
  }
  const serve=r=>r.fulfill({json:{generated_at:run.created_at,nodes,edges,summary:{},warnings:[]}});
+ const unassigned={kind:'device',services:[],sources:[],interfaces:[],routes:[],scan_observations:[],mac_observations:[]};
+ nodes.push({...unassigned,id:'router-a',label:'Router A',capture_scope_ids:['blue','gold']},
+   {...unassigned,id:'router-b',label:'Router B'});
+ edges.push({source:'router-a',target:'router-b',id:'unresolved-wire',relation:'directly_connected',confidence:'confirmed'},
+   {source:'router-a',target:'net-blue',id:'reviewed-feed',relation:'reviewed_scope_attachment',
+    confidence:'reviewed',traffic_url:'/network-map/traffic?selection=example'},
+   {source:'router-b',target:'net-gold',id:'unsupported',relation:'topology_neighbor',confidence:'confirmed'});
  const layout={layout_id:'personal',version:1,name:'Desk',owner:'tester',is_default:true,snapshot:{layoutMode:'hierarchy',lineFormat:1}};
  let saves=0;
  const list=r=>{
@@ -1495,7 +1502,60 @@ async function checkEndpointTypes(page,width,guide){
    assert.ok(await page.locator('#techEndpoint').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  };
  await open();
+ const diagram=page.locator('#techCanvas svg');
+ await page.selectOption('#techScope',':selected');
+ await page.check('#techCompareList input[value=gold]');
+ await page.click('#techOpenChoice');
+ assert.equal(await diagram.locator('[data-scope-region]').count(),2);
+ assert.equal(await page.locator('#techInspector').isVisible(),false);
+ for(const id of ['techVisio','techBundle','techOffline','techPng','techPrint','techSvg'])
+   assert.equal(await page.isDisabled('#'+id),true,id);
+ await page.selectOption('#techLabels','detailed');
+ assert.equal((await diagram.textContent()).split('192.0.2.1').length-1,2);
+ assert.doesNotMatch(await diagram.textContent(),/Third network|Unresolved/);
+ assert.match(await diagram.textContent(),/Blue network/);
+ assert.match(await diagram.textContent(),/Gold network/);
+ assert.equal(await page.locator('.tech-zoom').evaluate(el=>new Set([...el.children].map(b=>b.offsetTop)).size),1);
+ for(const layout of ['web','hierarchy']){
+   await page.selectOption('#techLayout',layout);
+   assert.ok(await diagram.evaluate(svg=>{
+     const areas=[...svg.querySelectorAll('[data-scope-region]')].map(el=>el.getBoundingClientRect());
+     return areas[0].right<areas[1].left&&[...svg.querySelectorAll('g[role=button]')].every(el=>{
+       const b=el.getBoundingClientRect();
+       return areas.filter(a=>b.left>=a.left&&b.right<=a.right&&b.top>=a.top&&b.bottom<=a.bottom).length===1;
+     });
+   }));
+ }
+ if(process.env.NCT_CAPTURE_DIR)await page.screenshot({path:process.env.NCT_CAPTURE_DIR+'/compare-'+width+'-'+guide+'.png'});
+ for(const label of ['Blue network','Gold network']){
+   await diagram.locator('g[aria-label="'+label+' · Inspect client-0 on Map"]').press('Enter');
+   assert.equal(await page.innerText('#techInfo .tech-scope-context'),label+' · 192.0.2.1');
+   await page.click('#techDismiss');
+ }
+ await page.click('#techChangeScopes');
+ await page.uncheck('#techCompareList input[value=blue]');
+ assert.equal(await page.isDisabled('#techOpenChoice'),true);
+ await page.click('#techCancelChoice');
+ assert.equal(await diagram.locator('[data-scope-region]').count(),2);
+ await page.selectOption('#techScope',':all');
+ assert.equal(await diagram.locator('[data-scope-region]').count(),4);
+ assert.match(await diagram.textContent(),/Third network/);
+ assert.match(await diagram.textContent(),/Unresolved/);
+ const placement=diagram.locator('[aria-label="Inspect reviewed sensor placement"]');
+ await placement.press('Enter');
+ assert.equal(await page.locator('#techInfo a').getAttribute('href'),'/network-map/traffic?selection=example');
+ await page.click('#techDismiss');
+ const lines=diagram.locator(':scope > path[stroke="#875189"][stroke-dasharray="11 6"]:not([d$="h 36"])');
+ assert.equal(await lines.count(),2);
+ await page.uncheck('#techLogical');
+ assert.equal(await lines.count(),0);
+ assert.equal(await placement.count(),0);
+ await page.check('#techLogical');
+ await page.selectOption('#techScope','blue');
+ assert.equal(await page.isEnabled('#techSvg'),true);
+ await page.selectOption('#techLabels','detailed');
  await inspect(6,'Unknown','Unknown');
+ assert.match(await page.innerText('#techTypeReason'),/hardware addresses/);
  await page.selectOption('#techType','printer');await page.click('#techTypeApply');
  await inspect(6,'Printer','Manual');
  await page.click('#techClose');await openTechnical(page,'blue');
@@ -1508,20 +1568,20 @@ async function checkEndpointTypes(page,width,guide){
  await inspect(5,'Workstation','Inferred');
  await inspect(0,'Workstation','Inferred');
  assert.match(await page.innerText('#techTypeReason'),/Windows 11/);
- await page.selectOption('#techType','laptop');
+ await page.selectOption('#techType','phone');
  await page.check('#techTypeConfirmed');await page.click('#techTypeApply');
  assert.equal(await page.innerText('#techTypeStatus'),'Confirmed by analyst');
- await page.selectOption('#techLayout','web');await inspect(0,'Laptop','Confirmed by analyst');
+ await page.selectOption('#techLayout','web');await inspect(0,'Phone','Confirmed by analyst');
  await page.selectOption('#techScope','gold');await page.selectOption('#techLabels','detailed');
  await inspect(0,'Workstation','Inferred');
  await page.selectOption('#techScope','blue');await inspectBasic();
  async function inspectBasic(){
    await page.selectOption('#techLabels','basic');
-   const icon=page.locator('#techCanvas g[aria-label="Inspect Laptop 1 on Map"]');
+   const icon=page.locator('#techCanvas g[aria-label="Inspect Phone 1 on Map"]');
    await icon.press('Enter');
    const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#techSvg')]);
    const svg=require('node:fs').readFileSync(await dl.path(),'utf8');
-   assert.match(svg,/Laptop 1/);assert.doesNotMatch(svg,/client-0|192\.0\.2\.|Confirmed by analyst|techType|DNS server|blue0/);
+   assert.match(svg,/Phone 1/);assert.doesNotMatch(svg,/client-0|192\.0\.2\.|Confirmed by analyst|techType|DNS server|blue0/);
  }
  await page.click('#techClose');assert.equal(saves,0);
  page.once('dialog',d=>d.accept());
@@ -1529,7 +1589,7 @@ async function checkEndpointTypes(page,width,guide){
  await page.waitForFunction(()=>document.querySelector('#layoutDirtyBar').hidden);
  assert.equal(saves,1);
  assert.equal(layout.snapshot.endpointTypes.length,1);
- await open();await inspect(0,'Laptop','Confirmed by analyst');
+ await open();await inspect(0,'Phone','Confirmed by analyst');
  await page.selectOption('#techType','auto');await page.click('#techTypeApply');
  await inspect(0,'Workstation','Inferred');
  await page.click('#techClose');
@@ -1596,7 +1656,8 @@ async function checkTechnical(page,width,guide){
  await page.goto('https://nct.invalid/network-map');
  await page.locator('#map [data-node=n0].locked').waitFor();
  const board=()=>page.locator('#map .node,#map .edge-hit').evaluateAll(els=>els.map(el=>[el.getAttribute('transform'),el.getAttribute('d'),el.classList.contains('locked')]));
- assert.match(await page.locator('#map [data-node=network0] .node-subtitle').textContent(),/Likely internal/);
+ assert.doesNotMatch(await page.locator('#map [data-node=network0] .node-subtitle').textContent(),/Likely internal/);
+ assert.match(await page.locator('#map [data-node=network0]').getAttribute('aria-label'),/Likely internal/);
  const before=await board(),diagram=page.locator('#techCanvas svg');
  await page.click('#openTechnical');
  assert.equal(await page.locator('#techScopeChoice option[value="lab"]').textContent(),'North campus');
@@ -2047,6 +2108,7 @@ async function checkLinkReviews(page,width){
  await select();
  await change('#details','confirmed','Analyst confirmed');
  assert.equal(await page.locator('#map path.edge.transit').evaluate(e=>getComputedStyle(e).strokeDasharray),'none');
+ assert.doesNotMatch(await page.textContent('#mapLegendItems'),/Analyst confirmed/);
  assert.match(await read('#exportMapSvg'),/Analyst confirmed/);
  const scoped=JSON.parse(await read('#exportMapJson'));
  assert.deepEqual(scoped.topology.edges[0].link_review,{state:'confirmed',medium:'virtual'});
@@ -2068,7 +2130,8 @@ async function checkLinkReviews(page,width){
  for(const layout of ['web','hierarchy']){
    await page.selectOption('#techLayout',layout);
    assert.equal(await line.getAttribute('stroke-dasharray'),'none');
-   assert.match(await read('#techSvg'),/Analyst confirmed/);
+   assert.doesNotMatch(await read('#techSvg'),/Analyst confirmed/);
+   assert.equal(await line.getAttribute('stroke'),'#b65307');
    assert.match(await read('#techVisio'),/Analyst confirmed/);
  }
  const both=await read('#techBundle');

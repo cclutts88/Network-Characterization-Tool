@@ -4,7 +4,9 @@ const dir=process.argv[2],base='https://nct.invalid';
 const paths={'/analysis':'view-analysis','/arkime':'view-arkime','/network-map':'view-map','/hunting':'view-hunting',
  '/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references'};
 async function exercise(browser,width){
- const context=await browser.newContext({viewport:{width,height:950},serviceWorkers:'block'});
+ // The offline preview is an opaque-origin iframe. Playwright's worker-block
+ // init script throws there. Keep the fresh context and intercept every request.
+ const context=await browser.newContext({viewport:{width,height:950}});
  const scopes=[{scope_id:'lab',label:'Range'},{scope_id:'dev',label:'Development'}],ip='192.0.2.1';
  const records=[...scopes,{scope_id:null,label:'Unknown'}].map(s=>({ip,scope_id:s.scope_id,
    host_key:s.scope_id+'@'+ip,hostname:s.label+'-host',scope_label:s.label}));
@@ -74,6 +76,18 @@ async function exercise(browser,width){
    assert.match(await p.textContent('#exportHuntCsv'),/Development/);
    assert.match(await p.textContent('#exportHuntJson'),/all scopes/);
    await visit('/network-map#mapWorkspace');await check('mapScopeFilter','dev');
+   await p.click('#nct-account-toggle');await p.click('#nct-tutorial-menu');
+   await p.locator('.nct-tutorial-topic > summary').filter({hasText:'Inventory, Map and comparisons'}).click();
+   await p.locator('.nct-tutorial-track').filter({hasText:'Compare scopes and identify endpoints'}).locator('button').first().click();
+   for(const id of ['mapScopeFilter','openTechnical']){
+     const target=p.locator('#'+id+'.nct-tutorial-target');
+     await target.waitFor();
+     await target.click({trial:true});
+     assert.match(await p.innerText('#nct-tutorial-instruction'),/I finished this step/);
+     if(id==='mapScopeFilter')await p.click('#nct-tutorial-next');
+   }
+   await p.click('#nct-tutorial-exit');
+   assert.equal(await value('mapScopeFilter'),'dev');
    assert.equal(await value('mapFileScope'),'dev');
    await p.click('#toggleMapControls');
    const selector=await p.locator('#mapScopeFilter').boundingBox();

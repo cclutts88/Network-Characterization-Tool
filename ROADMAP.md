@@ -18315,26 +18315,32 @@ preferences.
       VM 301 app 08d94bb passed exact originals on TCP and UDP 53 before
       and after restart with unassigned synthetic imports. Overlapping
       scopes checked in Linux. No live change or mission qualification.
-    - [ ] Map legend only · Hide the orange analyst-confirmed line in
-      the key. Keep confirmed links, their state and inspection on the map.
-    - [ ] Technical Map · Add Phone to the existing manual Device type
-      choices. Check icon, legend, save, reload, scoped overrides, reset,
-      exports and Guide. Explain Unknown per endpoint (missing clues,
-      conflicting roles or MAC addresses), show the contributing records
-      and safe next steps. Assess stronger evidence without guessing from
-      vendor or a generic OS. Keep manual changes separate from originals.
-    - [ ] Design review · Technical Map currently renders one scope at
-      a time. Explore Selected scopes and All authorized scopes with
-      separate labeled areas, distinct overlapping IPs, supported links
-      only, explicit unresolved context and permission-aware exports.
-      Keep single-scope behavior and collection authority independent.
-    - [ ] Map ownership · Review the value of routine Internal, Likely
-      internal and Unknown labels in Standard and Technical views.
-      Consider hiding routine labels by default, keeping the basis and
-      exceptions in Details and optional overlays. Check why known scope
-      ranges lack an ownership review. Permission to scan, monitor or
-      view does not establish ownership. Preserve scoped reviews and
-      exceptions, partner networks, WAN transit and overlapping ranges.
+    - [x] 2026-12-27 10:45:09 Chicago · Compare scopes on Technical Map.
+      Completed 2026-12-27 11:05:35 Chicago.
+      Foundation synchronized through da8a18c first. Use All scopes in
+      Standard viewing scope, then Technical for Selected scopes or All.
+      Reuse the existing filtered data and layouts. Distinct labeled areas
+      keep repeated names and addresses separate. Unresolved stays separate.
+      A reviewed sensor placement alone never proves traffic between scopes.
+      No new permissions, discovery, evidence writes or inferred ownership.
+      Downloads, print and VLAN Focus still require one scope.
+      Added Phone and scoped manual correction, Unknown reasons, Guide and
+      tutorial. Removed the analyst-confirmed legend item only. Retained
+      the lines, review history, dispute warnings and separate manual key.
+      Routine ownership moved off Standard labels. Details keep the basis
+      and Technical retains optional labels. A reviewed scope or permission
+      to view or collect does not establish ownership of a transit network.
+      Fixed wrapped controls, keyboard scope context, uncertain links and
+      tutorial targets found during review. 422 targeted Linux tests and
+      25 JS suites passed. Browser checks included both layouts, Guide,
+      two themes, shared IPs, excluded scopes, exports and single-scope
+      regressions. Novice and backend checks cleared. Local Proxmox VM 301
+      disposable app 9001875 passed signed-in sample imports with identical
+      IPs, distinct ports, exact originals and isolated Phone after restart.
+      Independent gate CLEAR — DOCUMENTED DEVIATION. Browser interaction
+      checked separately from the disposable guest service. Development
+      and disposable Range acceptance only. Live service unchanged.
+      Package, rollback, live deployment and mission checks remain separate.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.

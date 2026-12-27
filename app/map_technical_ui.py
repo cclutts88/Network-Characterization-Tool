@@ -24,6 +24,7 @@ TECHNICAL_DIALOG = r'''
 #technicalMap summary{display:list-item}
 #technicalMap input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 #techScope{max-width:210px}
+#technicalMap .tech-zoom{display:inline-flex;flex:none;gap:6px}
 #techStage{display:flex;gap:10px;flex:1 0 300px;min-height:0;position:relative}
 /* Only the Map transform can pan this viewport. A hidden overflow
    container also scrolls when Chrome reveals a focused SVG group. */
@@ -45,6 +46,7 @@ TECHNICAL_DIALOG = r'''
 #techInspector :is(.list,.source){overflow-wrap:anywhere}
 #techInspector button{white-space:normal;text-align:left}
 #techInspector h2{margin-top:8px}
+#techInfo .tech-scope-context{display:block;overflow-wrap:anywhere;margin-top:8px;color:var(--accent)}
 @media(max-width:850px){#techInspector{position:absolute;right:0;top:0;bottom:0;width:min(360px,90%);z-index:3}}
 #techCanvas svg{display:block;margin:auto;max-width:none;user-select:none}
 #techCanvas g[role=button]{cursor:pointer}
@@ -62,6 +64,10 @@ TECHNICAL_DIALOG = r'''
 #techScopeChooser::backdrop{background:#0009}
 #techScopeChooser h2{margin:0}
 #techScopeChoice{display:block;width:100%;margin:.4rem 0 1rem}
+#techScopeChooser{max-height:85dvh;overflow:auto}
+#techCompareList{border:1px solid var(--line);border-radius:8px;margin:0 0 1rem;max-height:40dvh;overflow:auto}
+#techCompareList label{display:flex;gap:.6rem;align-items:center;overflow-wrap:anywhere;padding:.45rem}
+#techCompareList input{width:1rem;height:1rem;flex:none;accent-color:var(--accent)}
 #techScopeChooser footer{display:flex;justify-content:flex-end;gap:.6rem}
 #offlinePreview{box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;width:95vw;height:94dvh;padding:16px}
 #offlinePreview[open]{display:flex;flex-direction:column;gap:10px}
@@ -78,15 +84,17 @@ TECHNICAL_DIALOG = r'''
  <footer><button class="secondary" id="offlineBack">Back to map</button><button id="offlineSave">Download HTML</button></footer>
 </dialog>
 <dialog id="techScopeChooser" aria-labelledby="techChooseTitle">
- <h2 id="techChooseTitle">Choose a Network Scope</h2>
- <p id="techChooseHint">Technical Map shows one scope at a time. Standard Map will stay on All scopes.</p>
+ <h2 id="techChooseTitle">Choose scopes for Technical Map</h2>
+ <p id="techChooseHint">Compare visible scopes or open one to export.</p>
  <label>Network Scope<select id="techScopeChoice" autofocus aria-describedby="techChooseHint"></select></label>
+ <fieldset id="techCompareList" hidden><legend>Select at least two scopes</legend></fieldset>
  <footer><button type="button" class="secondary" id="techCancelChoice">Cancel</button><button type="button" id="techOpenChoice" disabled>Open Technical Map</button></footer>
 </dialog>
 <dialog id="technicalMap" aria-labelledby="techTitle">
  <header><h2 id="techTitle" class="sr-only">Technical topology</h2>
   <div class="map-view-switch" role="group" aria-label="Map view"><button class="secondary" id="techClose" title="Return to Standard Map">Standard</button><span aria-current="true">Technical</span></div>
   <label>Network Scope<select id="techScope"></select></label>
+  <button id="techChangeScopes" class="secondary" type="button" hidden>Change scopes</button>
   <label>Layout<select id="techLayout"><option value="hierarchy">Hierarchy</option><option value="web">Spider web</option></select></label>
   <span id="techStatus" role="status"></span>
  </header>
@@ -103,9 +111,9 @@ TECHNICAL_DIALOG = r'''
   <button class="secondary" id="techUndo" disabled>Undo</button>
   <button class="secondary" id="techRedo" disabled>Redo</button>
   <button class="secondary" id="techReset" disabled>Reset positions</button>
-  <button class="secondary tech-spacer" id="techMinus" aria-label="Zoom out of topology">−</button>
+  <span class="tech-spacer tech-zoom"><button class="secondary" id="techMinus" aria-label="Zoom out of topology">−</button>
   <button class="secondary" id="techFit">Fit</button>
-  <button class="secondary" id="techPlus" aria-label="Zoom in on topology">+</button>
+  <button class="secondary" id="techPlus" aria-label="Zoom in on topology">+</button></span>
  </div>
  <details id="techFields"><summary>Fields for sharing</summary>
   <div class="tech-row">
@@ -286,15 +294,16 @@ const technicalMap=(()=>{
  switch:'<path d="M-44 -6l13 -13h66l10 13z" fill="#4f95af"/><rect x="-44" y="-6" width="89" height="24" rx="4" fill="#204d6b"/><path d="M-15 -10H3l-3 -3M13 -16H-2l3 3" fill="none" stroke="#fff" stroke-width="2"/><path d="M-37 3h54M-37 10h54" stroke="#a8def4" stroke-width="4" stroke-dasharray="6 3"/><circle cx="34" cy="6" r="3" fill="#5ddac1"/>',
  server:'<path d="M-21 -21l8 -6h32l-8 6" fill="#67a99e"/><path d="M11 -21l8 -6v45l-8 6" fill="#13504d"/><rect x="-21" y="-21" width="32" height="45" rx="2" fill="#236c68"/><path d="M-16 -13H0M-16 -5H0M-16 3H0" stroke="#b9e2d9" stroke-width="3"/><circle cx="4" cy="16" r="2" fill="#71f6c8"/>',
  pc:'<path d="M-6 8H6v10l10 3v3h-32v-3l10-3z" fill="#56758b"/><rect x="-28" y="-23" width="56" height="37" rx="4" fill="#204d6b"/><rect x="-24" y="-19" width="48" height="27" rx="1.5" fill="#94d3ec"/><path d="M-24 5V-19H6z" fill="#c2e8f7"/>',
+ phone:'<rect x="-16" y="-27" width="32" height="54" rx="6" fill="#205671"/><rect x="-13" y="-20" width="26" height="37" rx="2" fill="#bde5da"/><path d="M-5 -24h10" stroke="white" stroke-width="2"/><circle cy="22" r="2" fill="white"/>',
  printer:'<path d="M-17 0v-24h34V0" fill="#f6faff" stroke="#56758b" stroke-width="2"/><rect x="-26" y="-9" width="52" height="28" rx="4" fill="#305976"/><circle cx="19" cy="-2" r="2" fill="#98eef3"/><path d="M-17 8h34v17h-34z" fill="#f4faff" stroke="#56758b" stroke-width="2"/><path d="M-11 14h22m-22 5H5" stroke="#80a0b3" stroke-width="2"/>',
  laptop:'<rect x="-23" y="-18" width="46" height="32" rx="3" fill="#544976"/><path d="M-19 -14h38v24h-38z" fill="#c7bee9"/><path d="M-19 6v-20H7z" fill="#e5e0fa"/><path d="M-23 14h46l8 5v3h-62v-3z" fill="#877ab2"/><path d="M-6 18H6" stroke="#fff" stroke-width="2"/>',
  endpoint:'<rect x="-27" y="-19" width="54" height="34" rx="5" fill="#e6eff4" stroke="#526d82" stroke-width="2.5"/><path d="M0 16v7m-14 0h28" stroke="#526d82" stroke-width="3"/><circle r="3" cy="-2" fill="#526d82"/>',
  unknown:'<circle r="23" stroke="#727e91" stroke-dasharray="4 3" stroke-width="2" fill="#f4f6fa"/><text text-anchor="middle" y="9" fill="#546175" font-weight="bold" font-size="26">?</text>',
  wireless:'<circle cy="14" r="5" fill="#147696"/><path d="M-11 4Q0 -7 11 4M-20 -5Q0 -24 20 -5M-29 -14Q0 -40 29 -14" stroke="#147696" stroke-width="5" fill="none"/>'
   };
-  const types={endpoint:'Generic endpoint',pc:'Workstation',laptop:'Laptop',printer:'Printer',server:'Server',wireless:'Access point',
+  const types={endpoint:'Generic endpoint',pc:'Workstation',laptop:'Laptop',printer:'Printer',phone:'Phone',server:'Server',wireless:'Access point',
     switch:'Switch',router:'Router',firewall:'Firewall',unknown:'Unknown'};
-  const endpointKinds=['endpoint','pc','laptop','printer','server','unknown'];
+  const endpointKinds=['endpoint','pc','laptop','printer','phone','server','unknown'];
   let temporaryTypes=new WeakMap();
   function identifyEndpoint(n){
     const scopeId=mapNodeScope(n);
@@ -312,14 +321,15 @@ const technicalMap=(()=>{
     if(!matches.includes('laptop')&&!matches.includes('pc')&&
        (/\bwindows\s+(?:10|11)\b/.test(os)||(/\bmac\s?os\b/.test(os)&&!/\bserver\b/.test(os))))matches.push('pc');
     if(n.mac_conflict||matches.length>1)return {kind:'unknown',status:'Unknown',
-      reason:n.mac_conflict?'Multiple hardware addresses disagree.':'The available device type clues disagree.'};
+      reason:n.mac_conflict?'Multiple hardware addresses disagree. Check MAC evidence and observation times before assigning a type.':
+        'Conflicting clues suggest '+matches.map(m=>types[m]).join(' and ')+'. Check the role, OS and saved evidence.'};
     if(declared)return {kind:'server',status:'Confirmed role',reason:'A server role was declared in this Network Scope.'};
     if(matches.length){
       const basis=[role&&'role “'+String(n.role).slice(0,90)+'”',os&&!['unclassified','unknown','unknown os','none','n/a'].includes(os)&&'OS “'+label.slice(0,100)+'”'].filter(Boolean);
       return {kind:matches[0],status:'Inferred',reason:'Suggested by the reported '+basis.join(' and ')+'.'};
     }
-    if(!hints&&n.ip)return {kind:'endpoint',status:'Unknown',reason:'An address is known. No device type was identified.'};
-    return {kind:'unknown',status:'Unknown',reason:'The available evidence does not identify a device type.'};
+    if(!hints&&n.ip)return {kind:'endpoint',status:'Unknown',reason:'An address is known. No role or operating system identifies a device type.'};
+    return {kind:'unknown',status:'Unknown',reason:'The reported role or OS is too general to identify a device type. Check the saved evidence.'};
   }
   function endpointChoice(n){
     const scopeId=mapNodeScope(n);
@@ -335,7 +345,7 @@ const technicalMap=(()=>{
   }
   function preset(){
     if(labels.value==='custom'){$('techFields').open=true;return}
-    for(const key of fields)$('tech'+key).checked=labels.value==='detailed';
+    for(const key of fields)$('tech'+key).checked=labels.value==='detailed'||(key==='ScopeName'&&selectedScopes.length>1);
   }
   // Build a scoped projection from the staged board. Neither analyst filters
   // nor device positions are written by the presentation.
@@ -351,21 +361,19 @@ const technicalMap=(()=>{
     }
     return '';
   }
-  function project(){
-    const staged=stagedMapView(parkingView);
-    const nodes=staged.nodes.filter(n=>n.kind!=='host'&&scopeOf(n)===scope.value);
+  function projectScope(id,nodes,connections,cards){
     const ids=new Map(nodes.map(n=>[n.id,n]));
     const groups=[],devices=[],edges=[],seen=new Set();
     const hostOrder=(a,b)=>String(a.ip||a.label).localeCompare(String(b.ip||b.label),'en',{numeric:true});
     for(const n of nodes){
       if(!isNet(n)){devices.push(n);continue}
       const hosts=(groupHosts.get(n.id)||[]).filter(h=>!hiddenNodeIds.has(h.id)&&!parkedNodeIds.has(h.id)
-        &&scopeOf(h)===scope.value).sort(hostOrder);
+        &&scopeOf(h)===id).sort(hostOrder);
       groups.push({...n,hosts});
     }
-    for(const [key,c] of manualDevices){
-      if(c.scope!==scope.value||!Array.isArray(c.links)||ids.has(key))continue;
-      const device={id:key,kind:'device',manual:true,role:c.kind,label:c.device,ip:numericAddress(c.address),
+    for(const [key,c] of cards){
+      if(c.scope!==id||!Array.isArray(c.links)||ids.has(key))continue;
+      const device={id:key,kind:'device',manual:true,scope_id:id,role:c.kind,label:c.device,ip:numericAddress(c.address),
         hostname:c.device||(numericAddress(c.address)?'':c.address),
         model:typeof c.model==='string'?c.model.trim():'',
         confidence:['Confirmed','Theorized'].includes(c.confidence)?c.confidence:'Unverified'};
@@ -378,19 +386,43 @@ const technicalMap=(()=>{
     }
     // Trace steps, translations and learned addresses are not physical links.
     const allowed=new Set(['directly_connected','topology_neighbor','transit_segment','reviewed_scope_attachment','next_hop','arp_neighbor','subnet_membership']);
-    for(const e of staged.edges){
+    for(const e of connections){
       if(!ids.has(e.source)||!ids.has(e.target)||e.source===e.target||!allowed.has(e.relation))continue;
-      if(e.scope_id&&e.scope_id!==scope.value)continue;
-      if((e.connection_observations||[]).some(o=>[o.scope_id,o.source?.scope_id].some(k=>k&&k!==scope.value)))continue;
-      if(scope.value==='unresolved'&&(ids.get(e.source).scope_id||ids.get(e.target).scope_id))continue;
+      if(e.scope_id&&e.scope_id!==id)continue;
+      if((e.connection_observations||[]).some(o=>[o.scope_id,o.source?.scope_id].some(k=>k&&k!==id)))continue;
+      if(id==='unresolved'&&(ids.get(e.source).scope_id||ids.get(e.target).scope_id))continue;
       edges.push(e);
     }
     for(const g of groups)for(const h of g.hosts)seen.add(h.id);
-    return {devices,groups,edges,count:seen.size};
+    return {id,devices,groups,edges,count:seen.size};
   }
 
-  function arrange(web,showing){
-    const {devices,groups,edges}=scene;
+  // Partition once by retained identity. Never infer a join from a shared address.
+  function project(){
+    const staged=stagedMapView(parkingView),owners=new Map(),attachments=[],byId=new Map();
+    const buckets=new Map(selectedScopes.map(id=>[id,{nodes:[],edges:[],cards:[]}]));
+    for(const n of staged.nodes){
+      const id=scopeOf(n);
+      if(n.kind==='host'||!buckets.has(id))continue;
+      buckets.get(id).nodes.push(n);owners.set(n.id,id);byId.set(n.id,n);
+    }
+    for(const [key,c] of manualDevices)buckets.get(c.scope)?.cards.push([key,c]);
+    for(const e of staged.edges){
+      const from=owners.get(e.source),to=owners.get(e.target);
+      if(!from||!to)continue;
+      if(from===to)buckets.get(from).edges.push(e);
+      else if(e.relation==='reviewed_scope_attachment'&&e.confidence==='reviewed'&&
+          e.traffic_url?.startsWith('/network-map/traffic?')&&to!=='unresolved'&&
+          byId.get(e.source).capture_scope_ids?.includes(to)&&byId.get(e.target).kind==='subnet')
+        attachments.push(e);
+    }
+    const parts=Array.from(buckets,([id,b])=>projectScope(id,b.nodes,b.edges,b.cards));
+    if(parts.length===1)return parts[0];
+    return {parts,attachments,owners,devices:parts.flatMap(p=>p.devices),groups:parts.flatMap(p=>p.groups),
+      edges:parts.flatMap(p=>p.edges).concat(attachments),count:parts.reduce((total,p)=>total+p.count,0)};
+  }
+
+  function arrangeScope({devices,groups,edges},web,showing){
     const adj=new Map([...devices,...groups].map(n=>[n.id,new Set()]));
     for(const e of edges){
       adj.get(e.source).add(e.target);adj.get(e.target).add(e.source);
@@ -487,7 +519,6 @@ const technicalMap=(()=>{
       });
     }
     const list=[...boxes.values()];
-    diagramBoxes=boxes;
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
     for(const b of list){
       const delta=editing.moves.get(b.parent||b.n.id);
@@ -497,13 +528,51 @@ const technicalMap=(()=>{
       top=Math.min(top,b.y-b.h/2);bottom=Math.max(bottom,b.y+b.h/2);
     }
     if(!Number.isFinite(left))left=top=right=bottom=0;
+    return {boxes,links:[...edges,...members],left,right,top,bottom};
+  }
+  function arrange(web,showing){
+    if(scene.parts){
+      // Fit independent diagrams into labeled regions. Local moves can resize
+      // a region, never move an object into another scope.
+      const regions=scene.parts.map(part=>{
+        const area=arrangeScope(part,web,showing);
+        return {...area,id:part.id,w:Math.max(380,area.right-area.left+104),h:Math.max(240,area.bottom-area.top+132)};
+      });
+      const columns=Math.max(1,Math.ceil(Math.sqrt(regions.length)));
+      const boxes=new Map(),links=[...scene.attachments];
+      let y=86;
+      width=1140;
+      for(let i=0;i<regions.length;i+=columns){
+        const row=regions.slice(i,i+columns);
+        let x=32;
+        for(const region of row){
+          region.x=x;region.y=y;
+          x+=region.w+26;
+        }
+        width=Math.max(width,x+6);
+        y+=Math.max(...row.map(r=>r.h))+24;
+      }
+      height=y+78;
+      for(const r of regions){
+        for(const [id,b] of r.boxes){
+          b.x+=Math.round(r.x+(r.w-r.left-r.right)/2);
+          b.y+=Math.round(r.y+(r.h+34-r.top-r.bottom)/2);
+          boxes.set(id,b);
+        }
+        for(const e of r.links)links.push(e);
+      }
+      diagramBoxes=boxes;origin={x:0,y:0};
+      return {boxes,links,regions};
+    }
+    const {boxes,links,left,right,top,bottom}=arrangeScope(scene,web,showing);
+    diagramBoxes=boxes;
     width=Math.max(1140,right-left+100);
     height=Math.max(540,bottom-top+214);
     origin={x:Math.round((width-right-left)/2),y:Math.round((height-top-bottom)/2)};
-    for(const b of list){
+    for(const b of boxes.values()){
       b.x=Math.round(b.x+origin.x);b.y=Math.round(b.y+origin.y);
     }
-    return {boxes,links:[...edges,...members]};
+    return {boxes,links,regions:[]};
   }
 
   // Allocate the two ends independently. Order connections by the bearing
@@ -707,6 +776,10 @@ const technicalMap=(()=>{
     }
     node.textContent=str;parent.append(node);
   }
+  function regionName(n){
+    const id=scopeOf(n);
+    return mapDisplayScopes.get(id)||'Unresolved';
+  }
   function action(g,label,fn){
     g.setAttribute('role','button');g.setAttribute('aria-label',label);
     g.setAttribute('tabindex',0);g.onclick=fn;
@@ -717,12 +790,12 @@ const technicalMap=(()=>{
     chooseEditing();
     const web=layout.value==='web',flags=Object.fromEntries(fields.map(k=>[k,$('tech'+k).checked]));
     const unresolved=scope.value==='unresolved',logical=$('techLogical').checked;
-    const inferred=e=>unresolved||(reviewStyle(e)?reviewStyle(e).dash!=='none':
+    const inferred=e=>unresolved||scene.owners?.get(e.source)==='unresolved'||e.relation==='reviewed_scope_attachment'||(reviewStyle(e)?reviewStyle(e).dash!=='none':
       e.confidence!=='confirmed'||['next_hop','arp_neighbor','transit_segment'].includes(e.relation));
     const included=e=>logical||e.relation==='manual_subnet'||e.relation==='subnet_membership'||!inferred(e);
     const lens=vlanFocus.prepare(vlanFocus.tech,scope.value,[...scene.devices,...scene.groups],scene.edges.filter(included),scene.groups);
     const showing=id=>lens.dim||lens.visible(id);
-    const {boxes,links:allLinks}=arrange(web,showing);
+    const {boxes,links:allLinks,regions}=arrange(web,showing);
     // Keep a reviewed transit long enough to match its independently
     // identified neighbor. Hiding logical lines must not erase a dispute.
     const eligible=allLinks.filter(e=>(included(e)||(!lens.active&&e.link_review))&&
@@ -732,14 +805,25 @@ const technicalMap=(()=>{
     svg=svgEl('svg',{viewBox:'0 0 '+width+' '+height,width,height,'aria-label':'Technical topology'});
     const rect=(x,y,w,h,fill,attrs={})=>svgEl('rect',{x,y,width:w,height:h,fill,...attrs});
     svg.append(rect(0,0,width,height,'#fff'));
+    const headers=[];
+    regions.forEach((r,i)=>{
+      const [ink,fill]=colors[i%colors.length];
+      svg.append(rect(r.x,r.y,r.w,r.h,'#fff',{rx:16,stroke:ink,'stroke-width':2,'data-scope-region':r.id}));
+      const label=mapDisplayScopes.get(r.id)||'Unresolved';
+      const header=svgEl('g',{'aria-label':label});
+      header.append(rect(r.x+8,r.y+8,r.w-16,38,fill,{rx:9}));
+      text(header,r.x+24,r.y+34,(i+1)+'  ·  '+label,20,700,ink,r.w-52,'start');
+      headers.push(header);
+    });
     const count=lens.selected?'VLAN '+lens.selected+' · '+lens.styles.size+' connections':scene.devices.length+' network devices   ·   '+scene.groups.length+' groups   ·   '+scene.count+' endpoints';
-    const title=flags.ScopeName&&scope.selectedOptions.length?scope.selectedOptions[0].textContent:'Technical topology';
+    const title=regions.length?regions.length+' scope areas':flags.ScopeName&&scope.selectedOptions.length?scope.selectedOptions[0].textContent:'Technical topology';
     text(svg,36,37,title,23,700,'#183449',width-568,'start');
     text(svg,width-36,36,count,16,600,'#2d5369',475,'end');
     text(svg,36,61,layout.selectedOptions[0].textContent+'  /  '+labels.selectedOptions[0].textContent+
       (unresolved?'  /  Unresolved scope':'')+(logical?'':'  /  Logical links hidden'),15,500,'#536a7e',620,'start');
     const obstacles=[...boxes.values()].filter(b=>showing(b.n.id)&&!b.parent)
       .map(b=>[b.x-b.w/2,b.y-b.h/2,b.x+b.w/2,b.y+b.h/2,b.n.id]);
+    for(const r of regions)obstacles.push([r.x+8,r.y+8,r.x+r.w-8,r.y+46,null]);
     const detour=routeAroundBoxes(obstacles,width,height,70,76);
     const paths=linkPaths(boxes,links,web,Number($('techSpacing').value)).map((d,i)=>
       detour(d,links[i].source,links[i].target)?.path||d);
@@ -756,7 +840,7 @@ const technicalMap=(()=>{
       const uncertain=inferred(e);
       const vlanStyle=lens.styles.get(e);
       const review=lens.active?null:reviewStyle(e);
-      if(review)reviewKeys.set(review.label,review);
+      if(review&&!review.compact)reviewKeys.set(review.label,review);
       const color=vlanStyle?vlanStyle.stroke:review?review.ink:member?colors[(isNet(a.n)?a.index:b.index)%colors.length][0]:manual?'#95570a':uncertain?'#875189':'#425e75';
       const path=edge(draw[i],color,vlanStyle?vlanStyle.dash:review?review.dash:member?'5 6':uncertain?'11 6':'none');
       const layer=member?'Membership':manual?'Manual':review?.label||(uncertain?'Logical':'Confirmed');
@@ -777,6 +861,10 @@ const technicalMap=(()=>{
         path.setAttribute('opacity',lens.selected ? .12 : .55);return;
       }
       const transit=reviewTransit(e);
+      if(e.relation==='reviewed_scope_attachment'&&e.traffic_url?.startsWith('/network-map/traffic?')){
+        action(path,'Inspect reviewed sensor placement',()=>inspectLink(e,path));
+        path.style.cursor='pointer';
+      }
       if(e.linkEvidence||transit){
         reviewPaths.set(transit?.link_review.link_key||e.id,{edge:e,path});
         // A wider pointer target keeps a dashed link selectable when zoomed out.
@@ -789,6 +877,7 @@ const technicalMap=(()=>{
       }
       if(member)return;
       const parts=[];
+      if(e.relation==='reviewed_scope_attachment')parts.push('Sensor placement');
       if(manual)parts.push(uncertain?'Manual · Theorized':'Manual · Confirmed');
       if(flags.Interfaces||flags.VlanLabels){
         const reports=e.connection_observations||[];
@@ -796,7 +885,7 @@ const technicalMap=(()=>{
           const confirmed=connectionPort(e,side,ports);
           const reported=reportedConnectionInterface(reports,side).name;
           if(reports.some(o=>o[side+'_interface'])&&!reported)return null;
-          if(confirmed&&scopeOf(confirmed)===scope.value){
+          if(confirmed&&scopeOf(confirmed)===scopeOf(boxes.get(e[side]).n)){
             if(reported&&confirmed.interface&&confirmed.interface!==reported)return null;
             return confirmed.interface||reported;
           }
@@ -816,7 +905,7 @@ const technicalMap=(()=>{
     });
     const emptyFocus=lens.selected&&!lens.included.size&&!lens.dim;
     if(!boxes.size||emptyFocus)text(svg,width/2,height/2,emptyFocus?'No matching VLAN connections':'No placed objects in this scope',19,600,'#51657b',620);
-    const occupied=[...boxes.values()];
+    const occupied=[...boxes.values(),...regions.map(r=>({x:r.x+r.w/2,y:r.y+27,w:r.w-16,h:38}))];
     for(const d of draw)if(d.includes(' A ')){
       for(const m of d.matchAll(/L ([\d.e+-]+) ([\d.e+-]+) A [\d.e+-]+ [\d.e+-]+ 0 0 [01] ([\d.e+-]+) ([\d.e+-]+)/gi))
         occupied.push({x:(+m[1]+ +m[3])/2,y:(+m[2]+ +m[4])/2,w:42,h:42});
@@ -887,7 +976,7 @@ const technicalMap=(()=>{
         }
         if(n.hosts.length){
           g.setAttribute('aria-expanded',String(!hidden));
-          action(g,(hidden?'Expand ':'Collapse ')+title,()=>toggleBranch(box));
+          action(g,(scene.parts?regionName(n)+' · ':'')+(hidden?'Expand ':'Collapse ')+title,()=>toggleBranch(box));
         }
         if(n.id===focus)target=g;
         continue;
@@ -899,7 +988,7 @@ const technicalMap=(()=>{
       const candidate=n.hostname||(n.manual?n.label:null);
       const name=flags.Names&&(!numericAddress(candidate)||flags.Addresses)&&candidate;
       const address=flags.Addresses&&numericAddress(n.ip||n.address||n.addresses?.[0]);
-      const roles=flags.Roles?[...new Set((n.mission_special_roles||[]).filter(r=>r.scope_id===scope.value).map(r=>r.role_label))]:[];
+      const roles=flags.Roles?[...new Set((n.mission_special_roles||[]).filter(r=>r.scope_id===mapNodeScope(n)&&r.scope_id).map(r=>r.role_label))]:[];
       const provenance=n.manual?'Manual · '+n.confidence:n.kind==='host'?'':networkDeviceEvidence(n)==='inferred'?'Inferred':'';
       g.append(rect(-w/2,-h/2,w,h,'transparent',{rx:10,stroke:'none'}));
       const icon=svgEl('g',{transform:'translate(0 -32)'});
@@ -920,8 +1009,9 @@ const technicalMap=(()=>{
         label.setAttribute('stroke-width','5');label.setAttribute('paint-order','stroke');
       }
       globalThis.NCTQuick?.bind(g,n.ip,mapNodeScope(n),mapDisplayScopes.get(n.scope_id));
-      action(g,'Inspect '+(name||alias)+' on Map',()=>inspect(n));
+      action(g,(scene.parts?regionName(n)+' · ':'')+'Inspect '+(name||alias)+' on Map',()=>inspect(n));
     }
+    for(const header of headers)svg.append(header);
     // Keep the key separate from the network drawing.
     const beforeLegend=svg.lastElementChild;
     const y=height-39;
@@ -957,8 +1047,9 @@ const technicalMap=(()=>{
     if(retain&&prior){xPan+=(prior.x-origin.x)*zoom;yPan+=(prior.y-origin.y)*zoom;paint()}
     else fit();
     $('techStatus').textContent=count;
-    note.textContent=lens.selected?vlanFocus.tech.status.textContent:hint;
-    for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!boxes.size||!!emptyFocus;
+    note.textContent=lens.selected?vlanFocus.tech.status.textContent:
+      $('mapScopeFilter').value?'To compare scopes, return to Standard and choose All scopes.':hint;
+    for(const id of ['techSvg','techPrint','techPng'])$(id).disabled=!!scene.parts||!boxes.size||!!emptyFocus;
     $('techVisio').disabled=$('techSvg').disabled||unresolved||!mapDisplayScopes.has(scope.value);
     $('techBundle').disabled=$('techVisio').disabled||bundling;
     $('techOffline').disabled=$('techVisio').disabled||!!(lens.selected&&!lens.included.size);
@@ -975,6 +1066,7 @@ const technicalMap=(()=>{
     $('techVisio').title=unresolved?'Choose a named scope for Visio':'Editable Microsoft Visio drawing (.vsdx) of this entire scope view';
     // Keep the original route before decorative crossing jumps. Hand only
     // already displayed text, geometry and colors to the file writer.
+    if(scene.parts)note.textContent='Select one scope for downloads and VLAN Focus. Sensor placements do not prove traffic between scopes.';
     if(unresolved)note.textContent='Choose a named Network Scope to download a Visio drawing.';
     if(!$('techVisio').disabled)makeVisio=()=>{
       const nodes=[],ids=new Map();
@@ -1005,7 +1097,7 @@ const technicalMap=(()=>{
       });
       const [heading,summary,subtitle]=[...svg.querySelectorAll(':scope > text')].slice(0,3).map(t=>t.textContent);
       const legend=lens.active?'Solid = verified    ·    Dashed = configured    ·    Red = blocked or mismatch    ·    Dotted = incomplete or learned':
-        ['Solid = confirmed',logical?'Dashed = inferred or logical':'','Subnet membership by box or dotted link','Ochre = manual',reviewKeys.size?'Orange = analyst confirmed, red = disputed or needs review':''].filter(Boolean).join('    ·    ');
+        ['Solid = confirmed',logical?'Dashed = inferred or logical':'','Subnet membership by box or dotted link','Ochre = manual',reviewKeys.size?'Red = disputed or needs review':''].filter(Boolean).join('    ·    ');
       return visioDrawing({nodes,links:wires,width,height,heading,subtitle:subtitle+'   ·   '+summary,legend});
     };
     if(target)target.focus({preventScroll:true});
@@ -1078,6 +1170,12 @@ const technicalMap=(()=>{
     const nodes=new Map([...scene.devices,...scene.groups].map(n=>[n.id,n]));
     info.innerHTML='<h2>Connection details</h2><p>'+esc(nodes.get(edge.source).label)+' ↔ '+
       esc(nodes.get(edge.target).label)+'</p>'+linkEvidenceSummary(edge,nodes);
+    if(edge.relation==='reviewed_scope_attachment'){
+      const link=document.createElement('a');
+      link.href=edge.traffic_url;link.target='_blank';link.rel='noopener';
+      link.textContent='Review sensor placement evidence';
+      info.append(link);
+    }
     mountLinkReview(info,edge);
     info.focus({preventScroll:true});inspector.scrollTop=0;
   }
@@ -1105,6 +1203,12 @@ const technicalMap=(()=>{
         };
       }
     }
+    if(scene.parts){
+      const context=document.createElement('strong');
+      context.className='tech-scope-context';
+      context.textContent=[regionName(n),n.ip||n.network].filter(Boolean).join(' · ');
+      info.prepend(context);
+    }
     info.focus({preventScroll:true});inspector.scrollTop=0;
   }
   $('techFull').onclick=()=>{
@@ -1118,7 +1222,7 @@ const technicalMap=(()=>{
   dialog.oncancel=e=>{if(current||linkPath){e.preventDefault();$('techDismiss').click()}};
   function chooseEditing(){
     if(lastTopology!==topology){sessions.clear();lastTopology=topology}
-    const id=JSON.stringify([activeLayoutKey,scope.value,layout.value,$('techBoxes').checked]);
+    const id=JSON.stringify([activeLayoutKey,selectedScopes,layout.value,$('techBoxes').checked]);
     if(!sessions.has(id))sessions.set(id,{moves:new Map(),orders:new Map(),undo:[],redo:[]});
     editing=sessions.get(id);
     $('techUndo').disabled=!editing.undo.length;
@@ -1402,6 +1506,10 @@ const technicalMap=(()=>{
   startGrouped.onchange=()=>{try{sessionStorage.setItem(startKey,startGrouped.checked?'1':'0')}catch{}};
   function load(selected){
     clearViews();dismiss();folded.clear();scene=project();mode.value='all';
+    vlanFocus.tech.panel.hidden=!!scene.parts;
+    $('techChangeScopes').hidden=!scene.parts;
+    $('techScopeName').disabled=!!scene.parts;
+    if(scene.parts)$('techScopeName').checked=true;
     if(startGrouped.checked){
       for(const g of scene.groups)if(g.hosts.length&&!g.hosts.some(h=>h.id===selected))folded.add(g.id);
       syncGrouping();
@@ -1409,45 +1517,76 @@ const technicalMap=(()=>{
     render();
   }
   const chooser=$('techScopeChooser'),choice=$('techScopeChoice'),proceed=$('techOpenChoice');
-  let sharingPreview=false;
-  function openTechnicalMap(requested,preview=false){
-    sharingPreview=preview;
-    if(!mapSnapshotReady||!topology)return;
-    const choices=new Map(),names=mapDisplayScopes;
-    for(const n of stagedMapView(parkingView).nodes){
-      const id=scopeOf(n);
-      choices.set(id,names.get(id)||'Unresolved');
+  const list=$('techCompareList'),all=':all',some=':selected';
+  let sharingPreview=false,selectedScopes=[],available=new Map(),activeChoice='';
+  function options(){
+    const opts=Array.from(available,([id,name])=>new Option(name,id));
+    if(opts.length>1&&!sharingPreview)opts.unshift(new Option('All scopes',all),new Option('Selected scopes…',some));
+    return opts;
+  }
+  function checkedScopes(){
+    return [...list.querySelectorAll('input:checked')].map(c=>c.value).filter(id=>available.has(id));
+  }
+  function validate(){
+    list.hidden=choice.value!==some;
+    proceed.disabled=!choice.value||(!list.hidden&&checkedScopes().length<2);
+  }
+  function pick(value=''){
+    $('techChooseHint').textContent=!available.size?'No visible objects. Check Standard Map filters.':
+      sharingPreview?'Choose one scope to preview the export.':'Compare visible scopes or open one for downloads and VLAN Focus. Standard Map stays unchanged.';
+    choice.replaceChildren(new Option('Choose a view',''),...options());
+    choice.value=value;choice.disabled=!available.size;
+    const legend=document.createElement('legend');legend.textContent='Select at least two scopes';
+    list.replaceChildren(legend);
+    for(const [id,name] of available){
+      const label=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.value=id;box.checked=selectedScopes.includes(id);
+      label.append(box,name);list.append(label);
     }
-    const active=$('mapScopeFilter').value;
-    for(const c of manualDevices.values())if(c.scope&&(!active||c.scope===active))choices.set(c.scope,names.get(c.scope)||'Unresolved');
-    const options=()=>[...choices].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>new Option(name,id));
-    const target=active||requested;
-    if(!choices.has(target)){
-      const available=!active&&choices.size>0;
-      $('techChooseHint').textContent=available?'Technical Map shows one scope at a time. Standard Map will stay on All scopes.':'No visible objects in this view. Return to Standard Map and check your scope and filters.';
-      choice.replaceChildren(new Option(available?'Select a scope':'No scope available',''),...(available?options():[]));
-      choice.disabled=!available;proceed.disabled=true;
-      if(!chooser.open)chooser.showModal();
-      return;
-    }
+    validate();chooser.showModal();
+  }
+  function activate(value){
+    const next=value===all?[...available.keys()]:value===some?checkedScopes():[value];
+    if(!mapSnapshotReady||!topology||!next.length||next.some(id=>!available.has(id))||(value===some&&next.length<2))return;
     if(chooser.open)chooser.close();
-    scope.replaceChildren(...options());scope.value=target;
+    activeChoice=value;selectedScopes=next;
+    scope.replaceChildren(...options());scope.value=value;
     vlanFocus.tech.reset();vlanFocus.tech.panel.open=false;
-    labels.value='basic';preset();$('techFields').open=false;
-    layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
-    temporaryTypes=new WeakMap();
-    const focus=scopeOf(viewNodes.get(selectedId))===target?selectedId:null;
-    if(preview)$('techFields').open=true;
-    dialog.showModal();load(focus);
+    labels.value='basic';preset();$('techFields').open=sharingPreview;
+    const opening=!dialog.open;
+    if(opening){
+      layout.value=layoutMode==='web'?'web':'hierarchy';$('techBoxes').checked=$('techJumps').checked=$('techLogical').checked=true;
+      temporaryTypes=new WeakMap();
+      dialog.showModal();
+    }
+    const focus=opening&&scopeOf(viewNodes.get(selectedId))===value?selectedId:null;
+    load(focus);
     const initial=diagramBoxes.get(focus);
-    if(!preview&&initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
-  };
-  $('openTechnical').onclick=()=>openTechnicalMap('');
-  $('previewVisio').onclick=()=>openTechnicalMap('',true);
-  choice.onchange=()=>{proceed.disabled=!choice.value};
-  proceed.onclick=()=>openTechnicalMap(choice.value,sharingPreview);
+    if(!sharingPreview&&initial?.element&&!isNet(initial.n)&&!detailsSuppressed)inspect(initial.n);
+  }
+  function openTechnicalMap(preview=false){
+    if(!mapSnapshotReady||!topology)return;
+    sharingPreview=preview;selectedScopes=[];
+    const choices=new Map(),names=mapDisplayScopes,active=$('mapScopeFilter').value;
+    function add(id){
+      if(!active||id===active)choices.set(id,names.get(id)||'Unresolved');
+    }
+    for(const n of stagedMapView(parkingView).nodes)if(n.kind!=='host')add(scopeOf(n));
+    for(const c of manualDevices.values())if(c.scope&&Array.isArray(c.links))add(c.scope);
+    available=new Map([...choices].sort((a,b)=>a[1].localeCompare(b[1])));
+    if(active&&available.has(active))activate(active);
+    else pick();
+  }
+  $('openTechnical').onclick=()=>openTechnicalMap();
+  $('previewVisio').onclick=()=>openTechnicalMap(true);
+  $('techChangeScopes').onclick=()=>pick(some);
+  choice.onchange=list.onchange=validate;
+  proceed.onclick=()=>activate(choice.value);
   $('techCancelChoice').onclick=()=>chooser.close();
-  scope.onchange=()=>{vlanFocus.tech.reset();labels.value='basic';preset();load()};
+  scope.onchange=()=>{
+    if(scope.value===some){scope.value=activeChoice;pick(some)}
+    else activate(scope.value);
+  };
   function resetLabelFocus(){
     if(vlanFocus.tech.on.checked)clearViews();
     vlanFocus.tech.reset();

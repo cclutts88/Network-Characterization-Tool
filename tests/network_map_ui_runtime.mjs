@@ -923,7 +923,7 @@ await eval(`(() => {
   const technical=fs.readFileSync(new URL("../app/map_technical_ui.py",import.meta.url),"utf8");
   const endpointTypes=new Map(),displayOs=n=>n.os_display||n.os||"Unclassified";
   const mapNodeScope=n=>n.scope_id||null;
-  const classify=technical.slice(technical.indexOf("  const endpointKinds="),technical.indexOf("  function preset()"));
+  const classify=technical.slice(technical.indexOf("  const types="),technical.indexOf("  function preset()"));
   const {symbol,identifyEndpoint}=eval("(()=>{"+classify+";return {symbol,identifyEndpoint}})()");
   const host={id:"ip:blue:example",ip:"192.0.2.1",kind:"host",scope_id:"blue"};
   for(const [details,kind] of [
@@ -939,6 +939,12 @@ await eval(`(() => {
     ...["Server room monitor","Server backup client","Non-server","Special server"].map(role_label=>
       [{mission_special_roles:[{role_key:"other",scope_id:"blue",role_label}]},"endpoint"]),
   ])assert.equal(symbol({...host,...details}),kind,JSON.stringify(details));
+  assert.match(identifyEndpoint({...host,mac_conflict:true}).reason,/hardware addresses/);
+  assert.match(identifyEndpoint({...host,role:"printer",os:"Windows 11"}).reason,/Printer and Workstation/);
+  assert.match(identifyEndpoint({...host,os:"Linux"}).reason,/too general/);
+  endpointTypes.set(host.id,{scope:"blue",ip:host.ip,kind:"phone",mac:""});
+  assert.equal(symbol(host),"phone");
+  assert.equal(symbol({...host,scope_id:"gold"}),"endpoint");
   const manual={ip:host.ip,scope:"blue",kind:"laptop",mac:"",confirmed:true};
   endpointTypes.set(host.id,manual);
   assert.equal(symbol(host),"laptop");

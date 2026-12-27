@@ -257,6 +257,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Review interface scope" in html
     assert "When ranges overlap" in html
     assert "Technical topology" in html and "make and model" in html
+    assert "Selected scopes" in html and "Choose one scope for downloads or VLAN Focus" in html
+    assert "Choose Phone" in html and "compare MAC evidence" in html
+    assert "routine ownership in Details" in html and "key omits this sample" in html
     assert "Start grouped" in html and "Back to view" in html
     assert "The overview stays out of shared diagrams" in html
     assert "Press Tab to bring an offscreen device or subnet heading into view" in html
