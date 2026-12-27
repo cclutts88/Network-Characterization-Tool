@@ -1212,6 +1212,16 @@ def _interactive_master_args(plan: DeviceConfigPlan, control_path: Path) -> list
     ]
 
 
+def _managed_master_args(args: list[str]) -> list[str]:
+    # OpenSSH takes the first setting, so put managed policy before manual defaults.
+    if args[:3] != ["setsid", "--ctty", "ssh"]:
+        raise DeviceContactConflict("Managed SSH command is unavailable")
+    return [*args[:3], "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "GlobalKnownHostsFile=/etc/nct/managed_known_hosts",
+            "-o", "PreferredAuthentications=password", "-o", "KbdInteractiveAuthentication=no",
+            *args[3:]]
+
+
 def _interactive_collection_command(
     plan: DeviceConfigPlan,
     commands: list[str],
@@ -4144,10 +4154,7 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
                 authorize_plan(request, plan)
             except (HTTPException, sqlite3.Error) as exc:
                 raise DeviceContactConflict("Collection permission changed") from exc
-            # Managed passwords require an existing, independently provisioned trust file.
-            master_args[3:3] = ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/dev/null",
-                                "-o", "GlobalKnownHostsFile=/etc/nct/managed_known_hosts",
-                                "-o", "PreferredAuthentications=password", "-o", "KbdInteractiveAuthentication=no"]
+            master_args = _managed_master_args(master_args)
         fence.assert_contact_allowed()
         master_process = subprocess.Popen(
             master_args,

@@ -1375,6 +1375,7 @@ class Host:
                      "candidate_runtime_env": candidate_runtime_env,
                      "package_sha256": digest_file(archive), "build_id": manifest["build_id"],
                      "build_commit": manifest["build_commit"], "original_build": original_build}
+            state["managed_bindings"] = self.managed_bindings(state)
             self.compatibility(state, preview=True)
             self.prepare_compatible_recovery_proof(state)
             state["plan_digest"] = hashlib.sha256(canonical(state)).hexdigest()
@@ -1722,6 +1723,63 @@ class Host:
             raise ValueError("Compatible recovery image identity changed")
         return hashlib.sha256(canonical(runtime_snapshot(current))).hexdigest()
 
+    def managed_bindings(self, state):
+        """Pin separately provisioned service files to one approved image and plan."""
+        folder = self.config.get("managed_vault_dir")
+        if folder is None:
+            return None
+        directory = Path(folder)
+        if (not directory.is_absolute() or directory.resolve() != directory
+                or any(c in str(directory) for c in ":,\n")
+                or any(directory.is_relative_to(p.resolve()) or p.resolve().is_relative_to(directory)
+                       for p in (self.data, self.root, self.retirement_guard))):
+            raise ValueError("Managed credentials need separate protected storage")
+        protected_root_path(directory, Path("/"), "Managed credentials", directory=True)
+        if directory.stat().st_mode & 0o077:
+            raise ValueError("Managed credential directory is not private")
+
+        def checked(name):
+            path = protected_root_file(directory / name, directory, "Managed credentials")
+            info = path.stat()
+            if info.st_nlink != 1 or info.st_mode & 0o077:
+                raise ValueError("Managed credential files must be private")
+            return path
+
+        key = checked("vault.key")
+        trust = checked("managed_known_hosts")
+        if (key.stat().st_size != 32 or trust.stat().st_size > 1048576
+                or checked("approved-image").read_text().strip() != state["candidate_image_id"]):
+            raise ValueError("Check the protected key, trust file and approved image")
+        return {"source": str(directory), "key_digest": digest_file(key), "trust_digest": digest_file(trust)}
+
+    def bind_managed_files(self, state, config):
+        approved = self.managed_bindings(state)
+        if approved != state.get("managed_bindings"):
+            raise ValueError("Managed credential inputs changed. Validate again.")
+        host = config["HostConfig"]
+        targets = {"/run/nct-vault.key": "vault.key", "/etc/nct/managed_known_hosts": "managed_known_hosts"}
+        setting = "NCT_VAULT_KEY_FILE=/run/nct-vault.key"
+        previous = [v for v in config["Env"] if v.partition("=")[0] == "NCT_VAULT_KEY_FILE"]
+        expected = [f"{approved['source']}/{name}:{dest}:ro" for dest, name in targets.items()] if approved else []
+        relevant = []
+        for mount in expected_bind_mounts(config):
+            dest = Path(mount["destination"])
+            if any(dest.is_relative_to(p) or Path(p).is_relative_to(dest) for p in targets):
+                relevant.append(mount)
+            if approved and (Path(mount["source"]).is_relative_to(approved["source"])
+                             or Path(approved["source"]).is_relative_to(mount["source"])):
+                if str(dest) not in targets:
+                    raise ValueError("Managed credential storage overlaps an existing mount")
+        if relevant or previous:
+            if (not approved or previous != [setting] or len(relevant) != 2
+                    or any(host["Binds"].count(v) != 1 for v in expected)):
+                raise ValueError("Conflicting managed credential configuration")
+            validate_runtime_mounts(state["original"], {**state["original"]["Config"],
+                                                       "HostConfig": state["original"]["HostConfig"]})
+        elif approved:
+            host["Binds"].extend(expected)
+            config["Env"].append(setting)
+
     def replacement(self, state):
         original = state["original"]
         config = copy.deepcopy(original["Config"])
@@ -1764,6 +1822,7 @@ class Host:
         binds.append(f"{self.retirement_guard}:/run/nct-retirement-guard:rw")
         host["Binds"] = binds
         config["HostConfig"] = host
+        self.bind_managed_files(state, config)
         return config
 
     def verify_health(self, state, original=False):

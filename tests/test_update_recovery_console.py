@@ -2171,3 +2171,52 @@ def test_recovery_feedback_survives_status_polling():
         pytest.skip("Node.js is unavailable; run recovery_feedback_runtime.mjs separately")
     result = subprocess.run([node, str(Path(__file__).with_name("recovery_feedback_runtime.mjs"))], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="Run in private Linux user namespace")
+def test_managed_files_bound_to_exact_plan(tmp_path, monkeypatch):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    original = copy.deepcopy(state["original"])
+    folder = tmp_path / "managed"
+    folder.mkdir(mode=0o700)
+    host.config["managed_vault_dir"] = str(folder)
+    # A public temporary parent is deliberately rejected. Isolate the trusted
+    # root for the remainder of this synthetic test.
+    with pytest.raises(ValueError):
+        host.managed_bindings(state)
+    protect = host_module.protected_root_path
+    monkeypatch.setattr(host_module, "protected_root_path",
+                        lambda p, root, *a, **kw: protect(p, tmp_path if root == Path("/") else root, *a, **kw))
+    key = folder / "vault.key"
+    trust = folder / "managed_known_hosts"
+    image = folder / "approved-image"
+    key.write_bytes(os.urandom(32))
+    trust.write_bytes(b"")
+    image.write_text(state["candidate_image_id"])
+    for f in (key, trust, image):
+        f.chmod(0o400)
+    state["managed_bindings"] = host.managed_bindings(state)
+    expected = host.replacement(state)
+    assert f"{key}:/run/nct-vault.key:ro" in expected["HostConfig"]["Binds"]
+    assert f"{trust}:/etc/nct/managed_known_hosts:ro" in expected["HostConfig"]["Binds"]
+    assert "NCT_VAULT_KEY_FILE=/run/nct-vault.key" in expected["Env"]
+    assert state["original"] == original
+    for file, new in ((key, os.urandom(32)), (trust, b"other"), (image, b"unknown")):
+        old = file.read_bytes()
+        file.chmod(0o600)
+        file.write_bytes(new)
+        with pytest.raises(ValueError):
+            host.replacement(state)
+        file.write_bytes(old)
+    for target in ["/run/nct-vault.key", "/etc/nct", "/etc/nct/managed_known_hosts"]:
+        other = copy.deepcopy(state)
+        other["original"]["HostConfig"].setdefault("Binds", []).append(f"/conflict:{target}:rw")
+        with pytest.raises(ValueError):
+            host.replacement(other)
+    key.chmod(0o644)
+    with pytest.raises(ValueError):
+        host.replacement(state)
+    key.unlink()
+    key.symlink_to(trust)
+    with pytest.raises(ValueError):
+        host.replacement(state)

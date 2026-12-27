@@ -22,3 +22,30 @@ Restricted views expose only scoped summaries. Map overview groups the visible p
 ## Test evidence
 
 Run tests/test_individual_access.py in isolated Linux. For the browser checks run node tests/access_browser.cjs with the isolated Python executable and PYTHONPATH including the project and tests. The browser talks only to the synthetic fixture over a local pipe. See the NCT Hub report for results and pending release gates.
+
+## Recovery and protected device trust
+
+For a qualified single-host deployment the Recovery administrator can set
+`managed_vault_dir` in the private host configuration. Use an absolute,
+root-owned private directory outside the evidence, guard and Recovery state
+directories. No symlinks or shared writes are allowed in the path. The directory
+contains three private, root-owned files with no extra hard links.
+
+- `approved-image` contains the verified Docker image ID of the approved release.
+- `vault.key` contains exactly 32 independently generated random bytes.
+- `managed_known_hosts` contains individually verified OpenSSH host keys.
+  Use one numeric address per line, with [address]:port for a nonstandard
+  port. Do not include wildcards or duplicate entries. An empty list blocks
+  managed contact. Verify a replacement identity independently before trusting it.
+
+Only the last two files mount read-only into the approved replacement. The
+original runtime keeps its own configuration on rollback. Changing either file
+between validation and installation requires a new validation. Before a later
+upgrade update the host's image approval, retaining the settings required by
+any outstanding Recovery operation. Never rotate or overwrite an existing key
+when recovering. Recover the matching protected copy. A second protected copy
+on the same machine does not cover machine loss.
+
+The managed workflow checks the complete target list before starting. OpenSSH
+checks the actual identity again before any password is sent. Device approval,
+account assignment, collection permission and explicit start remain separate.

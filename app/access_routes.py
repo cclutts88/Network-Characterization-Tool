@@ -357,9 +357,33 @@ def preview(request: Request, scope: str, plan: Plan):
                  commands=dc.build_plan(p)["commands"]) for p in plans])
 
 
-def trust_file_present():
+def trust_file_present(plans):
+    """Require exact, unique endpoint entries before starting any managed contact.
+
+    OpenSSH verifies the presented host key. Only plain numeric pins belong in
+    this separate file, never aliases, wildcard patterns or first-use keys.
+    """
+    import stat
     from pathlib import Path
-    return Path("/etc/nct/managed_known_hosts").is_file()
+    path = Path("/etc/nct/managed_known_hosts")
+    try:
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                or info.st_size > 1048576 or path.resolve() != path):
+            return False
+        hosts = set()
+        for line in path.read_text(encoding="ascii").splitlines():
+            fields = line.split()
+            if not fields or fields[0].startswith("#"):
+                continue
+            if (len(fields) < 3 or fields[0] in hosts or
+                    any(ch not in "0123456789.[]:" for ch in fields[0])):
+                return False
+            hosts.add(fields[0])
+        return all((p.device_address if p.ssh_port == 22 else
+                    f"[{p.device_address}]:{p.ssh_port}") in hosts for p in plans)
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 @router.post("/api/access/start")
@@ -372,8 +396,8 @@ def start(request: Request, scope: str, plan: Start):
                           (access.token_hash(request), _digest(scope, plan, plan.confirmation),
                            auth.utc_now().isoformat())).rowcount:
             access.stale()
-    if not trust_file_present():
-        raise HTTPException(409, "An administrator must provision the device trust file before collection.")
+    if not trust_file_present(plans):
+        raise HTTPException(409, "An administrator must verify each device identity before collection. Check the trusted device list.")
     results = []
     request.state.batch_id = uuid.uuid4().hex if plan.mode == "batch" else None
     for p in plans:

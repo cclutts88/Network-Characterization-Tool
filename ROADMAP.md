@@ -18401,7 +18401,7 @@ preferences.
         restricted accounts, scoped summary views, enrollment, session verification,
         approved profiles, and batch publication. Existing broad roles are unchanged
         until explicit conversion. Scope-wide independent review overrides all roles.
-      - [ ] Schema 17 requires a qualified Recovery helper, a pre-update restore
+      - [~] Schema 17 requires a qualified Recovery helper, a pre-update restore
         point and separate protected key and SSH trust provisioning. Missing trust
         blocks collection. No live migration. See docs/INDIVIDUAL_ACCESS.md.
       - [ ] Further scoped operations need separate server checks before enabling

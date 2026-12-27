@@ -293,3 +293,50 @@ with TestClient(main.app,base_url="https://testserver") as c:
 """
     for phase in ("seed","restart"):
         subprocess.run([sys.executable,"-c",script], env=dict(env,PHASE=phase), check=True, timeout=90)
+
+def test_trust_list_is_exact_for_the_whole_plan(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from app.access_routes import trust_file_present
+    path = tmp_path / "pins"
+    device = SimpleNamespace(device_address="192.0.2.4", ssh_port=22)
+    other = SimpleNamespace(device_address="192.0.2.4", ssh_port=2222)
+    with monkeypatch.context() as p:
+        p.setattr("pathlib.Path", lambda _: path)
+        assert not trust_file_present([device])
+        path.write_text("")
+        assert not trust_file_present([device])
+        if os.geteuid() != 0:
+            return
+        line = "192.0.2.4 ssh-ed25519 placeholder\n"
+        path.write_text(line)
+        path.chmod(0o400)
+        assert trust_file_present([device])
+        assert not trust_file_present([device, other])
+        path.chmod(0o600)
+        path.write_text(line + "[192.0.2.4]:2222 ssh-ed25519 placeholder\n")
+        assert trust_file_present([device, other])
+        for extra in (line, "* ssh-ed25519 placeholder\n"):
+            path.write_text(line + extra)
+            assert not trust_file_present([device])
+
+
+def test_protected_key_copy_is_required_for_existing_entries(lab):
+    change, plan = enroll(lab)
+    key = lab.key.read_bytes()
+    user = lab.client()
+    assert user.post(lab.url("unlock"), json=dict(password=lab.password)).status_code == 200
+    def allowed():
+        return user.post(lab.url("preview"), json=plan).status_code
+    assert allowed() == 200
+    for bad in (os.urandom(32), b"short"):
+        lab.key.write_bytes(bad)
+        assert allowed() == 503
+    lab.key.write_bytes(key)
+    lab.key.chmod(0o644)
+    assert allowed() == 503
+    lab.key.unlink()
+    assert allowed() == 503
+    lab.key.write_bytes(key)
+    lab.key.chmod(0o400)
+    assert allowed() == 200
