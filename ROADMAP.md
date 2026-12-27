@@ -18378,9 +18378,14 @@ preferences.
       restored six export actions. Collection stayed in Range. Two saved
       Arkime receipts linked to Map and back. All seven original source files
       matched on the server. Local Range only.
-    - [ ] Verify an exact Arkime source saved to disk in Chrome against its
-      receipt. One download timed out and direct navigation reported
-      ERR_BLOCKED_BY_CLIENT. Cause unconfirmed.
+    - [x] 2026-12-27 12:12:41 – 2026-12-27 12:22:33 Chicago · Verified Chrome downloads on local VM 301.
+      The controlled tab timed out and reported ERR_BLOCKED_BY_CLIENT on
+      direct navigation. In a regular tab, both Range and WAN Transit
+      originals downloaded. Coverage Windows also saved the Range file a
+      second time. Sizes and SHA-256 matched the stored files and receipts.
+      The exact browser component responsible remains unknown. Use a
+      regular tab and compare the saved file for future acceptance checks.
+      No browser protection, evidence or application changes.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.
