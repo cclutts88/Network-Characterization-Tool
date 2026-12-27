@@ -18160,14 +18160,21 @@ preferences.
       contact or changes to profiles, approvals, settings or evidence
       assignments. Independent review cleared this local deployment
       with the documented browser limitation below.
-    - [ ] Keep the scoped management address reachable for Compare profiles
-      when only another interface appears in scan results. On 639ae27 the
-      original VyOS report opens in Collection History but its management
-      IP has no Host Inventory row. Reproduced on Linux with synthetic data.
-      Do not infer the management target from an interface or transfer
-      approval, scan results or roles across addresses or scopes. Verify the
-      VyOS mismatch and original report link in the browser on local Proxmox.
-      Keep pfSense, overlapping scopes and configuration-only cases covered.
+    - [x] 26 December · 324905e · Open the dated management report from
+      Device identity on a grouped interface. Compare at the original
+      management address in the active scope. Require verified local
+      interface evidence and a single reporter. Never transfer approvals,
+      roles or scan results. Updated guide and tests. Show the software
+      and command limitation even for mismatches. Linux 3,324 passed across
+      isolated groups after correcting test lock paths. One sealed release
+      check reserved. Signed Linux browser at 900 and 1024, two palettes,
+      original bytes, VyOS role difference, pfSense possible match and
+      viewer restrictions passed. Disposable Proxmox 301 passed 32 tests
+      and four workflows using synthetic data. Live service unchanged.
+    - [ ] Qualify 324905e separately before deploying via Update and
+      Recovery. Verify the original VyOS link and role mismatch in the
+      installed browser, pfSense and retained evidence. Live 639ae27 still
+      groups the scanned interface without the management report shortcut.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated
