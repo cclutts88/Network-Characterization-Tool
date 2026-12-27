@@ -18238,7 +18238,14 @@ preferences.
       Explicit restore recovered the prior build, account and evidence and
       kept the newer test file separately. No failed-package injection,
       live Viewer contact, full installer or mission qualification.
-      Live 301 remains on 324905e. Deploy separately through Recovery.
+      Live 301 stayed on 324905e during qualification.
+    - [x] 27 December - Installed 2751316 on local Proxmox VM 301 from
+      324905e through Update and Recovery. Backup, account, release restart
+      and evidence checks passed. No update pause. Both comparisons retained
+      all 96,053 files, 190 artifacts and 4,876 original rows. One new login
+      session. Verified setup guide, saved Arkime sources, WAN receipt to Map
+      and Inventory return. Viewing WAN Transit left collection on Range.
+      Local acceptance only. No new collection or mission release.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
