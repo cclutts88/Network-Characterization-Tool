@@ -537,6 +537,20 @@ def test_network_hunt_merges_newest_first_without_duplicate_hosts_or_findings():
     assert {item["version"] for item in result["findings"]} == {"9.2"}
 
 
+def test_report_dates_preserve_source_offset_and_leave_missing_time_unknown():
+    from copy import deepcopy
+    from app.main import _comparison_evidence
+
+    sources = [
+        {"run_id": "reported", "completed_at": "2026-11-01T01:30:00.123-05:00"},
+        {"run_id": "missing", "created_at": "2026-11-02T00:00:00+00:00"},
+    ]
+    original = deepcopy(sources)
+    rows = _comparison_evidence(sources, {"run_ids": ["reported", "missing"]})["sources"]
+    assert [item["timestamp"] for item in rows] == [original[0]["completed_at"], None]
+    assert sources == original
+
+
 def test_source_times_and_links_stay_with_the_original_reports():
     from app.main import _comparison_evidence
 

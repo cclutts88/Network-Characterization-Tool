@@ -18279,6 +18279,11 @@ preferences.
       tree c1740e3. Live 2751316 unchanged. See the [walkthrough and test
       limits](docs/EVIDENCE_AND_GUIDE_WALKTHROUGH.md). Qualify separately
       before deployment.
+    - [x] Added a local Graphify freshness check and refresh to foundation
+      planning and handoff. Use scripts/foundation_graph.py from development.
+      Preserve source times and verify local times against the host clock.
+      352 isolated Linux checks passed. Local 301 reported synchronized UTC.
+      Workflow, tests and instructions only. No application or data change.
     - [x] The Operator Guide fills the side column and closes from its header.
       Removed sizing controls. Docking remains on narrow windows. Pin and
       expanded Map passed isolated Linux browser checks. Disposable Proxmox

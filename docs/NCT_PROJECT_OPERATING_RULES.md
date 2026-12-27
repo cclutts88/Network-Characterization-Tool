@@ -402,6 +402,23 @@ not defer it merely to keep feature momentum. Range validation is part of the
 completion gate. Packaging, promotion to `main` and mission-readiness claims have
 their own gates.
 
+## Original evidence and system time
+
+Keep source bytes, original timestamp text, precision, offsets, conflicting
+values and missing values intact. Keep any normalized value separate and
+traceable. Never rewrite a source to correct a clock, replace its observation
+time with the time of import, or infer it from a more recent report.
+A missing source time stays unknown. Label local receipt, processing and
+review events separately. Use the NCT host system clock for those events with
+an explicit UTC offset. A browser clock is not authoritative for stored events.
+
+Before deployment or acceptance, compare the host clock and zone to the
+intended exercise time and record synchronization status. For an isolated
+exercise, document the approved reference clock. Flag any mismatch before
+relying on time comparisons. Do not change clocks or evidence as part of
+verification. Test source offsets, missing dates and host-generated times
+when touching time handling.
+
 ## Range validation before completion
 
 Use the local Proxmox Range as the standard Range validation environment. Before
@@ -418,6 +435,23 @@ current and future passes. Track any separately requested work Range deployment
 and its controller-specific verification under the exercise change-control rules.
 
 ## Architecture reuse and integration gate
+
+On the foundation branch, run `python scripts/foundation_graph.py` at task
+start and after commits that change code or tests. Use a development Python
+with Graphify installed (verified with `graphifyy==0.9.106`). The command
+rebuilds stale data from committed code only. Use `--check` to check freshness
+without writing, `--force` to rebuild, and `--explain SYMBOL` to inspect
+connections. Record the revision and any important gaps in the NCT Hub.
+Inspect at least one relevant dependency before choosing an integration point.
+Verify references against actual code, uncommitted changes and tests.
+Embedded scripts, dynamic calls and external systems can be missing.
+
+Keep the local graph outside the repository, vault and packages. The tool
+indexes committed Python, JavaScript, shell and PowerShell under app, scripts
+and tests. It excludes runtime data and does not send documentation or code
+to an AI service. Do not install Graphify on the appliance. If unavailable
+or stale, record the gap and trace the source directly. Never substitute the
+old Dev checkout graph or treat an empty result as proof of no dependencies.
 
 Before implementing a new capability, trace how its inputs, retained evidence,
 identity, scope, processing, derived results, caches, operator guidance and downstream
