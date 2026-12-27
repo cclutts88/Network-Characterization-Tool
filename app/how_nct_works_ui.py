@@ -19,9 +19,9 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <details><summary>Administration · Review permissions across scopes</summary><div><ol>
 <li>Open Account and settings → Accounts. If everyone is an administrator, Permissions is hidden. Create an Individual account first, then select Edit access on its row.</li>
 <li>Confirm the person and scope. Access starts in the active scope when permitted. Selecting a different scope here never changes where collection is allowed.</li>
-<li>Start with the choices in this scope. Select All active scopes to replace this person's permissions across the listed scopes. A future or inactive scope is excluded. A new permission is never added automatically.</li>
+<li>In Permissions, choose a starting Network scope. To use that draft across the listed scopes, select All active scopes from the same dropdown. Check each scope’s additions and removals before applying. Future and inactive scopes are excluded. A new permission is never added automatically.</li>
 <li>Check additions and removals for every scope. Each keeps its own review rule. With Use assigned accounts selected, existing assignments stay in their original scopes. Clearing it requires confirming assignment removal. Passwords stay saved.</li>
-<li>Choose a reason and review before applying. If another administrator made changes, reload and review again. To enable collection, return to This scope and assign eligible accounts individually. Verify each device separately.</li>
+<li>Enter a reason and review before applying. If another administrator made changes, reload and review again. To enable collection, select a named Network scope and assign eligible accounts individually. Verify each device separately.</li>
 </ol><h3>What each permission allows</h3>__ACCESS_CHOICES__</div></details>
 <details><summary>Administration · Grant a whole section</summary><div><ol>
 <li>Open Analyst accounts. New Individual viewers start with the Guide and no data. Choose Edit access next to the person. Confirm their name and Network scope.</li>

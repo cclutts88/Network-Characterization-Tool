@@ -242,6 +242,7 @@ SHELL_SCRIPT = r"""
         flex:none;order:5;position:relative;inset:auto;width:auto;max-height:44dvh;margin:8px 32px
       }
       body[data-access-mode].nct-guide-stacked #notice,body[data-access-mode].nct-tutorial-active #notice{top:0}
+      body[data-access-mode].nct-tutorial-active #content aside{position:static;max-height:none;padding-block:10px}
       body[data-access-mode] #nct-page-context{background:none;border-radius:0;border-width:0 0 1px}
       body[data-access-mode] #nct-page-context h1{padding:0}
       body[data-access-mode] #content h2,body[data-access-mode] #dialog h2{text-transform:none}
@@ -439,7 +440,7 @@ SHELL_SCRIPT = r"""
     const TUTORIALS={
       individual_access:{title:'Review individual permissions',audience:'Administrator setup',summary:'Compare choices across active scopes before applying a change.',steps:[
         {id:'person',path:'/access',hash:'',selector:'#pick',title:'Confirm the person and scope',instruction:'Choose a non-administrator. If Person is missing, open Analyst accounts and create an Individual account first.',dataUse:'Access starts in the active scope when available. The selector never changes where NCT may collect.'},
-        {id:'coverage',path:'/access',hash:'',selector:'#destination',title:'Choose the affected scopes',instruction:'Leave All active scopes off for one scope. Turn it on to replace permissions for this person across the current list.',dataUse:'Account assignments stay local. New scopes receive no permissions. Review rules remain separate.'},
+        {id:'coverage',path:'/access',hash:'',selector:'#scope',title:'Choose the affected scopes',instruction:'In Permissions, choose one Network scope. To use its current draft for every listed scope, select All active scopes in that same dropdown.',dataUse:'Account assignments stay local. New scopes receive no permissions. Review rules remain separate.'},
         {id:'rights',path:'/access',hash:'',selector:'[data-part="0"]',title:'Choose visible pages',instruction:'Check only the pages needed. Grant all in this section selects the current group. Hover or focus a permission with the Guide open to see its effect.',dataUse:'Viewing evidence is separate from exporting, collecting and publishing it.'},
         {id:'compare',path:'/access',hash:'',selector:'#content aside',title:'Compare before you save',instruction:'Check the preview. Enter a reason and choose Review changes. Read additions and removals in every affected scope. Cancel to practice without saving.',dataUse:'Applying changes signs the person out. Removing account assignments does not delete saved passwords.'}
       ]},
@@ -1411,10 +1412,11 @@ SHELL_SCRIPT = r"""
       if(control.hasAttribute('data-all'))return ['Section selections','Grant all selects the current choices in this group. Clear section unchecks them.','Other groups and future additions stay unchanged. Resolve any missing prerequisites in Access preview.'];
       if(control.closest('#tabs'))return [control.textContent,'Choose Permissions to edit one person, Saved accounts to manage shared credentials or Activity to review vault events.','Changes to a shared account affect everyone using it.'];
       const hints={
-        scope:['Network scope','Select the scope to view or use as a starting point. The active scope is selected first when permitted.','This does not switch the active collection scope.'],
+        scope:control.querySelector('[data-all-scopes]')?
+          ['Network scope','Choose one scope to edit its permissions. Select All active scopes to replace permissions in every listed scope using this draft. Review each scope before applying.','Future scopes are excluded. Accounts are never copied. Clearing Use assigned accounts removes assignments after confirmation. Each scope keeps its review rule. This does not switch the active collection scope.']:
+          ['Network scope','Select a scope to view. The active scope is selected first when permitted.','This does not switch the active collection scope.'],
         person:['Person','Check the username and existing role before editing.','Converting a legacy role replaces broad access in every scope.'],
         template:['Permission template','Viewer selects inventory and Map. Analyst selects all visible pages. Collector adds device collection and account use to Viewer. Reviewer selects devices and publication. Vault manager selects all vault controls.','A template replaces this draft. In one scope it clears account selections. In all scopes, review retained or removed assignments.'],
-        allScopes:['All active scopes','Replace this person’s permissions in every listed scope. Leave unchecked to edit only the chosen scope.','Future scopes are excluded. Accounts are never copied. Clearing Use assigned accounts removes assignments after confirmation. Each scope keeps its review rule.'],
         independent:['Independent review','Require someone other than the batch creator to publish each result in this scope.','This applies to everyone, even administrators. Turning it off can activate existing self-approval grants.'],
         reason:['Reason for change','Describe why this person needs the proposed access. Leave passwords out.','The reason is saved in each affected scope’s history.'],
         review:['Review changes','Compare all additions, removals and assignment changes. Cancel to return to your draft.','Applying signs the person out and cancels their pending collection plans.'],

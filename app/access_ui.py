@@ -27,7 +27,6 @@ nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge
 @container(max-width:790px){.permission-grid{display:block}aside{position:static;max-height:none}}[hidden]{display:none!important}
 #tabs button[aria-current=true]{box-shadow:inset 0 -3px var(--accent)}
 .warn{border-left:3px solid var(--accent);padding-left:9px}
-#destination{margin-top:12px}#destination label{cursor:pointer;font-weight:700}
 #pick{align-items:end}#pick label{flex:1 1 180px;max-width:420px}
 #pick select{width:100%}
 .options label{cursor:pointer}
@@ -47,8 +46,10 @@ const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const option=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
 const checked=b=>b?'checked':'', notice=(msg,bad=false)=>{$('notice').className=bad?'warn':'ok';$('notice').textContent=msg};
-const scope=()=>$('scope')?.value||'', scopeName=()=>$('scope')?.selectedOptions[0]?.text||'';
-const url=(name,params={})=>'/api/access/'+name+'?'+new URLSearchParams({scope:scope(),...params});
+// All active scopes is an editing destination only. Requests still use the draft's source scope.
+let sourceScope='';
+const scopeName=()=>$('scope')?.selectedOptions[0]?.text||'';
+const url=(name,params={})=>'/api/access/'+name+'?'+new URLSearchParams({scope:sourceScope,...params});
 let ctx,current,tab='',version=0,busy=false,dirty=false;
 async function api(name,params={},body){
  const r=await fetch(url(name,params),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -88,9 +89,11 @@ async function init(){
  (ctx.admin&&ctx.users.length?picker('person','Person',ctx.users.map(u=>option(u.username,u.username+' · '+u.role)).join('')):'')+
  '<button id="refresh">Refresh</button>';
  if(ctx.preferred)$('scope').value=ctx.preferred;
+ sourceScope=$('scope').value;
  const user=new URLSearchParams(location.search).get('user');
  if(ctx.users?.some(u=>u.username===user))$('person').value=user;
- for(const el of all('#pick select')){
+ if($('person')){
+  const el=$('person');
   let previous=el.value;
   el.onchange=()=>{if(!discard()){el.value=previous;return}previous=el.value;tab='';action(load)}
  }
@@ -99,8 +102,15 @@ async function init(){
 }
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=true}});
 function discard(){return !dirty||confirm('Discard your unsaved permission changes?')}
+function changeScope(previous){
+ if(!discard()){$('scope').value=previous;return}
+ sourceScope=$('scope').value;tab='';action(load)
+}
 async function load(message=''){
  const v=++version;
+ $('scope').value=sourceScope;
+ $('scope').querySelector('[data-all-scopes]')?.remove();
+ $('scope').onchange=()=>changeScope(sourceScope);
  dirty=false;notice(message);$('content').replaceChildren();$('tabs').replaceChildren();
  current=await api('workspace');
  const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',audit:'Activity'}:
@@ -126,8 +136,14 @@ function editor(data){
  const labels=Object.assign({},...Object.values(groups));
  const oldIds=[...old.rights,...Object.keys(old.profiles)];
  const initial=[...old.rights,...Object.keys(old.profiles).filter(k=>allowed[k]?.assignment===old.profiles[k])];
- const legacy=who.role!=='individual', rows=data.review.scopes;
+ const legacy=who.role!=='individual', scope=$('scope');
  if(data.review.role!==who.role)throw Error('Account role changed. Reload this page before editing.');
+ // Use the same scope names and membership as the review, including after Refresh.
+ const qualify=data.review.scopes.some(s=>/^all\s+active\s+scopes\b/i.test(s.label.trim()));
+ const rows=data.review.scopes.map(s=>qualify?{...s,label:'Single scope · '+s.label}:s);
+ if(!rows.some(s=>s.scope===sourceScope))throw Error('Scope changed. Reload this page before editing.');
+ scope.replaceChildren(...rows.map(s=>new Option(s.label,s.scope)));
+ scope.value=sourceScope;
  const isAccount=id=>Object.hasOwn(allowed,id);
  const section=([name,items],i)=>`<section class="part" data-part="${i}" ${name==='Approved accounts'?'id="assignments"':''}><div class="head">
  <h3>${esc(name)} <small class="count"></small></h3>${Object.keys(items).length?
@@ -135,14 +151,13 @@ function editor(data){
  <div class="options">${Object.entries(items).map(([id,title])=>`<label data-guide-context data-permission="${esc(title)}" data-explanation="${esc(ctx.explanations[id]||'Assign this eligible device account only in the selected scope. The password stays hidden.')}"><input type="checkbox" data-id="${esc(id)}" ${checked(initial.includes(id))}>${esc(title)}</label>`).join('')||'<small>No eligible accounts. Check Saved accounts.</small>'}</div></section>`;
  $('content').innerHTML=`<div class="permission-grid"><div>
  <div class="head"><h2>Permissions for ${esc(person)}</h2><button id="reset">Reset draft</button></div>
- <section id="destination"><label data-guide-context><input type="checkbox" id="allScopes">All active scopes (${rows.length})</label>
- <small id="coverage"></small></section>
+ <small id="coverage" role="status"></small>
  ${picker('template','Permission template',option('','Custom')+Object.keys(ctx.templates).map(k=>option(k,k)).join(''))}
  ${Object.entries(groups).map(section).join('')}
  <section id="reviewRule"><h3>Review rule for everyone in ${esc(scopeName())}</h3>
  <label data-guide-context><input type="checkbox" id="independent" ${checked(rule.required)}>Require a different person to publish batch results</label>
  <small>This overrides self-approval for every account, including administrators.</small></section>
- <details><summary>Recent permission changes in this scope</summary>${data.history.map(h=>`<div class="line">${esc(h.at)} · ${esc(h.actor)} changed ${esc(h.subject)}<p>${esc(JSON.parse(h.detail).reason)}</p></div>`).join('')||'None recorded.'}</details>
+ <details id="scopeHistory"><summary>Recent permission changes in this scope</summary>${data.history.map(h=>`<div class="line">${esc(h.at)} · ${esc(h.actor)} changed ${esc(h.subject)}<p>${esc(JSON.parse(h.detail).reason)}</p></div>`).join('')||'None recorded.'}</details>
  </div><aside><p class="eyebrow" id="previewTitle"></p><h2>${esc(person)}</h2>
  ${legacy?`<p class="warn">This replaces the existing ${esc(who.role)} role across all scopes. Only the choices below will remain.</p>`:''}
  <div id="preview" aria-live="polite"></div>
@@ -151,7 +166,10 @@ function editor(data){
  const boxes=all('#content [data-id]'),selected=()=>boxes.filter(b=>b.checked).map(b=>b.dataset.id);
  const list=ids=>ids.map(k=>esc(labels[k]||'Unavailable account '+k)).join(', ')||'None';
  const accountSection=$('assignments');
- const bulk=()=>$('allScopes').checked;
+ const every=new Option('All active scopes ('+rows.length+')','');
+ every.dataset.allScopes='';
+ scope.append(every);
+ const bulk=()=>scope.selectedOptions[0]===every;
  function compare(ids){
   let changed=0,cleared=0;
   const summary=rows.map(({label,grant,rule})=>{
@@ -169,8 +187,8 @@ function editor(data){
  }
  function render(){
   const across=bulk();
-  accountSection.hidden=$('reviewRule').hidden=across;
-  $('previewTitle').textContent='Access preview · '+(across?'All active scopes':scopeName());
+  accountSection.hidden=$('reviewRule').hidden=$('scopeHistory').hidden=across;
+  $('previewTitle').textContent='Access preview · '+scopeName();
   $('coverage').textContent=across?'Replace permissions in '+rows.map(s=>s.label).join(', ')+'. Account assignments and review rules are managed separately per scope.':'This scope only · '+scopeName();
   const ids=selected().filter(k=>!across||!isAccount(k)),has=k=>ids.includes(k),ind=!across&&$('independent').checked;
   const added=ids.filter(k=>!initial.includes(k)),removed=oldIds.filter(k=>!has(k)||!initial.includes(k));
@@ -185,19 +203,22 @@ function editor(data){
   for(const part of all('#content [data-part]'))part.querySelector('.count').textContent=part.querySelectorAll('input:checked').length+' / '+part.querySelectorAll('input').length;
   return changes+(ind&&has('self')?'<p class="warn">Self-approval is saved but inactive. It takes effect if independent review is lifted.</p>':'')
  }
- $('allScopes').onchange=()=>{
+ let previous=sourceScope;
+ scope.onchange=()=>{
+  if(!bulk()&&scope.value!==sourceScope)return changeScope(previous);
   if(bulk()&&($('independent').checked!==rule.required||boxes.some(b=>isAccount(b.dataset.id)&&b.checked!==initial.includes(b.dataset.id)))){
-   $('allScopes').checked=false;
+   scope.value=sourceScope;
    return showError(Error('Apply or reset your scope-specific account or review rule changes first.'))
   }
-  notice('');render()
+  previous=scope.value;notice('');render()
  };
  for(const b of all('#content [data-all]'))b.onclick=()=>{for(const x of b.closest('section').querySelectorAll('input'))x.checked=b.dataset.all==='yes';$('template').value='';render()};
  for(const b of boxes)b.onchange=()=>{$('template').value='';render()};
  $('template').onchange=e=>{if(!e.target.value)return;
   if(selected().length&&!confirm(bulk()?'Replace permission choices for all active scopes in this draft?':'Replace all group and account selections in this draft?')){e.target.value='';return}
   for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
- $('independent').onchange=render;$('reason').oninput=render;$('reset').onclick=()=>{dirty=false;editor(data)};
+ $('independent').onchange=render;$('reason').oninput=render;
+ $('reset').onclick=()=>{notice('');editor(data)};
  $('review').onclick=()=>{
   const ids=selected(),body={previous_role:who.role,convert:legacy,revision:old.revision,rights:ids.filter(k=>!allowed[k]),
     profiles:Object.fromEntries(ids.filter(k=>allowed[k]).map(k=>[k,allowed[k].assignment])),

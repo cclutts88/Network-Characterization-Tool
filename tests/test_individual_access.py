@@ -500,6 +500,21 @@ def test_all_scopes_keeps_assignments_local_and_requires_confirmed_removal(lab):
     assert lab.admin.get(lab.edit).json()["accounts"][0]["available"]
 
 
+def test_scope_picker_uses_current_review_for_named_and_all_scopes(lab):
+    page = lab.admin.get("/access?user=alex").text
+    assert 'id="allScopes"' not in page and "All active scopes (" in page
+    assert "select All active scopes from the same dropdown" in lab.admin.get("/help/how-nct-works").text
+    url, stale = _all_scopes(lab)
+    update_network_scope(lab.path, lab.other, expected_version=1, updated_by="lead",
+                         label="All active scopes (2)", reason="Check name collision")
+    assert lab.admin.post(url, json=stale).status_code == 409
+    rows = lab.admin.get(lab.edit).json()["review"]["scopes"]
+    assert {s["scope"]: s["label"] for s in rows} == {
+        lab.scope: "Training", lab.other: "All active scopes (2)"}
+    assert all(not s["grant"]["rights"] for s in rows)
+    assert lab.admin.get("/api/access/context").json()["preferred"] == lab.scope
+
+
 def test_access_guide_and_restricted_navigation(lab):
     from html import unescape
     from app.individual_access import EXPLANATIONS, RIGHTS

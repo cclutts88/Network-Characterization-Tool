@@ -18444,6 +18444,12 @@ preferences.
         explanations available. Two post-install checks matched 96,064 files, 193 artifacts,
         permissions, policies and both vault accounts. Only the expected administrator session
         was added. No live account edits, device connections or trust changes. Range only.
+      - [x] 2026-12-27 15:56–16:07 Chicago. Accounts uses one Network scope dropdown
+        for a named scope or All active scopes. Preview, Guide and tutorial agree.
+        Refresh follows the reviewed names. Ambiguous names, stale changes and unsaved
+        scope-specific edits are covered. Linux passed 3,365 tests and the browser walkthrough
+        at 900, 1024 and 1366. Disposable VM 301 passed 20 synthetic tests on tree bbc6cc1.
+        Live 301 remains eda659b. No permission or evidence changes and no deployment.
       - [ ] Review Recovery feedback during independent backup comparison. The console showed
         Waiting for progress for part of a roughly one-minute check that succeeded automatically.
       - [ ] Consider putting assigned workspace guidance first in Help.

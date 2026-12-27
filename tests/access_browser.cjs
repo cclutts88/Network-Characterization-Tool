@@ -7,8 +7,16 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const page=await browser.newPage(),errors=[];
-  let user='lead',adminOnly=false;
+  let user='lead',adminOnly=false,renamed=false;
   const restrictedRequests=[];
+  const scope=page.locator('#scope'),every='All active scopes (2)';
+  const choose=label=>scope.selectOption({label});
+  const destination=async label=>{
+   assert.equal(await scope.locator('option:checked').innerText(),label);
+   assert.equal(await page.textContent('#previewTitle'),'Access preview · '+label);
+   for(const id of ['assignments','reviewRule','scopeHistory'])
+    assert.equal(await page.locator('#'+id).isVisible(),label!==every);
+  };
   const shot=async name=>{
    if(process.env.NCT_VIEW_DIR)await page.screenshot({path:process.env.NCT_VIEW_DIR+'/'+name+'.png'});
   };
@@ -17,11 +25,18 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    assert.equal(url.origin,'https://nct.invalid');
+   if(url.pathname.startsWith('/api/access/')&&url.pathname!=='/api/access/context')
+    assert.ok(url.searchParams.get('scope'),'Requests must use a real scope');
    if(user!=='lead')restrictedRequests.push(url.pathname);
    proc.stdin.write(JSON.stringify({user,path:url.pathname+url.search,method:req.method(),data:req.postData()})+'\n');
    const response=JSON.parse((await replies.next()).value);
    if(adminOnly&&url.pathname==='/api/access/context'){
     response.body=JSON.stringify({...JSON.parse(response.body),users:[]});
+   }
+   if(renamed&&url.pathname==='/api/access/edit'&&req.method()==='GET'){
+    const data=JSON.parse(response.body);
+    data.review.scopes.find(s=>s.label==='Training').label=every;
+    response.body=JSON.stringify(data);
    }
    if(response.status!==200)console.error(response.status,url.pathname,response.body.slice(0,150));
    await route.fulfill(response)
@@ -50,7 +65,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('a[href="/access?user=alex"]').click();
   await page.waitForFunction(()=>window.NCTShell);
   assert.equal(await page.locator('html').getAttribute('data-nct-theme'),'sage_operations');
-  await page.locator('#allScopes').waitFor();
+  await page.locator('#coverage').waitFor();
+  assert.equal(await page.locator('#allScopes').count(),0);
   assert.equal(await page.locator('#scope option:checked').innerText(),'Training');
   assert.equal(await page.locator('#person').inputValue(),'alex');
   await page.locator('[data-account-help]').click();
@@ -58,7 +74,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await permission.locator('input').focus();
    assert.equal(await page.innerText('#nct-guide-description'),await permission.getAttribute('data-explanation'));
   }
-  await page.locator('#allScopes').focus();
+  await scope.focus();
   assert.match(await page.innerText('#nct-guide-description'),/every listed scope/);
   for(const width of [900,1024,1366]){
    await page.setViewportSize({width,height:760});
@@ -76,8 +92,16 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     const main=await page.locator('main').boundingBox();
     assert.ok(main.y+main.height<=panel.y+1,'tutorial clear of form');
     if(step===4){
+     await page.waitForFunction(()=>{
+      const panel=document.querySelector('main').getBoundingClientRect();
+      const title=document.querySelector('#previewTitle').getBoundingClientRect();
+      const button=document.querySelector('#review').getBoundingClientRect();
+      return title.top>=panel.top&&button.bottom<=panel.bottom+1;
+     });
      await page.locator('#reason').fill('Guide check');
      await page.locator('#reason').scrollIntoViewIfNeeded();
+     await page.waitForTimeout(750);
+     assert.ok((await page.locator('#previewTitle').boundingBox()).y>=main.y);
      await shot(width+'-guide');
      await page.locator('#reason').fill('');
     }
@@ -93,7 +117,39 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     await page.keyboard.press('Escape');
    }
   }
-  await page.locator('#allScopes').check();
+  renamed=true;
+  await click('Refresh');
+  await page.locator('#coverage').waitFor();
+  await destination('Single scope · '+every);
+  await choose(every);
+  await destination(every);
+  await click('Reset draft');
+  renamed=false;
+  await click('Refresh');
+  await page.locator('#coverage').waitFor();
+  await destination('Training');
+  await page.locator('#independent').check();
+  await choose(every);
+  await destination('Training');
+  assert.match(await page.innerText('#notice'),/scope-specific/);
+  await click('Reset draft');
+  await page.locator('[data-id="inventory"]').check();
+  await page.locator('#reason').fill('Single draft');
+  await choose(every);
+  await destination(every);
+  await choose('Training');
+  await destination('Training');
+  assert.equal(await page.locator('#reason').inputValue(),'Single draft');
+  assert.ok(await page.locator('[data-id="inventory"]').isChecked());
+  await choose(every);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await choose('Restricted');
+  await destination(every);
+  await click('Reset draft');
+  await destination('Training');
+  assert.equal(await scope.locator('[data-all-scopes]').count(),1);
+  await choose(every);
+  await destination(every);
   await page.locator('#template').selectOption('Viewer');
   await page.locator('#reason').fill('Training overview');
   await page.setViewportSize({width:1440,height:900});
@@ -103,19 +159,30 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   const review=await page.innerText('#question');
   for(const word of ['Training','Restricted','Host Inventory','Map overview'])assert.ok(review.includes(word));
   await shot('review');
+  for(const width of [900,1024,1366]){
+   await page.setViewportSize({width,height:760});
+   await page.locator('#dialog').waitFor();
+   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+   await shot(width+'-review');
+   assert.ok(await page.locator('#dialog').evaluate(e=>e.scrollWidth<=e.clientWidth));
+  }
   await click('Cancel');
+  await destination(every);
   await click('Review changes');await click('Apply to all active scopes');
   await page.getByText('Access updated for alex in 2 scopes.').waitFor();
+  await page.locator('#coverage').waitFor();
+  await destination('Training');
   await page.locator('#scope').selectOption({label:'Restricted'});
-  await page.waitForSelector('#allScopes');
+  await page.waitForSelector('#coverage');
   assert.equal(await page.locator('#content [data-id]:checked').count(),2);
-  await page.locator('#allScopes').check();
+  await choose(every);
   await mark(0,false);
   await page.locator('#reason').fill('Remove training overview');
   await click('Review changes');await click('Apply to all active scopes');
   await page.getByText('Access updated for alex in 2 scopes.').waitFor();
   await page.locator('#scope').selectOption({label:'Training'});
   await click('Saved accounts');
+  assert.equal(await scope.locator('[data-all-scopes]').count(),0);
   await click('Enroll');
   await page.locator('input[type=password]').fill(require('crypto').randomBytes(20).toString('hex'));
   await page.locator('#submit').click();
@@ -125,6 +192,13 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await mark(2);
   assert.equal(await part(5).locator('input:checked').count(),0);
   await mark(5);await mark(3);await mark(3,false);
+  await choose(every);
+  await destination('Training');
+  assert.match(await page.innerText('#notice'),/scope-specific/);
+  await page.locator('#reset').scrollIntoViewIfNeeded();
+  await shot('assignment-guard');
+  await page.locator('#reset').click();
+  await mark(0);await mark(2);await mark(5);
   assert.equal(await part(2).locator('input:checked').count(),3);
   await page.locator('#reason').fill('Training');
   for(const width of [900,1024,1366]){
@@ -146,6 +220,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   adminOnly=true;
   await page.goto('https://nct.invalid/access');
   await page.locator('#rows').waitFor();
+  assert.equal(await scope.locator('[data-all-scopes]').count(),0);
   assert.equal(await page.locator('#person').count(),0);
   await page.locator('[data-account-help]').click();
   assert.match(await page.innerText('#nct-guide-relevance'),/non-administrator/);
