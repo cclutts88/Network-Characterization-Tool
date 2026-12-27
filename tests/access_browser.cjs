@@ -66,6 +66,14 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.waitForFunction(()=>window.NCTShell);
   assert.equal(await page.locator('html').getAttribute('data-nct-theme'),'sage_operations');
   await page.locator('#coverage').waitFor();
+  // Check the opening content before hover or focus replaces it with control help.
+  assert.equal(await page.textContent('#nct-guide-stage'),'Contextual guidance');
+  assert.deepEqual(await page.locator('#nct-guide-steps li').allTextContents(),[
+   'Choose a template or select individual permissions.',
+   'Check the preview, enter a reason and review each affected scope before applying.'
+  ]);
+  assert.equal(await page.locator('#nct-guide-process').evaluate(e=>e.hidden),false);
+  await shot('access-opening');
   assert.equal(await page.locator('#allScopes').count(),0);
   assert.equal(await page.locator('#scope option:checked').innerText(),'Training');
   assert.equal(await page.locator('#person').inputValue(),'alex');
@@ -226,6 +234,9 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.match(await page.innerText('#nct-guide-relevance'),/non-administrator/);
   adminOnly=false;
   user='alex';await page.goto('https://nct.invalid/access');
+  await page.waitForFunction(()=>window.NCTShell);
+  assert.equal(await page.textContent('#nct-guide-stage'),'Contextual guidance');
+  assert.equal(await page.locator('#nct-guide-steps li').count(),0);
   await click('Device Collections');
   assert.equal(await page.locator('#scope option').count(),1);
   assert.equal(await page.getByText('Saved accounts',{exact:true}).count(),0);

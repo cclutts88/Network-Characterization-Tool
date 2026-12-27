@@ -18461,8 +18461,12 @@ preferences.
         for all 96,064 files, 193 artifacts, 4,924 original rows, access and vault records.
         Only the verified administrator session was added. Range, All active scopes (3),
         preview and reset passed. Collection pause released. Local Range only.
-      - [ ] Correct the initial Accounts Guide heading and show both steps on first load.
+      - [x] 2026-12-27 17:23:37 Chicago. Correct the initial Accounts Guide heading and show both steps on first load.
         Found during 8d3478e deployment, also present in eda659b. Permissions are unaffected.
+        2026-12-27 17:27:19 Chicago. Reproduced in Linux before correction. The opening Guide now
+        separates the heading from the two numbered steps. Assigned users receive their own
+        guidance only. Linux 153 checks and six browser layouts passed. A disposable offline
+        container on 301 returned the matching corrected script. Live stays on 8d3478e.
       - [ ] Review Recovery feedback during independent backup comparison. The console showed
         Waiting for progress for part of a roughly one-minute check that succeeded automatically.
       - [ ] Consider putting assigned workspace guidance first in Help.
