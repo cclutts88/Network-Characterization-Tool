@@ -112,7 +112,7 @@ def network_map_page() -> HTMLResponse:
       right:calc(var(--nct-guide-reserve,350px) + 28px);
     }
     body.nct-guide-stacked.map-expanded{
-      --nct-expanded-guide-height:min(var(--nct-guide-preferred-height,34dvh),40dvh);
+      --nct-expanded-guide-height:34dvh;
     }
     body.nct-guide-stacked.map-expanded #mapWorkspace{top:var(--nct-header-height)}
     body.nct-guide-stacked.map-expanded #mapWorkspace>.map-panel,

@@ -623,11 +623,12 @@ def test_open_operator_guide_reflows_narrowed_workspaces():
 
 def test_operator_guide_docks_in_page_flow_on_narrow_windows():
     assert "guideStackedWidth=matchMedia('(max-width:1100px)')" in SHELL_SCRIPT
-    assert "const toggleParent=stacked?header:document.body;" in SHELL_SCRIPT
+    assert "const toggleParent=stacked?header:sideOpen?guideHead:document.body;" in SHELL_SCRIPT
     assert "main.before(guide)" in SHELL_SCRIPT
     assert "main.after(guide)" in SHELL_SCRIPT
-    assert "guideStackedWidth.addEventListener('change',layoutGuide)" in SHELL_SCRIPT
-    assert "guideToggle.after(guide)" in SHELL_SCRIPT
+    assert "guideStackedWidth.addEventListener('change',syncGuideLayout)" in SHELL_SCRIPT
+    for obsolete in ("nct-guide-resize", "nct-guide-size-reset", "nct-operator-guide-size-v1", "guide_size"):
+        assert obsolete not in SHELL_SCRIPT
     assert "focus.focus({preventScroll:true})" in SHELL_SCRIPT
     assert "position:relative;inset:auto;z-index:auto;width:auto!important" in SHELL_SCRIPT
     stacked_guide = SHELL_SCRIPT.split("body.nct-guide-stacked #nct-operator-guide{", 1)[1].split("}", 1)[0]
@@ -805,7 +806,8 @@ def test_device_receipt_view_finishes_loading_and_explains_missing_addresses():
     assert "guide.addEventListener('mouseleave',closeTransientGuideHelp)" in SHELL_SCRIPT
     assert 'Enable Operator Guide or Disable Operator Guide' in SHELL_SCRIPT
     assert 'Use the Guide button in the header on narrow windows' in SHELL_SCRIPT
-    assert 'Hold Shift for larger keyboard steps' in SHELL_SCRIPT
+    assert 'Hold Shift for larger keyboard steps' not in SHELL_SCRIPT
+    assert 'In narrow windows, use Dock' in SHELL_SCRIPT
     assert 'use the scroll bar inside this pane' in SHELL_SCRIPT
     assert 'aria-keyshortcuts="Alt+P"' in SHELL_SCRIPT
     assert "event.key.toLowerCase()!=='p'" in SHELL_SCRIPT
@@ -1364,7 +1366,7 @@ def test_ordinary_long_lists_use_the_main_page_for_vertical_navigation():
     assert ".ordered-rules{max-height:none;overflow:visible" in reach
     assert ".history{max-height:none;overflow:visible" in mission
     assert "#nct-operator-guide{position:fixed" in SHELL_SCRIPT
-    assert "height:min(46vh,420px);padding:0;overflow:auto" in SHELL_SCRIPT
+    assert "right:14px;bottom:14px;z-index:260" in SHELL_SCRIPT
     assert ".live-discoveries-scroll{min-height:0;flex:1 1 auto;overflow-y:auto" in scans
     assert ".table-wrap[data-nct-narrow-mode=contained]" in SHELL_SCRIPT
 

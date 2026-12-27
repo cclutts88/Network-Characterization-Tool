@@ -462,14 +462,14 @@ def test_optional_authentication_roles_personal_layouts_and_explicit_sharing(
         assert "z-index:280" in account_script.text
         assert 'id="nct-guide-close"' not in account_script.text
         assert "Close the contextual Operator Guide" in account_script.text
-        assert "height:min(46vh,420px)" in account_script.text
+        assert "height:min(46dvh,420px)" in account_script.text
         assert "nct-operator-guide-dock-v1" in account_script.text
-        assert "#nct-operator-guide[data-dock=bottom]" in account_script.text
+        assert "#nct-guide-dock[hidden]" in account_script.text
         assert 'id="nct-guide-dock"' in account_script.text
         assert "nct-guide-dock-glyph" in account_script.text
         assert 'data-target="bottom"' in account_script.text
-        assert "function syncGuideToggleAttachment()" in account_script.text
-        assert "guideToggle.dataset.guideAttachment" in account_script.text
+        assert "function syncGuideLayout()" in account_script.text
+        assert "guideDock.hidden=!stacked" in account_script.text
         assert "guideDock.textContent" not in account_script.text
         assert "/api/workspaces/shell-preferences" in account_script.text
         assert "saved to your analyst account" in account_script.text

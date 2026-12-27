@@ -18279,6 +18279,11 @@ preferences.
       tree c1740e3. Live 2751316 unchanged. See the [walkthrough and test
       limits](docs/EVIDENCE_AND_GUIDE_WALKTHROUGH.md). Qualify separately
       before deployment.
+    - [x] The Operator Guide fills the side column and closes from its header.
+      Removed sizing controls. Docking remains on narrow windows. Pin and
+      expanded Map passed isolated Linux browser checks. Disposable Proxmox
+      301 verified app tree 5217e9d, saved preferences and original sample
+      DNS bytes across restart. Live 2751316 unchanged. Qualify separately.
     - [~] Finish Guide and tutorial coverage from Arkime setup to source
       verification. Hostname import and saved DNS steps are covered above.
       Check unscoped totals, empty exports, distinct originals, missing

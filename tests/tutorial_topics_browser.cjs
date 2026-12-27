@@ -7,7 +7,9 @@ async function check(browser,width,preset,role){
   const page=await browser.newPage({viewport:{width,height:920},serviceWorkers:'block'});
   const errors=[],writes=[],requests=[];
   const files={'/hostnames':'hostnames','/assets/nct-session.js':'session'};
-  let snapshot={appearance:{preset},guide_enabled:true},fail=false;
+  // Old account and browser sizes must not constrain either layout.
+  let snapshot={appearance:{preset},guide_enabled:true,guide_dock:'bottom',guide_size:{width:555,height:180}},fail=false;
+  await page.addInitScript(()=>localStorage.setItem('nct-operator-guide-size-v1','{"width":555,"height":180}'));
   const ip='192.0.2.9',name='training.example.test';
   page.setDefaultTimeout(4500);
   page.on('pageerror',e=>errors.push(e.message));
@@ -45,6 +47,41 @@ async function check(browser,width,preset,role){
     await page.waitForFunction(()=>!!window.NCTShell);
     const guide=page.locator('#nct-operator-guide');
     if(!await guide.isVisible())await page.locator('#nct-guide-toggle').click();
+    const dock=page.locator('#nct-guide-dock'),toggle=page.locator('#nct-guide-toggle');
+    const pin=page.locator('#nct-guide-pin');
+    assert.equal(await page.locator('#nct-guide-size-reset,#nct-guide-resize').count(),0);
+    for(const [w,h] of [[1366,920],[1920,1080],[1101,720],[1024,920],[900,920],[width,920]]){
+      await page.setViewportSize({width:w,height:h});
+      if(w>1100){
+        await guide.locator('#nct-guide-toggle').waitFor();
+        assert.ok(await dock.isHidden());
+        assert.match(await toggle.getAttribute('aria-label'),/Close/);
+        const box=await guide.boundingBox(),header=await page.locator('body>header').boundingBox();
+        assert.ok(Math.abs(box.y-header.height-14)<=1&&Math.abs(h-box.y-box.height-14)<=1,JSON.stringify({box,header}));
+        assert.equal(box.width,350);
+        const main=await page.locator('body>main').boundingBox();
+        assert.ok(main.x+main.width<=box.x);
+        await pin.click();
+        assert.equal(await pin.getAttribute('aria-pressed'),'true');
+        await page.keyboard.press('Alt+p');
+        assert.equal(await pin.getAttribute('aria-pressed'),'false');
+        if(w===1366)await shot('side');
+        await toggle.click();
+        assert.ok(await guide.isHidden());
+        assert.ok(await toggle.evaluate(el=>el===document.activeElement));
+        await toggle.press('Enter');
+        await guide.locator('#nct-guide-toggle').waitFor();
+      }else{
+        await page.locator('body>header #nct-guide-toggle').waitFor();
+        await dock.waitFor();
+        for(const position of ['bottom','top']){
+          assert.equal(await guide.getAttribute('data-dock'),position);
+          const pane=await guide.boundingBox(),main=await page.locator('body>main').boundingBox();
+          assert.ok(position==='top'?pane.y+pane.height<=main.y:main.y+main.height<=pane.y);
+          await dock.click();
+        }
+      }
+    }
     const detail=page.locator('#nct-guide-notes details').filter({hasText:'Empty exports'});
     await detail.locator('summary').waitFor({state:'visible'});
     await detail.locator('summary').press('Enter');
