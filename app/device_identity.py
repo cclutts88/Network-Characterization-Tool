@@ -96,12 +96,23 @@ def assess(sections, facts, *, observations=None):
 
 class EvidenceComparison:
     """Keep reports separate. An address match alone never establishes a chassis."""
-    def __init__(self, address):
+    def __init__(self, address, sources=(), scope=None):
         self.address = address
         self.direct = []
         self.peers = []
         self.constraints = []
         self.incomplete = False
+        # Inventory can group a device under a scanned interface. Its source
+        # list only nominates reports. The verified local configuration must
+        # independently establish the interface, scope and management address.
+        self.linked_runs = {
+            match[1] for ref in sources
+            if ref.get("kind") == "device_configuration" and scope and ref.get("scope_id") == scope
+            and (match := re.fullmatch(r"/api/device-configs/([a-f0-9]{32})/files/manifest\.json",
+                                       ref.get("url") or ""))
+        }
+        self.management = []
+        self.ambiguous = False
 
     def observe(self, run, authority, stored, assignment, families, fields, neighbors):
         identity = stored.get("device_identity") or {}
@@ -111,6 +122,11 @@ class EvidenceComparison:
                       time=stored.get("contact_completed_at") or authority["activated_at"],
                       assignment=assignment["assignment_id"] if assignment else None,
                       reporter=reporter, revision=authority["revision"])
+        if fields.get("local_interfaces"):
+            if fields["local_interfaces"] != ["default"]:
+                self.ambiguous = True
+            else:
+                self.management.append(dict(**source, kind="Management report"))
         if upload or reporter == self.address:
             data = {}
             for key in ("make", "model", "platform"):

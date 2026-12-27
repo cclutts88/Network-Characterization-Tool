@@ -61,6 +61,15 @@ class IdentityChecks(unittest.TestCase):
         self.assertEqual(observed["make"], {"Cisco"})
         self.assertEqual(observed["model"], {"C9300-48P"})
 
+    def test_management_link_needs_local_interface_not_peer_or_history(self):
+        from app.device_review import identify
+        for title in ("show lldp neighbors detail", "show history", "show version"):
+            fields = dict(check_interface="192.0.2.10", management_source=True)
+            identify("===== show configuration commands =====\nset interfaces ethernet eth0 address 192.0.2.1/24\n"
+                     f"===== {title} =====\nset interfaces ethernet eth1 address 192.0.2.10/24\n",
+                     observations=fields, include_assessment=True)
+            self.assertNotIn("local_interfaces", fields)
+
     def test_named_switch(self):
         result = assess({"show version": "Cisco IOS XE Software\nModel: Example",
                          "show running-config": " switchport mode trunk"}, ["Cisco"])

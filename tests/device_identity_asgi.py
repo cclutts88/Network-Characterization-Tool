@@ -21,7 +21,8 @@ from inventory_review_asgi import request
 from test_inventory_review import InventoryReview
 
 
-def collection(fixture, root, damaged, letter=None, *, staged=False, text=None, vendor="vyos"):
+def collection(fixture, root, damaged, letter=None, *, staged=False, text=None, vendor="vyos",
+               address="192.0.2.1"):
     folder = root / ((letter or ("b" if damaged else "a")) * 32)
     folder.mkdir(parents=True)
     name = "router-config.txt"
@@ -37,7 +38,7 @@ def collection(fixture, root, damaged, letter=None, *, staged=False, text=None, 
     m = dict(run_id=folder.name, created_at="2026-10-03T20:00:00+00:00",
              contact_started_at="2026-10-03T20:00:01+00:00", completed_at="2026-10-03T20:01:00+00:00",
              operator="fixture", originating_host="fixture", vendor=vendor, device_type="router",
-             device_address="192.0.2.1", device_name="Lab", username="fixture", ssh_port=22,
+             device_address=address, device_name="Lab", username="fixture", ssh_port=22,
              collection_safety_setup={"scope_id":fixture.scope}, preferred_scope_id=fixture.scope,
              operation="configuration_pull", status="completed", output_complete=True,
              output_truncated=False, command_history_truncated=False, command_history_status="captured",

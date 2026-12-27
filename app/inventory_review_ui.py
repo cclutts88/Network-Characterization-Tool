@@ -96,10 +96,16 @@ function identityContent(data){
       '<p>Identity source · '+esc(r.section||'Unknown')+'. Roles describe saved configuration, not live operation.</p></details>';
   };
   const [first,...older]=data.reports;
+  const mgmt=data.management;
   return '<strong>'+esc(data.address)+' · '+esc(data.scope)+'</strong>'+
     (data.conflicts.length?'<p role="alert">Needs review · Sources disagree on '+list(data.conflicts)+'. Compare the sources below.</p>':'')+
     (data.incomplete?'<p>Partial coverage. Some saved reports could not be included. Check the Evidence Library.</p>':'')+
-    (first?direct(first):'<p>Make, model, platform and roles unknown. No verified direct report matched this address in this scope.</p>')+
+    (mgmt?'<p><strong>Management address · '+esc(mgmt.reporter)+'</strong><br>'+link(mgmt)+'</p>'+
+      '<p>This report lists '+esc(data.address)+' as an interface. Approvals stay with each address.</p>'+
+      '<button type="button" class="secondary" data-management="'+esc(mgmt.reporter)+'" data-compare-profile="'+
+      esc(mgmt.selection)+'">Compare profiles for '+esc(mgmt.reporter)+'</button>':'')+
+    (data.management_issue?'<p>'+esc(data.management_issue)+'</p>':'')+
+    (first?direct(first):mgmt?'':'<p>Make, model, platform and roles unknown. No verified direct report matched this address in this scope.</p>')+
     (older.length?'<details><summary>Other direct reports ('+older.length+')</summary>'+older.map(direct).join('')+'</details>':'')+
     (data.neighbors.length?'<details><summary>Neighbor reports ('+data.neighbors.length+')</summary>'+
       data.neighbors.map(r=>'<p>'+link(r)+' · Reported by '+esc(r.reporter||'assigned upload')+
@@ -132,11 +138,13 @@ function comparisonContent(data){
   };
   return '<div><button type="button" class="secondary" data-back-identity>Back to identity</button></div>'+
     '<strong>Compare profiles · '+esc(data.address)+' · Collection scope · '+esc(data.scope)+'</strong>'+
+    (data.interface_address?'<p>Management report opened from interface '+esc(data.interface_address)+
+      '. Approvals stay with each address.</p>':'')+
     '<p>Selected report · '+source(report)+'</p>'+
     '<div class="comparison-result" data-candidate="'+(view.candidates>0)+'"><strong>'+esc(view.title)+'</strong>'+
     view.holds.map(reason=>'<p>'+esc(reason)+'</p>').join('')+
     (!view.profiles.length?'<p>No current profile has this exact IP and scope.</p>':'')+
-    (view.candidates?'<p>Family and observed roles agree. '+esc(view.software_check)+'</p>':'')+
+    '<p>'+(view.candidates?'Family and observed roles agree. ':'')+esc(view.software_check)+'</p>'+
     (view.hardware_unknown?'<p>Hardware details are optional.</p>':'')+'</div>'+
     view.profiles.map(profile).join('')+
     '<details><summary>Compare sources ('+data.reports.length+')</summary>'+
@@ -169,17 +177,18 @@ async function openIdentity(button){
     '<div><button type="button" class="secondary">Close identity</button></div></section>';
   const panel=cell.querySelector('[role=status]');
   cell.querySelector('button').onclick=()=>{button.click();button.focus()};
-  async function loadIdentity(compare){
+  async function loadIdentity(compare,management){
     panel.textContent=compare?'Comparing profiles with the selected report…':'Comparing saved reports…';
     try{
       const data=await inventoryRequest('/api/analysis/network/identity',{method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({ip:host.ip,scope_id:host.scope_id,token:host.inventory_review.token,compare})});
       if(!row.isConnected)return;
-      if(data.address!==host.ip||data.scope_id!==host.scope_id||(compare&&data.comparison?.selection!==compare))
+      if(data.address!==(management||host.ip)||data.scope_id!==host.scope_id||
+          (management&&data.interface_address!==host.ip)||(compare&&data.comparison?.selection!==compare))
         throw new Error('Device changed. Refresh inventory.');
       panel.innerHTML=compare?comparisonContent(data):identityContent(data);
-      panel.querySelectorAll('[data-compare-profile]').forEach(b=>b.onclick=()=>loadIdentity(b.dataset.compareProfile));
+      panel.querySelectorAll('[data-compare-profile]').forEach(b=>b.onclick=()=>loadIdentity(b.dataset.compareProfile,b.dataset.management));
       if(compare){
         const back=panel.querySelector('[data-back-identity]');
         back.onclick=()=>loadIdentity();

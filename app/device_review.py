@@ -80,9 +80,16 @@ def identify(text, *, include_assessment=False, observations=None):
                 and not unmarked_peers and title in {
                     "", "show running-config", "show configuration commands", "cat /cf/conf/config.xml"}):
             from app.device_observations import extract_device_interface_addresses
-            for receipt in extract_device_interface_addresses(body)["receipts"]:
-                if (receipt["address"] == observations["check_interface"]
-                        and receipt["routing_context_status"] == "default"):
+            parsed = extract_device_interface_addresses(body)
+            for receipt in parsed["receipts"]:
+                if receipt["address"] != observations["check_interface"]:
+                    continue
+                if observations.get("management_source"):
+                    coverage = parsed["coverage"]
+                    uncertain = coverage.get("unsupported_context_line_count") or coverage.get("interface_review_issue")
+                    observations.setdefault("local_interfaces", []).append(
+                        "unknown" if uncertain else receipt["routing_context_status"])
+                elif receipt["routing_context_status"] == "default":
                     observations["interface"] = True
         if title in {"", "show version"} and not unmarked_peers:
             for line in body.splitlines():
@@ -184,6 +191,9 @@ def reports(db, path, root, scope, warnings, *, correlation=None):
         details = {} if correlation is not None else None
         if details is not None and assignment and m["operation"] == "manual_upload":
             details["check_interface"] = correlation.address
+        elif (details is not None and run in correlation.linked_runs and address and address != correlation.address
+              and identity and identity.get("scope_id") == scope and identity.get("device_address") == address):
+            details.update(check_interface=correlation.address, management_source=True)
         facts, neighbors, assessment = identify(
             raw.decode("utf-8", errors="replace"), include_assessment=True, observations=details
         )

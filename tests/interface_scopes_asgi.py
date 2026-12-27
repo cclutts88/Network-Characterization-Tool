@@ -130,7 +130,39 @@ async def exercise(f):
         sample_profile(f, "Other profile IP", device_address="10.0.0.1")
         assert (await compare())["title"] == "No scoped profile"
         record = sample_profile(f)
+        from app.hunting import correlate_hunting_identity
+        alias = dict(f.host, ip="198.51.100.1", source_refs=[], evidence_origin="nmap")
+        grouped = correlate_hunting_identity(dict(hosts=[alias], findings=[]), nm.build_topology(),
+                                              include_configuration_devices=True)
+        interface, = grouped["hosts"]
+        assert interface["ip"] == alias["ip"] and interface["evidence_origin"] == "nmap_and_configuration"
+
+        async def linked(host):
+            with patch.dict(f.model, hosts=[host]):
+                review = (await request("/api/analysis/network/page"))["hosts"][0]["inventory_review"]
+                assert "approve" not in review["actions"]
+                params = dict(ip=host["ip"], scope_id=f.scope, token=review["token"])
+                return params, await request(endpoint, params)
+
+        params, identity = await linked(interface)
+        link = identity["management"]
+        assert not identity["reports"] and not identity["profiles"] and link["run"] == folder.name
+        assert link["reporter"] == f.host["ip"]
+        alias_click = dict(params, compare=link["selection"])
+        with patch.dict(f.model, hosts=[interface]):
+            opened = await request(endpoint, alias_click)
+            assert opened["address"] == f.host["ip"] and opened["interface_address"] == alias["ip"]
+            assert opened["comparison"]["candidates"] == 1 and opened["reports"][0]["run"] == folder.name
+            assert "private_profile_account" not in json.dumps(opened)
+            assert (await linked(interface)) == (params, identity)
+        for bad in (dict(interface, source_refs=[]), dict(interface, ip="203.0.113.92"),
+                    dict(interface, mac_conflict=True), dict(interface, ip="10.0.0.1"),
+                    dict(interface, source_refs=[dict(r, scope_id=ids["Users"][1]) for r in interface["source_refs"]])):
+            assert "management" not in (await linked(bad))[1]
+        assert saved(f.path) == before
+        print("PASS grouped interface to original report, isolated approvals, scope, VRF and source checks", flush=True)
         selected = await selection()
+        await request(endpoint, dict(selected, compare=link["selection"]), 409)
         actor["role"] = "viewer"
         await request(endpoint, selected, 403)
         actor["role"] = "analyst"
@@ -143,6 +175,8 @@ async def exercise(f):
             description="", created_by="test", settings={k: v for k, v in record["settings"].items() if k != "preferred_scope_label"})
         await request(endpoint, selected, 409)
         assert (await compare())["profiles"][0]["version"] == 2
+        with patch.dict(f.model, hosts=[interface]):
+            await request(endpoint, alias_click, 409)
         alt = sample_profile(f, "Alternate")
         assert (await compare())["candidates"] == 2
         selected = await selection()
@@ -257,10 +291,47 @@ async def exercise(f):
         print("PASS concurrent reassignment and retirement reject stale projections", flush=True)
         assert require_retirement_startup_ready(f.path, f.path.parent).ready
         await request(endpoint, prior, 409)
+        assert "management" not in (await linked(interface))[1]
         print("PASS stale downstream remains advisory, retired report rejects comparison", flush=True)
         assert not ports(await request(URL))
         await request(REVIEW, body(stale, decision="unresolved"), 409)
         print("PASS history, tamper, changed assignment eligibility and retirement", flush=True)
+
+        # A saved router-only profile must not silently drop the firewall
+        # capabilities seen in the original report, even through the shortcut.
+        vyos = CONFIG + "set firewall ipv4 name IN rule 5 action accept\n"
+        router = collection(f, root, False, "c", text=vyos)
+        firewall = collection(f, root, False, "d", address="192.0.2.2", vendor="pfsense", text=(
+            "<pfsense><filter><rule><type>pass</type></rule></filter>"
+            "<staticroutes><route><network>203.0.113.0/24</network></route></staticroutes></pfsense>"))
+        sample_profile(f, "Firewall", device_address="192.0.2.2", vendor="pfsense",
+                       device_type="firewall", device_types=["firewall", "router"])
+
+        def ref(path):
+            return dict(kind="device_configuration", scope_id=f.scope,
+                        url=f"/api/device-configs/{path.name}/files/manifest.json")
+
+        mixed = dict(interface, source_refs=[ref(firewall), ref(router)])
+        params, identity = await linked(mixed)
+        assert identity["management"]["run"] == router.name
+        with patch.dict(f.model, hosts=[mixed]):
+            click = dict(params, compare=identity["management"]["selection"])
+            data = await request(endpoint, click)
+            assert data["comparison"]["title"] == "No family and role match", data["comparison"]
+            assert "Different roles" in data["comparison"]["profiles"][0]["differences"]
+        direct = dict(interface, ip="192.0.2.2", source_refs=[ref(firewall)])
+        params, identity = await linked(direct)
+        assert "management" not in identity
+        with patch.dict(f.model, hosts=[direct]):
+            matched = await request(endpoint, dict(params, compare=identity["reports"][0]["selection"]))
+            assert matched["comparison"]["candidates"] == 1 and matched["comparison"]["hardware_unknown"]
+        second = collection(f, root, False, "e", address="192.0.2.3", text=vyos)
+        ambiguous = dict(mixed, source_refs=[ref(router), ref(second)])
+        _, identity = await linked(ambiguous)
+        assert "management" not in identity and identity["management_issue"]
+        with patch.dict(f.model, hosts=[ambiguous]):
+            await request(endpoint, click, 409)
+        print("PASS VyOS role difference, pfSense possible match, unrelated source and conflicting owners", flush=True)
 
 
 def check_switch():

@@ -129,6 +129,23 @@ def annotate_page(path, model, page, *, include_mass=False):
             annotate_results(db, page["hosts"], context[0].get("scope"), context[3])
 
 
+def _management_link(host, comparison, review, result, token):
+    linked = comparison.management
+    if not linked and not comparison.ambiguous:
+        return
+    if (comparison.ambiguous or len({r["reporter"] for r in linked}) != 1 or result["incomplete"]
+            or result["conflicts"] or result["reports"] or host.get("mac_conflict")):
+        result["management_issue"] = "Management link needs review. Check the original reports in the Evidence Library."
+        return
+    # Reports are in newest-first order. Never attach the report or its roles
+    # to the interface. Bind the separate link to this inventory row and the
+    # management profile versions without exposing account or command fields.
+    source = linked[0]
+    profiles = [(p["id"], p["version"]) for row in review["rows"] if row["address"] == source["reporter"]
+                for p in row["profiles"]]
+    result["management"] = dict(source, selection=_digest([token, result, linked, profiles]))
+
+
 def device_evidence(path, root, model, current_revision, *, scope_id, ip, token, compare=None):
     """Compare only the current, unambiguous selected row. No write or network activity."""
     from app.device_identity import EvidenceComparison
@@ -146,16 +163,28 @@ def device_evidence(path, root, model, current_revision, *, scope_id, ip, token,
             raise ReviewConflict("Select the matching active Network Scope and refresh inventory.")
         if _review(db, hosts[0], context)[0]["token"] != token:
             raise ReviewConflict(conflict)
-        comparison = EvidenceComparison(ip)
+        comparison = EvidenceComparison(ip, hosts[0].get("source_refs") or (), scope_id)
         review = build(db, path, root, correlation=comparison)
         result = comparison.result(review)
         # Bind the click to the displayed sources, assessments and current profile versions.
         stamp = _digest([scope["version"], result, comparison.constraints])
         for report in result["reports"]:
             report["selection"] = _digest([stamp, report["run"]])
+        _management_link(hosts[0], comparison, review, result, token)
         if compare is not None:
             from app.profile_comparison import preview, report_interfaces
-            selected = [r for r in result["reports"] if r["selection"] == compare]
+            link = result.get("management")
+            if link and compare == link["selection"]:
+                # Only a deliberate click opens a second bounded comparison.
+                # Recheck all reports and conflicts at the original endpoint.
+                comparison = EvidenceComparison(link["reporter"])
+                result = comparison.result(build(db, path, root, correlation=comparison))
+                result["interface_address"] = ip
+                for report in result["reports"]:
+                    if (report["kind"] == "Collection" and
+                            all(report[k] == link[k] for k in ("run", "digest", "revision", "assignment", "reporter"))):
+                        report["selection"] = compare
+            selected = [r for r in result["reports"] if r.get("selection") == compare]
             if len(selected) != 1:
                 raise ReviewConflict("Reports or profiles changed. Refresh inventory and reopen Device identity.")
             ports = report_interfaces(path, root, selected[0], scope_id)

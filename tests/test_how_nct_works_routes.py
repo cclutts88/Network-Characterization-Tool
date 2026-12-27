@@ -109,6 +109,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "results and capture diagnostics remain retained for review" in html
     assert "new scans stay blocked until the unfinished work is safely recovered" in html
     assert "Review result in that row" in html
+    assert "Management report" in html and "Approvals stay with each address and scope" in html
     assert "Compare profiles" in html and "same management IP and collection scope" in html
     assert "Software compatibility remains unverified" in html and "IOS from NX-OS" in html
     assert "Unknown hardware is optional" in html and "does not verify commands" in html
