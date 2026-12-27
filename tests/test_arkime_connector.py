@@ -28,6 +28,8 @@ from app.arkime_connector import (
     set_pull_profile_enabled,
 )
 from app.database import connect_database
+from app.arkime_coverage import list_arkime_coverage_windows
+from app.evidence_retirement import init_evidence_retirement_storage
 from app.network_scopes import archive_network_scope, create_network_scope, update_network_scope
 
 
@@ -218,6 +220,7 @@ def test_pausing_prevents_a_waiting_scheduled_pull_from_being_claimed(configured
 
 def test_pull_retains_exact_response_and_completes_atomically(configured, tmp_path):
     db = tmp_path / "nct.db"
+    init_evidence_retirement_storage(db)
     scope = create_network_scope(db, label="Range", created_by="admin")
     profile = _profile(db, scope["scope_id"])
     queued = enqueue_pull_now(db, profile["profile_id"], actor="analyst")
@@ -232,6 +235,11 @@ def test_pull_retains_exact_response_and_completes_atomically(configured, tmp_pa
     assert captured["length"] == "1000"
     assert captured["start"] == "0"
     assert "password" not in json.dumps(completed).lower()
+    receipt, = list_arkime_coverage_windows(db)["items"]
+    assert receipt["import_id"] == completed["import_id"]
+    assert receipt["provenance_state"] == "exact_api_run"
+    assert receipt["capture_coverage"] == "unknown"
+    assert not receipt["eligible_for_continuity"]
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT COUNT(*) FROM arkime_imports").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM artifact_observations").fetchone()[0] == 1

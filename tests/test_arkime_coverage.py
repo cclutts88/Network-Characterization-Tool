@@ -9,6 +9,7 @@ from app.arkime_connector import create_pull_profile
 from app.arkime_coverage import (
     ArkimeCoverageConflict,
     ArkimeCoverageError,
+    _api_provenance_matches,
     list_arkime_coverage_windows,
 )
 from app.arkime_evidence import ARKIME_PARSER_VERSION, import_arkime_sessions_json
@@ -19,6 +20,22 @@ from app.evidence_retirement_sources import (
     ARKIME_SESSIONS_IMPORT, ARKIME_SUMMARY_IMPORT, adapter_for_source,
 )
 from app.network_scopes import create_network_scope as _create_network_scope
+
+
+def test_pull_time_precision_never_substitutes_for_source_identity():
+    item = dict(scope={"scope_id": "a", "version": 1}, operator_sensor="west",
+                query_start="2030-01-01T00:00:00.000+00:00", query_end="2030-01-01T01:00:00.000+00:00",
+                query_expression="", bounding_mode="both", parser_version="v1")
+    run = dict(item, scope_id="a", scope_version=1,
+               query_start="2030-01-01T00:00:00+00:00", query_end="2030-01-01T02:00:00+01:00")
+    assert _api_provenance_matches(item, run)
+    for key in ("query_start", "query_end"):
+        base = item[key].split(".")[0]
+        for suffix in (".001Z", ".000001Z", ".0000001Z", "", "+00:60", "invalid"):
+            assert not _api_provenance_matches(item, {**run, key: base + suffix})
+    for key, value in dict(scope_id="b", scope_version=2, operator_sensor="east",
+                           query_expression="different", bounding_mode="either", parser_version="v2").items():
+        assert not _api_provenance_matches(item, {**run, key: value})
 
 
 def create_network_scope(db, **values):

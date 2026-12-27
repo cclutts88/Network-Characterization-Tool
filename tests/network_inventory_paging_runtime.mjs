@@ -4,6 +4,8 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("../app/analysis_ui.py", import.meta.url), "utf8");
 const revisionA = "a".repeat(64);
 const revisionB = "b".repeat(64);
+// The browser suite exercises the actual last-read and failure notices.
+const inventoryReadStatus = () => {};
 
 function handler(name) {
   const match = source.match(new RegExp(`^async function ${name}\\(.*$`, "m"));

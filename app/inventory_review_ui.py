@@ -56,6 +56,13 @@ REVIEW_PANEL = r"""
 REVIEW_SCRIPT = r"""
 const reviewDialog=$('hostReview');
 let reviewingHost=null, savingReview=false, inventoryPolling=false;
+let lastInventoryRead='';
+function inventoryReadStatus(failed=false){
+  if(!failed)lastInventoryRead=new Date().toLocaleTimeString();
+  $('inventoryActivity').textContent=failed
+    ? 'Refresh failed. '+(lastInventoryRead?'Showing the last successful read at '+lastInventoryRead+'.':'No successful read yet.')
+    : currentNetwork?.review_unavailable?'Review unavailable. Showing evidence only.':'Inventory read at '+lastInventoryRead;
+}
 const canReview=()=>['admin','analyst'].includes(authenticatedAnalyst?.role);
 function inventoryTarget(host,index){
   if(!canReview()||!host.inventory_review?.actions.includes('approve'))return '';
@@ -213,16 +220,41 @@ function massActions(host){
 async function inventoryRequest(url,options){
   const response=await fetch(url,options);
   const data=await response.json();
-  if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Check the review fields and reopen the result.');
+  if(!response.ok)throw Object.assign(new Error(typeof data.detail==='string'?data.detail:'Check the review fields and reopen the result.'),{status:response.status});
   return data;
 }
+function closeMassReview(publishedRow=null){
+  const row=$('massReview');
+  if(publishedRow ? row!==publishedRow : savingReview)return false;
+  if(!row)return true;
+  const dirty=Array.from(row.querySelectorAll('input')).some(field=>
+    field.type==='checkbox'?field.checked!==field.defaultChecked:field.value!==field.defaultValue);
+  if(!publishedRow&&dirty&&!confirm('Discard your unsaved review? The result will stay pending.'))return false;
+  row.remove();
+  setStatus('networkStatus',$('networkPageSummary').textContent);
+  $('networkHostRows').querySelector('[data-result][aria-expanded=true]')?.setAttribute('aria-expanded','false');
+  document.querySelectorAll('[data-paused-for-review]').forEach(control=>{
+    control.disabled=false;
+    delete control.dataset.pausedForReview;
+  });
+  $('inventoryActivity').textContent='Review closed. '+($('inventoryLive').checked?'Live updates on.':'Live updates paused.');
+  return true;
+}
 async function openMassResult(button){
+  if(savingReview)return;
   const run=button.dataset.result;
   const url='/api/device-configs/mass-results/'+encodeURIComponent(run);
   const closing=button.getAttribute('aria-expanded')==='true';
-  $('massReview')?.remove();
-  $('networkHostRows').querySelector('[data-result][aria-expanded=true]')?.setAttribute('aria-expanded','false');
-  if(closing)return;
+  if(!closeMassReview()||closing)return;
+  // Invalidate any earlier read before awaiting the retained result.
+  ++networkRequest;
+  clearTimeout(networkSearchTimer);
+  const paused='Updates paused. Close the result review before refreshing or changing filters.';
+  $('inventoryActivity').textContent=paused;
+  setStatus('networkStatus',paused);
+  for(const control of document.querySelectorAll('#networkFocus,#networkSearch,#clearNetworkSearch,#networkSubnet,#networkScopeFilter,#networkPageSize,#networkPrevious,#networkNext,#networkHostRows [data-review]')){
+    if(!control.disabled){control.dataset.pausedForReview='';control.disabled=true}
+  }
   button.setAttribute('aria-expanded','true');
   const row=document.createElement('tr');
   row.id='massReview';
@@ -275,11 +307,15 @@ async function openMassResult(button){
         if(!saved.published)throw new Error('Publication was not confirmed. Reopen this result.');
         const message='Approved and published · '+item.address+' · '+item.scope;
         feedback.textContent=message;
+        if(!closeMassReview(row))return;
         if(currentAnalysisTask()==='networkOverview'){
           await loadNetworkPage(networkPage,true,true,true);
           $('inventoryActivity').textContent=message;
         }
-      }catch(error){feedback.textContent=error.message;submit.disabled=false}
+      }catch(error){
+        feedback.textContent=error.message;
+        submit.disabled=error.status===409;
+      }
       finally{savingReview=false}
     };
   }catch(error){cell.textContent=error.message}
@@ -308,10 +344,13 @@ function liveAllowed(){
 }
 async function refreshInventory(manual=false){
   if(inventoryPolling||savingReview||(!manual&&!liveAllowed()))return;
+  if($('massReview')){
+    $('inventoryActivity').textContent='Close the result review to refresh. Your draft is still open.';
+    return;
+  }
   inventoryPolling=true;
   try{
-    const loaded=await loadNetworkPage(networkPage,false,manual,true,!manual);
-    if(loaded)$('inventoryActivity').textContent=currentNetwork?.review_unavailable?'Review unavailable. Showing evidence only.':'Updated '+new Date().toLocaleTimeString();
+    await loadNetworkPage(networkPage,false,manual,true,!manual);
   }finally{inventoryPolling=false}
 }
 async function saveInventoryReview(host,action){

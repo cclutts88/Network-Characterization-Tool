@@ -18,7 +18,8 @@ async function exercise(browser,width,preset,guide,role){
   r.mass_results=[{run_id:result,batch:'Training',complete:true}];
   let published=0;
   const files={'/analysis':'analysis','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references'};
-  let reads=0,extra=[];
+  let reads=0,extra=[{...host,ip:'192.0.2.8',inventory_review:{...r,
+    actions:[],mass_results:[{run_id:'d'.repeat(32),batch:'Another result',complete:true}]}}];
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(files[path])return route.fulfill({body:fs.readFileSync(dir+'/'+files[path]),contentType:path==='/analysis'?'text/html':'application/javascript'});
@@ -116,6 +117,37 @@ async function exercise(browser,width,preset,guide,role){
     const open=row.getByRole('button',{name:'Review result'});
     const expanded=page.locator('#networkHostRows .network-host-row + tr#massReview');
     const submit=expanded.getByRole('button',{name:'Approve and publish'});
+    // A manual read can finish after the operator starts a draft.
+    let started,release;
+    const waiting=new Promise(ok=>started=ok),resume=new Promise(ok=>release=ok);
+    await page.route('**/api/analysis/network/page?**',async route=>{
+      started();await resume;await route.fallback();
+    },{times:1});
+    await page.click('#inventoryReload');
+    await waiting;
+    await open.click();
+    await submit.waitFor();
+    const reason=expanded.locator('[name=reason]'),unknown=expanded.locator('[name=unknown]');
+    await reason.fill('Pending review');
+    await expanded.locator('[name=role]').uncheck();
+    await unknown.check();
+    release();
+    await page.waitForFunction(()=>!inventoryPolling);
+    const beforeManual=reads;
+    await page.click('#inventoryReload');
+    assert.equal(reads,beforeManual);
+    assert.match(await page.innerText('#inventoryActivity'),/draft is still open/);
+    assert.ok(await page.isDisabled('#networkScopeFilter'));
+    const closeReview=expanded.getByText('Close review');
+    page.once('dialog',dialog=>dialog.dismiss());
+    await closeReview.click();
+    assert.equal(await reason.inputValue(),'Pending review');
+    assert.ok(await unknown.isChecked());
+    assert.ok(!await expanded.locator('[name=role]').isChecked());
+    assert.equal(published,0);
+    page.once('dialog',dialog=>dialog.accept());
+    await closeReview.click();
+    assert.ok(await page.isEnabled('#networkScopeFilter'));
     await open.click();
     await submit.waitFor();
     assert.equal(await open.evaluate(b=>b.closest('td').cellIndex),0);
@@ -136,16 +168,43 @@ async function exercise(browser,width,preset,guide,role){
     await expanded.locator('[name=unknown]').check();
     await submit.click();
     await expanded.getByText('Evidence changed. Reopen the result.').waitFor();
+    assert.ok(await submit.isDisabled());
+    page.once('dialog',dialog=>dialog.accept());
     await expanded.getByText('Close review').click();
     await open.click();
     await expanded.locator('[name=unknown]').check();
+    let publishing,complete;
+    const pending=new Promise(ok=>publishing=ok),finish=new Promise(ok=>complete=ok);
+    await page.route('**/publish',async route=>{
+      publishing();await finish;await route.fallback();
+    },{times:1});
     await submit.click();
+    await pending;
+    await open.click();
+    await page.locator('[data-result="'+'d'.repeat(32)+'"]').click();
+    assert.ok(await submit.isDisabled());
+    assert.ok(await unknown.isChecked());
+    assert.equal(await open.getAttribute('aria-expanded'),'true');
+    extra=[];
+    complete();
     await open.waitFor({state:'detached'});
     await page.getByText('Approved and published',{exact:false}).waitFor();
     assert.equal(published,2);
+    await page.route('**/api/analysis/network/page?**',route=>
+      route.fulfill({status:503,json:{detail:'Temporary read failure'}}),{times:1});
+    await page.click('#inventoryReload');
+    await page.getByText('Temporary read failure').waitFor();
+    if(guide){
+      await page.focus('#inventoryReload');
+      await page.locator('#nct-guide-description').filter({hasText:'Read saved evidence again'}).waitFor();
+      assert.equal(await page.locator('#nct-guide-steps li').count(),0);
+    }
+    assert.match(await page.innerText('#inventoryActivity'),/Refresh failed.*last successful read/);
+    assert.equal(await page.locator('.network-host-row').count(),1);
     extra=[{...host,ip:'192.0.2.9',inventory_review:{...r,actions:[],reason:'Excluded by Global No-Strike.'}}];
     await page.evaluate(()=>{document.activeElement.blur();return refreshInventory()});
     await page.getByText('Excluded by Global No-Strike.').waitFor();
+    assert.match(await page.innerText('#inventoryActivity'),/^Inventory read at/);
     assert.equal(await page.locator('.inventory-target').count(),1);
     await action('approve').click();
     await action('withdraw').waitFor();

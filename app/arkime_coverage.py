@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 
 from app.database import connect_database
@@ -167,18 +168,33 @@ def _summary(row: sqlite3.Row) -> dict:
     }
 
 
+def _same_window_time(left: str, right: str) -> bool:
+    # Imports use milliseconds and pulls use seconds. Never round a difference
+    # away, including fractions beyond datetime's microsecond precision.
+    for value in (left, right):
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+            r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value
+        ):
+            return False
+    try:
+        return _time(left) == _time(right)
+    except ArkimeCoverageError:
+        return False
+
+
 def _api_provenance_matches(item: dict, run: sqlite3.Row) -> bool:
     comparisons = (
         (item["scope"]["scope_id"], run["scope_id"]),
         (item["scope"]["version"], int(run["scope_version"])),
         (item["operator_sensor"], run["operator_sensor"]),
-        (item["query_start"], run["query_start"]),
-        (item["query_end"], run["query_end"]),
         (item["bounding_mode"], run["bounding_mode"]),
         (item["query_expression"], run["query_expression"]),
         (item["parser_version"], run["parser_version"]),
     )
-    return all(left == right for left, right in comparisons)
+    return all(left == right for left, right in comparisons) and all(
+        _same_window_time(item[key], run[key]) for key in ("query_start", "query_end")
+    )
 
 
 def _api_observation_matches(
