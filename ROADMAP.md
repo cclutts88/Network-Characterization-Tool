@@ -18424,6 +18424,10 @@ preferences.
       - [ ] After routing stabilizes, verify each device identity independently
         before any approved enrollment or contact. Arrange separate off-VM
         key recovery before mission use. Keep legacy entries intact.
+      - [~] Accounts workspace · 27 December. Use the common theme,
+        navigation and contextual Guide. Review one person's permissions
+        across all current active scopes without copying account assignments
+        or changing scope-wide rules. Isolated checks pending.
       - [ ] Access opens the first scope alphabetically. Prefer the active
         scope when permitted, without changing collection scope. Cover the
         admin-only case in the Guide. Permissions appears once a non-admin

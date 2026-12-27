@@ -3,11 +3,12 @@ PAGE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NCT · Access and saved accounts</title>
 <style>
-:root{color-scheme:dark;--bg:#0c131b;--panel:#131f2b;--edge:#334556;--text:#f3f7fa;--hint:#b0c1d3;--accent:#75d9cd;--alert:#ffc274}
-@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f3f6fa;--panel:white;--edge:#cad5dc;--text:#172436;--hint:#485e70;--accent:#006a64;--alert:#924210}}
-*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui;overflow-wrap:anywhere}
-header,main{max-width:1260px;margin:auto;padding:20px 3vw}header,.row,.head,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{border-bottom:1px solid var(--edge)}header strong{font-size:21px;letter-spacing:.08em}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui}.nct-brand{display:flex;text-transform:uppercase;font-weight:700}
+main{container-type:inline-size;padding-bottom:72px}
+@scope (main, #dialog) {
+:scope{--edge:var(--line);--hint:var(--muted);--alert:var(--nct-text);overflow-wrap:anywhere}
+*{min-width:0}
+.row,.head,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .head{justify-content:space-between}.grow{flex:1}main{padding-bottom:100px}h1,h2,h3,p{margin:0 0 10px}h1{font-size:28px}h2{font-size:19px}h3{font-size:16px}
 p,small,.count{color:var(--hint)}small{font-size:13px}a,.ok,.eyebrow{color:var(--accent)}.eyebrow{letter-spacing:.09em;font-size:12px;font-weight:750;text-transform:uppercase}
 button,input,select,textarea{font:inherit;background:var(--bg);color:inherit;padding:8px 12px;border:1px solid var(--edge);border-radius:7px;max-width:100%}
@@ -15,24 +16,32 @@ button,select,summary,input[type=checkbox]{cursor:pointer}button{font-size:14px;
 .primary,.primary:hover{background:var(--accent);color:var(--bg)}:disabled{cursor:default;opacity:.5}
 input[type=checkbox]{width:17px;height:17px;flex-shrink:0;accent-color:var(--accent);margin:0 8px 0 0}
 label{display:flex;align-items:center;padding:5px 0}.field{display:grid;gap:5px;font-size:14px;font-weight:600}.field>*{font-weight:400;font-size:15px}
-section,aside,.card,dialog{padding:18px;margin:12px 0;border:1px solid var(--edge);background:var(--panel);border-radius:12px;color:inherit}
-aside{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}dialog{width:min(530px,94vw);margin:auto;max-height:90vh}dialog::backdrop{background:#07111bb3}
-.grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(302px,1fr);gap:20px;align-items:start}
+section:not(#nct-page-context),aside,.card,dialog{padding:18px;margin:12px 0;border:1px solid var(--edge);background:var(--panel);border-radius:12px;color:inherit}
+aside{position:sticky;top:calc(var(--nct-header-height) + 12px);max-height:calc(100vh - var(--nct-header-height) - 24px);overflow:auto}dialog{width:min(670px,94vw);margin:auto;max-height:90vh}dialog::backdrop{background:#07111bb3}
+.permission-grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(302px,1fr);gap:20px;align-items:start}
 .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:3px 14px;padding-top:10px}
 summary{font-weight:700}details{margin-top:10px}.part{padding:14px 16px}.part h3{margin:0}.part button{padding:6px 10px}
 nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge);padding:12px 0;margin-top:10px}
-#notice:not(:empty){position:sticky;top:0;background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
+#notice:not(:empty){position:sticky;top:var(--nct-header-height);background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}.nodes{display:flex;gap:10px;flex-wrap:wrap}.nodes span{border:1px solid var(--edge);padding:10px;border-radius:8px}
-@media(max-width:980px){.grid{display:block}aside{position:static;max-height:none}}[hidden]{display:none!important}
-</style></head><body>
-<header><strong>NCT</strong><span id="who" class="grow"></span><a href="/admin/users" id="admin" hidden>Analyst accounts</a>
-<a href="/help/how-nct-works#individual-access" target="_blank" rel="noopener">Guide ↗</a><button id="logout">Sign out</button></header>
-<main><p class="eyebrow" id="area">Account</p><h1 id="title">Access and saved accounts</h1>
+@container(max-width:790px){.permission-grid{display:block}aside{position:static;max-height:none}}[hidden]{display:none!important}
+#tabs button[aria-current=true]{box-shadow:inset 0 -3px var(--accent)}
+.warn{border-left:3px solid var(--accent);padding-left:9px}
+#destination{margin-top:12px}#destination label{cursor:pointer;font-weight:700}
+#pick{align-items:end}#pick label{flex:1 1 180px;max-width:420px}
+#pick select{width:100%}
+.options label{cursor:pointer}
+.options label:hover,.options label:focus-within{background:var(--nct-surface-raised)}
+}
+</style><script src="/assets/nct-session.js"></script></head><body data-access-mode="__ACCESS_MODE__">
+<header><div class="nct-brand"><strong>NCT</strong><span>Network Characterization Tool</span></div></header>
+<main><div class="head"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a><button type="button" data-account-help>Operator Guide</button></div>
 <div id="notice" role="status"></div><div id="pick" class="row"></div>
 <nav id="tabs" aria-label="Available areas"></nav><div id="content"></div></main>
 <dialog id="dialog"><form id="confirm"><div id="question"></div><div class="row line"><button type="button" id="cancel">Cancel</button>
 <button class="primary" id="submit">Confirm</button></div></form></dialog>
 <script>
+(() => {
 'use strict';
 const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -54,8 +63,8 @@ async function action(fn){
  busy=true; $('pick').inert=$('tabs').inert=$('content').inert=true;
  try{await fn()}catch(e){showError(e)}finally{busy=false;$('pick').inert=$('tabs').inert=$('content').inert=false}
 }
-function ask(heading,html,label,fn){
- $('question').innerHTML=`<h2>${esc(heading)}</h2><p>${esc(scopeName())} · Signed in as ${esc(ctx.username)}</p>${html}`;
+function ask(heading,html,label,fn,area=scopeName()){
+ $('question').innerHTML=`<h2>${esc(heading)}</h2><p>${esc(area)} · Signed in as ${esc(ctx.username)}</p>${html}`;
  $('submit').textContent=label;
  $('confirm').onsubmit=e=>{e.preventDefault();const fields=new FormData(e.target);
   const first=e.target.querySelector('[name="role"]');
@@ -68,17 +77,17 @@ function ask(heading,html,label,fn){
 }
 $('dialog').onclose=()=>{$('question').replaceChildren()};
 $('cancel').onclick=()=>$('dialog').close();
-$('logout').onclick=async()=>{if((await fetch('/api/auth/logout',{method:'POST'})).ok)location.replace('/login')};
 window.onpageshow=e=>{if(e.persisted)location.reload()};
 function describe(a){return a.name+' · '+a.username+' @ '+a.address+':'+a.port+' · v'+a.version}
-function picker(id,label,options){return `<label class="field">${label}<select id="${id}">${options}</select></label>`}
+function picker(id,label,options){return `<label class="field" data-guide-context>${label}<select id="${id}">${options}</select></label>`}
 async function init(){
- ctx=await api('context'); $('who').textContent=ctx.username; $('admin').hidden=!ctx.admin;
- if(!ctx.admin){$('area').textContent='Assigned access';$('title').textContent='My workspace'}
+ ctx=await api('context'); $('admin').hidden=!ctx.admin;
+ if(!ctx.admin)$('tabs').setAttribute('aria-label','Assigned views');
  if(!ctx.scopes.length){$('content').innerHTML='<section>No scopes available. Open the Guide or contact an administrator.</section>';return}
  $('pick').innerHTML=picker('scope','Network scope',ctx.scopes.map(s=>option(s.scope_id,s.label)).join(''))+
  (ctx.admin&&ctx.users.length?picker('person','Person',ctx.users.map(u=>option(u.username,u.username+' · '+u.role)).join('')):'')+
  '<button id="refresh">Refresh</button>';
+ if(ctx.preferred)$('scope').value=ctx.preferred;
  const user=new URLSearchParams(location.search).get('user');
  if(ctx.users?.some(u=>u.username===user))$('person').value=user;
  for(const el of all('#pick select')){
@@ -88,6 +97,7 @@ async function init(){
  $('refresh').onclick=()=>{if(discard())action(load)};
  await load()
 }
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=true}});
 function discard(){return !dirty||confirm('Discard your unsaved permission changes?')}
 async function load(message=''){
  const v=++version;
@@ -116,49 +126,95 @@ function editor(data){
  const labels=Object.assign({},...Object.values(groups));
  const oldIds=[...old.rights,...Object.keys(old.profiles)];
  const initial=[...old.rights,...Object.keys(old.profiles).filter(k=>allowed[k]?.assignment===old.profiles[k])];
- const legacy=who.role!=='individual';
- const section=([name,items],i)=>`<section class="part" data-part="${i}"><div class="head">
+ const legacy=who.role!=='individual', rows=data.review.scopes;
+ if(data.review.role!==who.role)throw Error('Account role changed. Reload this page before editing.');
+ const isAccount=id=>Object.hasOwn(allowed,id);
+ const section=([name,items],i)=>`<section class="part" data-part="${i}" ${name==='Approved accounts'?'id="assignments"':''}><div class="head">
  <h3>${esc(name)} <small class="count"></small></h3>${Object.keys(items).length?
  '<div class="row"><button data-all="yes">Grant all in this section</button><button data-all="no">Clear section</button></div>':''}</div>
- <div class="options">${Object.entries(items).map(([id,title])=>`<label><input type="checkbox" data-id="${esc(id)}" ${checked(initial.includes(id))}>${esc(title)}</label>`).join('')||'<small>No eligible accounts. Check Saved accounts.</small>'}</div></section>`;
- $('content').innerHTML=`<div class="grid"><div>
+ <div class="options">${Object.entries(items).map(([id,title])=>`<label data-guide-context data-permission="${esc(title)}" data-explanation="${esc(ctx.explanations[id]||'Assign this eligible device account only in the selected scope. The password stays hidden.')}"><input type="checkbox" data-id="${esc(id)}" ${checked(initial.includes(id))}>${esc(title)}</label>`).join('')||'<small>No eligible accounts. Check Saved accounts.</small>'}</div></section>`;
+ $('content').innerHTML=`<div class="permission-grid"><div>
  <div class="head"><h2>Permissions for ${esc(person)}</h2><button id="reset">Reset draft</button></div>
- ${picker('template','Template · replaces all choices, including accounts',option('','Custom')+Object.keys(ctx.templates).map(k=>option(k,k)).join(''))}
+ <section id="destination"><label data-guide-context><input type="checkbox" id="allScopes">All active scopes (${rows.length})</label>
+ <small id="coverage"></small></section>
+ ${picker('template','Permission template',option('','Custom')+Object.keys(ctx.templates).map(k=>option(k,k)).join(''))}
  ${Object.entries(groups).map(section).join('')}
- <section><h3>Review rule for everyone in ${esc(scopeName())}</h3>
- <label><input type="checkbox" id="independent" ${checked(rule.required)}>Require a different person to publish batch results</label>
+ <section id="reviewRule"><h3>Review rule for everyone in ${esc(scopeName())}</h3>
+ <label data-guide-context><input type="checkbox" id="independent" ${checked(rule.required)}>Require a different person to publish batch results</label>
  <small>This overrides self-approval for every account, including administrators.</small></section>
  <details><summary>Recent permission changes in this scope</summary>${data.history.map(h=>`<div class="line">${esc(h.at)} · ${esc(h.actor)} changed ${esc(h.subject)}<p>${esc(JSON.parse(h.detail).reason)}</p></div>`).join('')||'None recorded.'}</details>
- </div><aside><p class="eyebrow">Access preview · ${esc(scopeName())}</p><h2>${esc(person)}</h2>
+ </div><aside><p class="eyebrow" id="previewTitle"></p><h2>${esc(person)}</h2>
  ${legacy?`<p class="warn">This replaces the existing ${esc(who.role)} role across all scopes. Only the choices below will remain.</p>`:''}
  <div id="preview" aria-live="polite"></div>
- <label class="field">Reason for change<textarea id="reason" maxlength="300" placeholder="Describe the work this person needs to do"></textarea></label>
+ <label class="field" data-guide-context>Reason for change<textarea id="reason" maxlength="300" placeholder="Describe the work this person needs to do"></textarea></label>
  <button id="review" class="primary">Review changes</button></aside></div>`;
- const boxes=all('[data-id]'),selected=()=>boxes.filter(b=>b.checked).map(b=>b.dataset.id);
+ const boxes=all('#content [data-id]'),selected=()=>boxes.filter(b=>b.checked).map(b=>b.dataset.id);
  const list=ids=>ids.map(k=>esc(labels[k]||'Unavailable account '+k)).join(', ')||'None';
+ const accountSection=$('assignments');
+ const bulk=()=>$('allScopes').checked;
+ function compare(ids){
+  let changed=0,cleared=0;
+  const summary=rows.map(({label,grant,rule})=>{
+   const add=ids.filter(k=>!grant.rights.includes(k)),remove=grant.rights.filter(k=>!ids.includes(k));
+   const count=Object.keys(grant.profiles).length,drop=count&&!ids.includes('use');
+   if(add.length||remove.length||drop||legacy)changed++;
+   if(drop)cleared+=count;
+   return `<div class="line"><strong>${esc(label)}</strong>
+    <p>Add · ${list(add)}<br>Remove · ${list(remove)}</p>
+    ${count?`<p class="${drop?'warn':''}">${drop?'Remove':'Keep'} ${count} existing account assignment${count===1?'':'s'}</p>`:''}
+    ${!count&&ids.some(k=>k==='single'||k==='batch')?'<p class="warn">Cannot collect until an eligible account is assigned.</p>':''}
+    ${rule.required?'<p>Independent review remains required. Self-approval is inactive.</p>':''}</div>`
+  }).join('');
+  return {summary,changed,cleared}
+ }
  function render(){
-  const ids=selected(),has=k=>ids.includes(k),ind=$('independent').checked;
+  const across=bulk();
+  accountSection.hidden=$('reviewRule').hidden=across;
+  $('previewTitle').textContent='Access preview · '+(across?'All active scopes':scopeName());
+  $('coverage').textContent=across?'Replace permissions in '+rows.map(s=>s.label).join(', ')+'. Account assignments and review rules are managed separately per scope.':'This scope only · '+scopeName();
+  const ids=selected().filter(k=>!across||!isAccount(k)),has=k=>ids.includes(k),ind=!across&&$('independent').checked;
   const added=ids.filter(k=>!initial.includes(k)),removed=oldIds.filter(k=>!has(k)||!initial.includes(k));
   const dependencies=Object.entries(ctx.needs).filter(([k,v])=>has(k)&&!has(v)).map(([k,v])=>labels[k]+' requires '+labels[v]);
   if(ids.some(k=>allowed[k])&&!has('use'))dependencies.push('Selected accounts require Use assigned accounts');
-  if(ids.some(k=>['single','batch'].includes(k))&&(!has('use')||!ids.some(k=>allowed[k])))dependencies.push('Starting a collection requires Use assigned accounts and at least one account');
-  const changes=`<p class="ok">Add · ${list(added)}</p><p>Remove · ${list(removed)}</p>${ind!==rule.required?`<p class="warn">${ind?'Require':'Stop requiring'} independent review for everyone in ${esc(scopeName())}.</p>`:''}`;
-  dirty=Boolean(added.length||removed.length||ind!==rule.required||$('reason').value);
+  if(ids.some(k=>['single','batch'].includes(k))&&(!has('use')||(!across&&!ids.some(isAccount))))dependencies.push(across?'Collection requires Use assigned accounts':'Starting a collection requires Use assigned accounts and at least one account');
+  const diff=across?compare(ids):null;
+  const changes=across?`<p>Replace permissions in ${diff.changed} of ${rows.length} active scopes.${diff.cleared?` Remove ${diff.cleared} account assignment${diff.cleared===1?'':'s'}.`:''} Review each scope before applying.</p>`:`<p class="ok">Add · ${list(added)}</p><p>Remove · ${list(removed)}</p>${ind!==rule.required?`<p class="warn">${ind?'Require':'Stop requiring'} independent review for everyone in ${esc(scopeName())}.</p>`:''}`;
+  dirty=Boolean(across||added.length||removed.length||ind!==rule.required||$('reason').value);
   $('preview').innerHTML=`<p>${list(ids.filter(k=>!(k==='self'&&ind)))}</p>${ind&&has('self')?'<p class="warn">Self-approval is overridden here.</p>':''}<div class="line">${changes}</div>${dependencies.map(s=>`<p class="warn">${esc(s)}</p>`).join('')}`;
-  $('review').disabled=!!dependencies.length||!$('reason').value.trim()||!(legacy||added.length||removed.length||ind!==rule.required);
-  for(const part of all('[data-part]'))part.querySelector('.count').textContent=part.querySelectorAll('input:checked').length+' / '+part.querySelectorAll('input').length;
+  $('review').disabled=!!dependencies.length||!$('reason').value.trim()||!(across?diff.changed:legacy||added.length||removed.length||ind!==rule.required);
+  for(const part of all('#content [data-part]'))part.querySelector('.count').textContent=part.querySelectorAll('input:checked').length+' / '+part.querySelectorAll('input').length;
   return changes+(ind&&has('self')?'<p class="warn">Self-approval is saved but inactive. It takes effect if independent review is lifted.</p>':'')
  }
- for(const b of all('[data-all]'))b.onclick=()=>{for(const x of b.closest('section').querySelectorAll('input'))x.checked=b.dataset.all==='yes';$('template').value='';render()};
+ $('allScopes').onchange=()=>{
+  if(bulk()&&($('independent').checked!==rule.required||boxes.some(b=>isAccount(b.dataset.id)&&b.checked!==initial.includes(b.dataset.id)))){
+   $('allScopes').checked=false;
+   return showError(Error('Apply or reset your scope-specific account or review rule changes first.'))
+  }
+  notice('');render()
+ };
+ for(const b of all('#content [data-all]'))b.onclick=()=>{for(const x of b.closest('section').querySelectorAll('input'))x.checked=b.dataset.all==='yes';$('template').value='';render()};
  for(const b of boxes)b.onchange=()=>{$('template').value='';render()};
  $('template').onchange=e=>{if(!e.target.value)return;
-  if(selected().length&&!confirm('Replace all group and account selections in this draft?')){e.target.value='';return}
-  for(const b of boxes)b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
+  if(selected().length&&!confirm(bulk()?'Replace permission choices for all active scopes in this draft?':'Replace all group and account selections in this draft?')){e.target.value='';return}
+  for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
  $('independent').onchange=render;$('reason').oninput=render;$('reset').onclick=()=>{dirty=false;editor(data)};
  $('review').onclick=()=>{
   const ids=selected(),body={previous_role:who.role,convert:legacy,revision:old.revision,rights:ids.filter(k=>!allowed[k]),
     profiles:Object.fromEntries(ids.filter(k=>allowed[k]).map(k=>[k,allowed[k].assignment])),
     independent:$('independent').checked,policy_revision:rule.revision,reason:$('reason').value.trim()};
+  if(bulk()){
+   const {summary,cleared}=compare(body.rights);
+   const request={rights:body.rights,reason:body.reason,convert:legacy,clear_assignments:!!cleared,snapshot:data.review.snapshot};
+   return ask('All active scopes · '+person,`<p>Replace permissions with · ${list(body.rights)}</p>${summary}
+    <p>Reason · ${esc(body.reason)}</p><p>${esc(person)} will be signed out of every session. Future scopes are excluded.</p>
+    ${legacy?'<label><input required type="checkbox">Replace the previous role everywhere.</label>':''}
+    ${cleared?`<label><input required type="checkbox">Remove ${cleared} assignment${cleared===1?'':'s'}. Saved passwords stay intact.</label>`:''}`,
+    'Apply to all active scopes',async()=>{
+      const result=await api('apply-all',{username:person},request);
+      who.role='individual';$('person').selectedOptions[0].text=person+' · individual';
+      await load('Access updated for '+person+' in '+result.changed+' scope'+(result.changed===1?'':'s')+'.')
+    },'All active scopes')
+  }
   ask('Review access for '+person,render()+`<p>Reason · ${esc(body.reason)}</p><p>${esc(person)} will be signed out of every session.</p>`+
    (legacy?'<label><input required type="checkbox">Replace the previous role everywhere. Other scopes will be unavailable.</label>':''),
    'Apply changes',async()=>{await api('edit',{username:person},body);who.role='individual';$('person').selectedOptions[0].text=person+' · individual';await load('Access updated for '+person+'.')})
@@ -196,7 +252,7 @@ async function page(offset,v){
  data.items.map(r=>library?`<div class="line">${esc(r.kind.replaceAll('_',' '))} · ${esc(r.saved_at)}</div>`:ark?`<div class="line">${esc(r.query_start)} – ${esc(r.query_end)} · ${esc(r.returned_count)} sessions
  ${can('originals')?`<a href="${url('original',{receipt:r.import_id})}">Download exact source</a>`:''}</div>`:
  node(r)).join('');
- $('content').innerHTML=`<section><h2>${esc(scopeName())} · ${esc(document.querySelector('[aria-current=true]').textContent)}</h2>
+ $('content').innerHTML=`<section><h2>${esc(scopeName())} · ${esc(document.querySelector('#tabs [aria-current=true]').textContent)}</h2>
  ${tab==='inventory'&&can('export')?`<a href="${url('hosts',{...params,download:true})}">Export this page</a>`:''}
  <div class="${tab==='map'?'nodes':'field'}">${rows||'No retained records in this scope.'}</div>
  <div class="row line"><button id="prev" ${offset?'':'disabled'}>Previous</button>Page ${1+offset/50}<button id="next" ${data.more?'':'disabled'}>Next</button></div></section>`;
@@ -204,8 +260,9 @@ async function page(offset,v){
 }
 function devices(){
  const available=current.accounts.filter(a=>a.assigned),methods=[['single','Single device'],['batch','Reviewed batch']].filter(([k])=>can(k));
- const collection=methods.length&&can('use');
+ const collection=methods.length&&can('use')&&available.length;
  $('content').innerHTML=`<section><div class="head"><h2>Devices in ${esc(scopeName())}</h2>
+ ${methods.length&&!available.length?'<p>Cannot collect until an eligible account is assigned.</p>':''}
  ${collection?`<div class="row">${current.unlocked?'<span class="ok">Verified this session</span><button id="lock">Lock vault</button>':'Vault locked'}</div>`:''}</div>
  <div id="rows"></div></section>`;
  if($('lock'))$('lock').onclick=()=>action(async()=>{await api('lock',{},{});await load('Vault locked.')});
@@ -264,4 +321,5 @@ async function reviewResult(container,run,at){
   })
 }
 action(init);
+})();
 </script></body></html>'''

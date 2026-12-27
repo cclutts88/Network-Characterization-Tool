@@ -95,8 +95,8 @@ async function check(browser,width,preset,role){
     await page.locator('#nct-account-status').filter({hasText:role}).waitFor({state:'attached'});
     await open();
     assert.equal(await page.getAttribute('html','data-nct-theme'),preset);
-    assert.equal(await page.locator('.nct-tutorial-topic').count(),7);
-    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?31:29);
+    assert.equal(await page.locator('.nct-tutorial-topic').count(),role==='admin'?8:7);
+    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?32:29);
     assert.equal(await page.locator('.nct-tutorial-track:visible').count(),0);
     await shot('topics');
     const summary=topic.locator('summary');

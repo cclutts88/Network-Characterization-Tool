@@ -2434,8 +2434,9 @@ def arkime_setup_instructions() -> PlainTextResponse:
 
 
 @app.get("/help/how-nct-works", response_class=HTMLResponse)
-def how_nct_works_readme() -> HTMLResponse:
+def how_nct_works_readme(request: Request) -> HTMLResponse:
     return how_nct_works_page(
+        assigned=(request.state.analyst or {}).get("role") == "individual",
         app_version=APP_VERSION, build_id=BUILD_ID, build_commit=BUILD_COMMIT,
     )
 

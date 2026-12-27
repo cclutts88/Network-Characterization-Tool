@@ -7,21 +7,113 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const page=await browser.newPage(),errors=[];
-  let user='lead';
+  let user='lead',adminOnly=false;
+  const restrictedRequests=[];
+  const shot=async name=>{
+   if(process.env.NCT_VIEW_DIR)await page.screenshot({path:process.env.NCT_VIEW_DIR+'/'+name+'.png'});
+  };
   page.setDefaultTimeout(6000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    assert.equal(url.origin,'https://nct.invalid');
+   if(user!=='lead')restrictedRequests.push(url.pathname);
    proc.stdin.write(JSON.stringify({user,path:url.pathname+url.search,method:req.method(),data:req.postData()})+'\n');
    const response=JSON.parse((await replies.next()).value);
+   if(adminOnly&&url.pathname==='/api/access/context'){
+    response.body=JSON.stringify({...JSON.parse(response.body),users:[]});
+   }
    if(response.status!==200)console.error(response.status,url.pathname,response.body.slice(0,150));
    await route.fulfill(response)
   });
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   const part=i=>page.locator('[data-part="'+i+'"]');
   const mark=async(i,on=true)=>part(i).getByText(on?'Grant all in this section':'Clear section').click();
-  await page.goto('https://nct.invalid/access?user=alex');
+  const theme=async preset=>{
+   await page.locator('#nct-account-toggle').click();
+   await page.locator('#nct-theme-open').click();
+   await page.locator('#nct-theme-preset').selectOption(preset);
+   await click('Apply and Save');
+   await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
+  };
+  await page.goto('https://nct.invalid/admin/users');
+  await page.locator('#accounts tr').first().waitFor();
+  await page.waitForFunction(()=>window.NCTShell);
+  await page.locator('[data-account-help]').click();
+  await page.locator('#role').focus();
+  assert.match(await page.innerText('#nct-guide-description'),/Individual.*Viewer.*Analyst.*Administrator/);
+  await theme('sage_operations');
+  await shot('accounts');
+  await page.locator('#accounts').scrollIntoViewIfNeeded();
+  await shot('accounts-rows');
+  await page.waitForTimeout(650);
+  await page.locator('a[href="/access?user=alex"]').click();
+  await page.waitForFunction(()=>window.NCTShell);
+  assert.equal(await page.locator('html').getAttribute('data-nct-theme'),'sage_operations');
+  await page.locator('#allScopes').waitFor();
+  assert.equal(await page.locator('#scope option:checked').innerText(),'Training');
+  assert.equal(await page.locator('#person').inputValue(),'alex');
+  await page.locator('[data-account-help]').click();
+  for(const permission of await page.locator('label[data-permission]').all()){
+   await permission.locator('input').focus();
+   assert.equal(await page.innerText('#nct-guide-description'),await permission.getAttribute('data-explanation'));
+  }
+  await page.locator('#allScopes').focus();
+  assert.match(await page.innerText('#nct-guide-description'),/every listed scope/);
+  for(const width of [900,1024,1366]){
+   await page.setViewportSize({width,height:760});
+   await page.locator('[data-id="use"]').focus();
+   const guide=await page.locator('#nct-operator-guide').boundingBox();
+   assert.ok(guide.y>=0&&guide.y+guide.height<=761);
+   await page.locator('#nct-account-toggle').click();
+   await page.locator('#nct-tutorial-menu').click();
+   const topic=page.locator('.nct-tutorial-topic[data-topic="Account administration"]');
+   if(!await topic.evaluate(el=>el.open))await topic.locator('summary').click();
+   await topic.getByText(/Start tutorial|Resume tutorial|Review last step/).first().click();
+   for(let step=1;step<=4;step++){
+    await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+step+' of 4'}).waitFor();
+    const panel=await page.locator('#nct-tutorial-panel').boundingBox();
+    const main=await page.locator('main').boundingBox();
+    assert.ok(main.y+main.height<=panel.y+1,'tutorial clear of form');
+    if(step===4){
+     await page.locator('#reason').fill('Guide check');
+     await page.locator('#reason').scrollIntoViewIfNeeded();
+     await shot(width+'-guide');
+     await page.locator('#reason').fill('');
+    }
+    if(step!==4)await page.locator('#nct-tutorial-next').click();
+   }
+   await page.locator('#nct-tutorial-exit').click();
+   if(width!==1366){
+    await page.locator('#nct-account-toggle').click();
+    await page.locator('#nct-tutorial-menu').click();
+    await topic.getByText('Restart',{exact:true}).click();
+    await topic.getByText('Confirm restart',{exact:true}).click();
+    await topic.getByText('Start tutorial').waitFor();
+    await page.keyboard.press('Escape');
+   }
+  }
+  await page.locator('#allScopes').check();
+  await page.locator('#template').selectOption('Viewer');
+  await page.locator('#reason').fill('Training overview');
+  await page.setViewportSize({width:1440,height:900});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await shot('all-scopes');
+  await click('Review changes');
+  const review=await page.innerText('#question');
+  for(const word of ['Training','Restricted','Host Inventory','Map overview'])assert.ok(review.includes(word));
+  await shot('review');
+  await click('Cancel');
+  await click('Review changes');await click('Apply to all active scopes');
+  await page.getByText('Access updated for alex in 2 scopes.').waitFor();
+  await page.locator('#scope').selectOption({label:'Restricted'});
+  await page.waitForSelector('#allScopes');
+  assert.equal(await page.locator('#content [data-id]:checked').count(),2);
+  await page.locator('#allScopes').check();
+  await mark(0,false);
+  await page.locator('#reason').fill('Remove training overview');
+  await click('Review changes');await click('Apply to all active scopes');
+  await page.getByText('Access updated for alex in 2 scopes.').waitFor();
   await page.locator('#scope').selectOption({label:'Training'});
   await click('Saved accounts');
   await click('Enroll');
@@ -39,6 +131,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await page.setViewportSize({width,height:900});
    for(const colorScheme of ['dark','light']){
     await page.emulateMedia({colorScheme});
+    await theme(colorScheme==='dark'?'graphite_soc':'sage_operations');
+    assert.equal(await page.locator('#reason').inputValue(),'Training');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('button,select,.count')].filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+2).map(e=>e.innerText)),[]);
     if(process.env.NCT_VIEW_DIR)await page.screenshot({path:process.env.NCT_VIEW_DIR+'/'+width+'-'+colorScheme+'.png',fullPage:true});
@@ -49,6 +143,13 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('#scope').selectOption({label:'Restricted'});
   await page.getByText('No eligible accounts.',{exact:false}).waitFor();
   assert.equal(await page.locator('[data-id]:checked').count(),0);
+  adminOnly=true;
+  await page.goto('https://nct.invalid/access');
+  await page.locator('#rows').waitFor();
+  assert.equal(await page.locator('#person').count(),0);
+  await page.locator('[data-account-help]').click();
+  assert.match(await page.innerText('#nct-guide-relevance'),/non-administrator/);
+  adminOnly=false;
   user='alex';await page.goto('https://nct.invalid/access');
   await click('Device Collections');
   assert.equal(await page.locator('#scope option').count(),1);
@@ -56,6 +157,14 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('[data-account]').check();
   await page.locator('#purpose').fill('Training');await click('Review plan');
   await page.getByText('Verify your NCT account').waitFor();await click('Cancel');
+  await theme('graphite_soc');
+  await page.locator('#nct-sidebar a[href^="/help/"]').click();
+  await page.waitForFunction(()=>window.NCTShell);
+  await page.locator('main a[href="/access"]').click();
+  await page.waitForFunction(()=>window.NCTShell);
+  assert.equal(await page.locator('#nct-sidebar a[href="/network-map"]').count(),0);
+  assert.deepEqual(restrictedRequests.filter(path=>!path.startsWith('/api/access/')&&
+    !['/access','/help/how-nct-works','/api/auth/me','/assets/nct-session.js'].includes(path)),[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: saved account, section toggles, review, assigned scope, locked plan and cancellation, six layouts');
  }finally{proc.stdin.end();await browser.close()}

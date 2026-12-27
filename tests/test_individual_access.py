@@ -1,4 +1,5 @@
 """Synthetic sessions, scopes, enrolled profiles and retained results. No network access."""
+import json
 import os
 from unittest.mock import patch
 
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from app import auth, device_configs as dc, main
 from app.device_collection_profiles import create_device_collection_profile
 from app.device_contact_work import init_device_contact_work_storage
-from app.network_scopes import create_network_scope
+from app.network_scopes import archive_network_scope, create_network_scope, update_network_scope
 
 
 @pytest.fixture
@@ -340,3 +341,172 @@ def test_protected_key_copy_is_required_for_existing_entries(lab):
     lab.key.write_bytes(key)
     lab.key.chmod(0o400)
     assert allowed() == 200
+
+
+def _all_scopes(lab, username="alex", rights=("inventory",)):
+    review = lab.admin.get(lab.edit.replace("username=alex", "username=" + username)).json()["review"]
+    return "/api/access/apply-all?username=" + username, dict(
+        snapshot=review["snapshot"], rights=list(rights), reason="  Scope training  ")
+
+
+def test_all_scopes_authority_and_explicit_role_conversion(lab):
+    url, body = _all_scopes(lab, "legacy")
+    legacy = lab.client("legacy")
+    for client in (legacy, lab.client()):
+        assert client.post(url, json=dict(body, convert=True)).status_code == 403
+    assert lab.admin.post(url.replace("legacy", "lead"), json=body).status_code == 403
+    assert lab.admin.post(url.replace("legacy", "alex"), json=body).status_code == 409
+    assert lab.admin.post(url, json=body).status_code == 409
+    assert legacy.get("/api/auth/me").json()["analyst"]["role"] == "analyst"
+    for invalid in (dict(profiles={}), dict(independent=False), dict(reason=" "),
+                    dict(rights=["unknown"]), dict(rights=["self"]), dict(rights=["devices", "single"])):
+        assert lab.admin.post(url, json=dict(body, convert=True, **invalid)).status_code == 422
+    assert lab.admin.post(url, json=dict(body, convert=True)).json() == {"saved": True, "changed": 2}
+    assert legacy.get("/api/auth/me").status_code == 401
+    assert lab.client("legacy").get("/api/auth/me").json()["analyst"]["role"] == "individual"
+
+
+def test_all_scopes_review_is_personal_and_skips_unchanged_scopes(lab):
+    auth.create_user(lab.path, username="reviewer", display_name="Reviewer", role="admin",
+                     password=lab.password, created_by="lead")
+    reviewer = lab.client("reviewer")
+    assert lab.admin.post(lab.edit, json=lab.body).status_code == 200
+    prior = lab.admin.get(lab.edit).json()
+    url, body = _all_scopes(lab, rights=["devices"])
+    assert reviewer.post(url, json=body).status_code == 409
+    assert lab.admin.post(url.replace("alex", "reviewer"), json=body).status_code == 403
+    assert lab.admin.post(url, json=body).json() == {"saved": True, "changed": 1}
+    current = lab.admin.get(lab.edit).json()
+    assert current["grant"] == prior["grant"] and current["history"] == prior["history"]
+    assert lab.admin.post(url, json=body).status_code == 409
+
+
+def test_all_scopes_preference_audit_and_membership(lab):
+    from app.database import connect_database
+    excluded = create_network_scope(lab.path, label="Archived", created_by="lead")["scope_id"]
+    archive_network_scope(lab.path, excluded, expected_version=1, archived_by="lead", reason="Retired")
+    assert lab.admin.get("/api/access/context").json()["preferred"] == lab.scope
+    assert lab.admin.post(lab.edit.replace(lab.scope, lab.other), json=lab.body).status_code == 200
+    first, second, untouched = lab.client(), lab.client(), lab.client("fixture")
+    limited = first.get("/api/access/context").json()
+    assert limited["preferred"] is None and lab.scope not in json.dumps(limited)
+    url, body = _all_scopes(lab)
+    assert lab.admin.post(url, json=body).json() == {"saved": True, "changed": 2}
+    for client in (first, second):
+        assert client.get("/api/access/context").status_code == 401
+    assert untouched.get("/api/access/context").status_code == 200
+    future = create_network_scope(lab.path, label="Future", created_by="lead")["scope_id"]
+    user = lab.client()
+    context = user.get("/api/access/context").json()
+    assert context["preferred"] == lab.scope
+    assert {item["scope_id"] for item in context["scopes"]} == {lab.scope, lab.other}
+    for scope in (excluded, future):
+        assert user.get("/api/access/workspace", params={"scope": scope}).status_code == 403
+    with connect_database(lab.path) as db:
+        rows = db.execute("SELECT scope_id,rights,revision FROM individual_grants WHERE username='alex'")
+        assert {s: (json.loads(r), v) for s, r, v in rows} == {
+            lab.scope: (["inventory"], 1), lab.other: (["inventory"], 2)}
+        changes = db.execute("SELECT scope_id,detail FROM access_events WHERE action='change access' "
+                             "AND actor='lead' AND subject='alex' ORDER BY seq DESC LIMIT 2")
+        events = {s: json.loads(detail) for s, detail in changes}
+    assert set(events) == {lab.scope, lab.other}
+    assert events[lab.other]["before"]["rights"] == ["devices"]
+    assert events[lab.scope]["before"]["rights"] == []
+    assert all(e["reason"] == "Scope training" and e["rights"] == ["inventory"] for e in events.values())
+
+
+@pytest.mark.parametrize("changed", ["created", "archived", "renamed", "policy", "grant"])
+def test_all_scopes_requires_current_review(lab, changed):
+    url, body = _all_scopes(lab)
+    if changed == "created":
+        create_network_scope(lab.path, label="Added", created_by="lead")
+    elif changed == "archived":
+        archive_network_scope(lab.path, lab.other, expected_version=1, archived_by="lead", reason="Retired")
+    elif changed == "renamed":
+        update_network_scope(lab.path, lab.other, expected_version=1, updated_by="lead",
+                             label="Updated", reason="New label")
+    else:
+        edit = lab.edit.replace(lab.scope, lab.other)
+        if changed == "policy":
+            edit = edit.replace("username=alex", "username=fixture")
+        assert lab.admin.post(edit, json=dict(lab.body, independent=changed == "policy")).status_code == 200
+    user = lab.client()
+    current = lab.admin.get(lab.edit).json()["review"]
+    assert current["snapshot"] != body["snapshot"]
+    assert lab.admin.post(url, json=body).status_code == 409
+    assert lab.admin.get(lab.edit).json()["review"] == current
+    assert user.get("/api/access/context").status_code == 200
+
+
+def test_all_scopes_failure_rolls_back_role_sessions_grants_and_audit(lab):
+    from app import individual_access
+    from app.database import connect_database
+    user = lab.client("legacy")
+    url, body = _all_scopes(lab, "legacy")
+    real_audit = individual_access.audit
+    recorded = []
+
+    def interrupt(db, who, subject, scope, action, **details):
+        real_audit(db, who, subject, scope, action, **details)
+        recorded.append(scope)
+        if len(recorded) == 2:
+            raise RuntimeError("Synthetic interruption")
+
+    with patch.object(individual_access, "audit", interrupt), pytest.raises(RuntimeError, match="Synthetic"):
+        lab.admin.post(url, json=dict(body, convert=True))
+    assert set(recorded) == {lab.scope, lab.other}
+    assert user.get("/api/auth/me").json()["analyst"]["role"] == "analyst"
+    with connect_database(lab.path) as db:
+        assert not db.execute("SELECT 1 FROM individual_grants WHERE username='legacy'").fetchone()
+        assert not db.execute("SELECT 1 FROM access_events WHERE subject='legacy'").fetchone()
+    assert lab.admin.post(url, json=dict(body, convert=True)).json()["changed"] == 2
+
+
+def test_all_scopes_keeps_assignments_local_and_requires_confirmed_removal(lab):
+    _, plan = enroll(lab)
+    other = lab.edit.replace(lab.scope, lab.other)
+    assert lab.admin.post(other, json=dict(lab.body, independent=True)).status_code == 200
+    rights = ["devices", "single", "batch", "use", "publish", "self"]
+    url, body = _all_scopes(lab, rights=rights)
+    assert lab.admin.post(url, json=body).json()["changed"] == 2
+    here, there = (lab.admin.get(path).json() for path in (lab.edit, other))
+    assert here["grant"]["profiles"] == plan["accounts"] and there["grant"]["profiles"] == {}
+    assert here["rule"] == {"required": False, "revision": 0}
+    assert there["rule"] == {"required": True, "revision": 1}
+    user = lab.client()
+    _, unchanged = _all_scopes(lab, rights=rights)
+    assert lab.admin.post(url, json=unchanged).status_code == 422
+    with patch.object(dc, "start_interactive_session") as contact:
+        assert user.post(lab.url("unlock"), json={"password": lab.password}).status_code == 200
+        assert user.post(lab.url("preview"), json=plan).status_code == 200
+        def other_url(action):
+            return lab.url(action).replace(lab.scope, lab.other)
+
+        assert user.get(other_url("workspace")).json()["accounts"] == []
+        assert user.post(other_url("unlock"), json={"password": lab.password}).status_code == 403
+        for mode in ("single", "batch"):
+            denied = dict(plan, mode=mode)
+            assert user.post(other_url("preview"), json=denied).status_code == 403
+            assert user.post(other_url("start"), json=dict(denied, confirmation="unused")).status_code == 403
+        contact.assert_not_called()
+    _, remove = _all_scopes(lab, rights=[])
+    assert lab.admin.post(url, json=remove).status_code == 422
+    assert user.get(lab.url("workspace")).json()["unlocked"]
+    assert lab.admin.post(url, json=dict(remove, clear_assignments=True)).json()["changed"] == 2
+    assert user.get("/api/access/context").status_code == 401
+    assert lab.client().get("/api/access/context").json()["scopes"] == []
+    assert lab.admin.get(lab.edit).json()["grant"]["profiles"] == {}
+    assert lab.admin.get(other).json()["rule"] == there["rule"]
+    assert lab.admin.get(lab.edit).json()["accounts"][0]["available"]
+
+
+def test_access_guide_and_restricted_navigation(lab):
+    from html import unescape
+    from app.individual_access import EXPLANATIONS, RIGHTS
+    assert set(EXPLANATIONS) == RIGHTS
+    help_page = unescape(lab.client().get("/help/how-nct-works").text)
+    assert all(value in help_page for value in EXPLANATIONS.values())
+    assert 'data-access-mode="individual"' in help_page and 'href="/access"' in help_page
+    assert 'data-access-mode="individual"' not in lab.admin.get("/help/how-nct-works").text
+    assert lab.admin.get("/api/access/context").json()["preferred"] == lab.scope
+    assert lab.client().get("/api/access/context").json()["preferred"] is None

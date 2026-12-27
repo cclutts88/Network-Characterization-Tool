@@ -46,6 +46,15 @@ class Change(BaseModel):
     reason: str = Field(max_length=300)
 
 
+class AllScopes(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    snapshot: str = Field(min_length=64, max_length=64)
+    convert: bool = False
+    clear_assignments: bool = False
+    rights: list[str] = Field(max_length=100)
+    reason: str = Field(max_length=300)
+
+
 class Password(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: SecretStr = Field(max_length=1024)
@@ -69,7 +78,8 @@ def workspace(request: Request):
     with transaction(request) as (_, who):
         if who["role"] not in {"admin", "individual"}:
             deny()
-    return HTMLResponse(PAGE, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+    page = PAGE.replace("__ACCESS_MODE__", who["role"])
+    return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
                                        "Referrer-Policy": "no-referrer"})
 
 
@@ -82,9 +92,12 @@ def context(request: Request):
         scopes = [dict(r) for r in db.execute(
             "SELECT scope_id,label FROM network_scopes WHERE active=1 ORDER BY label")
             if admin or grant(db, who["username"], r[0])["rights"]]
-        data = dict(username=who["username"], admin=admin, scopes=scopes)
+        from app.collection_safety_setup import collection_safety_status_on_connection
+        active = (collection_safety_status_on_connection(db).get("scope") or {}).get("scope_id")
+        preferred = next((s["scope_id"] for s in scopes if s["scope_id"] == active), None)
+        data = dict(username=who["username"], admin=admin, scopes=scopes, preferred=preferred)
         if admin:
-            data.update(groups=access.GROUPS, needs=access.NEEDS, templates=access.TEMPLATES,
+            data.update(groups=access.GROUPS, explanations=access.EXPLANATIONS, needs=access.NEEDS, templates=access.TEMPLATES,
                         users=[dict(r) for r in db.execute(
                             "SELECT username,role FROM analyst_users WHERE role!='admin' ORDER BY username")])
         return data
@@ -95,6 +108,7 @@ def edit(request: Request, scope: str, username: str = ""):
     with transaction(request, admin=True) as (db, who):
         require(db, who, scope, "devices")
         return dict(grant=grant(db, username, scope), rule=access.policy(db, scope),
+                    review=access.scope_review(db, who, username) if username else None,
                     accounts=vault.inventory(db, scope),
                     history=[dict(r) for r in db.execute(
                         "SELECT at,actor,subject,detail FROM access_events WHERE scope_id=? "
@@ -107,6 +121,14 @@ def apply_change(request: Request, scope: str, username: str, change: Change):
     with transaction(request, write=True, admin=True) as (db, who):
         access.save(db, who, username, scope, change)
     return {"saved": True}
+
+
+@router.post("/api/access/apply-all")
+@guarded_evidence_mutation(path)
+def apply_all(request: Request, username: str, change: AllScopes):
+    with transaction(request, write=True, admin=True) as (db, who):
+        count = access.apply_all(db, who, username, change)
+    return {"saved": True, "changed": count}
 
 
 @router.post("/api/access/account")
@@ -160,7 +182,7 @@ def summary(request: Request, scope: str):
                 "AND action!='change access' ORDER BY seq DESC LIMIT 50", (scope,))]
         if "devices" in rights:
             data["devices"] = _pending(db, scope)
-            if "use" in rights and rights.intersection({"single", "batch"}):
+            if "use" in rights and rights.intersection({"single", "batch"}) and any(a["assigned"] for a in data["accounts"]):
                 from app.device_configs import available_interfaces
                 data["interfaces"] = sorted(available_interfaces())
         return data

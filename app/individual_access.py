@@ -21,6 +21,27 @@ GROUPS = {
     "Vault management": {"add": "Enroll an account", "replace": "Replace a password",
                          "revoke": "Suspend a saved account", "audit": "View vault activity"},
 }
+EXPLANATIONS = {
+    "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
+    "map": "Group hosts on the current page by saved network. This overview cannot edit the full Map.",
+    "names": "Read approved hostnames. This does not allow changing or approving a name.",
+    "devices": "View devices and pending batch results. Collecting, opening files and publishing are separate choices.",
+    "arkime": "Read saved receipt IDs, capture windows and counts. Live pulls and original files are separate.",
+    "library": "View evidence types and saved dates for this scope. File contents stay hidden.",
+    "originals": "Download the verified original response for a saved Arkime receipt. Check the entire file for sensitive data before granting this.",
+    "export": "Save a copy of the displayed host summaries outside NCT. Requires Host Inventory.",
+    "files": "Open retained files for a batch result. Files can contain more detail than the summary.",
+    "single": "Collect from one approved device. A verified single result takes effect immediately.",
+    "batch": "Collect from approved devices together. Batch results wait for review before publication.",
+    "use": "Use assigned device accounts after verifying your NCT password. The saved password stays hidden. Choose a collection method separately.",
+    "publish": "Review and publish another person's batch results. Opening retained files is a separate permission.",
+    "self": "Allow publication of the person's own batch results. Requires Publish. A scope requiring another reviewer overrides this choice.",
+    "add": "Store a shared device password for an eligible profile. Enrollment alone does not assign it or establish device trust.",
+    "replace": "Replace a shared password for everyone using that account. Existing assignments must be reviewed again.",
+    "revoke": "Stop everyone using this saved account. Review assignments again before reuse. Retained evidence stays in place.",
+    "audit": "Read recent vault actions, times and participants in this scope. Passwords stay hidden.",
+}
+
 RIGHTS = {k for group in GROUPS.values() for k in group}
 NEEDS = {"originals": "arkime", "export": "inventory", "files": "devices",
          "single": "devices", "batch": "devices", "use": "devices", "publish": "devices",
@@ -137,40 +158,96 @@ def publication_allowed(db, who, run, scope):
     return "publish" in rights and (not own or "self" in rights)
 
 
-def save(db, who, username, scope, change):
-    from app.session_vault import inventory
+def _target_role(db, who, username):
     if who["role"] != "admin" or username == who["username"]:
         deny()
     target = db.execute("SELECT role FROM analyst_users WHERE username=?", (username,)).fetchone()
     if not target or target[0] == "admin":
         deny()
-    require(db, who, scope, "devices")
-    old, rule = grant(db, username, scope), policy(db, scope)
-    if (change.revision != old["revision"] or change.policy_revision != rule["revision"]
-            or change.previous_role != target[0]):
-        stale()
+    return target[0]
+
+
+def _rights(change):
     rights = sorted(set(change.rights))
     if (not change.reason.strip() or set(rights) - RIGHTS or
             any(k in rights and parent not in rights for k, parent in NEEDS.items()) or
-            (change.profiles and "use" not in rights) or
+            ({"single", "batch"}.intersection(rights) and "use" not in rights)):
+        raise HTTPException(422, "Review the permission dependencies and change reason.")
+    return rights
+
+
+def _prepare(db, role, username, change):
+    if role != "individual":
+        if not change.convert:
+            raise HTTPException(409, "Confirm replacement of the previous role across all scopes.")
+        db.execute("UPDATE analyst_users SET role='individual' WHERE username=?", (username,))
+    db.execute("DELETE FROM analyst_sessions WHERE username=?", (username,))
+
+
+def _record(db, who, username, scope, role, old, rule, rights, profiles, independent, reason):
+    db.execute("""INSERT INTO individual_grants VALUES(?,?,?,?,?)
+        ON CONFLICT(username,scope_id) DO UPDATE SET rights=excluded.rights,
+        profiles=excluded.profiles, revision=excluded.revision""",
+        (username, scope, old["revision"] + 1, json.dumps(rights), json.dumps(profiles)))
+    if independent != rule["required"]:
+        db.execute("INSERT OR REPLACE INTO independent_review VALUES(?,?,?)",
+                   (scope, int(independent), rule["revision"] + 1))
+    audit(db, who, username, scope, "change access", previous_role=role, before=old,
+          rights=rights, profiles=profiles, reason=reason.strip(),
+          independent_before=rule["required"], independent_after=independent)
+
+
+def save(db, who, username, scope, change):
+    from app.session_vault import inventory
+    role = _target_role(db, who, username)
+    require(db, who, scope, "devices")
+    old, rule = grant(db, username, scope), policy(db, scope)
+    if (change.revision != old["revision"] or change.policy_revision != rule["revision"]
+            or change.previous_role != role):
+        stale()
+    rights = _rights(change)
+    if ((change.profiles and "use" not in rights) or
             ({"single", "batch"}.intersection(rights) and not change.profiles)):
         raise HTTPException(422, "Review the permission dependencies and change reason.")
     if change.profiles:
         available = {p["id"]: p["assignment"] for p in inventory(db, scope) if p["available"]}
         if any(not value or available.get(k) != value for k, value in change.profiles.items()):
             stale()
-    if target[0] != "individual":
-        if not change.convert:
-            raise HTTPException(409, "Confirm replacement of the previous role across all scopes.")
-        db.execute("UPDATE analyst_users SET role='individual' WHERE username=?", (username,))
-    db.execute("""INSERT INTO individual_grants VALUES(?,?,?,?,?)
-        ON CONFLICT(username,scope_id) DO UPDATE SET rights=excluded.rights,
-        profiles=excluded.profiles, revision=excluded.revision""",
-        (username, scope, old["revision"] + 1, json.dumps(rights), json.dumps(change.profiles)))
-    if change.independent != rule["required"]:
-        db.execute("INSERT OR REPLACE INTO independent_review VALUES(?,?,?)",
-                   (scope, int(change.independent), rule["revision"] + 1))
-    db.execute("DELETE FROM analyst_sessions WHERE username=?", (username,))
-    audit(db, who, username, scope, "change access", previous_role=target[0], before=old,
-          rights=rights, profiles=change.profiles, reason=change.reason.strip(),
-          independent_before=rule["required"], independent_after=change.independent)
+    _prepare(db, role, username, change)
+    _record(db, who, username, scope, role, old, rule, rights, change.profiles,
+            change.independent, change.reason)
+
+
+def scope_review(db, who, username):
+    """Bind review to the exact current membership, assignments, rules and person."""
+    role = _target_role(db, who, username)
+    rows = []
+    for scope, label, version in db.execute(
+            "SELECT scope_id,label,version FROM network_scopes WHERE active=1 ORDER BY label,scope_id"):
+        rows.append(dict(scope=scope, label=label, version=version, rule=policy(db, scope),
+                         grant=grant(db, username, scope)))
+    encoded = json.dumps([who["username"], username, role, rows], sort_keys=True).encode()
+    return dict(role=role, snapshot=hashlib.sha256(encoded).hexdigest(), scopes=rows)
+
+
+def apply_all(db, who, username, change):
+    review = scope_review(db, who, username)
+    if not review["scopes"] or change.snapshot != review["snapshot"]:
+        stale()
+    rights = _rights(change)
+    changes = []
+    for row in review["scopes"]:
+        old = row["grant"]
+        # Never accept account identifiers or policy edits in a bulk request.
+        profiles = old["profiles"] if "use" in rights else {}
+        if old["profiles"] and not profiles and not change.clear_assignments:
+            raise HTTPException(422, "Confirm removal of existing account assignments.")
+        if rights != old["rights"] or profiles != old["profiles"] or review["role"] != "individual":
+            changes.append((row, profiles))
+    if not changes:
+        raise HTTPException(422, "No permissions would change.")
+    _prepare(db, review["role"], username, change)
+    for row, profiles in changes:
+        _record(db, who, username, row["scope"], review["role"], row["grant"], row["rule"],
+                rights, profiles, row["rule"]["required"], change.reason)
+    return len(changes)

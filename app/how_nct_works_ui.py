@@ -3,7 +3,7 @@ from html import escape
 from fastapi.responses import HTMLResponse
 
 
-def how_nct_works_page(*, app_version: str = "development",
+def how_nct_works_page(*, assigned: bool = False, app_version: str = "development",
                        build_id: str = "unknown",
                        build_commit: str = "unknown") -> HTMLResponse:
     page = r'''<!doctype html>
@@ -13,12 +13,19 @@ def how_nct_works_page(*, app_version: str = "development",
 :root{color-scheme:dark;--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--accent:#62d9ba;--blue:#74c7ff;--warn:#f4c95d}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui}header{padding:20px 4vw;border-bottom:1px solid var(--line)}main{max-width:1220px;margin:auto;padding:30px 24px 70px}h1{margin:0 0 8px;font-size:32px}h2{margin:0 0 10px;font-size:21px}h3{margin:0 0 7px;font-size:16px}p{margin:7px 0;color:var(--muted)}a{color:var(--blue)}a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}code{overflow-wrap:anywhere}.lead{max-width:900px;font-size:17px}.eyebrow{margin:0;color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.panel{margin:18px 0;padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.quick-links{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}.quick-links a{padding:8px 11px;border:1px solid var(--line);border-radius:7px;background:#0b1b26;text-decoration:none;font-weight:700}.status-key,.flow,.storage-grid,.truth-grid,.action-grid{display:grid;gap:12px}.status-key{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px}.status-card,.storage-card,.truth-card,.action-card{padding:14px;border:1px solid var(--line);border-radius:9px;background:#0b1b26}.status-card strong,.storage-card strong,.truth-card strong,.action-card strong{display:block;margin-bottom:4px}.status{display:inline-block;margin-bottom:7px;padding:2px 8px;border:1px solid currentColor;border-radius:99px;font-size:11px;font-weight:850;letter-spacing:.03em}.available{color:var(--accent)}.foundation{color:var(--warn)}.planned{color:var(--blue)}.flow{grid-template-columns:repeat(4,minmax(0,1fr));counter-reset:pipeline}.phase{position:relative;min-height:190px;padding:44px 15px 15px;border:1px solid var(--line);border-radius:10px;background:#0b1b26}.phase::before{counter-increment:pipeline;content:counter(pipeline);position:absolute;top:13px;left:14px;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--accent);border-radius:50%;color:var(--accent);font-weight:850}.phase h3{padding-right:60px}.phase .status{position:absolute;top:12px;right:12px}.phase p{font-size:13px}.phase ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:13px}.phase li{margin:4px 0}.storage-grid,.action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.truth-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.truth-card{border-left:3px solid var(--accent)}.callout{padding:13px 15px;border-left:3px solid var(--accent);background:#0b1b26;color:var(--muted)}.callout strong{color:var(--text)}details{margin:10px 0;border:1px solid var(--line);border-radius:9px;background:#0b1b26}summary{padding:13px 15px;cursor:pointer;font-weight:800}details>div{padding:0 15px 15px}table{width:100%;border-collapse:collapse}th,td{padding:11px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:12px;text-transform:uppercase}td:first-child{font-weight:750}.footer-note{font-size:12px}@media(max-width:980px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.truth-grid{grid-template-columns:1fr}}@media(max-width:700px){main{padding:20px 14px 50px}.flow,.storage-grid,.status-key,.action-grid{grid-template-columns:1fr}.phase{min-height:0}.table-wrap{overflow:auto}table{min-width:680px}}
 </style><script src="/assets/nct-session.js"></script></head><body>
-<header><strong>NCT</strong> · Network Correlation &amp; Triage</header><main>
+<header><div class="nct-brand" style="display:flex"><strong>NCT</strong><span>Network Characterization Tool</span></div></header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
 <section id="individual-access"><h2>Access and saved accounts</h2>
+<details><summary>Administration · Review permissions across scopes</summary><div><ol>
+<li>Open Account and settings → Accounts. If everyone is an administrator, Permissions is hidden. Create an Individual account first, then select Edit access on its row.</li>
+<li>Confirm the person and scope. Access starts in the active scope when permitted. Selecting a different scope here never changes where collection is allowed.</li>
+<li>Start with the choices in this scope. Select All active scopes to replace this person's permissions across the listed scopes. A future or inactive scope is excluded. A new permission is never added automatically.</li>
+<li>Check additions and removals for every scope. Each keeps its own review rule. With Use assigned accounts selected, existing assignments stay in their original scopes. Clearing it requires confirming assignment removal. Passwords stay saved.</li>
+<li>Choose a reason and review before applying. If another administrator made changes, reload and review again. To enable collection, return to This scope and assign eligible accounts individually. Verify each device separately.</li>
+</ol><h3>What each permission allows</h3>__ACCESS_CHOICES__</div></details>
 <details><summary>Administration · Grant a whole section</summary><div><ol>
 <li>Open Analyst accounts. New Individual viewers start with the Guide and no data. Choose Edit access next to the person. Confirm their name and Network scope.</li>
-<li>A template replaces the full draft, including account selections. To change just one group, select Grant all in this section. Clear section removes that group from the draft. The count shows selected items. Neither action changes another section, another scope or future additions.</li>
+<li>A template replaces the permission choices. In This scope it also clears account selections. To change just one group, select Grant all in this section. Clear section removes that group from the draft. The count shows selected items. Neither action changes another section, another scope or future additions.</li>
 <li>Read Access preview and resolve missing prerequisites. For collection, select Device Collections, a method and Use assigned accounts. Select each approved account separately or grant the currently eligible accounts together.</li>
 <li>Enter a reason and review additions and removals. Converting an existing role replaces broad access everywhere. Apply signs the person out. Verify the result by opening their permissions again.</li>
 <li>Require a different person applies to everyone in this scope. Self-approval remains ineffective while this rule is enabled.</li></ol></div></details>
@@ -281,8 +288,17 @@ def how_nct_works_page(*, app_version: str = "development",
 <details><summary>Derived result</summary><div><p>A calculation, correlation, finding, comparison, or visualization created from retained inputs. It can be refreshed without changing the original evidence.</p></div></details>
 <p class="footer-note">This README describes the current foundation build on <code>foundation/evidence-engine-v2</code>. It is maintained with the data-flow contract: features that change collection, storage, ingestion, correlation, analysis, retention, role access, or evidence presentation must update this guide and its checks in the same change.</p></section>
 </main></body></html>'''
+    if assigned:
+        page = page.replace("<body>", '<body data-access-mode="individual">').replace(
+            "<main>", '<main><a href="/access">← My workspace</a>')
+    from app.individual_access import EXPLANATIONS, GROUPS
+    reference = "".join(
+        "<details><summary>" + escape(section) + "</summary><div>" +
+        "".join(f"<p><strong>{escape(label)}</strong> · {escape(EXPLANATIONS[key])}</p>"
+                for key, label in choices.items()) + "</div></details>"
+        for section, choices in GROUPS.items())
     return HTMLResponse(
-        page.replace("__APP_VERSION__", escape(str(app_version)))
+        page.replace("__ACCESS_CHOICES__", reference).replace("__APP_VERSION__", escape(str(app_version)))
         .replace("__BUILD_ID__", escape(str(build_id)))
         .replace("__BUILD_COMMIT__", escape(str(build_commit)))
     )

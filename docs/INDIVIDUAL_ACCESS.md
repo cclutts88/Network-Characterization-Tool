@@ -4,11 +4,19 @@ Development gate only. Do not apply to a live installation until the recovery, k
 
 ## What changes
 
-New users default to Individual. Initially they can open the Guide and sign out. Administrator → Analyst accounts → Edit access lets an administrator choose a person and a Network Scope. All group selections are finite lists. New rights, scopes and future account versions need explicit grants. Grant all in this section and Clear section change the draft only. A template replaces the selections in all groups. Confirm the preview and give a reason before applying. Previous sessions end immediately on a grant change. Administrative accounts cannot be edited here.
+New users default to Individual. Initially they can open the Guide and sign out. Account and settings → Accounts → Edit access lets an administrator choose a person and a Network Scope. All group selections are finite lists. New rights, scopes and future account versions need explicit grants. Grant all in this section and Clear section change the draft only. A template replaces the selections in all groups. Confirm the preview and give a reason before applying. Previous sessions end immediately on a grant change. Administrative accounts cannot be edited here.
 
-Legacy roles retain their existing permissions across scopes. Conversion replaces the broad role with the first explicit grant. Add other scopes individually. A scope can require independent batch publication for all users including administrators. When this rule is off, legacy administrators and analysts retain existing behavior. Individual users need publish plus explicit self-approval to publish their own result. The recorded job creator determines ownership.
+Legacy roles retain their existing permissions across scopes. Conversion replaces the broad role across all scopes with the explicit choices in the review. A scope can require independent batch publication for all users including administrators. When this rule is off, legacy administrators and analysts retain existing behavior. Individual users need publish plus explicit self-approval to publish their own result. The recorded job creator determines ownership.
 
 Restricted views expose only scoped summaries. Map overview groups the visible page by matching saved network. The catalog lists dates and source types. The regular combined views, shared retirement, uploads and identity changes remain inaccessible to individual users. Granting originals allows saving the complete file, which may itself mention other addresses.
+
+## Review one person across scopes
+
+The account list, editor and assigned workspace use NCT navigation, Theme Workshop and the contextual Operator Guide. Individual users see only assigned views and Help. Their display choices stay in the browser. Use the Account administration tutorial or hover over a choice for its effect. Permissions appears once a non-administrator exists.
+
+Access opens the current collection scope if permitted. Otherwise it opens the first available scope. This selection cannot change collection authorization. Start with one scope's choices, then check **All active scopes** to replace the person's permissions in the listed scopes. Check additions and removals in each scope. A single reason goes into the history of each changed scope. A stale review or failed write leaves the full set unchanged. Inactive and future scopes receive no changes.
+
+Keep **Use assigned accounts** to retain each scope's existing assignments. Clearing it requires confirmation before assignments are removed. Saved passwords are untouched. A bulk collection permission without an eligible assigned account cannot start a collection. Assign accounts separately in each scope. Scope-wide independent review rules stay in place and can override self-approval.
 
 ## Deployment prerequisites
 
