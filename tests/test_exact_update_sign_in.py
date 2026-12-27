@@ -6,6 +6,25 @@ from unittest.mock import Mock, patch
 import run_exact_update_preview as preview
 
 
+class RuntimeComparisonTests(unittest.TestCase):
+    def test_bind_order_is_not_a_storage_change(self):
+        binds = ["/source:/tls:ro", "/data:/data:rw"]
+        config = {"Binds": binds.copy(), "NetworkMode": "none"}
+        self.assertEqual(preview.comparable_host_config(config),
+                         preview.comparable_host_config(dict(config, Binds=binds[::-1])))
+        self.assertEqual(config["Binds"], binds)
+
+    def test_storage_and_other_runtime_changes_are_still_rejected(self):
+        binds = ["/source:/tls:ro", "/data:/data:rw"]
+        config = {"Binds": binds, "NetworkMode": "none"}
+        expected = preview.comparable_host_config(config)
+        for replacement in (binds[:1], binds + binds, ["/source:/tls:rw", binds[1]],
+                            ["/other:/tls:ro", binds[1]], ["/source:/other:ro", binds[1]]):
+            with self.subTest(binds=replacement):
+                self.assertNotEqual(expected, preview.comparable_host_config(dict(config, Binds=replacement)))
+        self.assertNotEqual(expected, preview.comparable_host_config(dict(config, NetworkMode="bridge")))
+
+
 class SignInReadinessTests(unittest.TestCase):
     @patch.object(preview.time, 'sleep')
     def test_waits_for_saved_phase_and_writer_release(self, sleep):

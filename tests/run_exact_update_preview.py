@@ -39,6 +39,14 @@ def wait_for_sign_in(host, operation_id, expected, attempts=180):
     raise AssertionError(f'Recovery did not accept verification for {expected}')
 
 
+def comparable_host_config(config):
+    # Docker can reorder bind strings. Keep every path, flag and duplicate.
+    result = config.copy()
+    if result.get("Binds"):
+        result["Binds"] = sorted(result["Binds"])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, required=True)
@@ -209,7 +217,7 @@ def main():
     original = engine.inspect(name)
 
     def runtime(item):
-        return {'host': item['HostConfig'], 'mounts': sorted(item['Mounts'], key=lambda x: x['Destination']),
+        return {'host': comparable_host_config(item['HostConfig']), 'mounts': sorted(item['Mounts'], key=lambda x: x['Destination']),
                 'env': sorted(x for x in item['Config']['Env'] if not x.startswith(('NCT_BUILD_ID=', 'NCT_BUILD_COMMIT=', 'NCT_APP_VERSION='))),
                 'cmd': item['Config']['Cmd'], 'entrypoint': item['Config']['Entrypoint']}
 

@@ -18341,6 +18341,35 @@ preferences.
       checked separately from the disposable guest service. Development
       and disposable Range acceptance only. Live service unchanged.
       Package, rollback, live deployment and mission checks remain separate.
+    - [x] 2026-12-27 11:12:10 Chicago · Qualify ae7fb4f for Update and Recovery
+      from 2751316 with populated Linux and disposable Proxmox checks.
+      Completed 2026-12-27 11:50:03 Chicago. Independent gate CLEAR with the
+      documented rehearsal and browser differences below.
+      Update-only package SHA256
+      fa7e69718b60c3b18d32218537bcbc21af038536df1b50a4bd61db54981d02cf.
+      Reuses the existing Recovery helper and eight runtime layers.
+      First isolated update stopped after sign-in when Docker reordered
+      the four identical storage bindings. Confirmed the exact strings
+      matched. Sort only that list in the rehearsal, preserving duplicates,
+      paths and flags. Keep the separate effective mount comparison.
+      Two new regression tests guard the comparison. Reviewer cleared
+      a new private rehearsal with the same application package.
+      Linux passed 3,343 distinct tests including the sealed R4 check,
+      plus 26 runtime suites. Corrected a stale assertion for warnings
+      moved into the Guide. Fixed browser test dependencies and used
+      a shorter Linux temporary path for the local socket tests.
+      Novice and backend reviewers cleared the sealed application. Signed-in
+      Linux checks opened prior scoped Arkime responses and Map links.
+      Disposable Proxmox update, sign-in, restart and explicit restore
+      passed. Both receipts preserved one account, five scan records,
+      six artifacts, four assignments, two scopes and the original files.
+      Same-IP records stayed separate. Concurrent reviews returned one
+      success and one conflict. Restore preserved later evidence separately.
+      Verified live service and last operation unchanged. Temporary drive
+      returned to empty and duplicate ISO removed. Test copies stopped.
+      Browser interactions were tested separately from the isolated HTTPS
+      Recovery flow on Proxmox. No live update, full installer, forced
+      failure exercise or mission qualification.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.
