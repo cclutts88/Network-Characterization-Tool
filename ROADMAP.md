@@ -18246,6 +18246,21 @@ preferences.
       session. Verified setup guide, saved Arkime sources, WAN receipt to Map
       and Inventory return. Viewing WAN Transit left collection on Range.
       Local acceptance only. No new collection or mission release.
+    - [x] 27 December - Characterization retest on 2751316 recorded in
+      [the first-use review](docs/CHARACTERIZATION_RETEST_2751316.md).
+      Three novice walkthroughs used saved 301 evidence. Isolated Ubuntu
+      tested setup, failed trust, retry, DNS, imports and overlapping IPs
+      against a test Viewer. 237 focused tests passed. Assessment only.
+      Analyst review through Open saved DNS details remains blocked.
+      Independent CLEAR — DOCUMENTED DEVIATION for this report only.
+      No live changes.
+    - [ ] Restore analyst access to saved DNS answers without adding admin
+      rights. Keep the selected session and next action visible on long pages.
+    - [ ] Correct original evidence dates and separate unassessed results
+      from actual changes. Explain collection context vs reviewed assignment.
+    - [ ] Guide the operator from Arkime setup and hostname uploads through
+      source verification. Clarify unscoped totals, empty exports, distinct
+      originals, missing prerequisites, first-pull defaults and Map handoff.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
