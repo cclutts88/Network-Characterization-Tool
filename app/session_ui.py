@@ -125,6 +125,9 @@ SESSION_SCRIPT = r"""
       logout.onclick = async () => {
         logout.disabled = true;
         await fetch('/api/auth/logout', {method: 'POST', credentials: 'same-origin'});
+        try{
+          for(const item of Object.keys(sessionStorage))if(item.startsWith('nct.view.v1:'))sessionStorage.removeItem(item);
+        }catch{}
         location.href = '/login';
       };
       installNotePanels(analyst);

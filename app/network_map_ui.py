@@ -232,7 +232,7 @@ document.querySelector('.zoom-controls').insertAdjacentHTML('afterbegin','<div c
 $('layoutPreset').insertAdjacentHTML('afterend','<button type="button" id="openPresets" class="secondary" disabled>Map presets</button><button type="button" id="arrangeUnlocked" class="secondary map-edit-only">Arrange unlocked</button>');
 $('saveLayout').textContent='Save as new';$('saveLayout').title='Create a new personal layout. Saving changes to the loaded layout uses the separate Save changes action.';
 const markup=document.querySelector('.markup-actions');if(markup)$('layoutControlGrid').append(markup);
-$('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Network Scope</label><select id="mapScopeFilter" autocomplete="off"><option value="">All scopes</option></select></div>');
+$('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Viewing scope</label><select id="mapScopeFilter" autocomplete="off"><option value="">All scopes</option></select></div>');
 ['expandAll','collapseAll','endpointSort','overlayMode','edgeStyle','gatewayGrouping','wanGatewayPresentation','transitVisibility','lineMagnet'].forEach(id=>moveMapControl(id,'featureControlGrid'));
 $('wanGatewayPresentation')?.insertAdjacentHTML('afterend','<p class="map-control-note"><strong>Display only:</strong> Portal and Top anchor change how an already designated gateway is drawn. Use WAN Designation to choose the gateway used by Reach.</p>');
 ['exportMapJson','exportMapSvg','exportMapFull'].forEach(id=>moveMapControl(id,'exportControlGrid'));
@@ -354,14 +354,16 @@ function mapScopeNames(){
   return names;
 }
 function refreshMapScopes() {
-  const control=$('mapScopeFilter'),selected=new URLSearchParams(location.search).get('mapScope'),scopes=mapScopeNames();
+  const control=$('mapScopeFilter'),selected=globalThis.NCTViewing?.selected('mapScope')??new URLSearchParams(location.search).get('mapScope'),scopes=mapScopeNames();
   mapDisplayScopes=scopes;
   const options=[...scopes].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,label])=>new Option(label,id));
   control.replaceChildren(new Option('All scopes',''),...options);
   if(selected&&!scopes.has(selected))control.add(new Option('Selected scope unavailable',selected));
   control.value=selected||'';
+  globalThis.NCTViewing?.bind(control,selected||'');
   $('mapFileScope').replaceChildren(...Array.from(control.options,o=>new Option(o.text,o.value)));
   $('mapFileScope').value=control.value;
+  globalThis.NCTViewing?.show($('mapFileScope'));
   updateMapExportSummary();
 }
 function mapTopologyForScope() {
@@ -1984,6 +1986,7 @@ $('arrangeUnlocked').onclick=()=>{
   const performResetLayout=()=>{const before=capturePresentation();manualPositions.clear();groupedSizes.clear();edgeRoutes.clear();annotations.clear();manualDevices.clear();endpointTypes.clear();refreshMapScopes();lockedNodeIds.clear();hiddenNodeIds.clear();parkedNodeIds.clear();layoutBaselineNodeIds.clear();for(const id of topologyParkingUnitIds())layoutBaselineNodeIds.add(id);protectLockedLayout=false;selectedEdgeId=null;selectedAnnotationId=null;if(!externalWanGatewayId)wanAnchor=null;renderMap();requestAnimationFrame(centerMap);commitHistorySnapshot(before,'reset layout');};
   $('resetLayout').onclick=()=>{if(layoutSaveBlocks('resetting the layout'))return;if(workingLayoutDirty){openUnsavedLayoutDialog('Resetting clears manual cards, notes, positions, locks and routes from this working layout. Use Arrange unlocked to keep cards and locks.',performResetLayout);return;}if(confirm('Reset this working layout and clear manual cards, notes, positions, locks and routes? Use Arrange unlocked to keep cards and locks.'))performResetLayout();};
 $('mapScopeFilter').onchange=()=>{
+  globalThis.NCTViewing?.choose($('mapScopeFilter'));
   clearMapShortcut(true);
   const url=new URL(location.href),value=$('mapScopeFilter').value;
   if(value)url.searchParams.set('mapScope',value);else url.searchParams.delete('mapScope');
@@ -1992,13 +1995,15 @@ $('mapScopeFilter').onchange=()=>{
 };
 window.addEventListener('popstate',()=>{
   if(!mapSnapshotReady)return;
-  const scope=new URLSearchParams(location.search).get('mapScope')||'';
+  const scope=globalThis.NCTViewing?.selected('mapScope')??new URLSearchParams(location.search).get('mapScope')??'';
   if(scope===$('mapScopeFilter').value&&scope===$('mapFileScope').value)return;
   refreshMapScopes();
   applyMapScope();
 });
 function applyMapScope(){
   $('mapFileScope').value=$('mapScopeFilter').value;
+  globalThis.NCTViewing?.show($('mapScopeFilter'));
+  globalThis.NCTViewing?.show($('mapFileScope'));
   updateMapExportSummary();
   vlanFocus.board.reset();if(typeof clearMapCaptureComparison==='function')clearMapCaptureComparison();selectedNodeIds.clear();selectedId=null;inspectedEdgeId=null;emptyDetails();renderMap();requestAnimationFrame(fitMap);};
 $('overlayMode').onchange=event=>{const before=capturePresentation();overlayMode=event.target.value;renderMap();updateOverlayLegend();commitHistorySnapshot(before,'analytical overlay');};

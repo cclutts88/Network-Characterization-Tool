@@ -23,6 +23,7 @@ from app.reachability_ui import reachability_page
 from app.scan_references_ui import scan_references_script
 from app.session_ui import analyst_admin_page, session_script
 from app.ui import operator_page
+from app.viewing_scope_ui import render_viewing_page
 
 
 def render(root: Path) -> None:
@@ -45,7 +46,13 @@ def render(root: Path) -> None:
         "reachability": reachability_page,
         "configuration": device_config_page,
     }.items():
-        (root / name).write_bytes(view().body)
+        page = view()
+        (root / name).write_bytes(page.body)
+        if name in ("analysis", "arkime", "map", "hunting"):
+            context = {"owner": "Analyst", "active": "lab", "collection": "Range",
+                       "scopes": [["lab", "Range", 1], ["dev", "Development", 1],
+                                  ["old", "Retired lab", 0]]}
+            (root / ("view-" + name)).write_bytes(render_viewing_page(page, context).body)
 
 
 if __name__ == "__main__":

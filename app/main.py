@@ -498,6 +498,7 @@ from app.comparison import (
 )
 from app.analysis_ui import analysis_page
 from app.ui import operator_page
+from app.viewing_scope_ui import viewing_page
 from app.session_ui import analyst_admin_page, session_script
 from app.scan_references_ui import scan_references_script
 from app.view_preferences_ui import view_preferences_script
@@ -3153,8 +3154,8 @@ def _arkime_error(exc: Exception) -> HTTPException:
 
 
 @app.get("/arkime", response_class=HTMLResponse)
-def arkime_workspace() -> HTMLResponse:
-    return arkime_page()
+def arkime_workspace(request: Request) -> HTMLResponse:
+    return viewing_page(arkime_page(), DB_PATH, request.state.analyst)
 
 
 @app.get("/api/arkime/summary-template.csv")
@@ -8255,8 +8256,8 @@ def scans():
     return operator_page()
 
 @app.get('/analysis')
-def analysis():
-    return analysis_page()
+def analysis(request: Request):
+    return viewing_page(analysis_page(), DB_PATH, request.state.analyst)
 
 @app.get('/hostnames')
 def hostnames():
@@ -8271,8 +8272,8 @@ def device_analysis():
     return device_analysis_page()
 
 @app.get('/hunting')
-def hunting():
-    return hunting_page()
+def hunting(request: Request):
+    return viewing_page(hunting_page(), DB_PATH, request.state.analyst)
 
 @app.get('/reachability')
 def reachability():
@@ -8361,8 +8362,8 @@ def map_compare_captures(payload: SessionComparison) -> dict:
 
 
 @app.get("/network-map")
-def network_map():
-    return network_map_page()
+def network_map(request: Request):
+    return viewing_page(network_map_page(), DB_PATH, request.state.analyst)
 
 
 _map_traffic_selection = TypeAdapter(Annotated[

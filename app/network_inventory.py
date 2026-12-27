@@ -173,6 +173,10 @@ def page_network_inventory(
     result.update({
         "hosts": visible,
         "findings": findings,
+        "unassigned_host_count": sum(
+            1 for host in model.get("hosts") or []
+            if not host.get("scope_id") or host["scope_id"] == "unresolved"
+        ),
         "network_scopes": [
             {"scope_id": scope_id, "label": label}
             for scope_id, label in sorted({
