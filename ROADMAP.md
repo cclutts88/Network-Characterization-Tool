@@ -18199,8 +18199,15 @@ preferences.
       Both fixes passed isolated Linux checks (3,325 passed, one sealed R4
       package check skipped), browser checks and disposable VM 301 tests
       using synthetic evidence. Installed 324905e unchanged. No release.
-    - [ ] Review scope design with Chris. Preserve the chosen view through
-      detours, distinguish evidence scope and collection rules, label exports.
+    - [x] Keep the viewing scope per analyst and tab across Host Inventory,
+      Arkime retained evidence, Hunt and Map. Restore inventory position,
+      respect explicit source links, and distinguish filtered exports from
+      broader data. Viewing never grants collection or changes evidence.
+      On 26 December, 3,328 Linux checks passed with one sealed R4 package
+      check skipped. Browser checks and a disposable VM 301 run passed
+      with a repeated IP in two scopes plus unassigned evidence. Reopening
+      preserved both receipts, collection restrictions and Global No-Strike.
+      Live 324905e unchanged. No deployment or mission qualification.
     - [ ] Improve first-time setup handoff, receipt visibility, inventory
       controls, contextual help and the guided end-to-end review exercise.
     - [ ] On the next planned 301 boot, check the recovery helper starts
