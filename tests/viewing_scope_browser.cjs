@@ -76,6 +76,11 @@ async function exercise(browser,width){
    await visit('/network-map#mapWorkspace');await check('mapScopeFilter','dev');
    assert.equal(await value('mapFileScope'),'dev');
    await p.click('#toggleMapControls');
+   const selector=await p.locator('#mapScopeFilter').boundingBox();
+   const message=await p.locator('#mapScopeFilterViewing').boundingBox();
+   const expand=await p.locator('#expandAll').boundingBox();
+   assert.ok(selector.y+selector.height<=expand.y && message.y+message.height<=expand.y,
+     'Map viewing scope and explanation must have their own row above Expand all');
    if(process.env.NCT_CAPTURE_DIR)await p.screenshot({path:process.env.NCT_CAPTURE_DIR+'/'+width+'-map.png'});
    await visit('/analysis?inventoryScope=old#networkOverview');await check('networkScopeFilter','old');
    await p.locator('#networkHostRows .network-empty').waitFor();

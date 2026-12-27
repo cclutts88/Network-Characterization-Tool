@@ -232,7 +232,7 @@ document.querySelector('.zoom-controls').insertAdjacentHTML('afterbegin','<div c
 $('layoutPreset').insertAdjacentHTML('afterend','<button type="button" id="openPresets" class="secondary" disabled>Map presets</button><button type="button" id="arrangeUnlocked" class="secondary map-edit-only">Arrange unlocked</button>');
 $('saveLayout').textContent='Save as new';$('saveLayout').title='Create a new personal layout. Saving changes to the loaded layout uses the separate Save changes action.';
 const markup=document.querySelector('.markup-actions');if(markup)$('layoutControlGrid').append(markup);
-$('featureControlGrid').insertAdjacentHTML('beforeend','<div><label for="mapScopeFilter">Viewing scope</label><select id="mapScopeFilter" autocomplete="off"><option value="">All scopes</option></select></div>');
+$('featureControlGrid').insertAdjacentHTML('beforeend','<div style="grid-column:1/-1"><label for="mapScopeFilter">Viewing scope</label><select id="mapScopeFilter" style="width:100%;min-width:0" autocomplete="off"><option value="">All scopes</option></select></div>');
 ['expandAll','collapseAll','endpointSort','overlayMode','edgeStyle','gatewayGrouping','wanGatewayPresentation','transitVisibility','lineMagnet'].forEach(id=>moveMapControl(id,'featureControlGrid'));
 $('wanGatewayPresentation')?.insertAdjacentHTML('afterend','<p class="map-control-note"><strong>Display only:</strong> Portal and Top anchor change how an already designated gateway is drawn. Use WAN Designation to choose the gateway used by Reach.</p>');
 ['exportMapJson','exportMapSvg','exportMapFull'].forEach(id=>moveMapControl(id,'exportControlGrid'));
