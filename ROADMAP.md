@@ -18401,9 +18401,20 @@ preferences.
         restricted accounts, scoped summary views, enrollment, session verification,
         approved profiles, and batch publication. Existing broad roles are unchanged
         until explicit conversion. Scope-wide independent review overrides all roles.
-      - [~] Schema 17 requires a qualified Recovery helper, a pre-update restore
-        point and separate protected key and SSH trust provisioning. Missing trust
-        blocks collection. No live migration. See docs/INDIVIDUAL_ACCESS.md.
+      - [x] 2026-12-27 13:47 to 14:26 Chicago · Qualified a3f8231 from
+        ae7fb4f on a populated, network-isolated copy on VM 301. Linux passed
+        3,353 checks. Helper install, rollback and interruption recovery passed.
+        Verified the pinned runtime against the exported package configuration.
+        Sorted the test comparison of storage paths while retaining duplicates.
+        HTTPS upgrade, sign-in, concurrent edits, restart, evidence downloads and
+        explicit restore passed. Restored schema 16 with its original vault.
+        Later schema 17 data, grants and enrolled objects remained separate.
+        Wrong or missing keys and untrusted device identities failed closed.
+        No device access or routing changes. See docs/INDIVIDUAL_ACCESS.md.
+      - [~] VM 301 live migration requires protected key custody, a fresh idle
+        check and baseline, then Update and Recovery, sign-in, restart and
+        comparison. Keep managed trust empty pending independent verification.
+        No live migration or mission acceptance yet.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
         mixed views or delegated account assignment. Those remain closed to

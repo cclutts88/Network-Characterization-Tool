@@ -31,7 +31,12 @@ root-owned private directory outside the evidence, guard and Recovery state
 directories. No symlinks or shared writes are allowed in the path. The directory
 contains three private, root-owned files with no extra hard links.
 
-- `approved-image` contains the verified Docker image ID of the approved release.
+- `approved-image` contains the exact image ID returned by Docker on the
+  deployment host for the verified, tagless release. The package's
+  `image_config_id` can differ. Verify the archive checksum and build, then
+  export the loaded image by ID and hash its configuration bytes. They must
+  match `image_config_id` before approving the runtime ID. Stop on any
+  discrepancy. Never approve a tag or a build label alone.
 - `vault.key` contains exactly 32 independently generated random bytes.
 - `managed_known_hosts` contains individually verified OpenSSH host keys.
   Use one numeric address per line, with [address]:port for a nonstandard
