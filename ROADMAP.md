@@ -18211,8 +18211,21 @@ preferences.
       all. It now has its own row. The corrected version passed the same
       checks plus a layout check at 1024, 1366 and 1920 pixels.
       Live 324905e unchanged. No deployment or mission qualification.
-    - [ ] Improve first-time setup handoff, receipt visibility, inventory
-      controls, contextual help and the guided end-to-end review exercise.
+    - [x] 26 December 2026 — First-time Arkime and Host Inventory handoff.
+      The Guide distinguishes administrator setup from one approved manual
+      pull. Open a saved result from its attempt, check actual UTC times,
+      inspect the original response and follow a session to Map. Missing
+      dataset identity leaves history unverified and receipts available.
+      Host Inventory puts review beside the address and walks analysts
+      through exclusions, conflicts, publication and evidence handoff.
+      Linux passed 3,330 tests including the separately run shared lock.
+      One sealed historical R4 test skipped. Browser and packaged-guide
+      checks passed, including delayed responses and empty results.
+      Disposable VM 301 passed on tree cd30b705ee36 with synthetic data,
+      separate same-IP receipts, unchanged source bytes, paused schedules
+      and cold readback. No live Viewer request, deployment or mission
+      qualification. Live 324905e unchanged. Include the installation
+      guide from docs in any offline image built outside the Dockerfile.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
