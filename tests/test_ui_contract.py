@@ -2517,7 +2517,9 @@ def test_network_map_groups_services_by_observed_interface_or_explicit_unmatched
     assert "Port / protocol" in html
     assert "Service / product fingerprint" in html
     assert "service.sources" in html
-    assert ".service-exposure-table{min-width:680px;table-layout:fixed}" in html
+    assert ".service-exposure-table{min-width:0;width:100%;table-layout:fixed}" in html
+    assert 'class="service-sources"' in html
+    assert "more retained sources" not in html
 
 
 def test_map_gap_prepares_existing_scan_builder_without_direct_network_contact():

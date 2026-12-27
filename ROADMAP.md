@@ -18303,6 +18303,26 @@ preferences.
       verified scoped windows, unchanged source bytes, exact receipt,
       tutorial progress and denied analyst vault access across restart.
       No live pull or deployment. Live 2751316 unchanged.
+    - [x] 27 December · Map Details now groups every retained source
+      on each service row, with no empty categories or three-link limit.
+      Narrow panes wrap. Reuses existing service references. Imported and
+      automated Nmap populate live service rows. Arkime and configuration
+      groups tested with mixed fixtures only. Never infer an open port
+      from a session, rule or device-wide evidence. No new ingestion.
+      Linux 968 cases and 25 JS suites passed. Broad walkthrough passed
+      in four configurations. Rechecked the final link guard separately
+      with Map runtime and four focused browser configurations. Disposable
+      VM 301 app 08d94bb passed exact originals on TCP and UDP 53 before
+      and after restart with unassigned synthetic imports. Overlapping
+      scopes checked in Linux. No live change or mission qualification.
+    - [ ] Map legend only · Hide the orange analyst-confirmed line in
+      the key. Keep confirmed links, their state and inspection on the map.
+    - [ ] Technical Map · Add Phone to the existing manual Device type
+      choices. Check icon, legend, save, reload, scoped overrides, reset,
+      exports and Guide. Explain Unknown per endpoint (missing clues,
+      conflicting roles or MAC addresses), show the contributing records
+      and safe next steps. Assess stronger evidence without guessing from
+      vendor or a generic OS. Keep manual changes separate from originals.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.

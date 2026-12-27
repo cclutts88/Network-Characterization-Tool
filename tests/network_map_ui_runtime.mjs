@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const location={search:""};
+const location={search:"",origin:"https://nct.invalid"};
 
 const source = ["network_map_ui", "map_link_review_ui"].map(name =>
   fs.readFileSync(new URL("../app/"+name+".py", import.meta.url), "utf8")).join("\n");
@@ -249,6 +249,18 @@ await eval(`(() => {
   assert.match(html,/Interface \\/ address not established/);
   assert.match(html,/Observed address 172\.16\.0\.1/);
   assert.match(html,/WAN scan/);
+  const mixed=serviceEvidenceMarkup({sources:['automated_nmap','nmap_import','automated_nmap','nmap_import','arkime','configuration_output','device_configuration'].map((kind,i)=>({kind,label:'Item '+i,url:'/item/'+i}))});
+  assert.equal((mixed.match(/<summary>/g)||[]).length,3);
+  for(const title of ['Nmap (4)','Arkime (1)','Device configuration (2)'])assert.ok(mixed.includes(title));
+  assert.equal((mixed.match(/href=/g)||[]).length,7);
+  assert.doesNotMatch(serviceEvidenceMarkup({sources:[{kind:'automated_nmap',label:'Arkime'}]}),/summary>Arkime/);
+  assert.doesNotMatch(serviceEvidenceMarkup({sources:[]}),/<details/);
+  assert.doesNotMatch(serviceEvidenceMarkup({sources:[null,{},[],{kind:'arkime',label:' '}]}),/<details/);
+  assert.doesNotMatch(serviceEvidenceMarkup({sources:[{label:'Invalid',url:'javascript:alert(1)'}]}),/href=/);
+  for(const url of ['/'+String.fromCharCode(9)+'/outside.test','//outside.test','/'+String.fromCharCode(92)+'outside.test']){
+    assert.doesNotMatch(serviceEvidenceMarkup({sources:[{label:'Invalid',url}]}),/href=/);
+  }
+  assert.match(serviceEvidenceMarkup({sources:[{kind:'custom',label:'Unknown format'}]}),/Other evidence/);
   assert.equal((html.match(/443\\/tcp/g)||[]).length,2,'the same port on two interfaces remains two attributable rows');
   assert.ok(html.indexOf('443/tcp')<html.indexOf('nginx'),'the port and matching fingerprint are rendered in one row');
   const ambiguousNode={kind:'device',addresses:['10.1.0.1'],interfaces:[{name:'red',zone:'RED',addresses:['10.1.0.1/24']},{name:'blue',zone:'BLUE',addresses:['10.1.0.1/24']}]};

@@ -3233,7 +3233,11 @@ await page.route('**/*',async route=>{
    mission_partner_identified:true,mission_special_roles:['DNS server','Backup server'].map((role_label,index)=>({
     role_key:index?'backup_server':'dns_server',role_label,scope_id:'lab',scope_label:'Lab',address:guide&&index?'192.0.2.11':'192.0.2.10',declared_services:[index?'Backup':'DNS'],declared_ports:['53/tcp'],declared_port_names:{'53/tcp':'Transfer'},
     declared_by:'Training',declared_at:run.completed_at,source_url:'/settings/mission-environment#specialDeviceRolesPanel'
-   })),services:[],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
+   })),services:[
+    {address:'192.0.2.10',protocol:'tcp',port:53,service:'DNS',sources:['automated_nmap','nmap_import','automated_nmap','nmap_import','arkime','device_configuration'].map((kind,i)=>({kind,label:'Source '+i+' '+('x'.repeat(70)),url:'/record/'+i,timestamp:run.created_at}))},
+    {address:'192.0.2.10',protocol:'udp',port:53,service:'DNS',sources:[{kind:'automated_nmap',label:'Single scan',url:'/udp'}]},
+    {address:'192.0.2.10',protocol:'tcp',port:443,service:'HTTPS',sources:[]}
+   ],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
  '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
  '/api/arkime/traffic-analysis':{...retained,import_id:url.searchParams.get('import_id'),source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
@@ -3990,6 +3994,23 @@ assert.match(await compact.innerText(),/192\.0\.2\.10/);
 await page.getByText('Open full details',{exact:true}).click();
 const roleDetails=page.locator('#details .mission-role-details');
 await roleDetails.waitFor();
+const ports=page.locator('#details .service-exposure-table tbody tr');
+assert.equal(await ports.count(),3);
+assert.deepEqual(await ports.first().locator('summary').allTextContents(),['Nmap (4)','Arkime (1)','Device configuration (1)']);
+assert.deepEqual(await ports.nth(1).locator('summary').allTextContents(),['Nmap (1)']);
+assert.equal(await ports.last().locator('summary').count(),0);
+assert.equal(await ports.locator('details[open]').count(),0);
+for(const summary of await ports.first().locator('summary').all())await summary.press('Enter');
+await ports.first().locator('a:visible').nth(5).waitFor({timeout:4000});
+assert.equal(await ports.first().locator('a:visible').count(),6);
+assert.deepEqual(await ports.first().locator('a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),Array.from({length:6},(_,i)=>'/record/'+i));
+assert.ok(await ports.first().evaluate(el=>[el,el.closest('table'),el.closest('.service-exposure-group'),...el.querySelectorAll('li')].every(e=>e.scrollWidth<=e.clientWidth+1)),'Service sources fit the Details pane');
+if(process.env.NCT_CAPTURE_DIR){
+ await ports.first().locator('summary').first().scrollIntoViewIfNeeded();
+ await page.locator('#details').screenshot({path:process.env.NCT_CAPTURE_DIR+'/ports-'+width+'-'+guide+'.png'});
+}
+for(const summary of await ports.first().locator('summary').all())await summary.press('Enter');
+console.log('Scoped service evidence groups passed',width,guide);
 assert.equal(await roleDetails.locator('li').count(),2);
 assert.match(await roleDetails.innerText(),/Known services: Backup/);
 assert.match(await roleDetails.innerText(),/53\/tcp · Transfer/);
