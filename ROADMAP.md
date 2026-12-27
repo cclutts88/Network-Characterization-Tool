@@ -18207,6 +18207,9 @@ preferences.
       check skipped. Browser checks and a disposable VM 301 run passed
       with a repeated IP in two scopes plus unassigned evidence. Reopening
       preserved both receipts, collection restrictions and Global No-Strike.
+      Final screenshot review caught the Map selector overlapping Expand
+      all. It now has its own row. The corrected version passed the same
+      checks plus a layout check at 1024, 1366 and 1920 pixels.
       Live 324905e unchanged. No deployment or mission qualification.
     - [ ] Improve first-time setup handoff, receipt visibility, inventory
       controls, contextual help and the guided end-to-end review exercise.
