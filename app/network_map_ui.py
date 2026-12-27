@@ -142,7 +142,8 @@ def network_map_page() -> HTMLResponse:
         <details>
           <summary>Record or revise a capture placement</summary>
           <form id="mapCapturePlacement" class="capture-form">
-            <label class="capture-wide">Saved Arkime session link <input name="session" required placeholder="Open a saved session in Arkime and copy its link"></label>
+            <label class="capture-wide">Saved Arkime session link <input name="session" required placeholder="Open a saved session in Arkime and copy its link" aria-describedby="mapSessionContext"></label>
+            <p class="capture-wide" role="status" id="mapSessionContext" hidden></p>
             <label>Sensor location <input name="location" required maxlength="160" placeholder="Lab rack"></label>
             <label>Capture point <input name="capture_point" required maxlength="160" placeholder="Switch port or firewall link"></label>
             <label>Attachment and routing context <input name="attachment" required maxlength="160" placeholder="Device / interface / routing context"></label>
@@ -2215,6 +2216,28 @@ function mapCaptureValueLink(text) {
   }
   return {import_id:url.searchParams.get('sessions'),receipt_id:url.searchParams.get('receipt')};
 }
+let sessionContextRead=0;
+async function showSavedSessionContext(input) {
+  const request=++sessionContextRead;
+  const output=$('mapSessionContext'), value=input.value;
+  output.hidden=!value;
+  output.textContent='';
+  if(!value)return;
+  output.textContent='Checking the saved receipt…';
+  try{
+    const ref=mapCaptureValueLink(value);
+    if(!/^arkime_[a-f0-9]{32}$/.test(ref.import_id)||!/^[a-f0-9]{64}$/.test(ref.receipt_id))throw new Error();
+    const data=await mapCaptureApi('/api/arkime/imports/'+ref.import_id+'?limit=1&receipt='+ref.receipt_id);
+    if(request!==sessionContextRead||input.value!==value)return;
+    const session=data.sessions.find(r=>r.receipt_id===ref.receipt_id);
+    if(!session||data.import_id!==ref.import_id)throw new Error();
+    output.textContent='Recorded in '+data.scope.label+' · '+data.operator_sensor+
+      ' · Packets '+(session.first_packet||'unknown')+' – '+(session.last_packet||'unknown')+
+      '. Check the attachment separately. The session does not establish sensor coverage.';
+  }catch{
+    if(request===sessionContextRead&&input.value===value)output.textContent='Saved session unavailable. Reopen the original receipt in Arkime before recording a placement.';
+  }
+}
 function mapCaptureDeviceLink(text) {
   const url=new URL(text,location.origin),match=url.pathname.match(/^\/api\/device-configs\/([0-9a-f]{32})\/files\/([^/]+)$/);
   if(url.origin!==location.origin||!match)throw new Error('Paste a retained file link from Device Collection History.');
@@ -2386,9 +2409,13 @@ if(mapCaptureLayer.root){
     }catch(error){if(current())output.textContent=error.message}
     finally{if(current())button.disabled=false}
   };
+  const sourceInput=$('mapCapturePlacement').elements.session;
+  sourceInput.oninput=()=>{++sessionContextRead;$('mapSessionContext').hidden=true;$('mapSessionContext').textContent=''};
+  sourceInput.onchange=()=>showSavedSessionContext(sourceInput);
   const parameter=new URLSearchParams(location.search).get('captureSession');
   if(parameter){
-    $('mapCapturePlacement').elements.session.value=parameter;
+    sourceInput.value=parameter;
+    showSavedSessionContext(sourceInput);
     $('mapCaptureCompare').elements.before.value=parameter;
     mapCaptureLayer.handoff=true;
     syncMapCaptureLayer();

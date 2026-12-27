@@ -2404,6 +2404,19 @@ def launch_recovery_workspace(request: Request):
         raise HTTPException(status_code=503, detail="The trusted update helper is unavailable. Install or start the host recovery service before opening this workspace.") from exc
 
 
+@app.get("/help/arkime-setup", response_class=PlainTextResponse)
+def arkime_setup_instructions() -> PlainTextResponse:
+    guide = Path(__file__).resolve().parent.parent / "docs" / "ARKIME_CONNECTOR_RANGE_SETUP.md"
+    try:
+        return PlainTextResponse(guide.read_text(encoding="utf-8"))
+    except OSError:
+        return PlainTextResponse(
+            "Ask your server administrator for docs/ARKIME_CONNECTOR_RANGE_SETUP.md "
+            "in the installation package. Return to How NCT Works for the operator steps.",
+            status_code=503,
+        )
+
+
 @app.get("/help/how-nct-works", response_class=HTMLResponse)
 def how_nct_works_readme() -> HTMLResponse:
     return how_nct_works_page(

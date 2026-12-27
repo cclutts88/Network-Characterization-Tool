@@ -81,6 +81,15 @@ async function exercise(browser,width,preset,guide,role){
       await page.focus('#inventoryLive');
       await page.locator('#nct-guide-description').filter({hasText:'retained evidence every 30 seconds'}).waitFor();
     }
+    assert.equal(await row.locator('td:first-child [data-review="verify"]').count(),1);
+    assert.doesNotMatch(await row.innerText(),/Not recordedNo direct link/);
+    if(guide){
+      for(const [selector,word] of [['#inventoryReload','Read saved evidence again'],['[data-review="verify"]','Compare the current name'],
+        ['[data-identity]','Compare make'],['[data-result]','Inspect the saved mass']]){
+        await page.locator(selector).first().focus();
+        await page.locator('#nct-guide-description').filter({hasText:word}).waitFor();
+      }
+    }
     const inspect=row.getByRole('button',{name:'Device identity'});
     const identity=page.locator('#identityReview');
     await inspect.click();

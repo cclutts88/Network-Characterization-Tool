@@ -20,6 +20,7 @@ RUN apk add --no-cache bash nmap nmap-scripts fping tcpdump openssh-client util-
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY docs/ARKIME_CONNECTOR_RANGE_SETUP.md ./docs/ARKIME_CONNECTOR_RANGE_SETUP.md
 COPY scripts/qualify_kubernetes_storage.py /opt/nct/tools/qualify_kubernetes_storage.py
 COPY scripts/nct_kubernetes_recovery.py /opt/nct/tools/nct_kubernetes_recovery.py
 COPY scripts/probe_nct_writer_lock.py /opt/nct/tools/probe_nct_writer_lock.py

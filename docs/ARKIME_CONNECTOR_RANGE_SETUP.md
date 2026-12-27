@@ -226,16 +226,18 @@ startup error.
 ## 7. Verify the connector in NCT
 
 1. Sign in to NCT as an administrator.
-2. Open **Collect → Arkime → Passive evidence intake**.
-3. Confirm the page says the automatic connector is available.
+2. Open **Collect → Arkime → Sessions and API pulls**.
+3. Confirm **Connector configured**. This checks local settings only.
 4. Create a disabled pull definition first. Select one active Network Scope, enter an
    observation-point label, set cadence to 60 minutes, lookback to 10 minutes, overlap
    to 0 minutes and collection delay to 60 seconds. Leave the expression blank unless
    a reviewed filter is required. Leave **Start automatic pulls after saving**
    unchecked.
-5. Select **Pull now** and wait for the saved result.
-6. Confirm the attempt shows its exact time window, sensor label, returned count,
-   completeness and a link to the retained source.
+5. Select **Pull now** once, then **Refresh pull status** until the attempt finishes.
+6. In **Recent pull attempts**, select **Open saved result**. Check the actual
+   interval, observation point, scope, returned count and completeness. A manual
+   pull uses the request time less the delay. The scheduled interval can differ.
+   **Refresh retained imports** updates the separate list without a new request.
 7. Download the exact source and confirm the receipt identifies Arkime, the selected
    scope and the same time window.
 8. Count the acceptance pull as successful only when it is **Complete** and shows the
