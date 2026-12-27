@@ -394,17 +394,24 @@ async function loadArkimeDns(offset=0){
 }
 const linkedDnsEvidence=new URLSearchParams(location.search).get('evidence');
 let focusedDnsEvidence=linkedDnsEvidence;
+let dnsOptionsRequested=false;
 async function initArkimeDns(){
+  if(dnsOptionsRequested)return;
+  dnsOptionsRequested=true;
   try{
-    const response=await fetch('/api/network-scopes'),scopes=await response.json();
-    if(!response.ok)throw new Error('Network Scopes could not be loaded');
+    const {scopes}=await hostnameReviewRequest(inventoryPath());
     $('arkimeDnsScope').replaceChildren(new Option(scopes.length?'Choose a Network Scope':'Create a Network Scope first',''),...scopes.map(scope=>new Option(scope.label,scope.scope_id)));
     const linkedScope=new URLSearchParams(location.search).get('scope');
     if(scopes.some(scope=>scope.scope_id===linkedScope)){
       $('arkimeDnsScope').value=linkedScope;
       await loadArkimeDns();
     }
-  }catch(error){$('arkimeDnsScope').replaceChildren(new Option('Network Scopes unavailable',''));setStatus('arkimeDnsReviewStatus',error.message,'bad');}
+  }catch{
+    dnsOptionsRequested=false;
+    $('arkimeDnsScope').replaceChildren(new Option('Network Scopes unavailable',''));
+    $('arkimeDnsSave').disabled=true;
+    setStatus('arkimeDnsReviewStatus','Network Scopes could not be loaded.','bad');
+  }
 }
 $('arkimeDnsScope').onchange=()=>{focusedDnsEvidence=null;loadArkimeDns()};
 $('arkimeDnsAll').onclick=()=>{focusedDnsEvidence=null;loadArkimeDns()};
@@ -426,7 +433,6 @@ $('arkimeDnsForm').onsubmit=async event=>{
   }catch(error){setStatus('arkimeDnsImportStatus',error.message,'bad');}
   finally{dnsImporting=false;$('arkimeDnsSave').disabled=!$('arkimeDnsScope').value;}
 };
-initArkimeDns();
 function scopedHostnameLink(scope,record){return '/hostnames?'+new URLSearchParams({scope,evidence:record.evidence_id,answer:record.answer_index})+'#scopedHostnameReview';}
 const scopedParams=new URLSearchParams(location.search);
 let scopedReview=null,scopedRole='',scopedDecisionAttempt=null,editingRule=null;
@@ -1029,6 +1035,7 @@ function activateHostnameTask(){
   const task=location.hash;
   if(task!==activeHostnameTask){
     activeHostnameTask=task;
+    if(task==='#arkimeDnsEvidence')void initArkimeDns();
     void initScopedHostnames();
   }
   initHostnamePanel();

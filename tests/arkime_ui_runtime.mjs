@@ -146,6 +146,7 @@ await eval([
   "const api=async url=>{requested.push(url);const value=Number(new URL(url,'http://nct').searchParams.get('offset'));return pages.get(value)};",
   "const sessionDnsPanel=()=>()=>{};",
   syncHandler("pullTime"),
+  multilineHandler("sessionEndpoint", false),
   syncHandler("sessionTable"),
   multilineHandler("loadSessionPage"),
   "const host=node();const first={sessions:[{source_ordinal:0,session_id:'session-1',source_ip:'192.0.2.1',source_port:1,destination_ip:'198.51.100.1',destination_port:2,transport:'tcp',applications:[],first_packet:'2030-01-01T00:00:00Z',last_packet:'2030-01-01T00:00:01Z',packet_count:1,byte_count:2,source_node:'sensor',vlans:[]}],pagination:{offset:0,total:205,has_more:true}};",

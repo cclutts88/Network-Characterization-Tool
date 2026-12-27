@@ -821,6 +821,7 @@ async function checkDeviceTutorials(page,width){
    await page.click('#nct-account-toggle');await page.click('#nct-tutorial-menu');
    const cards=page.locator('.nct-tutorial-track');
    if(role==='analyst')assert.equal(await cards.filter({hasText:'Manage the Credential Vault'}).count(),0);
+   await page.locator('.nct-tutorial-topic > summary').filter({hasText:'Device configurations'}).click();
    await cards.filter({hasText:name}).first().locator('button').first().click();
    for(let i=1;i<=total;i++){
      await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+i+' of '+total}).waitFor({timeout:4000});
@@ -3308,6 +3309,7 @@ assert.equal(await page.locator('.nct-tutorial-center-card').evaluate(e=>e.scrol
 assert.equal(await page.evaluate(()=>document.activeElement.id),'nct-tutorial-center-title');
 assert.equal(await page.locator('.nct-tutorial-track').first().getByText('Restart').count(),0);
 const tracks=page.locator('#nct-tutorial-track-list');
+await tracks.locator('summary').filter({hasText:'Mission setup and recovery'}).click();
 const progress=await tracks.innerText();
 assert.match(progress,/Administrator setup · Step 2 of/);
 const activeId=()=>page.evaluate(()=>document.activeElement.id);

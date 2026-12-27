@@ -139,6 +139,13 @@ Routine implementation details do not require constant updates. Prioritize notif
   browser review must exercise at least the default palette and one materially different
   palette. Semantic warning, success and danger meaning may retain distinct contrast, but
   must remain readable and visually integrated with the selected palette.
+- Keep new explanations, examples and troubleshooting in the contextual
+  Operator Guide. Working pages retain concise labels, results, state, errors,
+  necessary warnings and confirmations. For every workflow that needs an
+  explanation, update the existing guided tutorial or create one if missing.
+  Nest it in an expandable topic in Guided Setup & Tutorials. Verify the
+  steps against visible controls, permissions and saved progress. Update
+  How NCT Works and its tests as part of the same change.
 - Treats Operator Guide typography as a standing whole-tool check: explanations use
   normal-sized, normal-weight body text; contextual titles stay short and subordinate to
   the page; labels may be emphasized without turning the explanation into a large bold

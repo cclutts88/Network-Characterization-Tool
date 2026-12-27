@@ -301,6 +301,29 @@ async function exitInvalidatesDeferredNavigation() {
   assert.equal(assignments, 0);
 }
 
+async function savedDnsStepKeepsOnlyOneVisibleLocalAnswer() {
+  const step = {id:'source', path:'/hostnames', hash:'#arkimeDnsEvidence'};
+  const link = 'https://nct.invalid/hostnames?scope=lab&evidence=example#arkimeDnsEvidence';
+  const generic = step.path + step.hash;
+  for (const [links, expected] of [[[link],link],[[],generic],[[link,link],generic],
+                                  [[link.replace('nct.invalid','other.invalid')],generic],
+                                  [[link.replace('/hostnames','/other')],generic]]) {
+    let destination;
+    const runtime = context({
+      URL, tutorialTransitionRevision:1,
+      tutorialState:{enabled:true,panel_open:true,active_track:'arkime_session_dns'},
+      TUTORIALS:{arkime_session_dns:{steps:[step]}},
+      tutorialProgress:()=>({step}),flushShellPreferenceSave:async()=>true,
+      document:{querySelectorAll:()=>links.map(href=>({href,getClientRects:()=>[{}]})).concat({getClientRects:()=>[]})},
+      location:{pathname:'/arkime',origin:'https://nct.invalid',assign:value=>{destination=value;}},
+    });
+    vm.runInContext(`${extractFunction('openCurrentTutorialStep')}; this.openStep = openCurrentTutorialStep;`,runtime);
+    await runtime.openStep(1);
+    assert.equal(destination,expected);
+  }
+}
+
+await savedDnsStepKeepsOnlyOneVisibleLocalAnswer();
 await authOffKeepsBrowserAppearance();
 await blockedDevicePreviewSurvivesDelayedModeRefresh();
 await editedDeviceDraftCannotUseOldPreview();

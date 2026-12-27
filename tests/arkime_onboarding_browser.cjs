@@ -39,6 +39,7 @@ async function check(browser,width){
    if(path==='/api/arkime/pull-profiles')return reply(list(profiles));
    if(path==='/api/arkime/pull-runs')return reply(list(items));
    if(path==='/api/arkime/imports/'+importId+'/raw')return route.fulfill({body:'{"recordsFiltered":1}',contentType:'application/json',headers:{'Content-Disposition':'attachment; filename=receipt.json'}});
+   if(path==='/api/arkime/imports/'+importId+'/sessions/'+receipt+'/dns')return reply({state:'ready'});
    if(path==='/api/arkime/imports/'+importId){
      if(retired)return reply({detail:'Retired receipt'},404);
      const data={...run,scope:{label:'Training'},sessions:empty?[]:[session],returned_count:empty?0:1,
@@ -54,7 +55,9 @@ async function check(browser,width){
  const shot=async label=>{if(process.env.NCT_CAPTURE_DIR)await p.screenshot({path:process.env.NCT_CAPTURE_DIR+'/'+width+'-'+label+'.png'})};
  async function tutorial(title,count){
    await p.click('#nct-account-toggle');await p.click('#nct-tutorial-menu');
-   await p.locator('.nct-tutorial-track').filter({hasText:title}).locator('button').first().click();
+   const card=p.locator('.nct-tutorial-track').filter({hasText:title});
+   if(!await card.isVisible())await card.locator('..').locator('summary').click();
+   await card.locator('button').first().click();
    for(let n=1;n<=count;n++){
      await text('#nct-tutorial-progress','Step '+n+' of '+count);
      await p.locator('.nct-tutorial-target').first().waitFor();
@@ -105,6 +108,14 @@ async function check(browser,width){
    await p.locator('#pullRunRows').scrollIntoViewIfNeeded();await shot('result');assert.doesNotMatch(await p.innerText('#pullRunRows'),/1 sessions|undefined/);
    const [download]=await Promise.all([p.waitForEvent('download'),p.getByText('Download exact response',{exact:true}).click()]);
    assert.equal(fs.readFileSync(await download.path(),'utf8'),'{"recordsFiltered":1}');
+   await p.click('[data-arkime-dns-select]');
+   await text('[data-arkime-dns-panel]','192.0.2.4 → 192.0.2.2');
+   assert.equal(await p.locator('[data-arkime-dns-pull]').isVisible(),true);
+   if(width===1366){
+     await p.locator('.session-table td').last().hover({position:{x:2,y:2}});
+     await text('#nct-operator-guide','Check the session and scope first');
+   }
+   await shot('session-dns');
    await p.getByText('Use saved session on Map',{exact:true}).click();
    await p.getByText('Record or revise a capture placement',{exact:true}).click();
    await text('#mapSessionContext','Recorded in Training · East mirror');

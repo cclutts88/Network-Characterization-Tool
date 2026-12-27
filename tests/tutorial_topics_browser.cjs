@@ -1,0 +1,107 @@
+// Run with the same offline fixtures as novice_review_browser.cjs.
+const {chromium}=require('playwright');
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const dir=process.argv[2], origin='https://nct.invalid';
+
+async function check(browser,width,preset,role){
+  const page=await browser.newPage({viewport:{width,height:920},serviceWorkers:'block'});
+  const errors=[],writes=[],requests=[];
+  const files={'/hostnames':'hostnames','/assets/nct-session.js':'session'};
+  let snapshot={appearance:{preset},guide_enabled:true},fail=false;
+  const ip='192.0.2.9',name='training.example.test';
+  page.setDefaultTimeout(4500);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+    const r=route.request(),url=new URL(r.url()),path=url.pathname;
+    const reply=(json,status=200)=>route.fulfill({json,status});
+    if(r.method()!=='GET'){
+      if(path==='/api/workspaces/shell-preferences'&&r.method()==='PUT'){
+        snapshot=r.postDataJSON().snapshot;
+        return reply({});
+      }
+      writes.push(path);
+      return reply({},403);
+    }
+    requests.push(path);
+    if(files[path])return route.fulfill({body:fs.readFileSync(dir+'/'+files[path]),contentType:path.endsWith('.js')?'text/javascript':'text/html'});
+    if(path==='/api/auth/me')return reply({authentication_enabled:true,analyst:{username:'Trainee',role}});
+    if(path==='/api/workspaces/shell-preferences')return reply({server_persistence:true,preference:{snapshot}});
+    if(path==='/api/hostnames/inventory')return fail?reply({},503):reply({scopes:[{scope_id:'training',label:'Training',active:true}]});
+    if(path==='/api/hostnames/arkime-dns')return reply({records:[{ip,hostname:name,session_id:'session',sensor:'lab',ttl_seconds:60,evidence_url:'/source',parent_session_url:'/parent'}]});
+    if(path==='/api/hostnames')return reply({rows:[],source_counts:{},row_count:0});
+    return reply({});
+  });
+  const shot=async n=>{if(process.env.NCT_CAPTURE_DIR)await page.screenshot({path:process.env.NCT_CAPTURE_DIR+'/'+width+'-'+n+'.png'});};
+  const open=async()=>{await page.click('#nct-account-toggle');await page.click('#nct-tutorial-menu');};
+  const topic=page.locator('.nct-tutorial-topic').filter({has:page.locator('summary').filter({hasText:'Hostname evidence'})});
+  const card=id=>topic.locator('[data-track="'+id+'"]');
+  const step=async n=>{
+    await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+n+' of 4'}).waitFor();
+    await page.locator('.nct-tutorial-target').first().waitFor();
+    assert.ok((await page.innerText('#nct-tutorial-instruction')).length>20);
+  };
+  try{
+    await page.goto(origin+'/hostnames#operatorImport');
+    await page.locator('#nct-account-status').filter({hasText:role}).waitFor({state:'attached'});
+    await open();
+    assert.equal(await page.getAttribute('html','data-nct-theme'),preset);
+    assert.equal(await page.locator('.nct-tutorial-topic').count(),7);
+    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?21:20);
+    assert.equal(await page.locator('.nct-tutorial-track:visible').count(),0);
+    await shot('topics');
+    const summary=topic.locator('summary');
+    await summary.press('Enter');
+    assert.equal(await topic.locator('article:visible').count(),4);
+    await shot('names');
+    await summary.press('Space');
+    assert.equal(await topic.locator('article:visible').count(),0);
+    await summary.click();
+    assert.ok(await page.locator('.nct-tutorial-center-card').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    for(const id of ['hostname_upload','hostname_server']){
+      await card(id).getByText('Start tutorial').click();
+      await step(1);await page.click('#nct-tutorial-next');await step(2);
+      await page.click('#nct-tutorial-exit');
+      await open();
+      await card(id).getByText('Resume tutorial').click();
+      await step(2);
+      assert.equal(await page.locator('.nct-tutorial-target-label:visible').count(),0);
+      await shot(id);
+      for(const n of [3,4]){await page.click('#nct-tutorial-next');await step(n);}
+      await page.locator('#hostnameInventoryLegacy[open] #search.nct-tutorial-target').waitFor();
+      await page.click('#nct-tutorial-exit');
+      await open();
+      await card(id).getByText('Restart',{exact:true}).click();
+      await card(id).getByText('Confirm restart').click();
+      await card(id).getByText('Start tutorial').waitFor();
+    }
+    await page.click('#nct-tutorial-disable');
+    assert.equal(await card('hostname_upload').locator('button').isDisabled(),true);
+    await page.click('#nct-tutorial-disable');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'nct-account-toggle');
+    fail=true;
+    await page.goto(origin+'/hostnames?scope=training#arkimeDnsEvidence');
+    await page.locator('#arkimeDnsReviewStatus').filter({hasText:'could not be loaded'}).waitFor();
+    fail=false;await page.reload();
+    await page.locator('#arkimeDnsRows').filter({hasText:name}).waitFor();
+    assert.equal(await page.inputValue('#arkimeDnsScope'),'training');
+    assert.equal(await page.locator('#arkimeDnsRows a[href="/parent"]').count(),1);
+    if(width===1366){
+      await page.locator('#arkimeDnsScope').focus();
+      await page.locator('#nct-operator-guide').filter({hasText:'reopen the saved link'}).waitFor();
+      await page.locator('#arkimeDnsEvidence h2').hover();
+      await page.locator('#nct-operator-guide').filter({hasText:'Open parent Sessions record'}).waitFor();
+      await shot('context');
+    }
+    assert.ok(!requests.includes('/api/network-scopes'));
+    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+    console.log('PASS topics, keyboard, progress, restart, DNS failure and reload',role,width,preset);
+  }catch(e){await shot('error');console.error(errors,writes,page.url());throw e;}
+  finally{await page.close();}
+}
+(async()=>{
+  const browser=await chromium.launch();
+  try{
+    for(const row of [[900,'amber_crt','analyst'],[1024,'graphite_soc','admin'],[1366,'graphite_soc','analyst']])await check(browser,...row);
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

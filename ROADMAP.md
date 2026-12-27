@@ -18254,13 +18254,25 @@ preferences.
       Analyst review through Open saved DNS details remains blocked.
       Independent CLEAR — DOCUMENTED DEVIATION for this report only.
       No live changes.
-    - [ ] Restore analyst access to saved DNS answers without adding admin
-      rights. Keep the selected session and next action visible on long pages.
+    - [x] 27 December - Grouped 21 tutorials under seven expandable topics.
+      Added hostname list and DHCP/DNS file walkthroughs, kept existing
+      progress and made Guide-first instruction with matching tutorials
+      a standing rule. Updated How NCT Works. Admin-only tools stay restricted.
+    - [x] Restored analyst access to scoped saved DNS answers without admin
+      rights. The selected session shows both endpoints, with the matching
+      Guide and both original links. Ambiguous sessions require selection.
+      Linux passed 377 checks plus browser and tutorial checks. The novice
+      and backend reviews passed after correcting narrow-screen overlap and
+      Guide focus. Disposable local Proxmox 301 passed with isolated records
+      on app tree 227d9a0, including original bytes, scope, permissions and
+      saved progress across restart. Test Viewer only. Live 2751316 unchanged.
+      Update qualification and live verification remain separate.
     - [ ] Correct original evidence dates and separate unassessed results
       from actual changes. Explain collection context vs reviewed assignment.
-    - [ ] Guide the operator from Arkime setup and hostname uploads through
-      source verification. Clarify unscoped totals, empty exports, distinct
-      originals, missing prerequisites, first-pull defaults and Map handoff.
+    - [~] Finish Guide and tutorial coverage from Arkime setup to source
+      verification. Hostname import and saved DNS steps are covered above.
+      Check unscoped totals, empty exports, distinct originals, missing
+      prerequisites, first-pull defaults and Map handoff.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair

@@ -15,6 +15,10 @@ def how_nct_works_page(*, app_version: str = "development",
 </style><script src="/assets/nct-session.js"></script></head><body>
 <header><strong>NCT</strong> · Network Correlation &amp; Triage</header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
+<section id="guided-topics"><h2>Find a walkthrough</h2>
+<p>Open Account and settings → Guided Setup &amp; Tutorials. Expand a topic to see the steps available to your account. Choose Start tutorial or Resume tutorial. Opening a topic does not change your progress. Open the Operator Guide for help with a particular field.</p>
+<p>Under <strong>Hostname evidence</strong>, choose Import a Hostname List for an analyst file or Check and Upload DHCP or DNS Evidence for a server export. After upload, open <a href="/hostnames#hostnameReview">Review Hostnames</a> and expand Unscoped legacy names. A scoped decision requires its own supporting evidence.</p>
+<p>Under <strong>Arkime sessions and DNS</strong>, choose Save and Review an Arkime Pull for first use or Pull DNS Details for a Saved Session for one observation. Reopen saved details to check the original JSON and parent session. Multiple answers in one session are one source.</p></section>
 <section><h2>Review an existing network</h2>
 <p>Start with <a href="/settings/mission-environment#observedCoveragePanel">Networks, Devices and Visibility</a>. Check scope, observation dates and gaps. Open <a href="/analysis#networkOverview">Host Inventory</a> and expand Evidence and history on a host. Use the <a href="/evidence-library">Evidence Library</a> to trace a source.</p>
 <p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p>

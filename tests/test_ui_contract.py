@@ -22,6 +22,17 @@ from app.storage_ui import storage_page
 from app.ui import operator_page
 
 
+def test_all_tutorials_belong_to_exactly_one_expandable_topic():
+    catalog = SHELL_SCRIPT.split("const TUTORIALS={", 1)[1].split("const defaultTutorialState", 1)[0]
+    topics = SHELL_SCRIPT.split("const tutorialTopics=[", 1)[1].split("];", 1)[0]
+    ids = re.findall(r"^      (\w+):\{title:", catalog, re.M)
+    grouped = [track for group in re.findall(r",\[([^\]]+)\]", topics)
+               for track in re.findall(r"'(\w+)'", group)]
+    assert "hostname_upload" in ids and "hostname_server" in ids
+    assert sorted(ids) == sorted(grouped)
+    assert len(ids) == len(set(ids))
+
+
 def test_helper_tutorials_are_optional_resumable_and_highlight_exact_controls():
     assert '<div class="nct-menu-section">Helper</div>' in SHELL_SCRIPT
     assert 'id="nct-guide-menu"' in SHELL_SCRIPT
@@ -88,7 +99,8 @@ def test_helper_tutorials_are_optional_resumable_and_highlight_exact_controls():
     assert "TUTORIAL_SIDEBAR_RESTORE_KEY}:local" in SHELL_SCRIPT
     assert "configureTutorialSidebarRestore(shellPreferencePersistenceMode,String(data.preference_owner||''))" in SHELL_SCRIPT
     assert "localStorage.removeItem(TUTORIAL_SIDEBAR_RESTORE_KEY)" in SHELL_SCRIPT
-    assert "location.assign(`${step.path}${step.hash}`)" in SHELL_SCRIPT
+    assert "let destination=step.path+step.hash;" in SHELL_SCRIPT
+    assert "location.assign(destination)" in SHELL_SCRIPT
     assert "!guide.hidden&&!document.body.classList.contains('nct-tutorial-active')" in SHELL_SCRIPT
     assert "target.click()" not in SHELL_SCRIPT
     assert "target.value=" not in SHELL_SCRIPT

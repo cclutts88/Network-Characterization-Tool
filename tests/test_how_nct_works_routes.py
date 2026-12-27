@@ -4,6 +4,16 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_tutorial_topics_match_the_guide_and_explain_upload_destinations():
+    html = how_nct_works_page().body.decode()
+    assert "Guided Setup &amp; Tutorials" in html
+    for title in ("Hostname evidence", "Arkime sessions and DNS", "Import a Hostname List",
+                  "Check and Upload DHCP or DNS Evidence", "Pull DNS Details for a Saved Session"):
+        assert title in html and title in SHELL_SCRIPT
+    assert "expand Unscoped legacy names" in html
+    assert "Multiple answers in one session are one source" in html
+
+
 def test_live_host_inventory_guide_separates_marker_and_manual_review():
     html = how_nct_works_page().body.decode()
     for phrase in (
