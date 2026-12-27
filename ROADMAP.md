@@ -18186,6 +18186,18 @@ preferences.
       Two comparisons preserved 96,053 files, 190 registered artifacts and
       all 4,874 original rows across 131 tables. One added login session.
       Local Range acceptance only. Software and commands remain unverified.
+    - [x] 26 December · Reviewed saved evidence on local 301 and first-time
+      Arkime setup with isolated examples on 324905e. See
+      [novice assessment](docs/NOVICE_OPERATOR_REVIEW_2026-12-26.md).
+      Assessment only. No live setup, new collection or release acceptance.
+    - [ ] Protect pending mass review drafts from manual and delayed reads.
+      Distinguish stale inventory from the time evidence was observed.
+    - [ ] Repair false Arkime coverage disagreement for equal timestamps
+      without weakening provenance checks. Verify the cause on 301 separately.
+    - [ ] Review scope design with Chris. Preserve the chosen view through
+      detours, distinguish evidence scope and collection rules, label exports.
+    - [ ] Improve first-time setup handoff, receipt visibility, inventory
+      controls, contextual help and the guided end-to-end review exercise.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
