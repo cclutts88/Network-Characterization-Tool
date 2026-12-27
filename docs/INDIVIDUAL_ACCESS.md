@@ -1,6 +1,6 @@
 # Individual access and shared accounts
 
-Development gate only. Do not apply to a live installation until the recovery, key custody and isolated Range gates have passed.
+Local Range VM 301 passed the Accounts update to eda659b on 27 December 2026. Recovery and key custody checks are required for each deployment. The separate key copy on 301 cannot protect against loss of that VM. Device trust remains empty. Mission use requires independent device verification and an approved recovery arrangement outside the VM.
 
 ## What changes
 

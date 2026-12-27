@@ -18437,9 +18437,16 @@ preferences.
         Linux 175 and six browser layouts passed. Signed-in update from a3f8231 and explicit restore passed.
         Verified protected access, conflicting writes, restart, original accounts and later data separation.
         Independent installation gate CLEAR. Live source and settings unchanged during rehearsal.
-      - [ ] Install eda659b through Recovery after the protected image approval change. Compare all
-        accounts, permissions and evidence with the private baseline and check the Accounts workspace.
-        Consider putting assigned workspace guidance first in Help.
+      - [x] 2026-12-27 15:40–15:51 Chicago. Installed eda659b on local Range VM 301 through
+        Update and Recovery after transferring the protected build approval. Independent backup
+        restore matched. Sign-in, restart and pause release passed. Live Graphite SOC Accounts
+        opened in the shared workspace with Range selected, all three scopes optional and Guide
+        explanations available. Two post-install checks matched 96,064 files, 193 artifacts,
+        permissions, policies and both vault accounts. Only the expected administrator session
+        was added. No live account edits, device connections or trust changes. Range only.
+      - [ ] Review Recovery feedback during independent backup comparison. The console showed
+        Waiting for progress for part of a roughly one-minute check that succeeded automatically.
+      - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
         mixed views or delegated account assignment. Those remain closed to
