@@ -18386,7 +18386,24 @@ preferences.
       The exact browser component responsible remains unknown. Use a
       regular tab and compare the saved file for future acceptance checks.
       No browser protection, evidence or application changes.
-    - [ ] Design user-specific access across NCT before enabling delegated
+    - [~] 2026-12-27 13:02:50 Chicago · Implement scoped permissions and session vault.
+      Design approved. Allow explicit self-approval where the scope permits it.
+      Add one-click selection and clearing per section, with review before save.
+      Reuse existing sessions, collection protections and retained-result decisions.
+      Keep mixed-scope routes closed until individually verified for delegated
+      accounts. Preserve pre-existing users and encrypted entries. Qualify in isolation.
+      - First development pass covers section-wide grants and clearing, default
+        restricted accounts, scoped summary views, enrollment, session verification,
+        approved profiles, and batch publication. Existing broad roles are unchanged
+        until explicit conversion. Scope-wide independent review overrides all roles.
+      - Schema 17 requires a qualified Recovery helper, a pre-update restore
+        point and separate protected key and SSH trust provisioning. Missing trust
+        blocks collection. No live migration. See docs/INDIVIDUAL_ACCESS.md.
+      - [ ] Further scoped operations need separate server checks before enabling
+        evidence upload, hostname approval, shared retirement, full Map and other
+        mixed views or delegated account assignment. Those remain closed to
+        individual users. Do not use a broad legacy role as a workaround.
+    - [x] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.
       User requests a view-only starting point and one verification with

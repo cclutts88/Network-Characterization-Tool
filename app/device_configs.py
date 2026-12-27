@@ -3793,6 +3793,8 @@ def _device_profile_actor(request: Request) -> str:
         analyst = getattr(request.state, "analyst", None)
         if analyst is None:
             raise HTTPException(status_code=401, detail="Authentication required")
+        if analyst.get("role") == "individual" and getattr(request.state, "managed_plan", None):
+            return analyst["username"]
         if analyst.get("role") not in {"analyst", "admin"}:
             raise HTTPException(status_code=403, detail="Analyst or administrator role required")
         return str(analyst["username"])
@@ -3815,10 +3817,22 @@ def _vault_actor(request: Request) -> str:
     return _device_contact_admin(request)
 
 
-def _check_vault_prompt(session):
+def _check_vault_prompt(session, *, connection=None):
     if not getattr(session, "password_prompt", False):
         raise HTTPException(409, "Only a confirmed password prompt can use a saved credential.")
-    session.fence.assert_contact_allowed()
+    if connection is None:
+        session.fence.assert_contact_allowed()
+    else:
+        # Use the writer already holding the credential decision. The normal
+        # fence path takes a second writer, which would wait on itself.
+        fence = session.fence
+        fence.assert_on_connection(connection)
+        fence._assert_certification_current()
+        cancelled = connection.execute(
+            "SELECT cancellation_requested FROM device_contact_runs WHERE run_id=?",
+            (fence.claim.run_id,)).fetchone()
+        if not cancelled or cancelled[0] or fence._cancel_requested.is_set():
+            raise DeviceContactConflict("Device contact is cancelled.")
     if (session.closed or session.master_process.poll() is not None or
             time.monotonic() - session.created_monotonic >= PASSWORD_SESSION_TTL_SECONDS):
         raise HTTPException(409, "The original credential prompt is no longer available.")
@@ -4077,7 +4091,9 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
             "vendor": plan.vendor,
             "device_types": list(plan.device_types),
             "authentication_mode": "password_prompt",
+            **({"preferred_scope_id": plan.preferred_scope_id} if getattr(request.state, "batch_id", None) else {}),
         },
+        mass_batch_id=getattr(request.state, "batch_id", None),
         created_by=plan.operator,
         contact_certification=contact_certification,
         db_path=DB_PATH,
@@ -4121,6 +4137,17 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
         # SSH. Without this, OpenSSH immediately sends an empty password and
         # reports Permission denied before the operator dialog can appear.
         master_args = _interactive_master_args(plan, control_path)
+        managed = getattr(request.state, "managed_plan", None)
+        if managed:
+            from app.session_vault import authorize_plan
+            try:
+                authorize_plan(request, plan)
+            except (HTTPException, sqlite3.Error) as exc:
+                raise DeviceContactConflict("Collection permission changed") from exc
+            # Managed passwords require an existing, independently provisioned trust file.
+            master_args[3:3] = ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/dev/null",
+                                "-o", "GlobalKnownHostsFile=/etc/nct/managed_known_hosts",
+                                "-o", "PreferredAuthentications=password", "-o", "KbdInteractiveAuthentication=no"]
         fence.assert_contact_allowed()
         master_process = subprocess.Popen(
             master_args,
@@ -4153,6 +4180,9 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
         prompt_output = _read_pty(session, 12)
         session.password_prompt = _unambiguous_password_prompt(prompt_output, plan)
         if _control_check(session):
+            if managed:
+                return _finish_interactive_session(session, status="cancelled",
+                    stderr="Expected a verified password prompt.", failure_class="authentication_prompt_failed")
             return _run_interactive_collection(session)
         if not re.search(r"(?i)(password|verification code)[^:\r\n]*:\s*$", prompt_output):
             message = "SSH did not present a supported password prompt. Check reachability, the username, and device SSH settings."
@@ -4270,7 +4300,8 @@ def submit_interactive_password(
                     failure_class="authentication_expired",
                 )
                 raise HTTPException(status_code=410, detail="The SSH password prompt expired; start a new session")
-            use = submission.vault_use
+            managed = getattr(request.state, "managed_plan", None)
+            use = None if managed else submission.vault_use
             if use:
                 try:
                     if use.action != "use" or use.session_id != session_id:
@@ -4284,20 +4315,31 @@ def submit_interactive_password(
                         stderr="Credential or destination approval changed before authentication.",
                         failure_class="safety_boundary_changed")
                     raise HTTPException(409, "Credential approval expired. Review a fresh plan.") from exc
-            password_bytes = bytearray(submission.password.get_secret_value().encode("utf-8"))
-            try:
-                os.write(session.pty_fd, password_bytes + b"\n")
-            finally:
-                for index in range(len(password_bytes)):
-                    password_bytes[index] = 0
-                del password_bytes
-                del submission
+            if managed:
+                from app import session_vault
+                try:
+                    session_vault.authorize_plan(request, session.plan, session=session)
+                except (HTTPException, OSError, sqlite3.Error, DeviceContactConflict) as exc:
+                    _finish_interactive_session(session, status="cancelled",
+                        stderr="Account approval or prompt changed.", failure_class="safety_boundary_changed")
+                    raise HTTPException(409, "Review a fresh collection plan.") from exc
+            else:
+                password_bytes = bytearray(submission.password.get_secret_value().encode("utf-8"))
+                try:
+                    os.write(session.pty_fd, password_bytes + b"\n")
+                finally:
+                    for index in range(len(password_bytes)):
+                        password_bytes[index] = 0
+                    del password_bytes
+                    del submission
             authentication_output = _read_pty(session, 15)
             session.fence.assert_contact_allowed()
             if not _control_check(session):
                 message = "SSH authentication failed. Recheck the username and password, then start a new session."
                 if session.master_process.poll() is None:
                     message = "SSH did not finish authentication before the prompt timed out."
+                if managed:
+                    session_vault.suspend(request)
                 if use:
                     try:
                         device_vault.suspend(DB_PATH, use, session.session_owner)

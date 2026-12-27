@@ -85,6 +85,9 @@ async def exercise(fixture):
         init_device_collection_profile_storage(fixture.path)
         with patch.object(auth, "auth_enabled", return_value=False):
             auth.init_auth_storage(fixture.path)
+            from app.individual_access import initialize
+            with connect_database(fixture.path) as db:
+                initialize(db)
         sessions = {}
         for actor in ("fixture", "one", "two"):
             auth.create_user(fixture.path, username=actor, display_name=actor, role="analyst",

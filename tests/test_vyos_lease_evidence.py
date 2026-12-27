@@ -236,6 +236,9 @@ def test_interrupted_v14_migration_preserves_v13_lease(tmp_path, monkeypatch):
     snapshot_migration = schema.begin_schema_migration(db)
     assert snapshot_migration.target_schema_version == 16
     schema.complete_schema_migration(db, snapshot_migration)
+    access_migration = schema.begin_schema_migration(db)
+    assert access_migration.target_schema_version == 17
+    schema.complete_schema_migration(db, access_migration)
     assert schema.begin_schema_migration(db) is None
     with connect_database(db, read_only=True) as conn:
         assert conn.execute("SELECT label FROM network_scopes WHERE scope_id=?", (preserved,)).fetchone() == ("Retained",)

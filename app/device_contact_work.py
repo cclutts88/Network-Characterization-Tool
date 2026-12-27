@@ -354,7 +354,7 @@ def _assert_claim(
         claim.capacity_lease.lease_id,
         claim.capacity_lease.fencing_epoch,
     )
-    if row != expected:
+    if row is None or tuple(row) != expected:
         raise WorkLeaseConflict("The device-contact attempt binding changed")
 
 

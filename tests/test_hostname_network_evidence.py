@@ -314,6 +314,9 @@ def test_version_13_additive_migration_restarts_without_data_loss(tmp_path, monk
     snapshot_migration = schema.begin_schema_migration(db)
     assert snapshot_migration.target_schema_version == 16
     schema.complete_schema_migration(db, snapshot_migration)
+    access_migration = schema.begin_schema_migration(db)
+    assert access_migration.target_schema_version == 17
+    schema.complete_schema_migration(db, access_migration)
     assert schema.begin_schema_migration(db) is None
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT label FROM network_scopes").fetchone()[0] == "Pre-existing scope"

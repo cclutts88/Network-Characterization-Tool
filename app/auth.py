@@ -17,7 +17,7 @@ from app.database import connect_database
 SESSION_COOKIE = "nct_session"
 PASSWORD_ROUNDS = 600_000
 USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{1,63}")
-ROLES = {"admin", "analyst", "viewer"}
+ROLES = {"admin", "analyst", "viewer", "individual"}
 
 
 def utc_now() -> datetime:
@@ -129,7 +129,7 @@ def create_user(
         raise ValueError("Display name is required and must be 100 characters or fewer")
     role = str(role or "").strip().lower()
     if role not in ROLES:
-        raise ValueError("Role must be admin, analyst, or viewer")
+        raise ValueError("Choose a supported account role")
     actor = str(created_by or "").strip()[:100] or "system"
     salt, digest = _password_hash(password)
     changed_at = utc_now().isoformat()

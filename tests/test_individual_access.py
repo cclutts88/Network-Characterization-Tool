@@ -1,0 +1,295 @@
+"""Synthetic sessions, scopes, enrolled profiles and retained results. No network access."""
+import os
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, device_configs as dc, main
+from app.device_collection_profiles import create_device_collection_profile
+from app.device_contact_work import init_device_contact_work_storage
+from app.network_scopes import create_network_scope
+
+
+@pytest.fixture
+def lab(monkeypatch, tmp_path):
+    from test_inventory_review import InventoryReview
+    fixture = InventoryReview()
+    fixture.setUp()
+    path = fixture.path
+    for module in (dc, main):
+        monkeypatch.setattr(module, "DB_PATH", path)
+        monkeypatch.setattr(module, "CONFIG_DIR", path.parent / "device-configs")
+    monkeypatch.setattr(main, "DATA_DIR", path.parent)
+    monkeypatch.setenv("NCT_AUTH_MODE", "disabled")
+    monkeypatch.setenv("NCT_RETIREMENT_GUARD_MODE", "disabled")
+    monkeypatch.setattr(auth, "PASSWORD_ROUNDS", 1000)
+    auth.init_auth_storage(path)
+    from app.individual_access import initialize
+    from app.database import connect_database
+    with connect_database(path) as connection:
+        initialize(connection)
+    init_device_contact_work_storage(path)
+    monkeypatch.setenv("NCT_AUTH_MODE", "local")
+    key = tmp_path / "key"
+    key.write_bytes(os.urandom(32))
+    key.chmod(0o600)
+    monkeypatch.setenv("NCT_VAULT_KEY_FILE", str(key))
+    fixture.key = key
+    fixture.other = create_network_scope(path, label="Restricted", created_by="lead")["scope_id"]
+    fixture.password = os.urandom(16).hex()
+    for name, role in (("lead","admin"), ("alex","individual"), ("legacy","analyst"), ("fixture","individual")):
+        auth.create_user(path, username=name, display_name=name, role=role,
+                         password=fixture.password, created_by="lead")
+    for scope, label in ((fixture.scope, "Core"), (fixture.other, "Other")):
+        create_device_collection_profile(path, name=label, description="", created_by="lead", settings=dict(
+            vendor="vyos", device_address="192.0.2.1", device_type="router", device_types=["router"],
+            preferred_scope_id=scope, username="fixture", ssh_port=22, device_name=label, additional_commands=[]))
+
+    def client(name="alex"):
+        c = TestClient(main.app, base_url="https://testserver")
+        c.cookies.set(auth.SESSION_COOKIE, auth.create_session(path, name)[0])
+        return c
+
+    fixture.client = client
+    fixture.admin = client("lead")
+    fixture.url = lambda action: "/api/access/"+action+"?scope="+fixture.scope
+    fixture.edit = fixture.url("edit")+"&username=alex"
+    fixture.body = dict(previous_role="individual", rights=["devices"], profiles={}, revision=0,
+                        independent=False, policy_revision=0, reason="Training")
+    monkeypatch.setattr(dc, "available_interfaces", lambda: {"test0"})
+    yield fixture
+    fixture.doCleanups()
+
+
+def test_grants(lab):
+    c = lab.client()
+    assert c.get("/api/access/context").json()["scopes"] == []
+    for endpoint in ("/admin/users", "/api/auth/users", "/network-map", "/api/analysis/network/page",
+                     lab.edit, lab.url("workspace"), lab.url("hosts")+"&area=inventory"):
+        assert c.get(endpoint).status_code == 403
+    a = lab.admin
+    assert c.post(lab.edit, json=lab.body).status_code == 403
+    assert a.post(lab.edit, json=dict(lab.body, rights=["self"])).status_code == 422
+    assert a.post(lab.edit, json=dict(lab.body, rights=["everything"])).status_code == 422
+    assert a.post(lab.edit, json=lab.body).status_code == 200
+    assert c.get("/api/access/context").status_code == 401
+    assert a.post(lab.edit, json=lab.body).status_code == 409
+    c = lab.client()
+    assert len(c.get("/api/access/context").json()["scopes"]) == 1
+    data = c.get(lab.url("workspace"))
+    assert data.json()["accounts"] == [] and data.headers["cache-control"] == "no-store"
+    assert c.get(lab.url("workspace").replace(lab.scope,lab.other)).status_code == 403
+    assert c.get(lab.url("arkime")).status_code == 403
+    assert a.post(lab.edit.replace("alex","lead"), json=lab.body).status_code == 403
+    legacy = lab.edit.replace("alex","legacy")
+    body = dict(lab.body, previous_role="analyst")
+    assert a.post(legacy,json=body).status_code == 409
+    assert a.post(legacy,json=dict(body,convert=True)).status_code == 200
+    assert lab.client("legacy").get("/api/auth/users").status_code == 403
+
+
+def enroll(lab):
+    a = lab.admin
+    row, = a.get(lab.edit).json()["accounts"]
+    secret = os.urandom(12).hex()
+    change = dict(profile=row["id"], revision=0, action="add", password=secret, binding=row["binding"])
+    response = a.post(lab.url("account"), json=change)
+    assert response.status_code == 200, response.text
+    info = a.get(lab.edit)
+    assert secret not in info.text and secret.encode() not in (
+        lab.path.parent/".nct-device-vault"/"vault.sqlite3").read_bytes()
+    row, = info.json()["accounts"]
+    assert row["available"]
+    profiles = {row["id"]:row["assignment"]}
+    assert a.post(lab.edit, json=dict(lab.body, profiles=profiles,
+        rights=["devices","single","batch","use"])).status_code == 200
+    return change, dict(mode="single", accounts=profiles, interface="test0", reason="Training")
+
+
+def test_session(lab):
+    change, plan = enroll(lab)
+    c, other = lab.client(), lab.client()
+    unlock = lab.url("unlock")
+    pwd = dict(password=lab.password)
+    assert c.post(unlock,json=dict(pwd, bad=True)).status_code == 422
+    assert lab.password not in c.post(unlock,json=dict(pwd,bad=True)).text
+    assert c.post(lab.url("account"),json=change).status_code == 403
+    assert c.post(lab.url("preview"),json=plan).status_code == 403
+    assert c.post(unlock,json=dict(password="wrong")).status_code == 403
+    assert c.post(unlock,json=pwd).status_code == 200
+    assert not other.get(lab.url("workspace")).json()["unlocked"]
+    preview = c.post(lab.url("preview"),json=plan)
+    assert preview.status_code == 200, preview.text
+    start = dict(plan, confirmation=preview.json()["confirmation"])
+    with (patch.object(dc,"start_interactive_session", return_value={"status":"completed"}) as start_contact,
+          patch("app.access_routes.trust_file_present", return_value=True)):
+        assert c.post(lab.url("start"),json=dict(start, mode="batch")).status_code == 409
+        with patch("app.access_routes.trust_file_present",return_value=False):
+            assert c.post(lab.url("start"),json=start).status_code==409
+        start["confirmation"]=c.post(lab.url("preview"),json=plan).json()["confirmation"]
+        assert c.post(lab.url("start"),json=start).status_code == 200
+        assert c.post(lab.url("start"),json=start).status_code == 409
+        assert start_contact.call_count == 1
+        from app.session_vault import authorize_plan
+        p, request = start_contact.call_args.args
+        authorize_plan(request, p)
+        assert c.post(lab.url("lock"),json={}).status_code == 200
+        assert c.post(lab.url("preview"),json=plan).status_code == 403
+        assert c.post(unlock,json=pwd).status_code == 200
+        stale_plan=dict(plan,confirmation=c.post(lab.url("preview"),json=plan).json()["confirmation"])
+        lab.boundary(2, ["192.0.2.2/32"])
+        assert not c.get(lab.url("workspace")).json()["unlocked"]
+        lab.boundary(3, ["192.0.2.1/32"])
+        assert c.post(unlock,json=pwd).status_code == 200
+        assert c.post(lab.url("start"),json=stale_plan).status_code==409
+        assert lab.admin.post(lab.url("account"),json=dict(change,action="replace",revision=1)).status_code == 200
+        assert not c.get(lab.url("workspace")).json()["accounts"]
+        assert c.post(unlock,json=pwd).status_code == 200
+        assert c.post(lab.url("preview"),json=plan).status_code == 409
+        assert lab.admin.post(lab.url("account"),json=dict(change,action="revoke",revision=2)).status_code == 200
+        assert not lab.admin.get(lab.edit).json()["accounts"][0]["available"]
+        assert start_contact.call_count == 1
+
+
+def test_policy(lab):
+    from fastapi import HTTPException
+    from mass_result_asgi import seed
+    from app import device_publication
+    root = lab.path.parent/"device-configs"
+    run = seed(lab,root)
+    url = lab.edit.replace("alex","fixture")
+    body = dict(lab.body,rights=["devices","publish","self"])
+    from types import SimpleNamespace
+    with (patch.object(main,"_latest_network_evidence",return_value=lab.model),
+          patch.object(main,"_capture_network_evidence_snapshot", return_value=SimpleNamespace(key=lab.model["source_revision"]))):
+        assert lab.admin.post(url,json=body).status_code == 200
+        c = lab.client("fixture")
+        assert c.get(lab.url("workspace")).json()["devices"]["192.0.2.1"][0]["run"] == run
+        target = lab.url("result")+"&run="+run
+        result = c.get(target).json()
+        assert "token" in result and "files" not in result, result
+        assert c.get(target+"&filename=config.txt").status_code == 403
+        assert lab.admin.post(lab.edit,json=dict(lab.body,independent=True)).status_code == 200
+        assert "token" not in c.get(target).json()
+        change = dict(token=result["token"],roles=result["choices"],confirm_unknown=True,reason="Local evidence")
+        assert c.post(lab.url("publish")+"&run="+run,json=change).status_code == 403
+        with pytest.raises(HTTPException) as err:
+            device_publication.review(run, actor="fixture",change=device_publication.PublishDecision(**change),
+                                      session_token=c.cookies[auth.SESSION_COOKIE])
+        assert err.value.status_code == 403
+        # A different reviewer can publish this same attempt, without vault use.
+        permissions=dict(lab.body,revision=1,policy_revision=1,independent=True,rights=["devices","publish"])
+        assert lab.admin.post(lab.edit,json=permissions).status_code==200
+        second=lab.client()
+        fresh=second.get(target).json()
+        with patch("app.derived_jobs.start_derived_job_worker"):
+            approved=second.post(lab.url("publish")+"&run="+run,json=dict(change,token=fresh["token"]))
+        assert approved.status_code==200, approved.text
+        assert not second.get(lab.url("workspace")).json()["devices"]
+
+
+def test_access_migration(tmp_path, monkeypatch):
+    from app import schema_compatibility as schema, individual_access
+    from app.database import connect_database
+    from test_evidence_retirement import _source_v8
+    db = _source_v8(tmp_path)
+    for version in range(9,17):
+        step = schema.begin_schema_migration(db)
+        assert step.target_schema_version == version
+        schema.complete_schema_migration(db, step)
+    backup = tmp_path / "saved.db"
+    with connect_database(db) as src, connect_database(backup) as dest:
+        src.backup(dest)
+    upgrade = schema.begin_schema_migration(db)
+    assert upgrade.target_schema_version == 17
+    init = individual_access.initialize
+    def interrupt(connection):
+        init(connection)
+        raise RuntimeError("Simulated interruption")
+    with monkeypatch.context() as p:
+        p.setattr(individual_access,"initialize",interrupt)
+        with pytest.raises(RuntimeError) as exc:
+            schema.complete_schema_migration(db, upgrade)
+    schema.fail_schema_migration(db, upgrade, exc.value)
+    schema.complete_schema_migration(db, schema.begin_schema_migration(db))
+    assert schema.begin_schema_migration(db) is None
+    with monkeypatch.context() as p:
+        p.setattr(schema,"MIGRATION_PLAN",schema.MIGRATION_PLAN[:16])
+        p.setattr(schema,"MIGRATION_ID",schema.VYOS_ARP_MIGRATION_ID)
+        p.setattr(schema,"WRITABLE_SCHEMA_VERSION",16)
+        p.setattr(schema,"SCHEMA_CONTRACT_VERSION",16)
+        p.setattr(schema,"READABLE_SCHEMA_VERSIONS",tuple(range(1,17)))
+        with pytest.raises(schema.SchemaCompatibilityError):
+            schema.begin_schema_migration(db)
+        assert schema.begin_schema_migration(backup) is None
+
+
+def test_interruption_and_concurrent_changes(lab):
+    from app.database import connect_database
+    from concurrent.futures import ThreadPoolExecutor
+    change, plan = enroll(lab)
+    c = lab.client()
+    with patch("app.session_vault.audit",side_effect=RuntimeError("Power loss")):
+        with pytest.raises(RuntimeError):
+            lab.admin.post(lab.url("account"), json=dict(change, action="replace", revision=1))
+    assert lab.admin.get(lab.edit).json()["accounts"][0]["revision"] == 1
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _:lab.client().post(lab.url("unlock"),json={"password":"bad"}).status_code,range(8)))
+    assert sorted(codes)==[403]*5+[429]*3
+    with connect_database(lab.path) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+    assert lab.admin.post(lab.edit,json=dict(lab.body,revision=1,rights=["inventory"])).status_code == 200
+    c = lab.client()
+    def revoke(*args,**kwargs):
+        assert lab.admin.post(lab.edit,json=dict(lab.body,revision=2,rights=[])).status_code == 200
+        return {"items":[{"ip":"192.0.2.1","last_observed":"now","selection":None}],"has_more":False}
+    with patch("app.scoped_hostname_inventory.page_scoped_hostnames",side_effect=revoke):
+        response=c.get(lab.url("hosts")+"&area=inventory")
+    assert response.status_code == 409 and "192.0.2.1" not in response.text
+
+
+
+def test_fresh_signin_and_restart(tmp_path):
+    import subprocess
+    import sys
+    env = dict(os.environ, ANALYZER_DATA_DIR=str(tmp_path/"data"), NCT_AUTH_MODE="local",
+               NCT_BOOTSTRAP_ADMIN="training", NCT_BOOTSTRAP_PASSWORD=os.urandom(20).hex(),
+               NCT_BOOTSTRAP_PASSWORD_FILE="", NCT_ACTIVE_COLLECTION_MODE="disabled",
+               NCT_RETIREMENT_GUARD_MODE="disabled", NCT_COOKIE_SECURE="1")
+    script = """
+from app import main,auth
+from app.network_scopes import create_network_scope
+from fastapi.testclient import TestClient
+import os
+password=os.environ["NCT_BOOTSTRAP_PASSWORD"]
+with TestClient(main.app,base_url="https://testserver") as c:
+    def login(name):
+        r=c.post("/api/auth/login",json={"username":name,"password":password})
+        assert r.status_code==200,r.text
+    if os.environ["PHASE"]=="seed":
+        login("training")
+        assert "Edit access" in c.get("/admin/users").text
+        assert "Grant all in this section" in c.get("/access").text
+        scope=create_network_scope(main.DB_PATH,label="Allowed",created_by="training")["scope_id"]
+        create_network_scope(main.DB_PATH,label="Outside",created_by="training")
+        r=c.post("/api/auth/users",json=dict(username="individual",display_name="Training user",password=password))
+        assert r.json()["role"]=="individual",r.text
+        roles=c.get("/api/access/context").json()["groups"]["Visible pages"]
+        r=c.post("/api/access/edit",params=dict(scope=scope,username="individual"),
+            json=dict(previous_role="individual",revision=0,policy_revision=0,independent=True,
+                      rights=list(roles),profiles={},reason="View only"))
+        assert r.status_code==200,r.text
+        c.post("/api/auth/logout")
+    login("individual")
+    assert c.get("/").url.path=="/access"
+    assert "Grant a whole section" in c.get("/help/how-nct-works").text
+    scope,=c.get("/api/access/context").json()["scopes"]
+    assert scope["label"]=="Allowed"
+    for endpoint in ("workspace","library","hosts?area=map","hosts?area=inventory","hosts?area=names","arkime"):
+        r=c.get("/api/access/"+endpoint+("&" if "?" in endpoint else "?")+"scope="+scope["scope_id"])
+        assert r.status_code==200 and "Outside" not in r.text,(endpoint,r.text)
+    assert c.get("/api/analysis/network/page").status_code==403
+"""
+    for phase in ("seed","restart"):
+        subprocess.run([sys.executable,"-c",script], env=dict(env,PHASE=phase), check=True, timeout=90)

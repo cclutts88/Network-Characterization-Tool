@@ -1016,7 +1016,7 @@ class EvidenceRetirementConfirmRequest(EvidenceRetirementReviewRequest):
 class AnalystUserRequest(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     display_name: str = Field(min_length=1, max_length=100)
-    role: Literal["admin", "analyst", "viewer"]
+    role: Literal["admin", "analyst", "viewer", "individual"] = "individual"
     password: str = Field(min_length=12, max_length=256)
 
 
@@ -2021,6 +2021,8 @@ app = FastAPI(title="Nmap Terrain Analyzer", version=APP_VERSION, lifespan=lifes
 app.include_router(poc_router)
 app.include_router(device_config_router)
 app.include_router(device_analysis_router)
+from app.access_routes import router as access_router
+app.include_router(access_router)
 
 
 @app.exception_handler(sqlite3.OperationalError)
@@ -2095,6 +2097,9 @@ async def local_authentication_guard(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin.rstrip("/").split("://", 1)[-1] != request.headers.get("host"):
             return JSONResponse({"detail": "Cross-origin changes are not allowed"}, status_code=403)
+    if request.scope["path"].startswith("/api/access/") or request.scope["path"] == "/access":
+        if not auth_enabled() or request.url.scheme != "https":
+            return JSONResponse({"detail": "Sign in over HTTPS."}, status_code=403)
     if not auth_enabled():
         held = _retirement_projection_hold(request)
         if held is not None:
@@ -2108,7 +2113,7 @@ async def local_authentication_guard(request: Request, call_next):
         "/login",
         "/api/auth/login",
     }
-    if request.url.path in public_paths:
+    if request.scope["path"] in public_paths:
         return await call_next(request)
     analyst = session_identity(DB_PATH, request.cookies.get(SESSION_COOKIE))
     if analyst is None:
@@ -2119,6 +2124,14 @@ async def local_authentication_guard(request: Request, call_next):
             return RedirectResponse(f"/login?next={destination}", status_code=303)
         return JSONResponse({"detail": "Authentication required"}, status_code=401)
     request.state.analyst = analyst
+    # An individual never inherits the legacy combined-data API, including
+    # future routes, report downloads, documentation and background polling.
+    if analyst["role"] == "individual":
+        path = request.scope["path"]
+        if path == "/":
+            return RedirectResponse("/access", status_code=303)
+        if path not in {"/access", "/api/auth/logout", "/help/how-nct-works", "/assets/nct-session.js", "/api/auth/me"} and not path.startswith("/api/access/"):
+            return JSONResponse({"detail": "Outside your assigned access."}, status_code=403)
     held = _retirement_projection_hold(request)
     if held is not None:
         return held
@@ -2135,7 +2148,10 @@ async def local_authentication_guard(request: Request, call_next):
             and not personal_default_change
         ):
             return JSONResponse({"detail": "Viewer accounts cannot make changes"}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    if analyst["role"] == "individual" or request.scope["path"].startswith("/api/access/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def require_storage_admin(request: Request) -> None:
@@ -4244,7 +4260,7 @@ async def liveness_health() -> JSONResponse:
 def login_page() -> HTMLResponse:
     if not auth_enabled():
         return RedirectResponse("/", status_code=303)
-    return HTMLResponse('''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NCT · Sign in</title><style>:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07121a;color:#eaf4f8;font:16px system-ui}.card{width:min(420px,calc(100vw - 32px));padding:28px;border:1px solid #315367;border-radius:14px;background:#0d1c26;box-shadow:0 24px 70px #0009}h1{margin:0;text-align:center;letter-spacing:.25em}p{color:#a9c3cf}form{display:grid;gap:12px}label{font-weight:750}input,button,.button-link{width:100%;padding:12px;border:1px solid #3c6072;border-radius:8px;background:#091722;color:inherit;font:inherit}button{margin-top:6px;background:#57d6bf;color:#06201d;font-weight:850;cursor:pointer}.button-link{display:block;margin-top:12px;text-align:center;text-decoration:none}.bad{color:#ff9f9f}.good{color:#78e4cf}</style></head><body><main class="card"><h1>N C T</h1><p>Network Characterization Tool · Analyst sign in</p><form id="login"><label for="username">Username</label><input id="username" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><div id="status" role="status" aria-live="polite"></div><button id="signIn">Sign in</button></form><a id="recoveryLink" class="button-link" href="/settings/updates" hidden>Open Updates &amp; Recovery</a></main><script>const form=document.getElementById('login'),status=document.getElementById('status'),signIn=document.getElementById('signIn'),recoveryLink=document.getElementById('recoveryLink'),delay=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));function destination(){const next=new URLSearchParams(location.search).get('next')||'/';return next.startsWith('/')&&!next.startsWith('//')?next:'/'}async function waitForRestart(){let unavailable=false;for(let attempt=0;attempt<90;attempt++){await delay(1000);try{const response=await fetch('/health/readiness',{cache:'no-store'});if(response.ok&&(unavailable||attempt>=4)){location.replace(destination());return}}catch(_){unavailable=true}status.textContent=unavailable?'NCT is restarting. This page will reconnect automatically…':'Administrator verified. Waiting for NCT to finish setup…'}status.textContent='NCT is taking longer than expected to reconnect. Reload this page to check it, or open Updates & Recovery for the saved result.';status.className='bad';recoveryLink.hidden=false;recoveryLink.focus()}form.onsubmit=async event=>{event.preventDefault();status.textContent='Signing in…';status.className='';recoveryLink.hidden=true;signIn.disabled=true;try{const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username.value,password:password.value})}),data=await response.json();if(!response.ok){status.textContent=data.detail||'Sign in failed';status.className='bad';signIn.disabled=false;return}if(data.fresh_handoff==='accepted'){status.textContent='Administrator verified. NCT is finishing setup and may restart once. Keep this page open; it will reconnect automatically.';status.className='good';username.disabled=true;password.disabled=true;void waitForRestart();return}if(data.fresh_handoff==='recovery_required'){status.textContent='Sign-in succeeded, but fresh setup could not finish automatically. Open Updates & Recovery, then Open update and recovery workspace, and complete Verify sign-in and finish.';status.className='bad';recoveryLink.hidden=false;recoveryLink.focus();return}location.replace(destination())}catch(_){status.textContent='NCT could not complete sign-in. Check that it is running, then try again.';status.className='bad';signIn.disabled=false}};</script></body></html>''')
+    return HTMLResponse('''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NCT · Sign in</title><style>:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07121a;color:#eaf4f8;font:16px system-ui}.card{width:min(420px,calc(100vw - 32px));padding:28px;border:1px solid #315367;border-radius:14px;background:#0d1c26;box-shadow:0 24px 70px #0009}h1{margin:0;text-align:center;letter-spacing:.25em}p{color:#a9c3cf}form{display:grid;gap:12px}label{font-weight:750}input,button,.button-link{width:100%;padding:12px;border:1px solid #3c6072;border-radius:8px;background:#091722;color:inherit;font:inherit}button{margin-top:6px;background:#57d6bf;color:#06201d;font-weight:850;cursor:pointer}.button-link{display:block;margin-top:12px;text-align:center;text-decoration:none}.bad{color:#ff9f9f}.good{color:#78e4cf}</style></head><body><main class="card"><h1>N C T</h1><p>Network Characterization Tool · Analyst sign in</p><form id="login"><label for="username">Username</label><input id="username" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><div id="status" role="status" aria-live="polite"></div><button id="signIn">Sign in</button></form><a id="recoveryLink" class="button-link" href="/settings/updates" hidden>Open Updates &amp; Recovery</a></main><script>const form=document.getElementById('login'),status=document.getElementById('status'),signIn=document.getElementById('signIn'),recoveryLink=document.getElementById('recoveryLink'),delay=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));function destination(){const next=new URLSearchParams(location.search).get('next')||'/';return next.startsWith('/')&&!next.startsWith('//')?next:'/'}async function waitForRestart(){let unavailable=false;for(let attempt=0;attempt<90;attempt++){await delay(1000);try{const response=await fetch('/health/readiness',{cache:'no-store'});if(response.ok&&(unavailable||attempt>=4)){location.replace(destination());return}}catch(_){unavailable=true}status.textContent=unavailable?'NCT is restarting. This page will reconnect automatically…':'Administrator verified. Waiting for NCT to finish setup…'}status.textContent='NCT is taking longer than expected to reconnect. Reload this page to check it, or open Updates & Recovery for the saved result.';status.className='bad';recoveryLink.hidden=false;recoveryLink.focus()}form.onsubmit=async event=>{event.preventDefault();status.textContent='Signing in…';status.className='';recoveryLink.hidden=true;signIn.disabled=true;try{const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username.value,password:password.value})}),data=await response.json();if(!response.ok){status.textContent=data.detail||'Sign in failed';status.className='bad';signIn.disabled=false;return}if(data.fresh_handoff==='accepted'){status.textContent='Administrator verified. NCT is finishing setup and may restart once. Keep this page open; it will reconnect automatically.';status.className='good';username.disabled=true;password.disabled=true;void waitForRestart();return}if(data.fresh_handoff==='recovery_required'){status.textContent='Sign-in succeeded, but fresh setup could not finish automatically. Open Updates & Recovery, then Open update and recovery workspace, and complete Verify sign-in and finish.';status.className='bad';recoveryLink.hidden=false;recoveryLink.focus();return}location.replace(data.analyst?.role==='individual'?'/access':destination())}catch(_){status.textContent='NCT could not complete sign-in. Check that it is running, then try again.';status.className='bad';signIn.disabled=false}};</script></body></html>''')
 
 
 @app.post("/api/auth/login")

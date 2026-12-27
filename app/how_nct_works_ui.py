@@ -15,6 +15,23 @@ def how_nct_works_page(*, app_version: str = "development",
 </style><script src="/assets/nct-session.js"></script></head><body>
 <header><strong>NCT</strong> · Network Correlation &amp; Triage</header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
+<section id="individual-access"><h2>Access and saved accounts</h2>
+<details><summary>Administration · Grant a whole section</summary><div><ol>
+<li>Open Analyst accounts. New Individual viewers start with the Guide and no data. Choose Edit access next to the person. Confirm their name and Network scope.</li>
+<li>A template replaces the full draft, including account selections. To change just one group, select Grant all in this section. Clear section removes that group from the draft. The count shows selected items. Neither action changes another section, another scope or future additions.</li>
+<li>Read Access preview and resolve missing prerequisites. For collection, select Device Collections, a method and Use assigned accounts. Select each approved account separately or grant the currently eligible accounts together.</li>
+<li>Enter a reason and review additions and removals. Converting an existing role replaces broad access everywhere. Apply signs the person out. Verify the result by opening their permissions again.</li>
+<li>Require a different person applies to everyone in this scope. Self-approval remains ineffective while this rule is enabled.</li></ol></div></details>
+<details><summary>Viewing evidence · Read a restricted workspace</summary><div>
+<p>Choose an assigned scope. Map overview groups the displayed page of addresses by saved network. Overlapping networks stay unresolved. Approved hostnames appear only with permission. The Evidence Library lists source types and dates. Original files can include information beyond the summary. Grant original access only after checking the whole source.</p></div></details>
+<details><summary>Vault · Enroll or suspend a saved account</summary><div>
+<p>In Saved accounts, verify the scope, device, username, address, port and version. A profile alone holds no shared password. A separate passphrase entry stays separate. Enrollment requires a protected server key, the approved device boundary and an eligible fixed profile. Ask the administrator to verify the device trust file before first use.</p>
+<p>Enroll stores the device password. Replace password and Suspend invalidate existing assignments. Review permissions again before reuse. The person using the account never receives the password. Check Activity for recent changes.</p></div></details>
+<details><summary>Device Collections · Verify, start and review</summary><div>
+<p>Select one assigned account per device, choose Single device or Reviewed batch, select the accountability interface and give a purpose. Choose Review plan. Verify your own NCT password once for this session. Review the destinations and commands. Only Start collection makes contact. Lock vault or sign out when finished.</p>
+<p>A single verified collection takes effect immediately. For a batch, expand Review batch result on the device row. Match the time, batch and run before approving. Check retained files when permitted, confirm supported roles, acknowledge unknown hardware where applicable and record a reason before publishing. If blocked, leave it for an authorized reviewer. Originals remain unchanged.</p>
+<p>After a failed sign-in, stop and have the saved account reviewed. For a changed plan or expired session, refresh, verify and review again.</p></div></details>
+</section>
 <section id="evidence-dates"><h2>Read dates and changes</h2>
 <p>In Host Inventory, Recorded scope reflects the collection context. Assigned scope is a separate review of the whole report. An unassigned collection in the Evidence Library can still have a recorded scope. Check the original before deciding whether to assign it.</p>
 <p>In Host Inventory, expand the evidence for a host. Each scan shows its own completion time. A later device report does not make an earlier scan newer. If the time is missing, the source says Not recorded.</p>

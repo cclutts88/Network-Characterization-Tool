@@ -279,8 +279,9 @@ def review(run, *, actor, change=None, filename=None, session_token=None):
                 raise HTTPException(409, "Inventory changed. Reopen the result.")
             db.execute("BEGIN IMMEDIATE")
             session = session_identity(dc.DB_PATH, session_token, connection=db)
+            from app.individual_access import publication_allowed
             if (not session or session["username"] != actor
-                    or session["role"] not in {"admin", "analyst"}):
+                    or not publication_allowed(db, session, run, origin["preferred_scope_id"])):
                 raise HTTPException(403, "Sign in again or check your review permissions.")
             if db.execute("PRAGMA data_version").fetchone()[0] != version:
                 raise HTTPException(409, "Evidence changed while saving. Reopen the result.")
