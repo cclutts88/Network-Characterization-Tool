@@ -5281,6 +5281,7 @@ def _comparison_evidence(manifests: list[dict], description: dict | None = None)
                 "url": f"/api/scan-runs/{item['run_id']}/artifacts/xml",
                 "analysis_url": f"/analysis?run={item['run_id']}",
                 "run_id": item["run_id"],
+                "timestamp": item.get("completed_at") or None,
             }
             for item in manifests
         ],
@@ -5341,7 +5342,7 @@ def _enforce_comparison_bounds(result: dict) -> None:
     """Keep one interactive response within reviewed memory and display bounds."""
     host_identities: set[str] = set()
     for collection in (
-        "hosts_added", "hosts_removed", "hosts_changed",
+        "hosts_added", "hosts_removed", "hosts_changed", "coverage_only_hosts",
         "path_assessments_not_assessed",
     ):
         for index, host in enumerate(result.get(collection) or []):
@@ -5354,7 +5355,8 @@ def _enforce_comparison_bounds(result: dict) -> None:
     port_rows += sum(len(host.get("ports") or []) for host in (result.get("hosts_removed") or []))
     port_rows += sum(
         len(host.get("port_deltas") or []) + len(host.get("service_changes") or [])
-        for host in (result.get("hosts_changed") or [])
+        for group in ("hosts_changed", "coverage_only_hosts")
+        for host in (result.get(group) or [])
     )
     if host_rows > MAX_COMPARISON_HOST_DETAILS or port_rows > MAX_COMPARISON_PORT_DETAILS:
         raise HTTPException(
@@ -6892,6 +6894,7 @@ def analyze_current_network_changes(
         after_group = after_item["manifests"]
         after_description = after_item["group"]
         scope_item = {
+            "network_scope": _shared_run_scope(after_group, current_scopes),
             "scope": after_description.get("scope") or {},
             "saved_networks": after_description.get("saved_networks") or [],
             "current": {

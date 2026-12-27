@@ -35,7 +35,7 @@ def test_library_guide_theme_and_static_table_contract():
     assert 'expand <strong>Management</strong>' in guide
     assert 'Expand Management and choose Retire from ordinary use' in SHELL_SCRIPT
     assert 'Choose Cancel to practice' in SHELL_SCRIPT
-    assert 'signed-in analysts and administrators can open Files and context, expand Management' in SHELL_SCRIPT
+    assert 'Open Files and context to inspect one encounter' in SHELL_SCRIPT
     assert 'Saved Networks' in guide and 'Scan Profiles' in guide and 'Press Escape' in guide
     assert 'Retirement audit' in page
     assert 'no source download or analysis links' in page

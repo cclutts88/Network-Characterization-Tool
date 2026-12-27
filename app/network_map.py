@@ -1777,7 +1777,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         source = source_record(
             "device_configuration",
             f"{manifest.get('vendor', 'device')} {manifest.get('device_type', '')} configuration",
-            manifest.get("completed_at") or manifest.get("created_at"),
+            manifest.get("completed_at") or None,
             f"/api/device-configs/{run_id}/files/manifest.json",
         )
         setup = manifest.get("collection_safety_setup")

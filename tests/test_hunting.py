@@ -537,6 +537,41 @@ def test_network_hunt_merges_newest_first_without_duplicate_hosts_or_findings():
     assert {item["version"] for item in result["findings"]} == {"9.2"}
 
 
+def test_source_times_and_links_stay_with_the_original_reports():
+    from app.main import _comparison_evidence
+
+    def scan(run_id, when):
+        manifest = {"run_id": run_id, "completed_at": when, "created_at": "2025-01-01"}
+        refs = _comparison_evidence([manifest], {"run_ids": [run_id]})
+        row = dict(host("192.0.2.5", [port(443, "https")]), mac="00:11:22:33:44:55")
+        return build_hunting_analysis(
+            {"hosts": [row], "coverage": {"source": "nmap_xml"}},
+            evidence={**manifest, "evidence": refs},
+        )
+
+    newer = scan("newer", "2026-02-02")
+    older = scan("older", "2026-01-01")
+    unknown = scan("unknown", None)
+    assert unknown["hosts"][0]["scan_coverages"][0]["observed_at"] is None
+    merged = merge_hunting_analyses([newer, older, unknown])
+    config = {"kind": "configuration_output", "timestamp": "2026-03-03", "url": "/config"}
+    result = correlate_hunting_identity(merged, {"nodes": [{
+        "id": "device", "kind": "device", "ip": "192.0.2.5",
+        "addresses": ["192.0.2.5"], "sources": [config],
+    }]}, include_configuration_devices=True)
+    row = result["hosts"][0]
+    assert [r["timestamp"] for r in row["source_refs"]] == [
+        "2026-02-02", "2026-01-01", None, "2026-03-03",
+    ]
+    assert row["mac_provenance"]["source_url"] is None
+    assert row["mac_provenance"]["timestamp"] is None
+    assert len(newer["hosts"][0]["source_refs"]) == 1
+    assert len(merged["hosts"][0]["source_refs"]) == 3
+    assert all(len(c["source_refs"]) == 1 for c in row["scan_coverages"])
+    assert result["findings"]
+    assert all(config not in f["source_refs"] for f in result["findings"] if f.get("port"))
+
+
 def test_hunting_retains_per_host_scan_coverage_across_network_merge():
     tcp = {
         "source": "nmap_xml",
@@ -839,7 +874,8 @@ def test_hunting_api_uses_retained_scan_groups(tmp_path, monkeypatch):
     assert network_changes.json()["status"] == "network_changes_complete"
     assert network_changes.json()["scope_count"] == 1
     assert network_changes.json()["compared_scope_count"] == 1
-    assert network_changes.json()["summary"]["hosts_changed"] == 1
+    assert source["timestamp"] == manifests[0]["completed_at"]
+    assert network_changes.json()["summary"]["hosts_changed"] == 0
     assert network_changes.json()["summary"]["ports_added"] == 0
     assert network_changes.json()["summary"]["ports_removed"] == 0
     assert network_changes.json()["summary"]["ports_not_assessed"] == 2

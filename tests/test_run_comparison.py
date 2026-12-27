@@ -382,6 +382,31 @@ def test_path_not_assessed_rows_obey_host_detail_limit():
         compare_analyses(before, after, max_host_details=2000)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_gap_only_addresses_are_separate_and_bounded(reverse):
+    hosts = [{"ip": f"192.0.2.{i}", "observed_ports": [
+        {"protocol": "tcp", "port": 80, "state": "open"},
+    ]} for i in range(1, 5)]
+    full = {"hosts": hosts, "coverage": {"traceroute": True}}
+    gaps = {"hosts": [dict(h, observed_ports=[]) for h in hosts]}
+    pair = (gaps, full) if reverse else (full, gaps)
+    result = compare_analyses(*pair, max_host_details=4)
+    assert result["summary"]["hosts_changed"] == 0
+    assert result["summary"]["ports_not_assessed"] == 4
+    assert result["summary"]["routes_not_assessed"] == 4
+    assert len(result["coverage_only_hosts"]) == 4
+    with pytest.raises(ComparisonLimitExceeded):
+        compare_analyses(*pair, max_host_details=3)
+    with pytest.raises(ComparisonLimitExceeded):
+        compare_analyses(*pair, max_port_details=3)
+    gaps["hosts"][0]["hostname"] = "different.example"
+    mixed = compare_analyses(*pair)
+    assert mixed["summary"]["hosts_changed"] == 1
+    assert len(mixed["coverage_only_hosts"]) == 3
+    assert mixed["summary"]["ports_not_assessed"] == 4
+    assert len(mixed["hosts_changed"][0]["not_assessed_ports"]) == 1
+
+
 def test_comparison_distinguishes_port_state_changes_and_links_evidence():
     before_evidence = {"label": "Earlier", "sources": [{"label": "Earlier XML", "url": "/before.xml"}]}
     after_evidence = {"label": "Later", "sources": [{"label": "Later XML", "url": "/after.xml"}]}
@@ -444,8 +469,10 @@ def test_comparison_requires_explicit_later_state_before_no_longer_observed():
         }],
     }
     result = compare_analyses(before, narrower)
-    changed = result["hosts_changed"][0]
-    omitted = next(item for item in changed["port_deltas"] if item["port"] == 80)
+    assert result["hosts_changed"] == []
+    assert result["summary"]["hosts_changed"] == 0
+    gap, = result["coverage_only_hosts"]
+    omitted = next(item for item in gap["port_deltas"] if item["port"] == 80)
     assert omitted["classification"] == "not_assessed"
     assert result["summary"]["ports_removed"] == 0
     assert result["summary"]["ports_not_assessed"] == 1

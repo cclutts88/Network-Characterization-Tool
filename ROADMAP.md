@@ -18267,8 +18267,18 @@ preferences.
       on app tree 227d9a0, including original bytes, scope, permissions and
       saved progress across restart. Test Viewer only. Live 2751316 unchanged.
       Update qualification and live verification remain separate.
-    - [ ] Correct original evidence dates and separate unassessed results
-      from actual changes. Explain collection context vs reviewed assignment.
+    - [x] Use each source's completion time and show missing dates as unknown.
+      Keep coverage gaps outside changed-address counts. Preserve explicit
+      differences, original links and separate totals for overlapping scopes.
+      Ignore late pages after a refresh. Explain collection context versus
+      whole-report assignment in the Guide.
+    - [x] Reviewed 45 sidebar tasks and eight other destinations. Shortened
+      page overviews, retained immediate warnings and added expandable Guide
+      explanations and eight tutorials. Corrected Guide scrolling and Reach
+      field clipping. Linux and disposable local Proxmox 301 passed on app
+      tree c1740e3. Live 2751316 unchanged. See the [walkthrough and test
+      limits](docs/EVIDENCE_AND_GUIDE_WALKTHROUGH.md). Qualify separately
+      before deployment.
     - [~] Finish Guide and tutorial coverage from Arkime setup to source
       verification. Hostname import and saved DNS steps are covered above.
       Check unscoped totals, empty exports, distinct originals, missing

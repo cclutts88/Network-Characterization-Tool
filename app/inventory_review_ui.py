@@ -35,7 +35,7 @@ REVIEW_PANEL = r"""
   <button class="secondary" type="button" id="inventoryReload">Refresh inventory</button>
   <span id="inventoryActivity" class="meta" role="status"></span>
 </div>
-<p class="meta">Live updates read retained evidence. Signed-in analysts and administrators can click ◎ to mark one host Scannable. This saves an inventory flag only. No scan or login starts. All acceptance is manual.</p>
+<p class="meta" data-guide-heading="Manual target flags" data-guide-note="Live updates read retained evidence. Signed-in analysts and administrators can click ◎ to mark one host Scannable. This saves an inventory flag only. No scan or login starts. All acceptance is manual.">Live updates read saved evidence. Marking a host Scannable starts no scan or login.</p>
 <dialog id="hostReview" aria-labelledby="reviewTitle">
   <h3 id="reviewTitle"></h3>
   <p id="reviewContext" class="meta"></p>

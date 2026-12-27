@@ -41,12 +41,25 @@ async function check(browser,width,preset,role){
     assert.ok((await page.innerText('#nct-tutorial-instruction')).length>20);
   };
   try{
+    await page.goto(origin+'/hostnames#serverEvidence');
+    await page.waitForFunction(()=>!!window.NCTShell);
+    const guide=page.locator('#nct-operator-guide');
+    if(!await guide.isVisible())await page.locator('#nct-guide-toggle').click();
+    const detail=page.locator('#nct-guide-notes details').filter({hasText:'Empty exports'});
+    await detail.locator('summary').waitFor({state:'visible'});
+    await detail.locator('summary').press('Enter');
+    await detail.locator('p').waitFor({state:'visible'});
+    assert.ok(await detail.evaluate(el=>el.querySelector('p').textContent===el.sourcePanel.dataset.guideNote));
+    const body=guide.locator('.nct-guide-body');
+    await body.evaluate(el=>el.scrollTop=el.scrollHeight);
     await page.goto(origin+'/hostnames#operatorImport');
+    await detail.waitFor({state:'detached'});
+    assert.equal(await body.evaluate(el=>el.scrollTop),0);
     await page.locator('#nct-account-status').filter({hasText:role}).waitFor({state:'attached'});
     await open();
     assert.equal(await page.getAttribute('html','data-nct-theme'),preset);
     assert.equal(await page.locator('.nct-tutorial-topic').count(),7);
-    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?21:20);
+    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?29:27);
     assert.equal(await page.locator('.nct-tutorial-track:visible').count(),0);
     await shot('topics');
     const summary=topic.locator('summary');

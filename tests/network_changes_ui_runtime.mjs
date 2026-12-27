@@ -10,7 +10,7 @@ const networkChangeScopeLabel = () => "Lab scope";
 const scanRef = value => ({selection: value?.selection || "saved source"});
 const evidenceLinks = () => "<span>evidence-link</span>";
 const renderHostSnapshot = () => "";
-const renderChangedHost = () => "";
+const renderChangedHost = host => host.ip;
 const comparisonHostName = host => host.ip || host.key || "Unknown address";
 // The extracted task router calls the Passive Inventory controller on every switch.
 const passiveView = {
@@ -21,7 +21,7 @@ const passiveView = {
 const renderNetworkChangeScope = Function(
   "esc", "networkChangeScopeLabel", "scanRef", "evidenceLinks",
   "renderHostSnapshot", "renderChangedHost", "comparisonHostName",
-  `return (${match[0]})`,
+  `${sourceFunction("comparisonCoverage")} ${sourceFunction("renderPortGaps")} return (${match[0]})`,
 )(esc, networkChangeScopeLabel, scanRef, evidenceLinks,
   renderHostSnapshot, renderChangedHost, comparisonHostName);
 
@@ -58,6 +58,44 @@ function sourceFunction(name, asynchronous = false) {
   }
   return match[0].trim();
 }
+
+{
+  const nodes={loadNetworkChanges:{},loadMoreNetworkChanges:{classList:{add(){},toggle(){}}},
+    networkChangesSummary:{},networkChangesResult:{replaceChildren(){this.innerHTML=''}}};
+  const pending=[];
+  const load=Function('$','fetch','setStatus','responseError','renderNetworkChangeScope',
+    "let networkChangesRequest=0,networkChangesOffset=0,networkChangesItems=[],networkChangesHasMore=false,networkChangesRevision='';"+
+    sourceFunction("renderNetworkChanges")+sourceFunction("loadNetworkChanges",true)+";return loadNetworkChanges"
+  )(id=>nodes[id],()=>new Promise(resolve=>pending.push(resolve)),()=>{},()=> "failed",renderNetworkChangeScope);
+  const group=(id,count)=>({current:{group_id:id},network_scope:{scope_label:id},scope:{fingerprint:"same-range"},
+    status:"comparison_complete",summary:{hosts_changed:count,ports_not_assessed:2}});
+  const page=(scopes,ok=true)=>({ok,json:async()=>({scopes,pagination:{limit:1,total:2,has_more:true,selection_revision:"test"}})});
+  const first=load();pending.shift()(page([group("Office",0)]));await first;
+  const second=load(true);pending.shift()(page([group("Office",0),group("Training",1)]));await second;
+  const view=nodes.networkChangesResult;
+  assert.match(view.innerHTML,/Office · Lab scope/);
+  assert.match(view.innerHTML,/Training · Lab scope/);
+  assert.match(view.innerHTML,/<b>1<\/b>addresses changed/);
+  assert.match(view.innerHTML,/<b>4<\/b>ports not assessed/);
+  const late=load(true),fresh=load();
+  pending.pop()(page([group("Fresh",1)]));await fresh;
+  pending.shift()(page([group("Late",3)]));await late;
+  assert.match(view.innerHTML,/Fresh/);
+  assert.doesNotMatch(view.innerHTML,/Late/);
+  const failed=load();pending.shift()(page([],false));await failed;
+  assert.equal(view.innerHTML,"");
+  assert.equal(nodes.networkChangesSummary.textContent,"");
+}
+
+const incomplete = renderNetworkChangeScope({
+  status: "comparison_complete", before: {}, after: {},
+  summary: {hosts_changed: 0, ports_not_assessed: 1},
+  coverage_only_hosts: [{ip:"192.0.2.11"}],
+});
+assert.match(incomplete,/0 affected addresses/);
+assert.match(incomplete,/Incomplete port coverage only/);
+assert.match(incomplete,/192\.0\.2\.11/);
+assert.doesNotMatch(incomplete,/Coverage is compatible/);
 
 const html = renderNetworkChangeScope({
   status: "comparison_complete",

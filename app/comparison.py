@@ -679,6 +679,8 @@ def compare_analyses(
     if max_port_details is not None and port_detail_count > max_port_details:
         raise ComparisonLimitExceeded("The comparison contains too many port details")
     changed = []
+    coverage_only = []
+    missing_port_count = 0
     path_not_assessed = []
     before_trace_collected = bool((before_analysis.get("coverage") or {}).get("traceroute"))
     after_trace_collected = bool((after_analysis.get("coverage") or {}).get("traceroute"))
@@ -797,11 +799,11 @@ def compare_analyses(
             if route_assessment["classification"] == "changed" else None
         )
         route_not_assessed = route_assessment["classification"] == "not_assessed"
-        host_changed = bool(
-            added_ports or removed_ports or not_assessed_ports or service_changes
-            or identity_changes or route_change
-        )
-        if route_not_assessed or host_changed:
+        # A missing result limits coverage. Explicitly different reported
+        # states remain evidence even if lifecycle inference is inconclusive.
+        missing_port_count += len(not_assessed_ports)
+        host_changed = bool(service_changes or identity_changes or route_change)
+        if route_not_assessed or host_changed or not_assessed_ports:
             host_detail_count += 1
             if max_host_details is not None and host_detail_count > max_host_details:
                 raise ComparisonLimitExceeded("The comparison contains too many host details")
@@ -813,8 +815,9 @@ def compare_analyses(
                 "route_assessment": route_assessment,
                 "evidence": {"before": before_evidence, "after": after_evidence},
             })
-        if host_changed:
-            changed.append({
+        if host_changed or not_assessed_ports:
+            bucket = changed if host_changed else coverage_only
+            bucket.append({
                 "key": key,
                 "ip": new_host.get("ip") or old_host.get("ip"),
                 "hostname": new_host.get("hostname") or old_host.get("hostname"),
@@ -850,7 +853,7 @@ def compare_analyses(
             "hosts_changed": len(changed),
             "ports_added": sum(len(host["added_ports"]) for host in changed),
             "ports_removed": sum(len(host["removed_ports"]) for host in changed),
-            "ports_not_assessed": sum(len(host["not_assessed_ports"]) for host in changed),
+            "ports_not_assessed": missing_port_count,
             "ports_unchanged": unchanged_port_count,
             "service_changes": sum(len(host["service_changes"]) for host in changed),
             "port_state_changes": sum(len(host["port_state_changes"]) for host in changed),
@@ -863,6 +866,7 @@ def compare_analyses(
         "hosts_added": [public_host(after[key], key) for key in added_keys],
         "hosts_removed": [public_host(before[key], key) for key in removed_keys],
         "hosts_changed": changed,
+        "coverage_only_hosts": coverage_only,
         "path_assessments_not_assessed": path_not_assessed,
         "protocol_deltas": _protocol_deltas(before_analysis, after_analysis),
         "evidence": {"before": before_evidence, "after": after_evidence},

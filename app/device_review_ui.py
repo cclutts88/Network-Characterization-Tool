@@ -98,7 +98,7 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
  <button type="button" id="reviewClose" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></div></div>
  <p id="reviewTotals" role="status"></p>
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
- <div class="hint">Open Details to review hardware, software and roles from retained reports. Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.</div>
+ <div class="hint" data-guide-heading="Device identity" data-guide-note="Open Details to review hardware, software and roles from retained reports. Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.">Select an IP to fill the plan. Open Details for evidence, approvals or reasons a device is blocked.</div>
  <p id="reviewPolicy" class="meta"></p>
  <button type="button" class="secondary" id="reviewAccess" hidden>Manage boundary and credentials</button>
  <div class="review-tools">

@@ -517,7 +517,7 @@ def build_hunting_analysis(
         os_identity["device_type"] = device_type
         _apply_host_os_identity(os_identity)
         source_refs = list((evidence or {}).get("evidence", {}).get("sources") or [])
-        observed_at = (evidence or {}).get("completed_at") or (evidence or {}).get("created_at")
+        observed_at = (evidence or {}).get("completed_at") or None
         raw_coverages = list(host.get("scan_coverages") or [])
         if not raw_coverages and analysis.get("coverage"):
             raw_coverages = [analysis["coverage"]]
@@ -611,7 +611,8 @@ def merge_hunting_analyses(
             if host.get("mac"):
                 observed_macs[key].add(host["mac"].casefold().replace("-", ":"))
             if key not in hosts:
-                hosts[key] = dict(host)
+                hosts[key] = dict(host, source_refs=list(host.get("source_refs") or []),
+                                  scan_coverages=list(host.get("scan_coverages") or []))
             else:
                 if host.get("mac_conflict") or len(observed_macs[key]) > 1:
                     hosts[key]["mac_conflict"] = True
@@ -634,7 +635,7 @@ def merge_hunting_analyses(
         for finding in analysis.get("findings") or []:
             key = _finding_key(finding)
             if key not in findings:
-                findings[key] = dict(finding)
+                findings[key] = dict(finding, source_refs=list(finding.get("source_refs") or []))
             else:
                 known_sources = {
                     item.get("url") for item in findings[key].get("source_refs") or []
@@ -667,7 +668,8 @@ def correlate_hunting_identity(
                     conflicting_addresses.add(address)
                 nodes_by_ip[address] = node
 
-    hosts = [dict(item) for item in result.get("hosts") or []]
+    hosts = [dict(item, source_refs=list(item.get("source_refs") or []))
+             for item in result.get("hosts") or []]
     hosts_by_key = {}
     hosts_by_ip = {}
     for host in hosts:
@@ -677,14 +679,16 @@ def correlate_hunting_identity(
             hosts_by_ip[scoped_address(host)] = host
         direct_mac = str(host.get("mac") or "").strip()
         if direct_mac:
-            source_ref = next(iter(host.get("source_refs") or []), {})
+            # A grouped result may not identify which XML supplied the MAC.
+            refs = host.get("source_refs") or []
+            source_ref = refs[0] if len(refs) == 1 else {}
             host["mac_provenance"] = {
                 "indirect": False,
                 "origin": "Selected Nmap scan",
                 "source_kind": "nmap",
-                "source_label": source_ref.get("label") or "Selected Nmap XML",
+                "source_label": source_ref.get("label") or "Scan evidence (exact file unknown)",
                 "source_url": source_ref.get("url"),
-                "timestamp": host.get("last_observed"),
+                "timestamp": source_ref.get("timestamp"),
                 "detail": "MAC address reported directly in the selected Nmap evidence.",
             }
         node = nodes_by_ip.get(scoped_address(host))

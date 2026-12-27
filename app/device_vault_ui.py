@@ -68,7 +68,7 @@ VAULT_PANEL = r'''
   <p class="meta" id="pendingInfo" role="status"></p>
   <button type="button" id="assignPending" disabled>Assign selected account</button>
  </div>
- <p class="hint">Missing a device? In <a href="#collectionPlan">New Collection</a>, choose Enter device manually. Use a fixed IP, the exact SSH username and the named scope. Save under Reusable collection profiles. Saving a profile does not require a pull.</p>
+ <p class="hint" data-guide-heading="Missing devices" data-guide-note="Missing a device? In New Collection, choose Enter device manually. Use a fixed IP, the exact SSH username and the named scope. Save under Reusable collection profiles. Saving a profile does not require a pull.">Missing a device? Open New Collection and choose Enter device manually.</p>
  <p id="vaultNotice" class="meta" role="status"></p>
  </section>
  <details id="reviewNeighbors"><summary>Review reported neighbors</summary>

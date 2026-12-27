@@ -15,8 +15,12 @@ def how_nct_works_page(*, app_version: str = "development",
 </style><script src="/assets/nct-session.js"></script></head><body>
 <header><strong>NCT</strong> · Network Correlation &amp; Triage</header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
+<section id="evidence-dates"><h2>Read dates and changes</h2>
+<p>In Host Inventory, Recorded scope reflects the collection context. Assigned scope is a separate review of the whole report. An unassigned collection in the Evidence Library can still have a recorded scope. Check the original before deciding whether to assign it.</p>
+<p>In Host Inventory, expand the evidence for a host. Each scan shows its own completion time. A later device report does not make an earlier scan newer. If the time is missing, the source says Not recorded.</p>
+<p>In Scan Comparisons, check coverage before counting changes. A missing result is Not assessed. A gap alone does not count as a changed address. Two reported states can differ even if coverage cannot establish whether a service appeared or disappeared. Check the original reports for the same address.</p></section>
 <section id="guided-topics"><h2>Find a walkthrough</h2>
-<p>Open Account and settings → Guided Setup &amp; Tutorials. Expand a topic to see the steps available to your account. Choose Start tutorial or Resume tutorial. Opening a topic does not change your progress. Open the Operator Guide for help with a particular field.</p>
+<p>Open Account and settings → Guided Setup &amp; Tutorials. Expand a topic to see the steps available to your account. Choose Start tutorial or Resume tutorial. Opening a topic does not change your progress. Open the Operator Guide for help with a particular field. Expand the headings under How to use this for details about open panels.</p>
 <p>Under <strong>Hostname evidence</strong>, choose Import a Hostname List for an analyst file or Check and Upload DHCP or DNS Evidence for a server export. After upload, open <a href="/hostnames#hostnameReview">Review Hostnames</a> and expand Unscoped legacy names. A scoped decision requires its own supporting evidence.</p>
 <p>Under <strong>Arkime sessions and DNS</strong>, choose Save and Review an Arkime Pull for first use or Pull DNS Details for a Saved Session for one observation. Reopen saved details to check the original JSON and parent session. Multiple answers in one session are one source.</p></section>
 <section><h2>Review an existing network</h2>

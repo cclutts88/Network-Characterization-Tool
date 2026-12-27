@@ -36,15 +36,15 @@ def hostname_page() -> HTMLResponse:
   <main>
     <section id="hostnameOverview" class="panel">
       <h2>Hostname evidence workspace</h2>
-      <p class="hint">Review every retained name for an IP, then select the name NCT should use. Selecting a candidate preserves its source instead of hiding conflicting evidence.</p>
-      <div class="notice"><strong>No network contact:</strong> Refreshing this page only reads completed Nmap scans, saved router/firewall/switch pulls, and operator imports already retained by NCT.</div>
-      <div id="summaryCards" class="cards"></div><p class="hint">These totals cover the retained name workspace. <a href="/hostnames#hostnameReview">Review Hostnames</a> also lists addresses with no name in the selected Network Scope. Different sources can report the same address.</p>
+      <p class="hint" data-guide-heading="Name selection" data-guide-note="Review every retained name for an IP, then select the name NCT should use. Selecting a candidate preserves its source instead of hiding conflicting evidence.">Review the sources before choosing a name. Conflicting evidence stays available.</p>
+      <div class="notice" data-guide-heading="Refresh behavior" data-guide-note="No network contact: Refreshing this page only reads completed Nmap scans, saved router/firewall/switch pulls, and operator imports already retained by NCT.">Refreshing reads saved evidence only.</div>
+      <div id="summaryCards" class="cards"></div><p class="hint" data-guide-heading="Which addresses count" data-guide-note="These totals cover the retained name workspace. Review Hostnames also lists addresses with no name in the selected Network Scope. Different sources can report the same address.">These totals cover the name workspace. <a href="/hostnames#hostnameReview">Review Hostnames</a> includes unnamed IPs in your scope.</p>
       <div id="methods" class="methods"></div>
     </section>
     <section id="serverEvidence" class="panel">
       <h2>Collect from DHCP and DNS servers</h2>
-      <p class="hint">Run the matching read-only collection on an authorized server, then upload its output here. NCT retains the result and does not contact the server when this page is refreshed.</p>
-      <ol class="collection-steps"><li>Sign in to an authorized DHCP or DNS server with read access to the records you intend to collect.</li><li>Open the matching collector below, review its server target, then run it from the stated shell.</li><li>Confirm which collectors completed and inspect the reported row count. An unexpected zero is a warning to check access and source coverage, not proof that no hostname evidence exists.</li><li>Inspect the output file, transfer it through the approved path, then upload it here and review the retained DHCP and DNS counts.</li></ol>
+      <p class="hint" data-guide-heading="Collecting server evidence" data-guide-note="Run the matching read-only collection on an authorized server, then upload its output here. NCT retains the result and does not contact the server when this page is refreshed.">Upload an export from an authorized server. Refreshing does not contact it.</p>
+      <ol class="collection-steps"><li>Sign in to an authorized DHCP or DNS server with read access to the records you intend to collect.</li><li>Open the matching collector below, review its server target, then run it from the stated shell.</li><li data-guide-heading="Empty exports" data-guide-note="Confirm which collectors completed and inspect the reported row count. An unexpected zero is a warning to check access and source coverage, not proof that no hostname evidence exists.">Check which collectors finished and the row count. Zero rows may mean missing access or coverage.</li><li>Inspect the output file, transfer it through the approved path, then upload it here and review the retained DHCP and DNS counts.</li></ol>
       <div class="collector-grid">
         <details class="collector">
           <summary data-guide-key="windowsModern">Windows Server 2012 and newer</summary>
@@ -163,7 +163,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
           </div>
         </details>
       </div>
-      <div class="collection-note"><strong>Legacy support:</strong> the importer recognizes NCT CSV, raw ISC DHCP lease blocks, dnsmasq leases, Kea lease CSV, BIND A records, and the <code>netsh</code>/<code>dnscmd</code> output generated above.</div>
+      <div class="collection-note" data-guide-heading="Supported formats" data-guide-note="Legacy support: the importer recognizes NCT CSV, raw ISC DHCP lease blocks, dnsmasq leases, Kea lease CSV, BIND A records, and the netsh/dnscmd output generated above.">Legacy DHCP and DNS exports are supported. See the Guide for formats.</div>
       <p class="hint">Collection outputs may be up to 50 MB. The optional PCAP may be up to 100 MB and stays attached to the retained evidence.</p>
       <form id="evidenceImportForm" class="collection-upload">
         <div><label for="evidenceFile">DHCP/DNS collection output</label><input id="evidenceFile" type="file" accept=".csv,.txt,.log,text/csv,text/plain" required></div>
@@ -174,7 +174,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
     </section>
     <section id="arkimeDnsEvidence" class="panel">
       <h2>Import and review saved session details</h2>
-      <p class="hint">Choose the Network Scope these addresses belong to. <a href="/settings/network-scopes">Manage Network Scopes</a> if the right scope is missing. Import one saved Arkime session detail JSON from <code>/api/session/{id}</code>. NCT shows IPv4 DNS answers with their recorded name, sensor and source file. These observations do not set approved names.</p>
+      <p class="hint" data-guide-heading="Saved DNS evidence" data-guide-note="Choose the Network Scope these addresses belong to. Manage Network Scopes if the right scope is missing. Import one saved Arkime session detail JSON from /api/session/{id}. NCT shows IPv4 DNS answers with their recorded name, sensor and source file. These observations do not set approved names.">Choose the original scope and upload one session detail JSON. Names still need approval. <a href="/settings/network-scopes">Manage Network Scopes</a></p>
       <form id="arkimeDnsForm" class="collection-upload">
         <div><label for="arkimeDnsScope">Network Scope</label><select id="arkimeDnsScope" name="scope_id" required><option value="">Loading scopes…</option></select></div>
         <div><label for="arkimeDnsFile">Session detail JSON (up to 1 MB)</label><input id="arkimeDnsFile" name="file" type="file" accept=".json,application/json" required></div>
@@ -310,7 +310,7 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
         <div><label for="hostnameInventorySearch">Find an IP or hostname</label><input id="hostnameInventorySearch" type="search" maxlength="200"></div>
         <div><label for="hostnameInventoryFilter">Show</label><select id="hostnameInventoryFilter"><option value="all">All observed IPs</option><option value="unnamed">No name observed</option><option value="conflict">Conflicting names</option></select></div>
       </div>
-      <p class="hint">Each IP counts once in the selected scope, even without a name. Older scans, Arkime sessions, device interfaces and DNS answers can add addresses absent from Host Inventory. Choose Evidence on a row to check its sources and dates.</p>
+      <p class="hint" data-guide-heading="Why address counts differ" data-guide-note="Each IP counts once in the selected scope, even without a name. Older scans, Arkime sessions, device interfaces and DNS answers can add addresses absent from Host Inventory. Choose Evidence on a row to check its sources and dates.">Each IP counts once in this scope, including unnamed addresses. Open Evidence for sources and dates.</p>
       <div id="hostnameInventoryStatus" class="status" role="status"></div>
       <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Scoped hostname table">
         <table id="hostnameInventoryTable"><thead><tr><th scope="col">IP address</th><th scope="col">Selected hostname</th><th scope="col">Name evidence</th><th scope="col">Actions</th></tr></thead><tbody id="hostnameInventoryRows"></tbody></table>

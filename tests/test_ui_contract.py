@@ -734,7 +734,12 @@ def test_operator_guide_describes_current_button_behavior_and_side_effects():
     assert "It sends no packets and changes no device" in SHELL_SCRIPT
     assert "It changes no device and sends no traffic" in SHELL_SCRIPT
     assert "This is destructive" in SHELL_SCRIPT
-    assert "The action is not complete until the page reports success" in SHELL_SCRIPT
+    assert "A click alone does not establish success" in SHELL_SCRIPT
+    assert "Treat it as a local view" not in SHELL_SCRIPT
+    assert "syncGuideNotes" in SHELL_SCRIPT
+    assert "make('p',el.dataset.guideNote)" in SHELL_SCRIPT
+    for action in ("safetyAdd", "safetyRecord", "vaultRevoke", "searchsploitOnline"):
+        assert action + ":[" in SHELL_SCRIPT
     assert "Export scan report" in SHELL_SCRIPT
     assert "currently open scan analysis and its active host filters" in SHELL_SCRIPT
     assert "Generate Package downloads a protected portable bundle" in SHELL_SCRIPT
@@ -1532,7 +1537,7 @@ def test_device_evidence_downloads_use_authenticated_page_fetch():
     assert "event.preventDefault();saveArtifact(artifact,link)" in html
     assert 'id="deleteCollectionDialog"' in html
     assert "Load commands and evidence files" in html
-    assert "History starts with lightweight metadata only" in html
+    assert "Expand a collection for details, then load its commands" in html
     assert 'id="completionActions"' in html
     assert 'id="analyzeCollection"' in html
     assert 'id="continueCandidateToNmap"' in html
@@ -1862,8 +1867,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert 'aria-label="Hunt capability evidence table"' in html
     assert "[...row.cells].reduce((total,cell)=>total+Number(cell.colSpan||1),0)" in html
     assert ".table-wrap[data-nct-table-mode]:focus{outline:2px solid var(--nct-accent,var(--accent))" in SHELL_SCRIPT
-    assert "The table grows with the page so vertical navigation uses the main page scrollbar" in html
-    assert "use the table's horizontal scrollbar only when extra columns do not fit" in html
+    assert "Reading grouped results" in html
     assert "function setSystemView()" in html
     assert "function renderHostInventoryRows()" not in html
     assert "hosts:[],findings:[]" in html
@@ -3206,7 +3210,7 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
 
     assert 'id="networkOverview"' in html
     assert "Current network evidence" in html
-    assert "Newest retained Nmap results and device configuration evidence" in html
+    assert "Review saved scan and configuration evidence by host" in html
     assert "/api/analysis/network/page?${params}" in html
     assert "/api/analysis/network/outliers?${params}" in html
     assert "/api/analysis/network/ips?${params}" in html
@@ -3257,8 +3261,7 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
     assert ".table-wrap[data-nct-narrow-mode=contained]>table>thead>tr>th{position:static!important;top:auto!important;z-index:auto}" in SHELL_SCRIPT
     assert 'aria-label="Current network evidence table"' in html
     assert ".table-wrap[data-nct-table-mode]:focus{outline:2px solid var(--nct-accent,var(--accent))" in SHELL_SCRIPT
-    assert "The table grows with the page so vertical navigation uses the main page scrollbar" in html
-    assert "use the table's horizontal scrollbar only when extra columns do not fit" in html
+    assert "Each original report shows its own completion time" in html
     assert '<div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Uncommon port</th>' in html
     assert html.index("<thead><tr><th>Uncommon port</th>") < html.index("<tbody>${group.unusual.map")
     assert 'id="networkChangesPanel"' in html
@@ -3317,7 +3320,7 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
     assert "Successful records whose order is uncertain" in html
     assert "At least one successful record has no trustworthy collection window" in html
     assert "That missing time could fall before, between, or after the displayed rows" in html
-    assert "They do not prove a live device joined, left, or changed identity" in html
+    assert "Saved results only. Address reuse can look like a device change." in html
     assert "confirmed only later" in html
     assert "Saved evidence windows, not live status" in html
     assert "processedEvidenceSource(record.source)" in html
@@ -3576,7 +3579,7 @@ def test_scoped_vlan_context_is_shared_without_changing_other_results():
     assert "does not claim a VLAN was added, removed, or changed" in SHELL_SCRIPT
     assert "tableWrap.dataset.nctTableMode='contained'" in SHELL_SCRIPT
     assert "for(const label of ['Network Scope','Reporting device','Coverage','Retained VLAN evidence','Source'])" in SHELL_SCRIPT
-    assert "textContent=pageNotes()" in SHELL_SCRIPT
+    assert "dataset.guideNote=pageNotes()" in SHELL_SCRIPT
     assert "sourceLine.source_line" in SHELL_SCRIPT
     assert "safeSourceUrl" in SHELL_SCRIPT
     assert "Refresh retained evidence" in SHELL_SCRIPT

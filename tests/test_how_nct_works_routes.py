@@ -4,6 +4,14 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_guide_explains_source_dates_scope_and_gaps():
+    html = how_nct_works_page().body.decode()
+    for phrase in ("each scan shows its own completion time", "not recorded",
+                   "a gap alone does not count as a changed address",
+                   "assigned scope is a separate review", "expand the headings"):
+        assert phrase in html.lower()
+
+
 def test_tutorial_topics_match_the_guide_and_explain_upload_destinations():
     html = how_nct_works_page().body.decode()
     assert "Guided Setup &amp; Tutorials" in html
