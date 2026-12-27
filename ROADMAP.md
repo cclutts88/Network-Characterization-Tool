@@ -18171,10 +18171,23 @@ preferences.
       original bytes, VyOS role difference, pfSense possible match and
       viewer restrictions passed. Disposable Proxmox 301 passed 32 tests
       and four workflows using synthetic data. Live service unchanged.
-    - [ ] Qualify 324905e separately before deploying via Update and
-      Recovery. Verify the original VyOS link and role mismatch in the
-      installed browser, pfSense and retained evidence. Live 639ae27 still
-      groups the scanned interface without the management report shortcut.
+    - [x] 26 December · Qualified and installed 324905e from 639ae27 on
+      local Proxmox 301 through Update and Recovery. Reused eight matching
+      runtime layers and verified all 184 application files and seven tools.
+      First isolated attempt safely stopped for a busy device summary.
+      Fresh fixture waited for completion and idle work. Update, concurrent
+      review, restart, explicit rollback and original XML download passed.
+      Started the enabled recovery helper after a boot dependency failure.
+      Verified backup, account, final restart and cleared maintenance pause.
+      The grouped VyOS interface opened the original management report.
+      Its firewall and router roles differ from the router-only profile.
+      pfSense matched both roles with hardware unknown. Both original
+      reports opened in Device Analysis. No approval or scope changes.
+      Two comparisons preserved 96,053 files, 190 registered artifacts and
+      all 4,874 original rows across 131 tables. One added login session.
+      Local Range acceptance only. Software and commands remain unverified.
+    - [ ] On the next planned 301 boot, check the recovery helper starts
+      with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
       device PCAP validation and process shutdown accounting. Then review
       retained identity and analyst classification separately. Use isolated
