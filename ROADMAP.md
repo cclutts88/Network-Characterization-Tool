@@ -18411,10 +18411,23 @@ preferences.
         Later schema 17 data, grants and enrolled objects remained separate.
         Wrong or missing keys and untrusted device identities failed closed.
         No device access or routing changes. See docs/INDIVIDUAL_ACCESS.md.
-      - [~] VM 301 live migration requires protected key custody, a fresh idle
-        check and baseline, then Update and Recovery, sign-in, restart and
-        comparison. Keep managed trust empty pending independent verification.
-        No live migration or mission acceptance yet.
+      - [x] 2026-12-27 14:30 to 14:42 Chicago · VM 301 upgraded from ae7fb4f
+        to a3f8231 through Update and Recovery. Verified backup, sign-in,
+        authenticated return, restart and release of the maintenance pause.
+        Both audits matched all 96,063 original files and 193 registered
+        artifacts. Schema 17 added seven tables and one migration record.
+        The sign-in replaced an expired session. Original evidence rows,
+        user accounts and settings were preserved. Range acceptance only.
+        The active key and separate recovery copy are protected on the same
+        VM. Machine loss remains uncovered. No trusted devices, enrollments,
+        individual grants or device contact during concurrent VLAN work.
+      - [ ] After routing stabilizes, verify each device identity independently
+        before any approved enrollment or contact. Arrange separate off-VM
+        key recovery before mission use. Keep legacy entries intact.
+      - [ ] Access opens the first scope alphabetically. Prefer the active
+        scope when permitted, without changing collection scope. Cover the
+        admin-only case in the Guide. Permissions appears once a non-admin
+        account exists. No new accounts were created during acceptance.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
         mixed views or delegated account assignment. Those remain closed to
