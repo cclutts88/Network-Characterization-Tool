@@ -18386,7 +18386,12 @@ preferences.
       The exact browser component responsible remains unknown. Use a
       regular tab and compare the saved file for future acceptance checks.
       No browser protection, evidence or application changes.
-    - [~] 2026-12-27 13:02:50 Chicago · Implement scoped permissions and session vault.
+    - [x] 2026-12-27 13:02:50 to 13:34:18 Chicago · First development pass
+      for scoped permissions and session vault, a4cd498. Isolated Range check passed.
+      Linux passed 3,350 checks across six groups including a separate lock test.
+      Chrome verified section controls at 900, 1024 and 1366 in both themes.
+      All six isolated Proxmox cases passed with synthetic accounts on VM 301.
+      No device contact, live evidence mount, service restart or deployment.
       Design approved. Allow explicit self-approval where the scope permits it.
       Add one-click selection and clearing per section, with review before save.
       Reuse existing sessions, collection protections and retained-result decisions.
@@ -18396,7 +18401,7 @@ preferences.
         restricted accounts, scoped summary views, enrollment, session verification,
         approved profiles, and batch publication. Existing broad roles are unchanged
         until explicit conversion. Scope-wide independent review overrides all roles.
-      - Schema 17 requires a qualified Recovery helper, a pre-update restore
+      - [ ] Schema 17 requires a qualified Recovery helper, a pre-update restore
         point and separate protected key and SSH trust provisioning. Missing trust
         blocks collection. No live migration. See docs/INDIVIDUAL_ACCESS.md.
       - [ ] Further scoped operations need separate server checks before enabling
