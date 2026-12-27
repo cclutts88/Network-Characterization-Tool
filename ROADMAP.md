@@ -18370,6 +18370,17 @@ preferences.
       Browser interactions were tested separately from the isolated HTTPS
       Recovery flow on Proxmox. No live update, full installer, forced
       failure exercise or mission qualification.
+    - [x] 2026-12-27 11:52:55 – 2026-12-27 12:10:58 Chicago · Installed qualified ae7fb4f on local VM 301
+      through Update and Recovery. Verified backup, existing account, restart
+      and release of the collection pause. Two comparisons preserved all
+      96,063 files and 4,915 original database rows. One sign-in row added.
+      Selected and all-scope views kept networks separate. Returning to Range
+      restored six export actions. Collection stayed in Range. Two saved
+      Arkime receipts linked to Map and back. All seven original source files
+      matched on the server. Local Range only.
+    - [ ] Verify an exact Arkime source saved to disk in Chrome against its
+      receipt. One download timed out and direct navigation reported
+      ERR_BLOCKED_BY_CLIENT. Cause unconfirmed.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.
