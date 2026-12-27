@@ -18323,9 +18323,25 @@ preferences.
       conflicting roles or MAC addresses), show the contributing records
       and safe next steps. Assess stronger evidence without guessing from
       vendor or a generic OS. Keep manual changes separate from originals.
+    - [ ] Design review · Technical Map currently renders one scope at
+      a time. Explore Selected scopes and All authorized scopes with
+      separate labeled areas, distinct overlapping IPs, supported links
+      only, explicit unresolved context and permission-aware exports.
+      Keep single-scope behavior and collection authority independent.
+    - [ ] Map ownership · Review the value of routine Internal, Likely
+      internal and Unknown labels in Standard and Technical views.
+      Consider hiding routine labels by default, keeping the basis and
+      exceptions in Details and optional overlays. Check why known scope
+      ranges lack an ownership review. Permission to scan, monitor or
+      view does not establish ownership. Preserve scoped reviews and
+      exceptions, partner networks, WAN transit and overlapping ranges.
     - [ ] Design user-specific access across NCT before enabling delegated
       saved credential use. Separate visible data, collection, retirement,
       publishing, vault use and vault management. Preserve legacy entries.
+      User requests a view-only starting point and one verification with
+      the analyst’s NCT password per session for approved collections.
+      See the Obsidian design and interactive preview. Review server
+      handling, grants, recovery and migration before implementation.
     - [ ] On the next planned 301 boot, check the recovery helper starts
       with Docker and the signed-in recovery page opens without intervention.
     - [~] 22 December - Chris approved the hybrid direction. First repair
