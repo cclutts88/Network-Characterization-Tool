@@ -266,7 +266,7 @@ def test_snapshot_differences_never_pass_verification(tmp_path, monkeypatch, cha
     before = {"files": {"capture": "original"}, "artifact_registry": ["id"],
               "database": {"tables": {"scan_runs": 2}}}
     (folder / "before.json").write_text(json.dumps(before))
-    monkeypatch.setattr(worker, "helper", lambda image, mode: {**before, **change})
+    monkeypatch.setattr(worker, "helper", lambda image, mode, progress=None: {**before, **change})
     with pytest.raises(ValueError, match=error):
         worker.verify_evidence(state)
     assert not state.get("evidence_verified") and not (folder / "after.json").exists()

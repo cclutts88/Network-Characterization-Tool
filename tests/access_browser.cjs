@@ -74,6 +74,45 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   ]);
   assert.equal(await page.locator('#nct-guide-process').evaluate(e=>e.hidden),false);
   await shot('access-opening');
+  // Use actual input. Locator clicks alone automatically scroll offscreen elements.
+  const workspace=page.locator('#accessWorkspace');
+  const wheel=async(delta,area=workspace)=>{
+   const rect=await area.boundingBox();
+   await page.mouse.move(rect.x+rect.width*.38,rect.y+rect.height*.64);
+   await page.mouse.wheel(0,delta);
+  };
+  const edge=bottom=>page.waitForFunction(end=>{
+   const m=document.querySelector('#accessWorkspace');
+   return m.scrollHeight>m.clientHeight && (end?m.scrollHeight-m.scrollTop-m.clientHeight<2:m.scrollTop<2);
+  },bottom);
+  const draft=()=>page.locator('#content input:checked').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));
+  const initialDraft=await draft();
+  for(const width of [2738,1366,1101,1100,1024,900]){
+   await page.setViewportSize({width,height:width===2738?1214:760});
+   await page.waitForFunction(w=>document.body.classList.contains('nct-guide-stacked')===(w<=1100),width);
+   for(const open of [true,false]){
+    if(!open)await page.locator('#nct-guide-toggle').click();
+    await page.locator('#nct-operator-guide').waitFor({state:open?'visible':'hidden'});
+    await wheel(12000);await edge(true);
+    assert.ok(await page.locator('.permission-grid').evaluate(grid=>{
+     const el=grid.querySelector(getComputedStyle(grid).display==='block'?'#review':'#scopeHistory');
+     const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+10,r.y+10))
+    }),'last control reachable at '+width);
+    if(open&&width===1024){
+     const guideBody=page.locator('.nct-guide-body');
+     await wheel(600,guideBody);
+     await page.waitForFunction(()=>document.querySelector('.nct-guide-body').scrollTop>0);
+     await edge(true);
+    }
+    await wheel(-12000);await edge(false);
+    await workspace.focus();
+    await page.keyboard.press('End');await edge(true);
+    await page.keyboard.press('Home');await edge(false);
+    assert.deepEqual(await draft(),initialDraft);
+   }
+   await page.locator('#nct-guide-toggle').click();
+  }
+  console.log('Access wheel and keyboard passed at six widths, Guide open and closed');
   assert.equal(await page.locator('#allScopes').count(),0);
   assert.equal(await page.locator('#scope option:checked').innerText(),'Training');
   assert.equal(await page.locator('#person').inputValue(),'alex');
@@ -140,6 +179,18 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await choose(every);
   await destination('Training');
   assert.match(await page.innerText('#notice'),/scope-specific/);
+  await page.setViewportSize({width:1920,height:760});
+  await wheel(620);
+  await page.waitForFunction(()=>document.querySelector('#accessWorkspace').scrollTop>400);
+  assert.ok(await page.locator('#previewTitle').evaluate(el=>{
+   const r=el.getBoundingClientRect();
+   return r.top>=document.querySelector('#notice').getBoundingClientRect().bottom &&
+    document.elementFromPoint(r.left+15,r.top+8)===el;
+  }),'scope warning must not cover the preview');
+  await shot('access-warning');
+  await wheel(-12000);await edge(false);
+  assert.ok(await page.locator('#independent').isChecked());
+  await page.setViewportSize({width:1366,height:760});
   await click('Reset draft');
   await page.locator('[data-id="inventory"]').check();
   await page.locator('#reason').fill('Single draft');

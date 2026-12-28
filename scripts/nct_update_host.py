@@ -259,13 +259,28 @@ class UnfinishedWork(ValueError):
     pass
 
 
-def run(args, *, timeout=120, input_file=None, max_output_bytes=8 * 1024**2):
+def run(args, *, timeout=120, input_file=None, max_output_bytes=8 * 1024**2, progress=None):
     if not 0 < max_output_bytes <= 64 * 1024**2:
         raise ValueError("Invalid bounded host output limit")
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        last_size = 0
         def check_output_size():
-            if os.fstat(output.fileno()).st_size + os.fstat(errors.fileno()).st_size > max_output_bytes:
+            nonlocal last_size
+            size = os.fstat(errors.fileno()).st_size
+            if os.fstat(output.fileno()).st_size + size > max_output_bytes:
                 raise ValueError(f"Host operation exceeded the combined output limit of {max_output_bytes} bytes")
+            if progress and size > last_size:
+                # Keep the child's write offset intact. Only consume complete,
+                # new lines in a bounded tail, including a split final record.
+                start = max(0, size - 4096)
+                tail = os.pread(errors.fileno(), size - start, start)
+                cursor = start
+                for line in tail.split(b"\n")[:-1]:
+                    end = cursor + len(line) + 1
+                    if end > last_size and (not start or cursor > start):
+                        progress(line)
+                    cursor = end
+                last_size = size
 
         process = subprocess.Popen(args, stdin=input_file, stdout=output, stderr=errors)
         deadline = time.monotonic() + timeout
@@ -296,8 +311,9 @@ class Docker:
                 return self.inspect(item["Id"])
         return None
 
-    def command(self, *args, max_output_bytes=8 * 1024**2, timeout=180):
-        return run(["docker", *args], timeout=timeout, max_output_bytes=max_output_bytes)
+    def command(self, *args, max_output_bytes=8 * 1024**2, timeout=180, progress=None):
+        return run(["docker", *args], timeout=timeout, max_output_bytes=max_output_bytes,
+                   **({"progress": progress} if progress else {}))
 
     def create(self, name, config):
         # Docker can take longer than a status request to allocate a helper
@@ -702,7 +718,39 @@ class Host:
                         raise ValueError("Another container can write the evidence directory")
         return target
 
-    def helper(self, image, mode, *, root=None, immutable=True, receipt_dir=None):
+    def check_progress(self, state, step, title, total=None):
+        """Translate only advancing counters. No helper text reaches the operator."""
+        stages = ("folders", "listing", "files", "database", "artifacts")
+        previous = (-1, 0, 0)
+
+        def receive(line):
+            nonlocal previous
+            match = re.fullmatch(rb"NCT-CHECK (folders|listing|files|database|artifacts) ([0-9]{1,18}) ([0-9]{1,18})", line)
+            if not match:
+                return
+            stage = match[1].decode("ascii")
+            index, count, size = stages.index(stage), int(match[2]), int(match[3])
+            fresh = index > previous[0]
+            if index < previous[0] or not fresh and (
+                count < previous[1] or size < previous[2] or (count, size) == previous[1:]
+            ):
+                return
+            previous = index, count, size
+            detail = {
+                "folders": f"folders visited · {count:,}",
+                "listing": f"items listed · {count:,}",
+                "files": f"files checked · {count:,} · {size:,} bytes read",
+                "database": "checking pending jobs" if step == "saved_data" else f"checking database integrity after reading {count:,} files",
+                "artifacts": f"registered files checked · {count:,} · {size:,} bytes read",
+            }[stage]
+            measured = {}
+            if stage == "files" and total and count <= total:
+                detail = f"{count:,} of {total:,} files checked · {size:,} bytes read"
+                measured = dict(completed=count, total=total, unit="files")
+            self.activity(state, step, f"{title} — {detail}", force=fresh, **measured)
+        return receive
+
+    def helper(self, image, mode, *, root=None, immutable=True, receipt_dir=None, progress=None):
         tool = str(Path(__file__).with_name("nct-range-data-check.py").resolve())
         # A live mode=ro SQLite reader may need WAL/SHM housekeeping even when
         # there is no current sidecar. Stopped immutable checks remain mount-RO.
@@ -712,7 +760,8 @@ class Host:
                 "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
                 "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
                 ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
-                receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot")
+                receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot",
+                **({"progress": progress} if progress and immutable else {}))
             if mode != "active":
                 return json.loads(raw or "[]")
             # Only an explicit, empty inventory permits the update.
@@ -729,7 +778,7 @@ class Host:
                 "administrator before retrying. " + str(exc)[:200]
             ) from exc
 
-    def run_helper(self, image, options, command, *, receipt_dir=None, immutable_snapshot=False):
+    def run_helper(self, image, options, command, *, receipt_dir=None, immutable_snapshot=False, progress=None):
         inspected = json.loads(self.engine.command("image", "inspect", image))
         image = inspected[0]["Id"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
@@ -761,7 +810,8 @@ class Host:
             # Engine create never pulls an image. This also supports older CLIs
             # without --pull=never while preserving the offline guarantee.
             identity = self.engine.create(name, {"Image": image, "Entrypoint": ["python"], "Cmd": command,
-                "Env": ["PYTHONPATH=/app"], "AttachStdout": True, "AttachStderr": True,
+                "Env": ["PYTHONPATH=/app"] + (["NCT_CHECK_PROGRESS=1"] if progress else []),
+                "AttachStdout": True, "AttachStderr": True,
                 "Tty": False, "HostConfig": {"NetworkMode": "none", "ReadonlyRootfs": readonly,
                     "Mounts": mounts, "RestartPolicy": {"Name": "no"},
                     # Schema compatibility checks use Python's temporary-file
@@ -775,6 +825,7 @@ class Host:
             # tree and checks the database. Creation and cleanup keep their limits.
             try:
                 output = self.engine.command("start", "--attach", identity, max_output_bytes=64 * 1024**2,
+                                             **({"progress": progress} if progress else {}),
                                              **({"timeout": 900} if immutable_snapshot else {}))
             except ValueError as exc:
                 # The active-work checker reserves exit 42. Require both the attached
@@ -1476,12 +1527,19 @@ class Host:
 
     def backup(self, state):
         folder = self.root / state["id"]
-        footprint = sum(path.stat().st_size for path in self.data.rglob("*") if path.is_file())
+        self.activity(state, "inventory", "Measuring space needed for backup", force=True)
+        footprint = 0
+        for index, path in enumerate(self.data.rglob("*"), 1):
+            if path.is_file():
+                footprint += path.stat().st_size
+            if index % 256 == 0:
+                self.activity(state, "inventory", f"Measuring backup size — {index:,} items checked")
         required = 3 * footprint + 1024**3
         if min(shutil.disk_usage(self.root).free, shutil.disk_usage(self.data.parent).free) < required:
             raise ValueError("Insufficient space for cold backup, independent verification and a later restore")
         self.activity(state, "inventory", "Checking retained accounts and evidence before backup", force=True)
-        inventory = self.helper(state["original"]["Image"], "snapshot")
+        inventory = self.helper(state["original"]["Image"], "snapshot",
+                                progress=self.check_progress(state, "inventory", "Checking original evidence"))
         save(folder / "before.json", inventory)
         archive = folder / "backup.tar.gz"
         metadata = self.data.stat()
@@ -1516,11 +1574,14 @@ class Host:
         sync_directory(archive.parent)
         checksum = self.measured_digest(archive, state, "backup_hash", "Checking the backup checksum")
         state["backup_sha256"] = checksum
-        state["backup_unpacked_bytes"] = sum(p.stat().st_size for p in self.data.rglob("*") if p.is_file())
+        state["backup_unpacked_bytes"] = completed
         restored = self.extract_backup(state, "backup-verification")
         self.activity(state, "backup_compare", "Comparing independently restored backup with retained evidence", force=True)
-        if self.helper(state["original"]["Image"], "snapshot", root=restored) != inventory:
+        report = self.check_progress(state, "backup_compare", "Checking restored backup",
+                                     len(inventory.get("restore_files", {})))
+        if self.helper(state["original"]["Image"], "snapshot", root=restored, progress=report) != inventory:
             raise ValueError("Independently restored backup does not match retained evidence")
+        self.activity(state, "backup_compare", "Backup matches — removing the temporary verification copy", force=True)
         self.remove_verification_copy(restored)
         state["backup_verified"] = True
         state["backup_at"] = time.time()
@@ -1837,7 +1898,11 @@ class Host:
     def verify_evidence(self, state, allowed_manifests=()):
         folder = self.root / state["id"]
         before = json.loads((folder / "before.json").read_text())
-        after = self.helper(state["candidate_image_id"], "snapshot")
+        activity = state.get("activity", {})
+        report = None
+        if activity.get("active") and activity.get("step") == "evidence":
+            report = self.check_progress(state, "evidence", "Checking installed evidence")
+        after = self.helper(state["candidate_image_id"], "snapshot", progress=report)
         for name, identity in before["files"].items():
             if after["files"].get(name) != identity:
                 path = Path(name)
@@ -1879,7 +1944,9 @@ class Host:
                 lock = self.writer_lock()
                 self.activity(state, "saved_data", "Checking saved data and unfinished work — NCT is stopped", force=True)
                 self.checkpoint(state["original"]["Image"])
-                self.helper(state["original"]["Image"], "active")
+                self.helper(state["original"]["Image"], "active",
+                            progress=self.check_progress(state, "saved_data", "Checking unfinished work"))
+                self.activity(state, "saved_data", "Checking compatibility with the update", force=True)
                 self.compatibility(state)
                 # Provision independent authority before backup without opening or
                 # changing the live database. The candidate performs the exact

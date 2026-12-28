@@ -1,4 +1,7 @@
 import copy
+from pathlib import Path
+import sqlite3
+import sys
 import json
 from types import SimpleNamespace
 
@@ -189,3 +192,79 @@ def test_final_restart_keeps_active_progress_until_readiness_finishes(tmp_path, 
     assert observed
     assert host.read()['phase'] == 'complete'
     assert host.read()['activity']['active'] is False
+
+
+def test_check_messages_are_numeric_bounded_and_do_not_authorize_work(tmp_path, monkeypatch):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    send = host.check_progress(state, "backup_compare", "Checking restored backup", 48000)
+    clock = [100]
+    monkeypatch.setattr(host_module.time, "time", lambda: clock[0])
+    send(b"NCT-CHECK files 12000 600000")
+    saved = host.read()
+    assert saved["activity"]["completed"] == 12000
+    assert saved["activity"]["total"] == 48000
+    assert "12,000 of 48,000" in saved["activity"]["label"]
+    clock[0] += 40
+    for invalid in (b"NCT-CHECK files 12000 600000", b"NCT-CHECK listing 1 0",
+                    b"NCT-CHECK files 11999 800000", b"NCT-CHECK files 13000 1",
+                    b"NCT-CHECK files -1 0", b"NCT-CHECK files 48000 900000 /secret",
+                    b"NCT-CHECK files 48000 " + b"9"*1000, b"unknown\xff"):
+        send(invalid)
+    assert host.read() == saved
+    send(b"NCT-CHECK files 12000 5000000")
+    assert "5,000,000 bytes" in host.read()["activity"]["label"]
+    clock[0] += 3
+    send(b"NCT-CHECK files 48001 7000000")
+    assert "total" not in host.read()["activity"]
+    send(b"NCT-CHECK database 48001 7000000")
+    assert "database" in host.read()["activity"]["label"]
+    assert not host.read().get("backup_verified")
+    assert host.read()["phase"] == saved["phase"]
+
+
+def test_attached_checker_output_is_unchanged_and_progress_is_private(tmp_path):
+    script = Path(__file__).parents[1] / "scripts/nct-range-data-check.py"
+    (tmp_path / "sensitive-name").write_bytes(b"x" * (1024**2 + 11))
+    with sqlite3.connect(tmp_path / "analyzer.db") as db:
+        db.execute("CREATE TABLE sample (id INTEGER)")
+    for mode in ("active", "snapshot"):
+        args = [sys.executable, str(script), mode, "--root", str(tmp_path), "--immutable"]
+        normal = host_module.run(["env", "-u", "NCT_CHECK_PROGRESS", *args])
+        records = []
+        observed = host_module.run(["env", "NCT_CHECK_PROGRESS=1", *args], progress=records.append)
+        assert normal == observed
+        assert records[-1].startswith(b"NCT-CHECK database ")
+        assert b"sensitive-name" not in b"".join(records)
+        if mode == "snapshot":
+            assert len(json.loads(normal)["restore_files"]) == 2
+            assert any(line.startswith(b"NCT-CHECK files ") for line in records)
+        else:
+            assert json.loads(normal) == []
+
+
+def test_attached_progress_handles_split_records_and_respects_limits():
+    records = []
+    program = """import os,time
+os.write(2,b'NCT-CHECK listing 2 0\\nNCT-CHECK fi')
+time.sleep(.16)
+os.write(2,b'les 1 42\\npartial')
+print('inventory')
+"""
+    args = [sys.executable, "-c", program]
+    assert host_module.run(args, progress=records.append).strip() == "inventory"
+    assert records == [b"NCT-CHECK listing 2 0", b"NCT-CHECK files 1 42"]
+    with pytest.raises(ValueError, match="output limit"):
+        host_module.run(args, progress=records.append, max_output_bytes=10)
+    with pytest.raises(ValueError, match="timed out"):
+        host_module.run(args, progress=records.append, timeout=.03)
+    with pytest.raises(host_module.HostCommandFailed) as failure:
+        host_module.run([*args[:2], program + "raise SystemExit(42)"], progress=records.append)
+    assert failure.value.returncode == 42
+
+
+def test_guide_distinguishes_checkpoints_from_success():
+    guide = (Path(__file__).parents[1] / "app/how_nct_works_ui.py").read_text()
+    assert "The Guide scrolls separately" in guide
+    assert "watch the file count and bytes read" in guide
+    assert "Database and registered evidence checks can follow" in guide

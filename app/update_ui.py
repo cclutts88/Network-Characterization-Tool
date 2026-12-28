@@ -276,7 +276,8 @@ function updateTracker(){
     'Staging full. Ask the host administrator to review the staged installers.';
   if(verifyingCopiesSince||showStaging&&current.phase==='idle')model.target=null;
   if(model.kind==='active'&&!transfer&&staleWork()){
-    model.label='Waiting for progress';
+    model.label='No recent progress report';
+    model.next='The last check may still be running. Check the connection and last work update below before taking action. Do not start another update.';
     model.kind='wait';
   }
   const {kind,index,steps=[],measurement}=model;
@@ -321,7 +322,7 @@ function updateTracker(){
   if(measurable){
     const pct=Math.floor(measurement.completed/measurement.total*100);
     $('stepPercent').value=pct;
-    write('measureName',transfer?'Upload':'This step');
+    write('measureName',transfer?'Upload':measurement.unit==='files'?'Files checked':'This step');
     write('percentLabel',pct+'%');
   }else{$('stepPercent').removeAttribute('value');write('percentLabel','')}
   if(!transfer&&!measurement)write('checkpoint','');

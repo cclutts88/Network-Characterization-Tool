@@ -18467,8 +18467,30 @@ preferences.
         separates the heading from the two numbered steps. Assigned users receive their own
         guidance only. Linux 153 checks and six browser layouts passed. A disposable offline
         container on 301 returned the matching corrected script. Live stays on 8d3478e.
-      - [ ] Review Recovery feedback during independent backup comparison. The console showed
+      - [x] 2026-12-27 17:50:04 Chicago. Restore Accounts scrolling. Verify Guide and page independently.
+        2026-12-27 18:11:24 Chicago. Independent review CLEAR. The account form now scrolls
+        independently of the Guide. A stuck mouse wheel was not reproducible in a fresh
+        tab. On the existing live page, Page Down revealed Approved accounts and Review rule.
+        Corrected a warning covering the preview during review. Wheel and keyboard passed
+        with the Guide open and closed at six widths, including 2738 x 1214. Checked the
+        warning again at 1920 x 760. No account or permission changes on the live system.
+      - [x] 2026-12-27 17:50:04 Chicago. Review Recovery feedback during independent backup comparison. The console showed
         Waiting for progress for part of a roughly one-minute check that succeeded automatically.
+        2026-12-27 18:11:24 Chicago. Independent review CLEAR for development and disposable Range.
+        Recovery now reports file counts, bytes read, database and registered file checks,
+        and temporary copy cleanup. Counts do not authorize installation. After 30 seconds
+        without a report the checklist cautions against retrying. No estimated percentage.
+        Reused the checker, existing operation checkpoints and console checklist. Optional
+        numeric messages on the existing error stream leave the inventory unchanged.
+        No new worker, poller or file pass. Accounts uses the existing shell and Guide.
+        596 focused Linux checks passed in one isolated run after correcting the test lock
+        directory. Three Recovery browser layouts passed. Linux and disposable Proxmox 301
+        restored and compared 48,001 synthetic files and rejected a deliberate change.
+        301 also passed 20 isolated account checks. The checker took about 26 seconds to
+        start during comparison. No progress is assumed during startup or silent checks.
+        Live 8d3478e unchanged. These tests do not qualify an upgrade or rollback.
+      - [ ] Qualify the Recovery helper, console and application together, rehearse rollback,
+        then verify Accounts scrolling and progress on a later authorized installation.
       - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other

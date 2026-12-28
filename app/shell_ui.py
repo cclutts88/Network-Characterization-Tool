@@ -230,10 +230,10 @@ SHELL_SCRIPT = r"""
       #nct-tutorial-panel{position:fixed;right:18px;bottom:18px;z-index:610;box-sizing:border-box;width:min(410px,calc(100vw - 36px));max-height:min(470px,calc(100vh - 36px));overflow:auto;border:2px solid var(--nct-accent);border-radius:10px;background:var(--nct-panel);color:var(--nct-text);box-shadow:0 18px 48px #000c}#nct-tutorial-panel[hidden]{display:none}#nct-tutorial-panel .nct-tutorial-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--nct-line);background:var(--nct-header)}#nct-tutorial-panel .nct-tutorial-head strong{min-width:0;flex:1;font-size:13px}#nct-tutorial-panel .nct-tutorial-head button{width:auto!important;margin:0!important;padding:5px 8px!important;font-size:11px!important}#nct-tutorial-panel .nct-tutorial-body{padding:14px}#nct-tutorial-progress{margin:0 0 6px;color:var(--nct-accent);font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}#nct-tutorial-title{margin:0 0 8px;font-size:17px}#nct-tutorial-instruction,#nct-tutorial-data-use,#nct-tutorial-target-status{margin:0 0 11px;color:var(--nct-muted);font-size:12px;line-height:1.5}#nct-tutorial-data-use{padding:10px;border-left:3px solid var(--nct-accent);background:var(--nct-surface-muted)}#nct-tutorial-target-status.bad{color:#ff9f9f}#nct-tutorial-target-status.good{color:#75e6b8}.nct-tutorial-target{position:relative!important;z-index:3!important;outline:3px solid var(--nct-accent)!important;outline-offset:4px!important;box-shadow:0 0 0 7px color-mix(in srgb,var(--nct-accent) 24%,transparent),0 0 25px color-mix(in srgb,var(--nct-accent) 42%,transparent)!important;scroll-margin:160px!important}.nct-tutorial-target-label{position:absolute;z-index:620;padding:4px 7px;border-radius:4px;background:var(--nct-accent);color:var(--nct-header);font-size:10px;font-weight:900;pointer-events:none}body.nct-tutorial-active #nct-operator-guide{z-index:590}
       body.nct-tutorial-active #nct-operator-guide{display:none!important}
       /* On account screens the editor and helper scroll independently. */
-      body[data-access-mode].nct-shell:is(.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden]))){
+      body[data-access-mode].nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden]))){
         display:flex;flex-direction:column;height:100dvh;overflow:hidden;box-sizing:border-box
       }
-      body[data-access-mode].nct-shell:is(.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden])))>main{
+      body[data-access-mode].nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden])))>main{
         flex:1 1 auto;min-height:0;overflow:auto;margin-block:10px!important;padding:4px 8px 16px;scroll-padding:14px
       }
       body[data-access-mode].nct-shell>header{flex:none}
@@ -242,6 +242,8 @@ SHELL_SCRIPT = r"""
         flex:none;order:5;position:relative;inset:auto;width:auto;max-height:44dvh;margin:8px 32px
       }
       body[data-access-mode].nct-guide-stacked #notice,body[data-access-mode].nct-tutorial-active #notice{top:0}
+      body[data-access-mode].nct-guide-stacked #content .permission-grid{display:block}
+      body[data-access-mode].nct-guide-stacked #content aside{position:static}
       body[data-access-mode].nct-tutorial-active #content aside{position:static;max-height:none;padding-block:10px}
       body[data-access-mode] #nct-page-context{background:none;border-radius:0;border-width:0 0 1px}
       body[data-access-mode] #nct-page-context h1{padding:0}

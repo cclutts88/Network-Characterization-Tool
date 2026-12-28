@@ -17,12 +17,13 @@ button,select,summary,input[type=checkbox]{cursor:pointer}button{font-size:14px;
 input[type=checkbox]{width:17px;height:17px;flex-shrink:0;accent-color:var(--accent);margin:0 8px 0 0}
 label{display:flex;align-items:center;padding:5px 0}.field{display:grid;gap:5px;font-size:14px;font-weight:600}.field>*{font-weight:400;font-size:15px}
 section:not(#nct-page-context),aside,.card,dialog{padding:18px;margin:12px 0;border:1px solid var(--edge);background:var(--panel);border-radius:12px;color:inherit}
-aside{position:sticky;top:calc(var(--nct-header-height) + 12px);max-height:calc(100vh - var(--nct-header-height) - 24px);overflow:auto}dialog{width:min(670px,94vw);margin:auto;max-height:90vh}dialog::backdrop{background:#07111bb3}
+aside{position:sticky;top:0}dialog{width:min(670px,94vw);margin:auto;max-height:90vh}dialog::backdrop{background:#07111bb3}
 .permission-grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(302px,1fr);gap:20px;align-items:start}
 .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:3px 14px;padding-top:10px}
 summary{font-weight:700}details{margin-top:10px}.part{padding:14px 16px}.part h3{margin:0}.part button{padding:6px 10px}
 nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge);padding:12px 0;margin-top:10px}
-#notice:not(:empty){position:sticky;top:var(--nct-header-height);background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
+#notice:not(:empty){position:sticky;top:0;background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
+#notice:has(~ #content .permission-grid){position:static}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}.nodes{display:flex;gap:10px;flex-wrap:wrap}.nodes span{border:1px solid var(--edge);padding:10px;border-radius:8px}
 @container(max-width:790px){.permission-grid{display:block}aside{position:static;max-height:none}}[hidden]{display:none!important}
 #tabs button[aria-current=true]{box-shadow:inset 0 -3px var(--accent)}
@@ -34,7 +35,7 @@ nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge
 }
 </style><script src="/assets/nct-session.js"></script></head><body data-access-mode="__ACCESS_MODE__">
 <header><div class="nct-brand"><strong>NCT</strong><span>Network Characterization Tool</span></div></header>
-<main><div class="head"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a><button type="button" data-account-help>Operator Guide</button></div>
+<main id="accessWorkspace" tabindex="0" aria-label="Access and saved accounts"><div class="head"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a><button type="button" data-account-help>Operator Guide</button></div>
 <div id="notice" role="status"></div><div id="pick" class="row"></div>
 <nav id="tabs" aria-label="Available areas"></nav><div id="content"></div></main>
 <dialog id="dialog"><form id="confirm"><div id="question"></div><div class="row line"><button type="button" id="cancel">Cancel</button>

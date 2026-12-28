@@ -10,6 +10,28 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import time
+
+
+class CheckProgress:
+    """Optional numeric checkpoints on stderr. stdout is the original inventory."""
+    def __init__(self):
+        self.stage = None
+        self.count = self.size = 0
+        self.next_report = 0
+
+    def report(self, stage, count):
+        now = time.monotonic()
+        if self.stage == stage and now < self.next_report:
+            return
+        self.stage = stage
+        self.next_report = now + 2
+        print(f"NCT-CHECK {stage} {count} {self.size}", file=sys.stderr, flush=True)
+
+    def entries(self, paths):
+        for count, path in enumerate(paths, 1):
+            self.report("listing", count)
+            yield path
 
 
 ACTIVE_MANIFEST_STATES = {
@@ -44,12 +66,14 @@ def _read_only_connection(db_path: Path, *, immutable: bool) -> sqlite3.Connecti
     return sqlite3.connect(f"file:{db_path}?mode=ro{suffix}", uri=True)
 
 
-def active_work(root: Path, *, immutable: bool = False) -> list[dict]:
+def active_work(root: Path, *, immutable: bool = False, progress=None) -> list[dict]:
     active: list[dict] = []
     def unreadable(_error):
         raise ValueError("Unable to verify retained status folders")
 
-    for folder, directories, files in os.walk(root, onerror=unreadable):
+    for count, (folder, directories, files) in enumerate(os.walk(root, onerror=unreadable), 1):
+        if progress:
+            progress.report("folders", count)
         directory = Path(folder)
         if directory in (root, root / "scan-runs"):
             for name in directories:
@@ -78,6 +102,8 @@ def active_work(root: Path, *, immutable: bool = False) -> list[dict]:
     db_path = root / "analyzer.db"
     if not db_path.exists():
         return active
+    if progress:
+        progress.report("database", 0)
     connection = _read_only_connection(db_path, immutable=immutable)
     try:
         tables = _tables(connection)
@@ -116,27 +142,35 @@ def active_work(root: Path, *, immutable: bool = False) -> list[dict]:
     return active
 
 
-def _hash_file(path: Path) -> dict:
+def _hash_file(path: Path, progress=None, stage="files") -> dict:
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
             size += len(block)
+            if progress:
+                progress.size += len(block)
+                if len(block) == 1024 * 1024:
+                    progress.report(stage, progress.count)
+    if progress:
+        progress.count += 1
+        progress.report(stage, progress.count)
     return {"size": size, "sha256": digest.hexdigest()}
 
 
-def snapshot(root: Path, *, immutable: bool = False) -> dict:
+def snapshot(root: Path, *, immutable: bool = False, progress=None) -> dict:
     root = root.resolve()
     files: dict[str, dict] = {}
     restore_files: dict[str, dict] = {}
-    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix()):
+    paths = root.rglob("*")
+    for path in sorted(progress.entries(paths) if progress else paths, key=lambda item: item.as_posix()):
         if path.is_symlink():
             raise ValueError(f"Saved data contains a symbolic link: {path.relative_to(root)}")
         if not path.is_file() or path.name == ".nct-writer.lock":
             continue
         relative = path.relative_to(root).as_posix()
-        identity = _hash_file(path)
+        identity = _hash_file(path, progress)
         restore_files[relative] = identity
         if path.name not in DATABASE_FILES:
             files[relative] = identity
@@ -149,6 +183,8 @@ def snapshot(root: Path, *, immutable: bool = False) -> dict:
     db_path = root / "analyzer.db"
     if not db_path.exists():
         return result
+    if progress:
+        progress.report("database", len(restore_files))
     connection = _read_only_connection(db_path, immutable=immutable)
     try:
         result["database"]["present"] = True
@@ -163,6 +199,8 @@ def snapshot(root: Path, *, immutable: bool = False) -> dict:
                 connection.execute(f'SELECT COUNT(*) FROM "{escaped}"').fetchone()[0]
             )
         if "artifact_registry" in existing:
+            if progress:
+                progress.count = progress.size = 0
             for digest, size_bytes, canonical_path in connection.execute(
                 "SELECT sha256, size_bytes, canonical_path FROM artifact_registry ORDER BY sha256"
             ):
@@ -171,7 +209,7 @@ def snapshot(root: Path, *, immutable: bool = False) -> dict:
                     path.relative_to(root)
                 except ValueError as exc:
                     raise ValueError(f"Artifact path escapes {root}: {canonical_path}") from exc
-                observed = _hash_file(path)
+                observed = _hash_file(path, progress, "artifacts")
                 if observed != {"size": int(size_bytes), "sha256": digest}:
                     raise ValueError(f"Registered artifact does not match retained bytes: {digest}")
                 result["artifact_registry"].append(observed)
@@ -192,11 +230,12 @@ def main() -> int:
         help="Use only after the database is stopped and its WAL was checkpointed.",
     )
     args = parser.parse_args()
+    progress = CheckProgress() if args.immutable and os.getenv("NCT_CHECK_PROGRESS") == "1" else None
     if args.mode == "active":
-        active = active_work(args.root, immutable=args.immutable)
+        active = active_work(args.root, immutable=args.immutable, progress=progress)
         print(json.dumps(active, sort_keys=True))
         return 42 if active else 0
-    print(json.dumps(snapshot(args.root, immutable=args.immutable), sort_keys=True))
+    print(json.dumps(snapshot(args.root, immutable=args.immutable, progress=progress), sort_keys=True))
     return 0
 
 

@@ -578,7 +578,7 @@ class Engine:
 
 class StorageHost(host_module.Host):
     """Real cold backup/restore, simulated Docker process state."""
-    def helper(self, image, mode, *, root=None, immutable=True):
+    def helper(self, image, mode, *, root=None, immutable=True, progress=None):
         root = Path(root or self.data)
         if mode == "active":
             return []
