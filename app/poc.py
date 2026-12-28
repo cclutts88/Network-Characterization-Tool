@@ -5425,16 +5425,58 @@ def nmap_up_addresses(xml_path: Path) -> list[str]:
     return addresses
 
 
-def merge_nmap_xml(source_paths: list[Path], destination: Path) -> int:
+def _record_protocol_coverage(manifest: dict, host_timeouts: dict[str, int]) -> None:
+    """Report incomplete coverage separately from process exit and host presence."""
+    successful_protocols = []
+    incomplete = {}
+    for item in manifest.get("execution_phases") or []:
+        if item.get("status") != "completed":
+            continue
+        count = host_timeouts.get(item["xml_filename"])
+        if count:
+            incomplete[item["protocol"]] = count
+        else:
+            successful_protocols.append(item["protocol"])
+    if incomplete:
+        manifest["partial_results"] = True
+        manifest["coverage"]["host_timeouts"] = incomplete
+        notes = [
+            f"{protocol} timed out on {count} host{'s' if count != 1 else ''}."
+            for protocol, count in incomplete.items()
+        ]
+        manifest["execution_note"] = " ".join(filter(None, [
+            manifest.get("execution_note"), *notes, "Missing results are unknown.",
+        ]))
+    manifest["coverage"]["actual_protocols"] = successful_protocols
+    manifest["coverage"]["partial_results"] = bool(
+        manifest.get("partial_results")
+    )
+    if manifest.get("partial_results"):
+        manifest["coverage"]["requested_protocols"] = manifest[
+            "coverage"
+        ].get("protocols", [])
+        manifest["coverage"]["protocols"] = successful_protocols
+
+
+def merge_nmap_xml(
+    source_paths: list[Path], destination: Path, *, host_timeouts: dict[str, int] | None = None,
+) -> int:
     """Merge successful protocol XML into the canonical analysis artifact."""
     roots = []
     for path in source_paths:
         if not path.is_file():
             continue
         try:
-            roots.append(ET.parse(path).getroot())
+            root = ET.parse(path).getroot()
         except (ET.ParseError, OSError):
             continue
+        roots.append(root)
+        if host_timeouts is not None:
+            # A later phase's host attributes can disappear in the address merge.
+            # Count before merging, without changing the retained XML format.
+            count = sum(host.get("timedout", "").lower() in {"true", "1"} for host in root.iterfind("host"))
+            if count:
+                host_timeouts[path.name] = count
     if not roots:
         raise ValueError("No readable Nmap phase XML was available to merge")
     return write_merged_xml(roots, destination)
@@ -6703,25 +6745,13 @@ def execute_scan_run(
                         {**manifest, "status": "running"}, phase="merge", reset_phase_metrics=True,
                         db_path=db_path, data_dir=data_dir
                     )
-                    merge_nmap_xml(successful_xml, run_dir / "scan.xml")
+                    host_timeouts = {}
+                    merge_nmap_xml(successful_xml, run_dir / "scan.xml", host_timeouts=host_timeouts)
                     persist_scan_progress(
                         {**manifest, "status": "running"}, phase="analysis", reset_phase_metrics=True,
                         db_path=db_path, data_dir=data_dir
                     )
-                    successful_protocols = [
-                        item["protocol"]
-                        for item in manifest.get("execution_phases") or []
-                        if item.get("status") == "completed"
-                    ]
-                    manifest["coverage"]["actual_protocols"] = successful_protocols
-                    manifest["coverage"]["partial_results"] = bool(
-                        manifest.get("partial_results")
-                    )
-                    if manifest.get("partial_results"):
-                        manifest["coverage"]["requested_protocols"] = manifest[
-                            "coverage"
-                        ].get("protocols", [])
-                        manifest["coverage"]["protocols"] = successful_protocols
+                    _record_protocol_coverage(manifest, host_timeouts)
 
             output_sources = [
                 run_dir / "discovery-stdout.txt",

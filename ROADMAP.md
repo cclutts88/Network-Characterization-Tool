@@ -18508,6 +18508,17 @@ preferences.
           and resumed automatically at about 49 seconds. The restored copy check read 96,067 files.
           Live Chrome wheel scrolling reached the final review controls with the Guide open and closed.
           Independent review cleared this documented exception for local 301 only. See the Obsidian Recovery progress deployment report.
+      - [x] 2026-12-27 19:58:47 Chicago. Limited-account walkthrough on 25d3c77 with isolated Linux and disposable Proxmox 301.
+          Confirmed scoped reads, denials, invalidation and a restricted single-device pull from a simulated router.
+          Nmap requires a separate broad role today. Separate Analyst confirmed full TCP and 14 common UDP ports on a synthetic peer.
+          All-port UDP attempt timed out. No live network or device test. No account or grant added to live 301.
+      - [x] 2026-12-27 20:15:33 Chicago. Mark host timeouts as partial on new NCT runs even when the process reports success.
+          Reuse phase parsing, partial run state and prepared group analysis. Keep original XML and saved child results unchanged.
+          Active Scans, history, Guide and comparisons distinguish incomplete protocols from assessed results across chunks.
+          Linux 3,372 passed, one sealed R4 check skipped. Isolated browser and five disposable 301 evidence cases passed.
+          Older runs lack this marker. Check original phase files. See Obsidian Limited account walkthrough. Live remains 25d3c77.
+      - [ ] Full UDP coverage remains unverified. Review historical timeout handling without rewriting prior evidence.
+      - [ ] Design a separate scoped Nmap permission before allowing Individual users to start scans. Keep current denials.
       - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other

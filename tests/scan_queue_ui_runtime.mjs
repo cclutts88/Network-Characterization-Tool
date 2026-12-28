@@ -23,6 +23,20 @@ function functionBlock(name, nextName) {
 }
 
 await eval(`(() => {
+  const controls={liveDiscoveriesState:{},liveDiscoveriesSummary:{},liveDiscoveriesBody:{}};
+  const $=id=>controls[id],cancelLiveDiscoveryRequest=()=>{},bindScanArtifactDownloads=()=>{};
+  let lastFinishedRun;
+  ${functionBlock("renderLiveDiscoveryFinal", "scanRunStateLabel")}
+  renderLiveDiscoveryFinal({status:'completed',partial_results:true,host_count:1,execution_note:'UDP timed out on 1 host.'});
+  assert.equal(controls.liveDiscoveriesState.textContent,'Completed · partial');
+  assert.equal(controls.liveDiscoveriesState.className,'pill partial');
+  assert.match(controls.liveDiscoveriesSummary.textContent,/1 confirmed responsive host · UDP timed out/);
+  renderLiveDiscoveryFinal({status:'completed',host_count:2});
+  assert.equal(controls.liveDiscoveriesState.textContent,'Finalized');
+  assert.match(controls.liveDiscoveriesSummary.textContent,/2 confirmed responsive hosts/);
+})()`);
+
+await eval(`(() => {
   let activeCollectionEnabled=true;
   ${functionBlock("scheduleWorkState", "scheduleTriggerLabel")}
   ${functionBlock("scanRunStateLabel", "scanRunStateClass")}

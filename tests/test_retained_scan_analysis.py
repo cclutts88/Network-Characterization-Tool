@@ -182,6 +182,57 @@ def test_retired_run_cannot_reopen_or_remain_in_prepared_selector(tmp_path):
     assert list_prepared_scan_group_metadata(db) == []
 
 
+def test_matching_timeouts_still_warn_on_both_sides():
+    from app.comparison import coverage_warnings, representative_coverage
+
+    coverage = representative_coverage([
+        {"coverage": {"protocols": ["TCP", "UDP"]}},
+        {"coverage": {"host_timeouts": {"UDP": 1}}},
+    ])
+    assert coverage["protocols"] == ["TCP"]
+    assert coverage_warnings(coverage, coverage) == [
+        "Earlier UDP coverage is incomplete due to a host timeout",
+        "Later UDP coverage is incomplete due to a host timeout",
+    ]
+
+
+def test_reopened_analysis_and_comparison_keep_later_chunk_timeout(tmp_path, monkeypatch):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.main.DATA_DIR", data)
+    first, path = make_run(db, data, "1" * 32)
+    prepare(db, first["run_id"], path, "prepare-before")
+    for number in (1, 2):
+        saved, path = make_run(
+            db, data, str(number + 1) * 32,
+            XML.replace(b"192.0.2.10", b"192.0.2.11") if number == 1 else XML.replace(b"open", b"closed"),
+            batch="timeout-batch", chunk_number=number, chunk_count=2,
+        )
+        if number == 2:
+            saved.update(partial_results=True, execution_note="TCP timed out on 1 host.")
+            saved["coverage"].update(protocols=[], host_timeouts={"TCP": 1})
+            with connect_database(db) as connection:
+                connection.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id=?",
+                                   (json.dumps(saved), saved["run_id"]))
+        prepare(db, saved["run_id"], path, f"prepare-after-{number}")
+    with TestClient(app) as client:
+        reopened = client.get(f"/api/scan-runs/{saved['run_id']}/analysis")
+        assert reopened.status_code == 200
+        analysis = reopened.json()["analysis"]
+        assert analysis["coverage"]["incomplete_protocols"] == ["TCP"]
+        assert analysis["coverage"]["protocols"] == []
+        assert "Partial scan evidence: TCP timed out on 1 host." in analysis["warnings"]
+        compared = client.get("/api/scan-comparisons/compare", params={
+            "first": first["run_id"], "second": saved["run_id"],
+        })
+        assert compared.status_code == 200
+        result = compared.json()
+        assert not result["coverage_compatible"]
+        assert any("host timeout" in warning for warning in result["coverage_warnings"])
+        assert result["summary"]["ports_removed"] == 0
+        assert result["summary"]["ports_not_assessed"] == 1
+
+
 def test_historical_analysis_route_is_read_only_and_returns_separate_annotations(tmp_path, monkeypatch):
     db, data = tmp_path / "nct.db", tmp_path / "data"
     manifest, path = make_run(db, data, "1" * 32)

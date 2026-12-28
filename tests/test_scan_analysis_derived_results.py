@@ -357,6 +357,23 @@ def test_status_change_during_parse_prevents_reusable_publication(
         ).fetchone()[0] == 0
 
 
+def test_host_timeout_excludes_incomplete_protocol_from_assessment(tmp_path, monkeypatch):
+    from app.comparison import _explicit_port_assessed
+
+    db = tmp_path / "nct.db"
+    runs = tmp_path / "scan-runs"
+    first, _ = create_run(db, runs, "3" * 32, XML_A)
+    second, _ = create_run(db, runs, "4" * 32, XML_B.replace(b"tcp", b"udp"), partial=True)
+    second.update(coverage={"host_timeouts": {"UDP": 1}}, execution_note="UDP timed out on 1 host.")
+    configure_main(monkeypatch, db, runs)
+    group = main._run_group_analysis([first, second])
+    assert group["coverage"]["protocols"] == ["TCP"]
+    assert group["coverage"]["incomplete_protocols"] == ["UDP"]
+    assert "Partial scan evidence: UDP timed out on 1 host." in group["warnings"]
+    assert not _explicit_port_assessed(group, "udp", 444)[0]
+    assert _explicit_port_assessed(group, "tcp", 443)[0]
+
+
 def test_grouping_partial_warning_and_fresh_override_remain_outside_reuse(
     tmp_path, monkeypatch,
 ):

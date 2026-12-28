@@ -220,8 +220,21 @@ def select_same_scope_baseline(current_run_id: str, manifests: list[dict]) -> di
     }
 
 
+def _apply_host_timeouts(coverage: dict, manifests: list[dict]) -> None:
+    # A successful phase exit does not prove all hosts finished. Treat the
+    # affected protocol conservatively across all chunks, keeping observations.
+    incomplete = {
+        protocol for manifest in manifests
+        for protocol in (manifest.get("coverage") or {}).get("host_timeouts", {})
+    }
+    if incomplete:
+        coverage["protocols"] = [p for p in coverage.get("protocols", []) if p not in incomplete]
+        coverage["incomplete_protocols"] = sorted(incomplete)
+
+
 def representative_coverage(manifests: list[dict]) -> dict:
     coverage = dict((manifests[0].get("coverage") or {}) if manifests else {})
+    _apply_host_timeouts(coverage, manifests)
     coverage["profile_id"] = manifests[0].get("profile_id") if manifests else None
     coverage["profile_version"] = manifests[0].get("profile_version") if manifests else None
     coverage["interface"] = manifests[0].get("interface") if manifests else None
@@ -263,6 +276,9 @@ def coverage_warnings(before: dict, after: dict) -> list[str]:
         "interface": "Analyzer interface differs",
     }
     warnings = []
+    for side, coverage in (("Earlier", before), ("Later", after)):
+        for protocol in coverage.get("incomplete_protocols", []):
+            warnings.append(f"{side} {protocol} coverage is incomplete due to a host timeout")
     for field, label in labels.items():
         old = before.get(field)
         new = after.get(field)
@@ -284,6 +300,24 @@ def coverage_warnings(before: dict, after: dict) -> list[str]:
             )
             warnings.append(f"{label}: {old!r} -> {new!r}")
     return warnings
+
+
+def merge_scan_group(analyses: Iterable[dict], manifests: list[dict]) -> dict:
+    """Overlay run warnings on the view without editing a reused child result."""
+    merged = merge_analyses(analyses)
+    notes = [
+        str(m.get("execution_note") or "A scan phase did not complete.")
+        for m in manifests if m.get("partial_results")
+    ]
+    if not notes:
+        return merged
+    coverage = {**(merged.get("coverage") or {}), "partial_results": True}
+    _apply_host_timeouts(coverage, manifests)
+    warnings = list(dict.fromkeys([
+        *(merged.get("warnings") or []),
+        *[f"Partial scan evidence: {note}" for note in notes],
+    ]))
+    return {**merged, "warnings": warnings, "coverage": coverage}
 
 
 def merge_analyses(analyses: Iterable[dict]) -> dict:
@@ -507,6 +541,8 @@ def _analysis_protocols(analysis: dict) -> set[str]:
 
 def _explicit_port_assessed(analysis: dict, protocol: str, port: int) -> tuple[bool, str]:
     coverage = analysis.get("coverage") or {}
+    if protocol.upper() in coverage.get("incomplete_protocols", []):
+        return False, f"{protocol.upper()} coverage is incomplete due to a host timeout"
     completion = coverage.get("completion") or {}
     if not completion.get("successful"):
         return False, "The source did not prove successful completion"

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from app.comparison import describe_run_group, group_run_manifests, merge_analyses
+from app.comparison import describe_run_group, group_run_manifests, merge_scan_group
 from app.database import connect_database
 from app.derived_contracts import (
     NMAP_BASE_ANALYSIS_FAMILY,
@@ -24,7 +24,7 @@ from app.evidence_retirement import (
 from app.evidence_retirement_sources import NMAP_SCAN_RUN
 
 
-GROUP_COMPOSITION_VERSION = "nmap-group-composition:1"
+GROUP_COMPOSITION_VERSION = "nmap-group-composition:2"
 TERMINAL_SAVED_STATES = {
     "completed",
     "completed_without_nmap",
@@ -361,7 +361,7 @@ def load_prepared_scan_group(db_path: Path, data_dir: Path, run_id: str) -> dict
     return {
         "manifests": manifests,
         "group": description,
-        "analysis": merge_analyses([item[0]["payload"] for item in children]),
+        "analysis": merge_scan_group([item[0]["payload"] for item in children], manifests),
         "provenance": {
             "composition_version": GROUP_COMPOSITION_VERSION,
             "composition": "deterministic read-only merge of exact prepared child results",

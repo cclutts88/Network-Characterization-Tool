@@ -65,6 +65,20 @@ const partial = {
 };
 assert.match(scanArtifactNote(partial), /TCP \+ UDP run is partial/);
 assert.match(scanArtifactNote(partial), /only those completed phases/);
+for (const requested of [["UDP"], ["TCP", "UDP"]]) {
+  const timedOut = {partial_results:true, coverage:{requested_protocols:requested, host_timeouts:{UDP:1}}};
+  assert.equal(scanRunStateLabel(timedOut), "Completed · partial");
+  assert.match(scanArtifactNote(timedOut), /Missing port results are unknown/);
+  assert.doesNotMatch(scanArtifactNote(timedOut), /both completed/);
+}
+
+const analysisUi = fs.readFileSync(new URL("../app/analysis_ui.py", import.meta.url), "utf8");
+const protocolLabel = eval(`(${analysisUi.match(/^function protocolLabel.*$/m)[0]})`);
+const coverageText = eval(`(${analysisUi.match(/^function coverageText.*$/m)[0]})`);
+const coverage = coverageText({protocols:["TCP"],incomplete_protocols:["UDP"],
+  scan_types:[{protocol:"TCP",service_count:1},{protocol:"UDP",service_count:65535}]});
+assert.match(coverage, /UDP partial/);
+assert.doesNotMatch(coverage, /UDP 65535/);
 
 // Render real history details before clicking their new anchors. Calling the
 // download function directly would miss the original missing-binding regression.

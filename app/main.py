@@ -492,6 +492,7 @@ from app.comparison import (
     group_is_comparable,
     group_run_manifests,
     merge_analyses,
+    merge_scan_group,
     representative_coverage,
     run_group_key,
     select_same_scope_baseline,
@@ -5263,19 +5264,7 @@ def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = 
                 scopes[manifest["run_id"]],
             )
         analyses.append(analysis)
-    merged = merge_analyses(analyses)
-    partial_notes = [
-        str(manifest.get("execution_note") or "A scan phase did not complete.")
-        for manifest in manifests
-        if manifest.get("partial_results")
-    ]
-    if partial_notes:
-        merged["warnings"] = list(dict.fromkeys([
-            *(merged.get("warnings") or []),
-            *[f"Partial scan evidence: {note}" for note in partial_notes],
-        ]))
-        merged.setdefault("coverage", {})["partial_results"] = True
-    return merged
+    return merge_scan_group(analyses, manifests)
 
 
 def _run_group_analysis_with_overrides(

@@ -2483,6 +2483,9 @@ def test_scan_history_uses_open_details_for_retained_evidence_files():
     assert "TCP evidence (XML)" in html
     assert "UDP evidence (XML)" in html
     assert "This TCP + UDP run is partial." in html
+    guide = how_nct_works_page().body.decode()
+    assert "Completed · partial" in guide
+    assert "Treat missing results as unknown" in guide
     assert "The analysis-ready XML merges both completed phases." in html
     assert "async function loadScanEvidence" not in html
     assert 'data-hunt="${esc(run.run_id)}">Hunt</button>' in html

@@ -886,7 +886,11 @@ def test_scan_manifest_counts_pn_assumptions_separately_from_confirmed_hosts(tmp
     assert counts == {"reported_up": 2, "confirmed": 1, "assumed": 1}
 
 
-def test_udp_failure_preserves_tcp_xml_as_analyzable_partial_result(tmp_path):
+@pytest.mark.parametrize("host_timeout", [False, True])
+def test_udp_failure_preserves_tcp_xml_as_analyzable_partial_result(tmp_path, host_timeout):
+    timed_out_xml = b"""<nmaprun><scaninfo protocol="udp" numservices="65535" services="1-65535"/>
+    <host timedout="true"><status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/></host>
+    <runstats><finished exit="success"/></runstats></nmaprun>"""
     db_path = tmp_path / "nct.db"
     data_dir = tmp_path / "data"
     request = ScanRunRequest(
@@ -920,6 +924,9 @@ def test_udp_failure_preserves_tcp_xml_as_analyzable_partial_result(tmp_path):
             (cwd / "tcp-scan.xml").write_bytes(TCP_XML)
             return FakeProcess(0)
         if "udp-scan.xml" in command:
+            if host_timeout:
+                (cwd / "udp-scan.xml").write_bytes(timed_out_xml)
+                return FakeProcess(0)
             return FakeProcess(2)
         raise AssertionError(command)
 
@@ -940,9 +947,16 @@ def test_udp_failure_preserves_tcp_xml_as_analyzable_partial_result(tmp_path):
     assert completed["success"] is True
     assert completed["coverage"]["actual_protocols"] == ["TCP"]
     assert completed["execution_phases"][0]["status"] == "completed"
-    assert completed["execution_phases"][1]["status"] == "failed"
-    assert "TCP results were preserved" in completed["execution_note"]
     canonical = data_dir / "scan-runs" / manifest["run_id"] / "scan.xml"
+    if host_timeout:
+        assert completed["execution_phases"][1]["status"] == "completed"
+        assert completed["coverage"]["host_timeouts"] == {"UDP": 1}
+        assert completed["coverage"]["requested_protocols"] == ["TCP", "UDP"]
+        assert "UDP timed out on 1 host." in completed["execution_note"]
+        assert canonical.with_name("udp-scan.xml").read_bytes() == timed_out_xml
+    else:
+        assert completed["execution_phases"][1]["status"] == "failed"
+        assert "TCP results were preserved" in completed["execution_note"]
     assert canonical.is_file()
     assert 'protocol="tcp" portid="443"' in canonical.read_text(encoding="utf-8")
 
