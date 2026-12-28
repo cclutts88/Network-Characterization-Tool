@@ -296,9 +296,95 @@ def test_large_verification_syncs_completed_batches_before_comparison(tmp_path, 
     assert not list(host.data.parent.glob("nct-backup-verification-*"))
 
 
+def test_installed_evidence_reports_real_boundaries_during_slow_preparation(tmp_path, monkeypatch):
+    host, engine = planned_host(tmp_path)
+    seen = []
+    now = host_module.time.time()
+    monkeypatch.setattr(host_module.time, 'time', lambda: now)
+    stop, checkpoint, helper = host.stop_exact, host.checkpoint, host.helper
+
+    def observe():
+        saved = host.public()
+        item = saved['activity']
+        assert saved['phase'] == 'candidate_start_intent'
+        assert item['step'] == 'evidence' and item['active'] and 'total' not in item
+        seen.append((item['label'], item['updated_at'], item['started_at']))
+
+    def slow_stop(target):
+        nonlocal now
+        if target['Id'] == 'new':
+            observe()
+            now += 6
+        stop(target)
+
+    def slow_checkpoint(image):
+        nonlocal now
+        if host.read()['phase'] == 'candidate_start_intent':
+            assert not engine.inspect('new')['State']['Running']
+            observe()
+            now += 15
+        checkpoint(image)
+
+    def slow_helper(image, mode, **kwargs):
+        nonlocal now
+        if host.read()['phase'] == 'candidate_start_intent':
+            assert mode == 'snapshot'
+            observe()
+            now += 10
+            kwargs['progress'](b'NCT-CHECK listing 1 0')
+            observe()
+        return helper(image, mode, **kwargs)
+
+    monkeypatch.setattr(host, 'stop_exact', slow_stop)
+    monkeypatch.setattr(host, 'checkpoint', slow_checkpoint)
+    monkeypatch.setattr(host, 'helper', slow_helper)
+    host.apply('d' * 64, 'fixture')
+    assert host.read()['phase'] == 'awaiting_sign_in'
+    assert [t - start for _, t, start in seen] == [0, 6, 21, 31]
+    assert [label for label, _, _ in seen] == [
+        'Stopping the new NCT release for a read-only evidence check',
+        'NCT stopped — preparing the database for verification',
+        'Starting the installed evidence checker',
+        'Checking installed evidence — items listed · 1',
+    ]
+
+
+@pytest.mark.parametrize('failure', ['stop_exact', 'checkpoint', 'verify_evidence', 'verify_health'])
+def test_failed_installed_check_never_prompts_for_update_sign_in(tmp_path, monkeypatch, failure):
+    host, _ = planned_host(tmp_path)
+    method = getattr(host, failure)
+    labels = []
+    activity = host.activity
+
+    def record(state, step, label, **kwargs):
+        if step == 'evidence':
+            labels.append(label)
+        return activity(state, step, label, **kwargs)
+
+    def fail(*args, **kwargs):
+        if labels and host.read()['phase'] == 'candidate_start_intent':
+            raise ValueError('installed check failure')
+        return method(*args, **kwargs)
+
+    monkeypatch.setattr(host, 'activity', record)
+    monkeypatch.setattr(host, failure, fail)
+    host.apply('d' * 64, 'fixture')
+    saved = host.read()
+    assert saved['phase'] == 'awaiting_restore_sign_in'
+    assert saved['apply_failure']['detail'] == 'installed check failure'
+    assert not saved['activity']['active']
+    assert (host.data / 'evidence.xml').read_bytes() == b'original exact bytes'
+    if failure != 'verify_health':
+        assert not any('Evidence matched' in label for label in labels)
+    else:
+        assert labels[-1] == 'Checking that NCT is ready for sign-in'
+
+
 def test_guide_distinguishes_checkpoints_from_success():
     guide = (Path(__file__).parents[1] / "app/how_nct_works_ui.py").read_text()
     assert "The Guide scrolls separately" in guide
     assert "watch the file count and bytes read" in guide
     assert "entries include files and folders" in guide
     assert "Database and registered evidence checks can follow" in guide
+    assert "prepares the database and starts the evidence checker" in guide
+    assert "restarts NCT with collection paused" in guide

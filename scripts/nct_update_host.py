@@ -1912,8 +1912,11 @@ class Host:
         activity = state.get("activity", {})
         report = None
         if activity.get("active") and activity.get("step") == "evidence":
+            self.activity(state, "evidence", "Starting the installed evidence checker", force=True)
             report = self.check_progress(state, "evidence", "Checking installed evidence")
         after = self.helper(state["candidate_image_id"], "snapshot", progress=report)
+        if report:
+            self.activity(state, "evidence", "Comparing installed evidence with the original records", force=True)
         for name, identity in before["files"].items():
             if after["files"].get(name) != identity:
                 path = Path(name)
@@ -1929,6 +1932,23 @@ class Host:
                 raise ValueError("A saved record count decreased during the update")
         save(folder / "after.json", after)
         state["evidence_verified"] = True
+
+    def check_installed_release(self, state, candidate):
+        # Keep one checklist step. Only completed work advances its checkpoint.
+        self.activity(state, "evidence", "Stopping the new NCT release for a read-only evidence check", force=True)
+        self.stop_exact(self.engine.inspect(candidate))
+        lock = self.writer_lock()
+        try:
+            self.activity(state, "evidence", "NCT stopped — preparing the database for verification", force=True)
+            self.checkpoint(state["candidate_image_id"])
+            self.activity(state, "evidence", "Database ready — reading the original evidence inventory", force=True)
+            self.verify_evidence(state)
+        finally:
+            os.close(lock)
+        self.activity(state, "evidence", "Evidence matched — restarting NCT with collection paused", force=True)
+        self.engine.command("start", candidate)
+        self.activity(state, "evidence", "Checking that NCT is ready for sign-in", force=True)
+        self.verify_health(state)
 
     def apply(self, plan_digest, actor):
         with self.exclusive():
@@ -1985,15 +2005,7 @@ class Host:
                 lock = None
                 self.engine.command("start", candidate)
                 self.verify_health(state)
-                self.activity(state, "evidence", "Checking retained evidence in the installed release", force=True)
-                self.stop_exact(self.engine.inspect(candidate))
-                lock = self.writer_lock()
-                self.checkpoint(state["candidate_image_id"])
-                self.verify_evidence(state)
-                os.close(lock)
-                lock = None
-                self.engine.command("start", candidate)
-                self.verify_health(state)
+                self.check_installed_release(state, candidate)
                 self.phase(state, "awaiting_sign_in", completion_kind="update", detail="Build, health and retained evidence passed. Verify an existing NCT account before finishing.")
             except Exception as exc:
                 if lock is not None:

@@ -82,6 +82,28 @@ const root=process.argv[2];
    assert.ok(!await at('stepPercent').isVisible());
    assert.equal(await at('phaseBadge').textContent(),'No recent progress report');
    assert.equal(await page.locator('#tracker .flow-active').count(),0);
+   for(const label of ['Stopping the new NCT release for a read-only evidence check',
+      'NCT stopped — preparing the database for verification',
+      'Database ready — reading the original evidence inventory',
+      'Starting the installed evidence checker',
+      'Checking installed evidence — items listed · 1',
+      'Comparing installed evidence with the original records',
+      'Evidence matched — restarting NCT with collection paused',
+      'Checking that NCT is ready for sign-in']){
+    const activity={active:true,step:'evidence',label,updated_at:99,started_at:55};
+    await render('candidate_start_intent',{activity});
+    assert.equal(await active(),'Check retained evidence');
+    assert.equal(await at('currentStep').textContent(),label);
+    assert.equal(await at('phaseBadge').textContent(),'Working');
+    assert.ok(!await at('stepPercent').isVisible()&&!await at('verifyButton').isVisible());
+    assert.ok(await at('currentStep').evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1));
+    await bounds();
+    if(label.startsWith('NCT stopped')){
+     await at('tracker').screenshot({path:root+'/evidence-'+width+'.png'});
+     await render('candidate_start_intent',{activity:{...activity,updated_at:69}});
+     assert.equal(await at('phaseBadge').textContent(),'No recent progress report');
+    }
+   }
    state.sign_in_ready=false;
    await render('awaiting_sign_in');
    assert.ok(!await at('goToStep').isVisible());
