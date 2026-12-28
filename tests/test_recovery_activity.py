@@ -263,8 +263,42 @@ print('inventory')
     assert failure.value.returncode == 42
 
 
+@pytest.mark.parametrize("fail", [False, True])
+def test_large_verification_syncs_completed_batches_before_comparison(tmp_path, monkeypatch, fail):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    monkeypatch.setattr(host_module, "VERIFICATION_BATCH_ENTRIES", 4)
+    for n in range(12):
+        (host.data / str(n)).write_bytes(b"")
+    count = len(list(host.data.rglob("*")))
+    steps = []
+    def sync(path):
+        assert path.name == "nct-backup-verification-" + state["id"]
+        entries = len(list(path.rglob("*")))
+        activity = host.read()["activity"]
+        assert activity["label"] == f"Writing verification copy to disk — {entries:,} entries extracted"
+        assert activity["step"] == "backup_extract" and "completed" not in activity
+        assert not host.read().get("backup_verified")
+        steps.append(entries)
+        if fail:
+            raise OSError("injected batch failure")
+    monkeypatch.setattr(host_module, "sync_restored_filesystem", sync)
+    if fail:
+        with pytest.raises(OSError, match="injected batch failure"):
+            host.backup(state)
+        assert steps == [4] and not state.get("backup_verified")
+        assert (host.data / "evidence.xml").read_bytes() == b"original exact bytes"
+        steps.clear()
+        fail = False
+    host.backup(state)
+    assert steps == list(range(4, count, 4))
+    assert state["backup_verified"]
+    assert not list(host.data.parent.glob("nct-backup-verification-*"))
+
+
 def test_guide_distinguishes_checkpoints_from_success():
     guide = (Path(__file__).parents[1] / "app/how_nct_works_ui.py").read_text()
     assert "The Guide scrolls separately" in guide
     assert "watch the file count and bytes read" in guide
+    assert "entries include files and folders" in guide
     assert "Database and registered evidence checks can follow" in guide

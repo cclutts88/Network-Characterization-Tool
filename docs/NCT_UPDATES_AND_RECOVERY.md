@@ -31,6 +31,17 @@ copy** have their own steps. Measured bytes refer to that step only. Unknown tot
 show an indeterminate bar rather than an estimated overall percentage. Completion
 still requires the existing build, backup, evidence, account and restart checks.
 
+Before installing, Recovery writes large temporary verification copies in
+batches. The entry count includes files and directories already extracted.
+The disk write has no percentage. The independent checker then counts files
+and compares the restored data with the original. A completed write alone
+does not verify the backup.
+
+On Linux each batch uses the existing filesystem synchronization operation.
+This can also flush other pending writes on the same filesystem. No per-file
+sync is required. Actual rollback retains its final synchronization before
+the restored directory can replace live data.
+
 Recovery reports whether a backup was actually swapped. If the replacement never
 wrote data, the helper reconciles the original installation without replacing its
 data. An actual backup restore returns to the shown backup time and preserves

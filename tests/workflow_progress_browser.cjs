@@ -9,7 +9,7 @@ const root=process.argv[2];
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try {
-  for (const [width,height,reduce] of [[1920,1024,false],[1024,900,true],[760,900,true]]){
+  for (const [width,height,reduce] of [[1920,1024,false],[1024,900,true],[900,800,false],[760,900,true]]){
    const page=await browser.newPage({viewport:{width,height},reducedMotion:reduce?'reduce':'no-preference'});
    const errors=[],posts=[];
    page.on('pageerror',err=>errors.push(err.message));
@@ -48,6 +48,24 @@ const root=process.argv[2];
    assert.equal(await at('tracker').evaluate(e=>getComputedStyle(e).position),width>980?'sticky':'static');
    await bounds();
    if(width===1920)await at('tracker').screenshot({path:root+'/backup.png'});
+   const writing={active:true,step:'backup_extract',label:'Writing verification copy to disk — 96,000 entries extracted',updated_at:99,started_at:30};
+   await render('fence_intent',{activity:writing});
+   assert.equal(await active(),'Verify restored copy');
+   assert.equal(await at('currentStep').textContent(),writing.label);
+   assert.ok(!await at('stepPercent').isVisible());
+   assert.equal(await at('phaseBadge').textContent(),'Working');
+   await bounds();
+   if(width===900)await at('tracker').screenshot({path:root+'/writing.png'});
+   const setup={active:true,step:'backup_compare',label:'Starting the independent backup checker',updated_at:97,started_at:50};
+   await render('fence_intent',{activity:setup});
+   assert.equal(await active(),'Verify restored copy');
+   assert.equal(await at('currentStep').textContent(),setup.label);
+   assert.equal(await at('phaseBadge').textContent(),'Working');
+   assert.ok(!await at('stepPercent').isVisible());
+   await bounds();
+   await render('fence_intent',{activity:{...setup,updated_at:69}});
+   assert.equal(await at('phaseBadge').textContent(),'No recent progress report');
+   assert.ok(!await at('stepPercent').isVisible());
    const comparing={active:true,step:'backup_compare',label:'Checking restored backup — 24,000 of 48,000 files checked · 2,400,000 bytes read',completed:24000,total:48000,unit:'files',updated_at:98,started_at:48};
    await render('fence_intent',{activity:comparing});
    assert.equal(await at('phaseBadge').textContent(),'Working');

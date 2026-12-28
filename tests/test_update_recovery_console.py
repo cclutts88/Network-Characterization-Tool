@@ -1761,7 +1761,7 @@ def test_repeated_verification_removes_only_disposable_copies(tmp_path):
 
 
 @pytest.mark.parametrize("purpose", ["backup-verification", "verification", "work-verification", "restored"])
-def test_extraction_only_syncs_a_copy_that_can_become_live(tmp_path, monkeypatch, purpose):
+def test_small_extraction_only_syncs_a_copy_that_can_become_live(tmp_path, monkeypatch, purpose):
     host, _ = planned_host(tmp_path)
     nested = host.data / "references" / "sample.txt"
     nested.parent.mkdir(mode=0o750)

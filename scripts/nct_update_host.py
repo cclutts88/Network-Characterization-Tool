@@ -46,6 +46,9 @@ STAGING_FULL = "Update staging is full. No older completed uploads can free enou
 MAX_IMAGE = 30 * 1024**3
 TERMINAL = {"complete", "restored", "failed", "interrupted"}
 VERIFICATION_COPIES = frozenset({"verification", "backup-verification", "work-verification"})
+# Bound the burst of newly created files and directories before Docker sets
+# up the read-only checker on the same filesystem.
+VERIFICATION_BATCH_ENTRIES = 12_000
 SIGN_IN_PHASES = frozenset({"awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in"})
 RECOVERY_BUSY = "Another recovery operation is already running"
 COMPATIBLE_RECOVERY_PHASES = {
@@ -1576,7 +1579,7 @@ class Host:
         state["backup_sha256"] = checksum
         state["backup_unpacked_bytes"] = completed
         restored = self.extract_backup(state, "backup-verification")
-        self.activity(state, "backup_compare", "Comparing independently restored backup with retained evidence", force=True)
+        self.activity(state, "backup_compare", "Starting the independent backup checker", force=True)
         report = self.check_progress(state, "backup_compare", "Checking restored backup",
                                      len(inventory.get("restore_files", {})))
         if self.helper(state["original"]["Image"], "snapshot", root=restored, progress=report) != inventory:
@@ -1622,7 +1625,15 @@ class Host:
         label = "Preparing the verified backup copy for installation recovery" if recovering else "Extracting a separate backup verification copy — live evidence is unchanged"
         self.activity(state, "backup_extract", label, completed=0 if type(total) is int else None, total=total, unit="bytes", force=True)
         with tarfile.open(archive, "r:gz") as source:
-            for member in source:
+            for extracted, member in enumerate(source):
+                if name == "backup-verification" and extracted and extracted % VERIFICATION_BATCH_ENTRIES == 0:
+                    # Only completed entries count. Report the write before
+                    # blocking, and never advance the count on a timer.
+                    self.activity(state, "backup_extract",
+                                  f"Writing verification copy to disk — {extracted:,} entries extracted", force=True)
+                    sync_restored_filesystem(destination)
+                    self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None,
+                                  total=total, unit="bytes", force=True)
                 path = Path(member.name)
                 if path.is_absolute() or ".." in path.parts or not (member.isfile() or member.isdir()):
                     raise ValueError("Backup contains an unsafe entry")
@@ -1644,8 +1655,8 @@ class Host:
         metadata = state.get("data_metadata", {"uid": 0, "gid": 0, "mode": 0o700})
         os.chmod(destination, metadata["mode"])
         os.chown(destination, metadata["uid"], metadata["gid"])
-        # Verification copies are read and discarded. Only a recovery copy
-        # can become live data, so flush its full tree before any swap intent.
+        # Only a recovery copy can become live data. Its final durability
+        # barrier is independent of verification write pacing.
         if recovering:
             sync_restored_filesystem(destination)
         self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None, total=total, unit="bytes", force=True)
