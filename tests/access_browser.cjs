@@ -4,7 +4,7 @@ const args=process.argv.slice(2);
 const proc=require('node:child_process').spawn(args.shift()||'python',[...args,'tests/access_browser_fixture.py'],{stdio:['pipe','pipe','inherit']});
 const replies=require('node:readline').createInterface({input:proc.stdout})[Symbol.asyncIterator]();
 (async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await chromium.launch({...(process.env.NCT_BUNDLED_CHROMIUM?{}:{channel:'chrome'}),headless:true});
  try{
   const page=await browser.newPage(),errors=[];
   let user='lead',adminOnly=false,renamed=false;
@@ -70,6 +70,112 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await click('Apply and Save');
    await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
   };
+  if(process.env.NCT_ROLES_ONLY){
+   await page.goto('https://nct.invalid/access');
+   await page.waitForFunction(()=>window.NCTShell);
+   await sharedGuide();
+   await page.locator('#nct-account-toggle').click();
+   await page.locator('#nct-tutorial-menu').click();
+   const topic=page.locator('.nct-tutorial-topic[data-topic="Account administration"]');
+   if(!await topic.evaluate(el=>el.open))await topic.locator('summary').click();
+   await topic.locator('.nct-tutorial-track').filter({hasText:'Manage custom roles'}).getByText('Start tutorial').click();
+   for(let step=1;step<=5;step++){
+    await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+step+' of 5'}).waitFor();
+    if(step===3)assert.match(await page.innerText('#nct-tutorial-panel'),/Include future scopes/);
+    if(step<5)await page.locator('#nct-tutorial-next').click();
+   }
+   await page.locator('#nct-tutorial-exit').click();
+   await page.locator('[data-id=inventory]').check();
+   await page.locator('[data-id=map]').check();
+   await click('Save as role');
+   await page.fill('#roleName','Map reviewer');
+   await page.fill('#roleReason','Training');
+   await click('Save role');
+   await page.getByText(/Role created/).waitFor();
+   await click('Reset draft');
+   await click('Manage roles');
+   await click('Assign role');
+   for(const person of ['alex','fixture'])await page.locator('[name=assignee][value='+person+']').check();
+   await page.selectOption('#roleCoverage','all');
+   assert.ok(await page.isChecked('#includeFuture'));
+   await page.locator('#includeFuture').focus();
+   assert.match(await page.innerText('#nct-guide-description'),/previous future defaults/);
+   await page.uncheck('#includeFuture');
+   await page.selectOption('#keepOverrides','replace');
+   await page.fill('#roleReason','Current scopes only');
+   await click('Preview changes');
+   await page.locator('#roleReview').waitFor();
+   assert.match(await page.innerText('#roleResult'),/alex · Off → Off/);
+   await page.check('#includeFuture');
+   assert.equal(await page.locator('#roleReview').count(),0);
+   await click('Preview changes');
+   await page.locator('#roleReview').waitFor();
+   assert.match(await page.innerText('#roleResult'),/fixture · Off → Map reviewer/);
+   await click('Review update');
+   await page.locator('#cancel').click();
+   await click('Review update');
+   await click('Apply to all 2 people');
+   await click('Edit role');
+   assert.equal(await page.innerText('#notice'),'');
+   await page.uncheck('[data-id=map]');
+   await page.check('[data-id=library]');
+   await page.fill('#roleReason','Review retained files');
+   await click('Preview changes');
+   await page.locator('#roleReview').waitFor();
+   assert.equal(await page.locator('#roleResult section h3').count(),5);
+   assert.equal(await page.getByText('Loses · Map overview',{exact:true}).count(),4);
+   await page.getByText('Before and after').first().click();
+   for(const preset of ['default','sage_operations']){
+    if(preset!=='default')await theme(preset);
+    for(const width of [900,1024,1600]){
+     await page.setViewportSize({width,height:900});
+     for(const open of [true,false]){
+      const guide=page.locator('#nct-operator-guide');
+      if(await guide.isVisible()!==open)await page.locator('#nct-guide-toggle').click();
+      await guide.waitFor({state:open?'visible':'hidden'});
+      await page.locator('#roleReview').scrollIntoViewIfNeeded();
+      if(open){
+       await page.locator('#roleReview').focus();
+       assert.match(await page.innerText('#nct-guide-description'),/preview each person and scope/);
+      }
+      assert.ok(await page.locator('#accessWorkspace').evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+      await page.locator('#roleReview').click({trial:true});
+      if(width===1024&&open)await shot('roles-'+preset);
+     }
+    }
+   }
+   await click('Review update');
+   await click('Apply to all 2 people');
+   await page.getByText('Map reviewer · v2',{exact:true}).waitFor();
+   await click('Stop future access');
+   await page.locator('[name=assignee][value=alex]').check();
+   await page.fill('#roleReason','Stop future');
+   await click('Preview changes');
+   await click('Review update');
+   await click('Apply to 1 person');
+   await page.getByText(/Future defaults 1/).waitFor();
+   for(const person of ['alex','fixture']){
+    await click('Remove access');
+    await page.locator('[name=assignee][value='+person+']').check();
+    await page.locator('[name=destination]').first().check();
+    if(person==='fixture')await page.locator('[name=assignee][value=alex]').check();
+    await page.fill('#roleReason','Split coverage');
+    await click('Preview changes');
+    await click('Review update');
+    const question=await page.innerText('#question');
+    assert.match(question,new RegExp(person+' · (Training|Restricted)'));
+    if(person==='fixture')assert.match(question,/No matching assignment · alex/);
+    await click('Apply to 1 person');
+    await page.locator('#roleHome').waitFor();
+   }
+   user='alex';
+   await page.goto('https://nct.invalid/access');
+   await page.locator('#tabs button').first().waitFor();
+   assert.equal(await page.locator('#customRoles').count(),0);
+   assert.deepEqual(errors,[]);
+   console.log('PASS custom role draft, future default, opt-out, edit, cancel, sign-in and stop, 12 layouts');
+   return;
+  }
   await page.goto('https://nct.invalid/admin/users');
   await page.locator('#accounts tr').first().waitFor();
   await page.waitForFunction(()=>window.NCTShell);
@@ -180,7 +286,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     await page.locator('#nct-tutorial-menu').click();
     await topic.getByText('Restart',{exact:true}).click();
     await topic.getByText('Confirm restart',{exact:true}).click();
-    await topic.getByText('Start tutorial').waitFor();
+    await topic.getByText('Start tutorial').first().waitFor();
     await page.keyboard.press('Escape');
    }
   }

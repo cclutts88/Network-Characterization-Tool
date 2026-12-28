@@ -23,7 +23,8 @@ aside{position:sticky;top:0}dialog{width:min(670px,94vw);margin:auto;max-height:
 summary{font-weight:700}details{margin-top:10px}.part{padding:14px 16px}.part h3{margin:0}.part button{padding:6px 10px}
 nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge);padding:12px 0;margin-top:10px}
 #notice:not(:empty){position:sticky;top:0;background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
-#notice:has(~ #content .permission-grid){position:static}
+#notice:has(~ #content :is(.permission-grid,#roleForm,#roleHome)){position:static}
+#roleForm :is(h2,h3),#roleHome h3,#question h3{text-transform:none}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}.nodes{display:flex;gap:10px;flex-wrap:wrap}.nodes span{border:1px solid var(--edge);padding:10px;border-radius:8px}
 @container(max-width:790px){.permission-grid{display:block}aside{position:static;max-height:none}}[hidden]{display:none!important}
 #tabs button[aria-current=true]{box-shadow:inset 0 -3px var(--accent)}
@@ -114,15 +115,18 @@ async function load(message=''){
  $('scope').onchange=()=>changeScope(sourceScope);
  dirty=false;notice(message);$('content').replaceChildren();$('tabs').replaceChildren();
  current=await api('workspace');
- const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',audit:'Activity'}:
+ const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',roles:'Custom roles',audit:'Activity'}:
  Object.fromEntries(Object.entries({inventory:'Host Inventory',map:'Map overview',names:'Approved hostnames',devices:'Device Collections',arkime:'Arkime',library:'Evidence Library',nmap:'Nmap',vault:'Saved accounts',audit:'Activity'})
  .filter(([k])=>k==='vault'?['add','replace','revoke'].some(can):can(k)));
  if(!Object.hasOwn(pages,tab))tab=Object.keys(pages)[0];
  for(const [key,text] of Object.entries(pages)){
   const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-current',key===tab);
+  if(key==='roles')b.id='customRoles';
   b.onclick=()=>{if(discard()){tab=key;action(load)}};$('tabs').append(b)
  }
  if($('person'))$('person').parentElement.hidden=tab!=='edit';
+ $('scope').parentElement.hidden=tab==='roles';
+ if(tab==='roles')return roleHome(await api('roles'));
  if(tab==='edit')return editor(await api('edit',{username:$('person').value}));
  if(tab==='vault')return accounts();
  if(tab==='devices')return devices();
@@ -153,6 +157,10 @@ async function scopedNetworks(){
    });
  });
 }
+const permissionSection=initial=>([name,items],i)=>`<section class="part" data-part="${i}" ${name==='Approved accounts'?'id="assignments"':''}><div class="head">
+ <h3>${esc(name)} <small class="count"></small></h3>${Object.keys(items).length?
+ '<div class="row"><button data-all="yes">Grant all in this section</button><button data-all="no">Clear section</button></div>':''}</div>
+ <div class="options">${Object.entries(items).map(([id,title])=>`<label data-guide-context data-permission="${esc(title)}" data-explanation="${esc(ctx.explanations[id]||'Assign this eligible device account only in the selected scope. The password stays hidden.')}"><input type="checkbox" data-id="${esc(id)}" ${checked(initial.includes(id))}>${esc(title)}</label>`).join('')||'<small>No eligible accounts. Check Saved accounts.</small>'}</div></section>`;
 function editor(data){
  const person=$('person').value, who=ctx.users.find(u=>u.username===person),old=data.grant,rule=data.rule;
  const allowed=Object.fromEntries(data.accounts.filter(a=>a.available).map(a=>[a.id,a]));
@@ -169,15 +177,15 @@ function editor(data){
  scope.replaceChildren(...rows.map(s=>new Option(s.label,s.scope)));
  scope.value=sourceScope;
  const isAccount=id=>Object.hasOwn(allowed,id);
- const section=([name,items],i)=>`<section class="part" data-part="${i}" ${name==='Approved accounts'?'id="assignments"':''}><div class="head">
- <h3>${esc(name)} <small class="count"></small></h3>${Object.keys(items).length?
- '<div class="row"><button data-all="yes">Grant all in this section</button><button data-all="no">Clear section</button></div>':''}</div>
- <div class="options">${Object.entries(items).map(([id,title])=>`<label data-guide-context data-permission="${esc(title)}" data-explanation="${esc(ctx.explanations[id]||'Assign this eligible device account only in the selected scope. The password stays hidden.')}"><input type="checkbox" data-id="${esc(id)}" ${checked(initial.includes(id))}>${esc(title)}</label>`).join('')||'<small>No eligible accounts. Check Saved accounts.</small>'}</div></section>`;
  $('content').innerHTML=`<div class="permission-grid"><div>
  <div class="head"><h2>Permissions for ${esc(person)}</h2><button id="reset">Reset draft</button></div>
  <small id="coverage" role="status"></small>
  ${picker('template','Permission template',option('','Custom')+Object.keys(ctx.templates).map(k=>option(k,k)).join(''))}
- ${Object.entries(groups).map(section).join('')}
+ <div class="row"><button id="saveRole">Save as role</button><button id="manageRoles">Manage roles</button></div>
+ ${data.linked?`<p id="linkedRole">Linked role · ${esc(data.linked.name)} · v${data.linked.revision}<br>
+ Personal additions · ${data.linked.added.map(k=>esc(labels[k])).join(', ')||'None'}<br>
+ Personal blocks · ${data.linked.blocked.map(k=>esc(labels[k])).join(', ')||'None'}</p>`:''}
+ ${Object.entries(groups).map(permissionSection(initial)).join('')}
  <section id="reviewRule"><h3>Review rule for everyone in ${esc(scopeName())}</h3>
  <label data-guide-context><input type="checkbox" id="independent" ${checked(rule.required)}>Require a different person to publish batch results</label>
  <small>This overrides self-approval for every account, including administrators.</small></section>
@@ -196,12 +204,13 @@ function editor(data){
  const bulk=()=>scope.selectedOptions[0]===every;
  function compare(ids){
   let changed=0,cleared=0;
-  const summary=rows.map(({label,grant,rule})=>{
+  const summary=rows.map(({label,grant,rule,linked})=>{
    const add=ids.filter(k=>!grant.rights.includes(k)),remove=grant.rights.filter(k=>!ids.includes(k));
    const count=Object.keys(grant.profiles).length,drop=count&&!ids.includes('use');
    if(add.length||remove.length||drop||legacy)changed++;
    if(drop)cleared+=count;
    return `<div class="line"><strong>${esc(label)}</strong>
+    ${linked?`<p>Permission changes become personal exceptions to ${esc(linked.name)}.</p>`:''}
     <p>Add · ${list(add)}<br>Remove · ${list(remove)}</p>
     ${count?`<p class="${drop?'warn':''}">${drop?'Remove':'Keep'} ${count} existing account assignment${count===1?'':'s'}</p>`:''}
     ${!count&&ids.some(k=>k==='single'||k==='batch')?'<p class="warn">Cannot collect until an eligible account is assigned.</p>':''}
@@ -213,6 +222,7 @@ function editor(data){
   const across=bulk();
   accountSection.hidden=$('reviewRule').hidden=$('scopeHistory').hidden=across;
   $('previewTitle').textContent='Access preview · '+scopeName();
+  if($('linkedRole'))$('linkedRole').hidden=across;
   $('coverage').textContent=across?'Replace permissions in '+rows.map(s=>s.label).join(', ')+'. Account assignments and review rules are managed separately per scope.':'This scope only · '+scopeName();
   const ids=selected().filter(k=>!across||!isAccount(k)),has=k=>ids.includes(k),ind=!across&&$('independent').checked;
   const added=ids.filter(k=>!initial.includes(k)),removed=oldIds.filter(k=>!has(k)||!initial.includes(k));
@@ -242,6 +252,8 @@ function editor(data){
   if(selected().length&&!confirm(bulk()?'Replace permission choices for all active scopes in this draft?':'Replace all group and account selections in this draft?')){e.target.value='';return}
   for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
  $('independent').onchange=render;$('reason').oninput=render;
+ $('manageRoles').onclick=()=>{if(discard()){tab='roles';action(load)}};
+ $('saveRole').onclick=()=>roleDefinition(null,selected().filter(k=>!isAccount(k)));
  $('reset').onclick=()=>{notice('');editor(data)};
  $('review').onclick=()=>{
   const ids=selected(),body={previous_role:who.role,convert:legacy,revision:old.revision,rights:ids.filter(k=>!allowed[k]),
@@ -261,6 +273,7 @@ function editor(data){
     },'All active scopes')
   }
   ask('Review access for '+person,render()+`<p>Reason · ${esc(body.reason)}</p><p>${esc(person)} will be signed out of every session.</p>`+
+   (data.linked?`<p>Permission changes become personal exceptions to ${esc(data.linked.name)}.</p>`:'')+
    (legacy?'<label><input required type="checkbox">Replace the previous role everywhere. Other scopes will be unavailable.</label>':''),
    'Apply changes',async()=>{await api('edit',{username:person},body);who.role='individual';$('person').selectedOptions[0].text=person+' · individual';await load('Access updated for '+person+'.')})
  };
@@ -365,6 +378,11 @@ async function reviewResult(container,run,at){
     await load('Approved and published. The retained original is unchanged.')
   })
 }
+__CUSTOM_ROLE_EDITOR__
 action(init);
 })();
 </script></body></html>'''
+
+from app.custom_role_ui import ROLE_EDITOR
+
+PAGE = PAGE.replace("__CUSTOM_ROLE_EDITOR__", ROLE_EDITOR)

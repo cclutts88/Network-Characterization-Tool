@@ -216,18 +216,21 @@ def save(db, who, username, scope, change):
         if any(not value or available.get(k) != value for k, value in change.profiles.items()):
             stale()
     _prepare(db, role, username, change)
+    from app.custom_roles import personal_edit
+    personal_edit(db, username, scope, old["rights"], rights)
     _record(db, who, username, scope, role, old, rule, rights, change.profiles,
             change.independent, change.reason)
 
 
 def scope_review(db, who, username):
     """Bind review to the exact current membership, assignments, rules and person."""
+    from app.custom_roles import link
     role = _target_role(db, who, username)
     rows = []
     for scope, label, version in db.execute(
             "SELECT scope_id,label,version FROM network_scopes WHERE active=1 ORDER BY label,scope_id"):
         rows.append(dict(scope=scope, label=label, version=version, rule=policy(db, scope),
-                         grant=grant(db, username, scope)))
+                         grant=grant(db, username, scope), linked=link(db, username, scope)))
     encoded = json.dumps([who["username"], username, role, rows], sort_keys=True).encode()
     return dict(role=role, snapshot=hashlib.sha256(encoded).hexdigest(), scopes=rows)
 
@@ -249,7 +252,9 @@ def apply_all(db, who, username, change):
     if not changes:
         raise HTTPException(422, "No permissions would change.")
     _prepare(db, review["role"], username, change)
+    from app.custom_roles import personal_edit
     for row, profiles in changes:
+        personal_edit(db, username, row["scope"], row["grant"]["rights"], rights)
         _record(db, who, username, row["scope"], review["role"], row["grant"], row["rule"],
                 rights, profiles, row["rule"]["required"], change.reason)
     return len(changes)

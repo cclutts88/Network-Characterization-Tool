@@ -183,6 +183,11 @@ def create_network_scope(db_path: Path, *, label: str, description: str = "",
             after = _snapshot(_scope_row(db, scope_id))
             _audit(db, scope_id=scope_id, event="created", actor=actor,
                    reason=reason, before=None, after=after)
+            # Mandatory in v18. Standalone scope stores and pre-v18 migrations
+            # can also create scopes before the access schema exists.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='role_defaults'").fetchone():
+                from app.custom_roles import inherit
+                inherit(db, scope_id, actor)
     except sqlite3.IntegrityError as exc:
         if "network_scopes.label_key" in str(exc):
             raise ValueError("An active network scope already uses this label") from exc

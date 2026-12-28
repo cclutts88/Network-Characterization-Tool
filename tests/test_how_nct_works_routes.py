@@ -4,6 +4,15 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_custom_role_instructions():
+    html = how_nct_works_page().body.decode()
+    for label in ("Manage custom roles", "Save as role", "Include future scopes",
+                  "Preview changes", "Stop future access", "Before and after", "Recent role changes"):
+        assert label in html and label in SHELL_SCRIPT
+    assert "['Account administration',['individual_access','custom_roles']]" in SHELL_SCRIPT
+    assert "Include future scopes starts checked" in html
+
+
 def test_guide_explains_source_dates_scope_and_gaps():
     html = how_nct_works_page().body.decode()
     for phrase in ("each scan shows its own completion time", "not recorded",

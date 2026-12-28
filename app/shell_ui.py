@@ -440,6 +440,13 @@ SHELL_SCRIPT = r"""
     accountToggle.onclick=()=>setAccountMenu(accountMenu.hidden);document.addEventListener('click',event=>{if(!accountMenu.hidden&&!accountMenu.contains(event.target)&&!accountToggle.contains(event.target))setAccountMenu(false)});
     const TUTORIAL_VERSION=1,TUTORIAL_LOCAL_KEY='nct-guided-tutorials-v1',TUTORIAL_SIDEBAR_RESTORE_KEY='nct-tutorial-sidebar-restore-v1';
     const TUTORIALS={
+      custom_roles:{title:'Manage custom roles',audience:'Administrator setup',summary:'Save a role, choose its coverage and check everyone affected by changes.',steps:[
+        {id:'roles',path:'/access',hash:'',selector:'#tabs',title:'Open Custom roles',instruction:'Choose Custom roles, then Create role. You can also start in Permissions and use Save as role to copy only the checked rights.',dataUse:'A template fills a draft once. A linked role keeps assignments connected to later confirmed versions.'},
+        {id:'define',path:'/access',hash:'',selector:'#content',title:'Save a named set of permissions',instruction:'Name the role. Select permissions, enter a reason and preview. Review and confirm to create it. If you already have a role, choose Assign role.',dataUse:'Creating a role grants nobody access. To practice without saving, cancel.'},
+        {id:'coverage',path:'/access',hash:'',selector:'#content',title:'Choose people and scopes',instruction:'Choose Assign role and select Individual accounts. Pick one or more scopes or choose All scopes. Clear Include future scopes for current scopes only. Choose whether to keep existing differences.',dataUse:'Each new scope inherits the current version when future access is on. Personal exceptions and account assignments stay local.'},
+        {id:'compare',path:'/access',hash:'',selector:'#content',title:'Preview everyone affected',instruction:'Enter a reason and choose Preview changes. Check gains, losses, future defaults and exceptions. Expand Before and after. Use Review update to see who must sign in again. Cancel to avoid applying.',dataUse:'An expired preview needs a fresh review. Confirmation applies the entire change together.'},
+        {id:'maintain',path:'/access',hash:'',selector:'#content',title:'Maintain assigned roles',instruction:'Edit role previews all linked users. Change individual permissions for a personal exception. Stop future access keeps existing assignments. Use Remove access to revoke matching assignments.',dataUse:'Check Recent role changes for the actor, reason and version. Remove device account assignments separately before revoking their use.'}
+      ]},
       individual_access:{title:'Review individual permissions',audience:'Administrator setup',summary:'Compare choices across active scopes before applying a change.',steps:[
         {id:'person',path:'/access',hash:'',selector:'#pick',title:'Confirm the person and scope',instruction:'Choose a non-administrator. If Person is missing, open Analyst accounts and create an Individual account first.',dataUse:'Access starts in the active scope when available. The selector never changes where NCT may collect.'},
         {id:'coverage',path:'/access',hash:'',selector:'#scope',title:'Choose the affected scopes',instruction:'In Permissions, choose one Network scope. To use its current draft for every listed scope, select All active scopes in that same dropdown.',dataUse:'Account assignments stay local. New scopes receive no permissions. Review rules remain separate.'},
@@ -691,7 +698,7 @@ SHELL_SCRIPT = r"""
       }
       if(!target||target.hidden||target.closest('[hidden]')){tutorialTargetStatus.textContent=step.optionalTarget?step.unavailable:'This field is not available in the current view or for this account. Open the named section, check your role, then choose Retry highlight.';tutorialTargetStatus.className=step.optionalTarget?'':'bad';return false;}for(const details of [...target.closest('main')?.querySelectorAll('details')||[]]){if(details.contains(target))details.open=true;}tutorialTarget=target;tutorialTarget.classList.add('nct-tutorial-target');tutorialTargetLabel=make('span','Current tutorial step');tutorialTargetLabel.className='nct-tutorial-target-label';document.body.append(tutorialTargetLabel);positionTutorialLabel();if(scroll)target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center',inline:'nearest'});for(const delay of [scroll?320:0,700,1400])tutorialVisibilityTimers.push(setTimeout(()=>{if(tutorialTarget===target)keepTutorialTargetVisible(target);},delay));tutorialTargetStatus.textContent='The highlighted field or control is the only item for this step.';tutorialTargetStatus.className='good';return true;}
     const tutorialTopics=[
-      ['Account administration',['individual_access']],
+      ['Account administration',['individual_access','custom_roles']],
       ['Evidence library',['evidence_library','evidence_retirement']],
       ['Hostname evidence',['hostname_upload','hostname_server','hostname_review','scoped_hostname_review']],
       ['Arkime sessions and DNS',['arkime_pulls','arkime_intake','arkime_history','arkime_handoff','arkime_session_dns','arkime_dns','arkime_summaries']],
@@ -715,7 +722,7 @@ SHELL_SCRIPT = r"""
       const expanded=new Set([...tutorialTrackList.children].filter(group=>group.open).map(group=>group.dataset.topic));
       tutorialTrackList.replaceChildren();
       for(const [topic,ids] of tutorialTopics){
-        const visible=ids.filter(id=>!['individual_access','credential_vault','system_health'].includes(id)||!document.getElementById('nct-accounts-link')?.hidden);
+        const visible=ids.filter(id=>!['individual_access','custom_roles','credential_vault','system_health'].includes(id)||!document.getElementById('nct-accounts-link')?.hidden);
         if(!visible.length)continue;
         const group=make('details'),heading=make('summary',topic);
         group.className='nct-tutorial-topic';
@@ -1410,6 +1417,14 @@ SHELL_SCRIPT = r"""
     const accessGuide=assigned?['My workspace','Select one of your assigned scopes and an available view. If none appear, ask an administrator to review your permissions.','Viewing another scope does not change the active collection scope.']:['Access and saved accounts','Choose a person and a scope. Hover over a permission or focus it with the keyboard to see what it allows.','Permissions appears after a non-administrator exists. Use Analyst accounts to create an Individual account.',['Choose a template or select individual permissions.','Check the preview, enter a reason and review each affected scope before applying.']];
     function permissionGuide(control){
       if(control.matches('label'))control=control.control||control;
+      if(control.closest('#roleHome,#roleForm')||['saveRole','manageRoles'].includes(control.id)){
+        const permission=control.closest('[data-permission]');
+        if(permission)return [permission.dataset.permission,permission.dataset.explanation,'Review the impact on all linked people before updating a role.'];
+        if(control.id==='keepOverrides')return ['Existing access','Replace resets personal exceptions. Keep carries over existing differences, including blocked rights. A previously unconfigured scope gets the role as written.','A personal block wins. Assigning a different role replaces the link in the chosen scopes.'];
+        if(control.id==='roleCoverage'&&!document.getElementById('includeFuture'))return ['Remove access','Selected scopes removes matching assignments there. All scopes also stops future access from this role.','Personal exceptions on removed assignments are cleared. Other roles stay in place.'];
+        if(['roleCoverage','includeFuture'].includes(control.id))return ['All scopes','Include future scopes starts checked. Turn it off to apply only to active scopes and stop the selected people’s previous future defaults.','Selected scopes leaves future defaults alone. Device accounts stay local.'];
+        return ['Custom roles','Save permissions as a named role, assign Individual users, then preview each person and scope. Enter a reason and review before confirming.','Role edits apply to all linked assignments together. Stop future access keeps existing assignments. Personal exceptions stay in their scope.'];
+      }
       const choice=control.closest('[data-permission]');
       if(choice)return [choice.dataset.permission,choice.dataset.explanation,'Changes stay in the draft until you review and apply them.',[],'Only the selected person receives this permission. Device accounts remain specific to each scope.'];
       if(control.hasAttribute('data-all'))return ['Section selections','Grant all selects the current choices in this group. Clear section unchecks them.','Other groups and future additions stay unchanged. Resolve any missing prerequisites in Access preview.'];

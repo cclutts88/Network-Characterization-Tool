@@ -27,9 +27,11 @@ def lab(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "PASSWORD_ROUNDS", 1000)
     auth.init_auth_storage(path)
     from app.individual_access import initialize
+    from app.custom_roles import initialize_roles
     from app.database import connect_database
     with connect_database(path) as connection:
         initialize(connection)
+        initialize_roles(connection)
     init_device_contact_work_storage(path)
     monkeypatch.setenv("NCT_AUTH_MODE", "local")
     key = tmp_path / "key"
@@ -214,6 +216,9 @@ def test_access_migration(tmp_path, monkeypatch):
             schema.complete_schema_migration(db, upgrade)
     schema.fail_schema_migration(db, upgrade, exc.value)
     schema.complete_schema_migration(db, schema.begin_schema_migration(db))
+    roles = schema.begin_schema_migration(db)
+    assert roles.target_schema_version == 18
+    schema.complete_schema_migration(db, roles)
     assert schema.begin_schema_migration(db) is None
     with monkeypatch.context() as p:
         p.setattr(schema,"MIGRATION_PLAN",schema.MIGRATION_PLAN[:16])

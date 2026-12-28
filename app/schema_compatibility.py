@@ -15,8 +15,8 @@ from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.database import connect_database
 
 
-SCHEMA_CONTRACT_VERSION = 17
-WRITABLE_SCHEMA_VERSION = 17
+SCHEMA_CONTRACT_VERSION = 18
+WRITABLE_SCHEMA_VERSION = 18
 READABLE_SCHEMA_VERSIONS = tuple(range(1, WRITABLE_SCHEMA_VERSION + 1))
 DATA_LAYOUT_CONTRACT = "nct-data-layout-v1"
 LEGACY_MIGRATION_ID = "nct-foundation-data-contract-v1"
@@ -35,7 +35,8 @@ HOSTNAME_NETWORK_MIGRATION_ID = "nct-hostname-network-evidence-v13"
 VYOS_LEASE_MIGRATION_ID = "nct-vyos-lease-import-v14"
 SHORT_DNS_MIGRATION_ID = "nct-short-hostname-dns-review-v15"
 VYOS_ARP_MIGRATION_ID = "nct-vyos-arp-snapshot-v16"
-MIGRATION_ID = "nct-individual-access-v17"
+INDIVIDUAL_ACCESS_MIGRATION_ID = "nct-individual-access-v17"
+MIGRATION_ID = "nct-custom-roles-v18"
 MIGRATION_PLAN = (
     LEGACY_MIGRATION_ID,
     WORK_COORDINATION_MIGRATION_ID,
@@ -53,6 +54,7 @@ MIGRATION_PLAN = (
     VYOS_LEASE_MIGRATION_ID,
     SHORT_DNS_MIGRATION_ID,
     VYOS_ARP_MIGRATION_ID,
+    INDIVIDUAL_ACCESS_MIGRATION_ID,
     MIGRATION_ID,
 )
 
@@ -1364,7 +1366,7 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                 raise SchemaCompatibilityError(
                     "Version 9 requires an exact version 8 source or fresh database."
                 )
-        elif 10 <= attempt.target_schema_version <= 17:
+        elif 10 <= attempt.target_schema_version <= 18:
             if current_version == 0:
                 if not (
                     _matches_exact_v7_runtime_schema(connection, base_fingerprint=None)
@@ -1460,10 +1462,23 @@ def complete_schema_migration(db_path: Path, attempt: MigrationAttempt | None) -
                            )""",
                         (VYOS_ARP_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now, before_arp, after),
                     )
-            if attempt.target_schema_version == 17:
+            if current_version < 17 <= attempt.target_schema_version:
                 from app.individual_access import initialize
 
+                before_access = after
                 initialize(connection)
+                after = schema_fingerprint(connection)
+                if attempt.target_schema_version > 17:
+                    connection.execute(
+                        """INSERT INTO nct_schema_migrations VALUES (
+                               ?,17,?,?,'completed',1,?,?,?,?,?,NULL
+                           )""",
+                        (INDIVIDUAL_ACCESS_MIGRATION_ID, BUILD_ID, BUILD_COMMIT, now, now, now, before_access, after),
+                    )
+            if attempt.target_schema_version == 18:
+                from app.custom_roles import initialize_roles
+
+                initialize_roles(connection)
                 after = schema_fingerprint(connection)
         else:
             raise SchemaCompatibilityError("The active migration target is unsupported.")

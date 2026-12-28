@@ -16,6 +16,15 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <header><div class="nct-brand" style="display:flex"><strong>NCT</strong><span>Network Characterization Tool</span></div></header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
 <section id="individual-access"><h2>Access and saved accounts</h2>
+<details><summary>Administration · Manage custom roles</summary><ol>
+<li>Open Custom roles and choose Create role or use Save as role from Permissions. Give it a unique name, choose permissions and enter a reason. Creating a role changes no account. Templates still fill one draft.</li>
+<li>Choose Assign role and select Individual accounts. Convert a legacy account in Permissions only after reviewing the loss of its former access. Administrator status is separate.</li>
+<li>Select one or more scopes or choose All scopes. Include future scopes starts checked. Each new scope gets the latest approved role without personal exceptions or saved accounts. Uncheck it to clear any previous future default and cover current active scopes only. Selected scopes leave future defaults alone.</li>
+<li>Replace applies the exact role. Keep preserves differences on previously configured assignments. An individual permission edit changes only that person's exceptions. A personal block wins. For example, a user can have fewer permissions in WAN Transit while retaining their usual role in Range.</li>
+<li>Choose Edit role to change every linked assignment. Enter a reason and choose Preview changes. Expand Before and after for each person and scope. Check losses, personal exceptions, independent review and future access. Collection requires eligible accounts assigned separately. Remove those assignments explicitly before removing account use.</li>
+<li>Each preview supports 5,000 combinations of people and current scopes. For larger assignments, select smaller groups. If a role grows past this limit, split its assignments across smaller roles before editing it. No partial changes are applied.</li>
+<li>Choose Review update. Confirm once for everyone or cancel. Changes to access end the affected sessions. If access changed during review, refresh and review again. Check Recent role changes. Stop future access keeps current assignments. Remove access clears matching grants and exceptions. All scopes also stops that role's future default.</li>
+</ol></details>
 <details><summary>Administration · Review permissions across scopes</summary><div><ol>
 <li>Open Account and settings → Accounts. If everyone is an administrator, Permissions is hidden. Create an Individual account first, then select Edit access on its row.</li>
 <li>Confirm the person and scope. Scroll within the account workspace to reach the review controls. In narrow windows the preview follows the permissions. The Guide scrolls separately. Access starts in the active scope when permitted. Selecting a different scope here never changes where collection is allowed.</li>

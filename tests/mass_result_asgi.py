@@ -88,6 +88,8 @@ async def exercise(fixture):
             from app.individual_access import initialize
             with connect_database(fixture.path) as db:
                 initialize(db)
+                from app.custom_roles import initialize_roles
+                initialize_roles(db)
         sessions = {}
         for actor in ("fixture", "one", "two"):
             auth.create_user(fixture.path, username=actor, display_name=actor, role="analyst",

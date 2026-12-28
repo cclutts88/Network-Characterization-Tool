@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from app import auth, device_publication as publication, individual_access as access, session_vault as vault
+from app import auth, custom_roles, device_publication as publication, individual_access as access, session_vault as vault
 from app.evidence_maintenance import guarded_evidence_mutation
 from app.individual_access import deny, grant, require, transaction
 
@@ -108,6 +108,7 @@ def edit(request: Request, scope: str, username: str = ""):
     with transaction(request, admin=True) as (db, who):
         require(db, who, scope, "devices")
         return dict(grant=grant(db, username, scope), rule=access.policy(db, scope),
+                    linked=custom_roles.link(db, username, scope),
                     review=access.scope_review(db, who, username) if username else None,
                     accounts=vault.inventory(db, scope),
                     history=[dict(r) for r in db.execute(
@@ -129,6 +130,25 @@ def apply_all(request: Request, username: str, change: AllScopes):
     with transaction(request, write=True, admin=True) as (db, who):
         count = access.apply_all(db, who, username, change)
     return {"saved": True, "changed": count}
+
+
+@router.get("/api/access/roles")
+def role_catalog(request: Request):
+    with transaction(request, admin=True) as (db, _):
+        return custom_roles.catalog(db)
+
+
+@router.post("/api/access/roles/preview")
+def role_review(request: Request, change: custom_roles.Proposal):
+    with transaction(request, admin=True) as (db, who):
+        return custom_roles.preview(db, who, change)
+
+
+@router.post("/api/access/roles/apply")
+@guarded_evidence_mutation(path)
+def role_apply(request: Request, change: custom_roles.Confirmation):
+    with transaction(request, write=True, admin=True) as (db, who):
+        return custom_roles.apply(db, who, change)
 
 
 @router.post("/api/access/account")
