@@ -17,6 +17,16 @@ def run():
         setup = lab.__wrapped__(mp, Path(temp))
         fixture = next(setup)
         mp.setattr("app.scoped_hostname_inventory.page_scoped_hostnames",lambda *a,**k:dict(items=[],has_more=False))
+        from app import poc
+        from test_scoped_nmap import authorize, network
+        mp.setenv("NCT_ACTIVE_COLLECTION_MODE", "enabled")
+        mp.setattr(poc, "available_interfaces", lambda: {"test0"})
+        mp.setattr(poc, "dispatch_next_queued_run", lambda **kwargs: None)
+        poc.init_poc_storage(fixture.path)
+        authorize(fixture.path, fixture.scope)
+        network(fixture.path, fixture.scope, "Local", "192.0.2.0/28")
+        network(fixture.path, fixture.other, "Hidden", "198.51.100.0/28")
+        from app.database import connect_database
         clients={"lead":fixture.admin}
         try:
             for line in sys.stdin:
@@ -26,6 +36,10 @@ def run():
                     clients[user]=fixture.client(user)
                 response=clients[user].request(req["method"],req["path"],content=req["data"],
                     headers={"Content-Type":"application/json"},follow_redirects=False)
+                if req["path"].startswith("/api/access/nmap?") and response.json().get("recent"):
+                    with connect_database(fixture.path) as db:
+                        db.execute("""UPDATE scan_runs SET status='completed',
+                            manifest_json=json_set(manifest_json,'$.partial_results',1,'$.status','completed')""")
                 print(json.dumps(dict(status=response.status_code,contentType=response.headers["content-type"],
                                       body=response.text)),flush=True)
         finally:

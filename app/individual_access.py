@@ -20,8 +20,10 @@ GROUPS = {
     "Review": {"publish": "Publish reviewed batch results", "self": "Approve own batch results"},
     "Vault management": {"add": "Enroll an account", "replace": "Replace a password",
                          "revoke": "Suspend a saved account", "audit": "View vault activity"},
+    "Scoped Nmap": {"nmap": "Start a saved network scan"},
 }
 EXPLANATIONS = {
+    "nmap": "Start Standard scans of current and future eligible Saved Networks in this scope, one network per request. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
     "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
     "map": "Group hosts on the current page by saved network. This overview cannot edit the full Map.",
     "names": "Read approved hostnames. This does not allow changing or approving a name.",

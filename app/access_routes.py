@@ -439,3 +439,84 @@ def start(request: Request, scope: str, plan: Start):
         if status not in {"completed", "held"}:
             break
     return {"results": results}
+
+
+class NetworkChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    network: str = Field(min_length=1, max_length=100)
+
+
+class ConfirmNetwork(NetworkChoice):
+    confirmation: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.get("/api/access/nmap")
+def networks(request: Request, scope: str):
+    from app import scoped_nmap
+    with transaction(request) as (db, who):
+        items, message = scoped_nmap.choices(db, who, scope)
+        recent = db.execute("""
+            SELECT r.run_id,r.created_at,r.status,
+                   json_extract(r.manifest_json,'$.partial_results') IS 1 AS partial
+            FROM scan_runs r
+            JOIN scan_run_audit a ON a.run_id=r.run_id AND a.event='scope_authority'
+            WHERE a.actor=? AND json_extract(r.manifest_json,'$.individual_scope')=?
+            ORDER BY r.created_at DESC,a.event_id DESC LIMIT 5""", (who["username"], scope))
+        return dict(networks=[_fields(item, "name cidr network") for item in items],
+                    recent=[dict(row, partial=bool(row["partial"])) for row in recent],
+                    message=message)
+
+
+@router.post("/api/access/nmap/preview")
+def network_preview(request: Request, scope: str, choice: NetworkChoice):
+    import secrets
+    from datetime import timedelta
+    from app import scoped_nmap
+    with transaction(request, write=True) as (db, who):
+        item = scoped_nmap.selection(db, who, scope, choice.network)
+        nonce = secrets.token_hex(16)
+        db.execute("INSERT OR REPLACE INTO collection_plans VALUES(?,?,?)",
+                   (access.token_hash(request), scoped_nmap.digest("nmap", item, nonce),
+                    (auth.utc_now()+timedelta(minutes=5)).isoformat()))
+        return dict(confirmation=nonce, name=item["name"], cidr=item["cidr"], interface=item["interface"])
+
+
+@router.post("/api/access/nmap/start")
+@guarded_evidence_mutation(path)
+def network_start(request: Request, scope: str, choice: ConfirmNetwork):
+    from app import main, poc, scoped_nmap
+    token = access.token_hash(request)
+
+    def confirm(db, who):
+        item = scoped_nmap.selection(db, who, scope, choice.network)
+        if not db.execute("SELECT 1 FROM collection_plans WHERE token_hash=? AND digest=? AND expires_at>?",
+                          (token, scoped_nmap.digest("nmap", item, choice.confirmation),
+                           auth.utc_now().isoformat())).fetchone():
+            access.stale()
+        return item
+
+    try:
+        with transaction(request) as (db, who):
+            reviewed = confirm(db, who)
+        plan = scoped_nmap.plan_for(reviewed)
+        poc.require_active_collection()
+        poc.require_scan_plan_collection_setup(plan, path())
+        run = poc.build_scan_run_manifest(plan, capture=True, timeout_seconds=plan.timeout_seconds,
+                                          status="queued", db_path=path())
+        poc.init_pipeline_intake_storage(path())
+        with poc.scan_admission_guard(), transaction(request, write=True) as (db, who):
+            if confirm(db, who) != reviewed:
+                access.stale()
+            db.execute("DELETE FROM collection_plans WHERE token_hash=?", (token,))
+            run["individual_scope"] = scope
+            poc._insert_reviewed_scan_run_on_connection(db, run, plan, audit_event="queued")
+            if not scoped_nmap.matches(run, reviewed):
+                access.stale()
+            db.execute("""INSERT INTO scan_run_audit(run_id,event,actor,changed_at,details)
+                          VALUES(?, 'scope_authority', ?, ?, ?)""",
+                       (run["run_id"], who["username"], run["created_at"],
+                        scoped_nmap.digest(run["run_id"], reviewed, token)))
+    except (ValueError, RuntimeError):
+        access.stale()
+    poc.dispatch_next_queued_run(db_path=path(), data_dir=main.DATA_DIR)
+    return dict(run_id=run["run_id"], status="accepted")

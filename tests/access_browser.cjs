@@ -133,12 +133,13 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    const topic=page.locator('.nct-tutorial-topic[data-topic="Account administration"]');
    if(!await topic.evaluate(el=>el.open))await topic.locator('summary').click();
    await topic.getByText(/Start tutorial|Resume tutorial|Review last step/).first().click();
-   for(let step=1;step<=4;step++){
-    await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+step+' of 4'}).waitFor();
+   for(let step=1;step<=5;step++){
+    await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+step+' of 5'}).waitFor();
     const panel=await page.locator('#nct-tutorial-panel').boundingBox();
     const main=await page.locator('main').boundingBox();
     assert.ok(main.y+main.height<=panel.y+1,'tutorial clear of form');
-    if(step===4){
+    if(step===4)assert.match(await page.innerText('#nct-tutorial-panel'),/allow Nmap/i);
+    if(step===5){
      await page.waitForFunction(()=>{
       const panel=document.querySelector('main').getBoundingClientRect();
       const title=document.querySelector('#previewTitle').getBoundingClientRect();
@@ -152,7 +153,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
      await shot(width+'-guide');
      await page.locator('#reason').fill('');
     }
-    if(step!==4)await page.locator('#nct-tutorial-next').click();
+    if(step!==5)await page.locator('#nct-tutorial-next').click();
    }
    await page.locator('#nct-tutorial-exit').click();
    if(width!==1366){
@@ -249,15 +250,17 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await click('Permissions');
   await mark(0);
   await mark(2);
-  assert.equal(await part(5).locator('input:checked').count(),0);
-  await mark(5);await mark(3);await mark(3,false);
+  assert.equal(await part(6).locator('input:checked').count(),0);
+  await mark(6);await mark(3);await mark(3,false);
   await choose(every);
   await destination('Training');
   assert.match(await page.innerText('#notice'),/scope-specific/);
   await page.locator('#reset').scrollIntoViewIfNeeded();
   await shot('assignment-guard');
   await page.locator('#reset').click();
-  await mark(0);await mark(2);await mark(5);
+  await mark(0);await mark(2);await mark(6);
+  assert.equal(await page.locator('[data-id="nmap"]').isChecked(),false);
+  await page.locator('[data-id="nmap"]').check();
   assert.equal(await part(2).locator('input:checked').count(),3);
   await page.locator('#reason').fill('Training');
   for(const width of [900,1024,1366]){
@@ -288,6 +291,16 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.waitForFunction(()=>window.NCTShell);
   assert.equal(await page.textContent('#nct-guide-stage'),'Contextual guidance');
   assert.equal(await page.locator('#nct-guide-steps li').count(),0);
+  await click('Nmap');
+  await page.locator('#scanNetwork').waitFor();
+  assert.deepEqual(await page.locator('#scanNetwork option').allTextContents(),['Choose a network','Local · 192.0.2.0/28']);
+  await page.locator('#scanNetwork').selectOption({index:1});
+  await click('Review scan');await click('Cancel');
+  assert.equal(restrictedRequests.includes('/api/access/nmap/start'),false);
+  await click('Review scan');await page.locator('#dialog[open]').waitFor();await shot('scope-review');await click('Start scan');
+  await page.getByText(/Request accepted/).waitFor();
+  await page.locator('#content .line').filter({hasText:'queued'}).waitFor();
+  await click('Refresh');await page.locator('#content .line').filter({hasText:'Completed · partial'}).waitFor();
   await click('Device Collections');
   assert.equal(await page.locator('#scope option').count(),1);
   assert.equal(await page.getByText('Saved accounts',{exact:true}).count(),0);
@@ -297,6 +310,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);
+  await page.getByText('Scoped Nmap · Review one Saved Network').click();
+  await page.getByText(/A phase already running/).waitFor();
   await page.locator('main a[href="/access"]').click();
   await page.waitForFunction(()=>window.NCTShell);
   await page.getByRole('button',{name:'Device Collections',exact:true}).waitFor();

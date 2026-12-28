@@ -1,0 +1,302 @@
+"""Scope authorization only. Queue dispatch and process creation are doubles."""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock
+
+import pytest
+from test_individual_access import lab
+from app import auth, individual_access, mission_environment, poc, scoped_nmap
+from app.database import connect_database
+from app.collection_safety_setup import CollectionSafetySetupIncomplete
+
+
+def authorize(path, scope):
+    mission_environment.update_scope_context(
+        path, scope, expected_version=0, nmap_coverage="unknown", arkime_coverage="unknown",
+        kibana_coverage="unknown", config_coverage="unknown", nmap_authorization="authorized",
+        device_evidence="unknown", blind_spots=[], notes="", actor="lead", reason="Training")
+
+
+def network(path, scope, name, cidr):
+    return poc.save_saved_network_with_context(poc.SavedNetworkContextSave(
+        name=name, cidr=cidr, scope_id=scope, scope_reason="Training"),
+        actor="lead", db_path=path)["saved_network_id"]
+
+
+@pytest.fixture
+def ready(lab, monkeypatch):
+    monkeypatch.setenv("NCT_ACTIVE_COLLECTION_MODE", "enabled")
+    monkeypatch.setattr(poc, "available_interfaces", lambda: {"test0"})
+    monkeypatch.setattr(poc, "dispatch_next_queued_run", Mock())
+    poc.init_poc_storage(lab.path)
+    from app.map_capture_evidence import create_map_capture_schema
+    with connect_database(lab.path) as db:
+        create_map_capture_schema(db)
+    authorize(lab.path, lab.scope)
+    lab.local = network(lab.path, lab.scope, "Local", "192.0.2.0/28")
+    lab.foreign = network(lab.path, lab.other, "Private", "198.51.100.0/28")
+    lab.listing = lab.url("nmap")
+    lab.preview = lab.url("nmap/preview")
+    lab.start = lab.url("nmap/start")
+    lab.change = lambda rights, revision: lab.admin.post(lab.edit, json=dict(
+        lab.body, rights=rights, revision=revision)).raise_for_status()
+    lab.change(["nmap"], 0)
+    lab.c = lab.client()
+    lab.choice = dict(network=lab.local)
+    return lab
+
+
+def review(f):
+    reply = f.c.post(f.preview, json=f.choice)
+    assert reply.status_code == 200, reply.text
+    return dict(f.choice, confirmation=reply.json()["confirmation"])
+
+
+def accept(f):
+    req = review(f)
+    result = f.c.post(f.start, json=req)
+    assert result.status_code == 200, result.text
+    assert set(result.json()) == {"run_id", "status"}
+    assert f.c.post(f.start, json=req).status_code == 409
+    poc.dispatch_next_queued_run.assert_called_once()
+    with connect_database(f.path) as db:
+        return json.loads(db.execute("SELECT manifest_json FROM scan_runs").fetchone()[0])
+
+
+def launch(f, run):
+    factory = Mock()
+    poc.spawn_scan_process_unless_cancelled(run["run_id"], poc.RunControl(), ["dummy"],
+                                            db_path=f.path, manifest=run, popen_factory=factory)
+    factory.assert_called_once()
+
+
+def test_scope(ready):
+    f = ready
+    assert all("nmap" not in rights for rights in individual_access.TEMPLATES.values())
+    assert f.c.get(f.listing).json()["networks"] == [dict(name="Local", cidr="192.0.2.0/28", network=f.local)]
+    for name in ("fixture", "lead", "legacy"):
+        assert f.client(name).get(f.listing).status_code == 403
+    assert f.c.get(f.listing.replace(f.scope, f.other)).status_code == 403
+    assert f.c.post(f.preview, json=dict(network=f.foreign)).status_code == 403
+    for endpoint in ("/api/scan-runs", "/api/scan-runs/batch", "/api/scan-schedules", "/api/saved-networks"):
+        assert f.c.post(endpoint, json={}).status_code == 403
+    req = review(f)
+    for field in ("manual_targets", "profile", "targets", "interface", "operator", "scheduled", "capture"):
+        assert f.c.post(f.start, json={**req, field: "other"}).status_code == 422
+    assert f.client().post(f.start, json=req).status_code == 409
+    assert f.c.post(f.start, json=dict(req, network=f.foreign)).status_code == 403
+    run = accept(f)
+    assert run["targets"] == ["192.0.2.0/28"]
+    assert run["network_scope_context"]["scope_id"] == f.scope
+    assert run["owner"] == "alex" and run["capture_requested"]
+    launch(f, run)
+    f.change([], 1)
+    f.change(["nmap"], 2)
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, run)
+
+
+@pytest.mark.parametrize("cidr", ["192.0.2.8/30", "192.0.2.0/28", "192.0.2.0/24"])
+def test_overlaps_and_stale_confirmation(ready, cidr):
+    f = ready
+    req = review(f)
+    network(f.path, f.other, "Confidential", cidr)
+    result = f.c.get(f.listing)
+    assert not result.json()["networks"] and "Confidential" not in result.text
+    assert f.c.post(f.start, json=req).status_code == 403
+    poc.dispatch_next_queued_run.assert_not_called()
+
+
+def test_race(ready):
+    f = ready
+    req = review(f)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: f.c.post(f.start, json=req).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    assert len(f.c.get(f.listing).json()["recent"]) == 1
+    poc.dispatch_next_queued_run.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["review", "mission", "disabled", "session", "role", "archived",
+                                    "missing", "changed", "owner", "interface", "overlap"])
+def test_recheck(ready, change, monkeypatch):
+    f = ready
+    run = accept(f)
+    if change == "review":
+        f.setup_review(0)
+    elif change == "disabled":
+        for value in (True, False):
+            auth.set_user_disabled(f.path, username="alex", disabled=value, actor="lead")
+        f.client()
+    elif change == "session":
+        with connect_database(f.path) as db:
+            db.execute("UPDATE analyst_sessions SET expires_at='2000' WHERE username='alex'")
+        f.client()
+    elif change == "role":
+        with connect_database(f.path) as db:
+            db.execute("UPDATE analyst_users SET role='admin' WHERE username='alex'")
+    elif change == "archived":
+        with connect_database(f.path) as db:
+            db.execute("UPDATE saved_networks SET active=0 WHERE saved_network_id=?", (f.local,))
+    elif change == "mission":
+        with connect_database(f.path) as db:
+            db.execute("UPDATE mission_scope_contexts SET nmap_authorization='unknown'")
+    elif change == "interface":
+        monkeypatch.setattr(poc, "available_interfaces", lambda: {"test0", "test1"})
+    elif change == "overlap":
+        network(f.path, f.other, "Other", "192.0.2.4/32")
+    elif change == "changed":
+        run["targets"] = ["198.51.100.0/28"]
+    elif change == "missing":
+        del run["individual_scope"]
+    else:
+        with pytest.raises(poc.ScanRunAssignmentConflict):
+            poc.reassign_queued_scan_operator(run["run_id"], poc.ScanRunOwnerChange(
+                owner="legacy", expected_owner="alex", expected_assignment_revision=0),
+                f.path, actor="lead", role="admin")
+        run["owner"] = "legacy"
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, run)
+
+
+def test_retry_and_revocation(ready):
+    f = ready
+    accept(f)
+    job = poc.claim_next_queued_scan(f.path)
+    assert poc.requeue_scan_after_precontact_failure(job, reason="fixture", db_path=f.path)
+    f.change([], 1)
+    job = poc.claim_next_queued_scan(f.path)
+    assert not poc.publish_scan_contact_starting(job, db_path=f.path)
+    assert job["status"] == "blocked_mission_environment"
+    assert not poc.claim_next_queued_scan(f.path)
+
+
+def test_exclusions(ready):
+    f = ready
+    req = review(f)
+    poc.add_global_no_strike(poc.NoStrikeUpdate(entries=["192.0.2.1"], changed_by="lead"), f.path)
+    assert f.c.post(f.start, json=req).status_code == 403
+    f.setup_review(1)
+    assert f.c.post(f.start, json=req).status_code == 409
+    run = accept(f)
+    assert "192.0.2.1" not in poc.expanded_discovery_targets(run["targets"], run["no_strike"])
+
+
+def test_inactive_scope_and_expiry(ready):
+    f = ready
+    req = review(f)
+    with connect_database(f.path) as db:
+        db.execute("UPDATE collection_plans SET expires_at='2000'")
+    assert f.c.post(f.start, json=req).status_code == 409
+    f.change(["nmap"], 1)
+    assert f.c.post(f.start, json=req).status_code == 401
+    f.c = f.client()
+    assert f.c.post(f.start, json=req).status_code == 409
+    req = review(f)
+    from app.collection_safety_setup import record_collection_safety_review
+    record_collection_safety_review(f.path, scope_id=f.other, expected_scope_version=1,
+        expected_no_strike_revision=0, empty_no_strike_reviewed=True, reviewed_by="lead", reason="Other")
+    assert f.c.post(f.start, json=req).status_code == 403
+    assert not f.c.get(f.listing).json()["networks"]
+    poc.dispatch_next_queued_run.assert_not_called()
+
+
+def test_role_conversion(ready):
+    f = ready
+    with connect_database(f.path) as db:
+        item = scoped_nmap.selection(db, dict(username="alex", role="individual"), f.scope, f.local)
+    request = scoped_nmap.plan_for(dict(item, user="legacy"))
+    run = poc.prepare_scan_run(request, f.path)
+    launch(f, run)
+    f.admin.post(f.edit.replace("alex", "legacy"), json=dict(
+        f.body, rights=[], convert=True, previous_role="analyst")).raise_for_status()
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, run)
+    job = poc.claim_next_queued_scan(f.path)
+    assert not poc.publish_scan_contact_starting(job, db_path=f.path)
+    assert job["status"] == "blocked_mission_environment"
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, dict(run, created_by="lead", requested_by="lead", owner="lead",
+                       operator="lead", scheduled_by="legacy", scheduled=True))
+
+
+def test_revoked_during_retry(ready):
+    f = ready
+    accept(f)
+    job = poc.claim_next_queued_scan(f.path)
+    f.change([], 1)
+    assert poc.requeue_scan_after_precontact_failure(job, reason="fixture", db_path=f.path)
+    assert job["status"] == "blocked_mission_environment"
+    assert not poc.claim_next_queued_scan(f.path)
+
+
+def test_personal_status(ready):
+    f = ready
+    run = accept(f)
+    with connect_database(f.path) as db:
+        db.execute("""UPDATE scan_runs SET status='completed',
+            manifest_json=json_set(manifest_json,'$.partial_results',1,'$.execution_note','private')""")
+    assert f.c.get(f.listing).json()["recent"] == [
+        dict(status="completed", partial=True, run_id=run["run_id"], created_at=run["created_at"])]
+    f.admin.post(f.edit.replace("alex", "fixture"), json=dict(f.body, rights=["nmap"])).raise_for_status()
+    assert f.client("fixture").get(f.listing).json()["recent"] == []
+
+
+def test_pause_and_exclusions(ready, monkeypatch):
+    f = ready
+    req = review(f)
+    with monkeypatch.context() as mp:
+        mp.setattr(poc, "scan_contact_paused", lambda _: True)
+        assert f.c.post(f.start, json=req).status_code == 403
+    poc.add_global_no_strike(poc.NoStrikeUpdate(entries=["192.0.2.0/28"], changed_by="lead"), f.path)
+    f.setup_review(1)
+    assert not f.c.get(f.listing).json()["networks"]
+    assert f.c.post(f.preview, json=f.choice).status_code == 403
+    poc.dispatch_next_queued_run.assert_not_called()
+
+
+def test_unassigned_overlap(ready):
+    f = ready
+    req = review(f)
+    network(f.path, None, "Unassigned", "192.0.2.4/32")
+    response = f.c.get(f.listing)
+    assert not response.json()["networks"] and "Unassigned" not in response.text
+    assert f.c.post(f.start, json=req).status_code == 403
+    poc.dispatch_next_queued_run.assert_not_called()
+
+
+def test_admin_queue(ready, monkeypatch):
+    f = ready
+    monkeypatch.setattr(poc, "DB_PATH", f.path)
+    accept(f)
+    from types import SimpleNamespace
+    admin = SimpleNamespace(state=SimpleNamespace(analyst=dict(username="lead", role="admin")))
+    entry, = poc.scan_queue_status(admin)["runs"]
+    assert entry["can_cancel"] and not entry["can_reassign"]
+
+
+def test_approved_then_revoked_between_phases(ready):
+    f = ready
+    accept(f)
+    job = poc.claim_next_queued_scan(f.path)
+    assert poc.publish_scan_contact_starting(job, db_path=f.path)
+    launch(f, job)
+    f.change([], 1)
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, job)
+
+
+def test_association_changed_then_restored(ready):
+    f = ready
+    req = review(f)
+    for scope in (f.other, f.scope):
+        with connect_database(f.path) as db:
+            ctx = poc.current_scope_association_in_transaction(db, f.local)
+            version = db.execute("SELECT updated_at FROM saved_networks WHERE saved_network_id=?",
+                                 (f.local,)).fetchone()[0]
+        poc.save_saved_network_with_context(poc.SavedNetworkContextSave(
+            name="Local", cidr="192.0.2.0/28", scope_id=scope, saved_network_id=f.local, scope_reason="Training",
+            expected_revision=ctx["revision"], expected_association_id=ctx["association_id"],
+            expected_updated_at=version), actor="lead", db_path=f.path)
+    assert f.c.post(f.start, json=req).status_code == 409
+    poc.dispatch_next_queued_run.assert_not_called()

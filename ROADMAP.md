@@ -18518,7 +18518,12 @@ preferences.
           Linux 3,372 passed, one sealed R4 check skipped. Isolated browser and five disposable 301 evidence cases passed.
           Older runs lack this marker. Check original phase files. See Obsidian Limited account walkthrough. Live remains 25d3c77.
       - [ ] Full UDP coverage remains unverified. Review historical timeout handling without rewriting prior evidence.
-      - [ ] Design a separate scoped Nmap permission before allowing Individual users to start scans. Keep current denials.
+      - [x] 2026-12-27 20:37:58 Chicago to 2026-12-27 20:56:45 Chicago. Individual users can request one Standard scan per confirmation in an explicitly granted scope.
+        - Current and future eligible Saved Networks must match the active review and Nmap declaration. Ambiguous or unassigned overlaps, missing permission, multiple interfaces and fully excluded networks are unavailable.
+        - The original session, permission, scope association, safety checks and network must remain current through admission and each new phase. A running phase may finish. Administrators can cancel but cannot transfer these requests.
+        - Fixed retained work after role conversion, partial status and misleading queue controls. Added Guide, tutorial and restricted status checks. No manual targets, schedules, fallback expansion or general evidence access.
+        - Linux regression passed with one sealed R4 qualification check skipped. Independent browser and backend reviews and isolated Proxmox 301 authorization checks passed with synthetic data and dispatch disabled. See Obsidian Scoped Nmap permission.
+      - [ ] Qualify update and rollback before live installation. VM 301 remains on 25d3c77. Real scan execution and live permission changes are outside this check.
       - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other

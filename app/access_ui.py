@@ -115,7 +115,7 @@ async function load(message=''){
  dirty=false;notice(message);$('content').replaceChildren();$('tabs').replaceChildren();
  current=await api('workspace');
  const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',audit:'Activity'}:
- Object.fromEntries(Object.entries({inventory:'Host Inventory',map:'Map overview',names:'Approved hostnames',devices:'Device Collections',arkime:'Arkime',library:'Evidence Library',vault:'Saved accounts',audit:'Activity'})
+ Object.fromEntries(Object.entries({inventory:'Host Inventory',map:'Map overview',names:'Approved hostnames',devices:'Device Collections',arkime:'Arkime',library:'Evidence Library',nmap:'Nmap',vault:'Saved accounts',audit:'Activity'})
  .filter(([k])=>k==='vault'?['add','replace','revoke'].some(can):can(k)));
  if(!Object.hasOwn(pages,tab))tab=Object.keys(pages)[0];
  for(const [key,text] of Object.entries(pages)){
@@ -126,10 +126,33 @@ async function load(message=''){
  if(tab==='edit')return editor(await api('edit',{username:$('person').value}));
  if(tab==='vault')return accounts();
  if(tab==='devices')return devices();
+ if(tab==='nmap')return scopedNetworks();
  if(tab==='audit')return $('content').innerHTML='<section><h2>Recent vault activity</h2>'+ (current.activity.map(r=>`<div class="line">${esc(r.at)} · ${esc(r.actor)} · ${esc(r.action)}<br><small>${esc(r.subject)}</small></div>`).join('')||'No activity yet.')+'</section>';
  if(tab)await page(0,v);
 }
 const can=k=>current.rights.includes(k);
+async function scopedNetworks(){
+ const {networks,message,recent}=await api('nmap');
+ const choices=networks.map(r=>option(r.network,r.name+' · '+r.cidr)).join('');
+ $('content').innerHTML='<section id="scopeScan"><h2>Scan a Saved Network</h2>'+
+  (choices?picker('scanNetwork','Saved Network',option('','Choose a network')+choices)+
+  '<button id="reviewScan" disabled>Review scan</button>':'<p>'+esc(message)+'</p>')+
+  '</section><section><h2>My recent scans</h2>'+
+  (recent.map(r=>'<div class="line">'+esc(r.created_at)+' · '+esc(r.status==='completed'&&r.partial?'Completed · partial':r.status.replaceAll('_',' '))+' · '+esc(r.run_id)+'</div>').join('')||'No scans yet.')+'</section>';
+ if(!choices)return;
+ $('scanNetwork').onchange=()=>{$('reviewScan').disabled=!$('scanNetwork').value};
+ $('reviewScan').onclick=()=>action(async()=>{
+  const network=$('scanNetwork').value;
+  const p=await api('nmap/preview',{},{network});
+  ask('Review Nmap scan','<p><strong>'+esc(p.name)+' · '+esc(p.cidr)+'</strong></p>'+
+   '<p>Standard profile · '+esc(p.interface)+' · Accountability capture on</p>'+
+   '<p>Start scan authorizes network contact. Global No-Strike exclusions apply. Stops if no hosts respond.</p>',
+   'Start scan',async()=>{
+    const r=await api('nmap/start',{},{network,confirmation:p.confirmation});
+    await load('Request accepted. Refresh to check progress. Stay signed in. Reference '+r.run_id);
+   });
+ });
+}
 function editor(data){
  const person=$('person').value, who=ctx.users.find(u=>u.username===person),old=data.grant,rule=data.rule;
  const allowed=Object.fromEntries(data.accounts.filter(a=>a.available).map(a=>[a.id,a]));

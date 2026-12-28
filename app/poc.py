@@ -1197,6 +1197,7 @@ def spawn_scan_process_unless_cancelled(
     *,
     db_path: Path,
     popen_factory: Callable,
+    manifest: dict | None = None,
     **popen_kwargs,
 ) -> object | None:
     """Serialize durable cancellation with the final network-process launch gate."""
@@ -1214,6 +1215,8 @@ def spawn_scan_process_unless_cancelled(
         if cancellation is not None or control.cancel_event.is_set():
             control.cancel_event.set()
             return None
+        from app.scoped_nmap import check_launch
+        check_launch(db, run_id, manifest)
         return popen_factory(argv, **popen_kwargs)
 
 
@@ -3787,6 +3790,8 @@ def publish_scan_contact_starting(
         prior_context = manifest.get("network_scope_context")
         prior_setup = manifest.get("collection_safety_setup")
         try:
+            from app.scoped_nmap import check_launch
+            check_launch(db, manifest["run_id"], manifest)
             strict_collection_context = active_collection_enabled()
             if strict_collection_context and (
                 not isinstance(prior_context, dict) or not isinstance(prior_setup, dict)
@@ -4079,6 +4084,14 @@ def requeue_scan_after_precontact_failure(
             )
             manifest.clear()
             manifest.update(retained)
+            return True
+        from app.scoped_nmap import check_launch
+        try:
+            check_launch(db, manifest["run_id"], manifest)
+        except CollectionSafetySetupIncomplete as exc:
+            blocked = _close_precontact_mission_block_on_connection(db, manifest, str(exc))
+            manifest.clear()
+            manifest.update(blocked)
             return True
         if not retry_if_clear:
             return False
@@ -6220,7 +6233,7 @@ def execute_scan_run(
                 run_id,
                 control,
                 argv,
-                db_path=db_path,
+                manifest=manifest, db_path=db_path,
                 popen_factory=popen_factory,
                 cwd=run_dir,
                 stdin=subprocess.DEVNULL,
@@ -6426,7 +6439,7 @@ def execute_scan_run(
                 control.capture_process = spawn_scan_process_unless_cancelled(
                     run_id,
                     control,
-                    manifest["capture_command_argv"], cwd=run_dir,
+                    manifest["capture_command_argv"], cwd=run_dir, manifest=manifest,
                     db_path=db_path, popen_factory=popen_factory,
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=capture_error_handle, start_new_session=True,
@@ -9702,6 +9715,8 @@ def reassign_queued_scan_operator(
             ).fetchone()
             if target_row is None or bool(target_row[1]):
                 raise ValueError("Choose an active analyst account")
+            if str(target_row[0]) == "individual":
+                raise ValueError("Individual accounts cannot take over waiting scans")
             if str(target_row[0]) == "viewer":
                 raise ValueError("Viewer accounts cannot be assigned waiting scans")
 
@@ -9712,6 +9727,9 @@ def reassign_queued_scan_operator(
         if row is None:
             raise KeyError(run_id)
         manifest = json.loads(row[1])
+        from app.scoped_nmap import restricted
+        if restricted(db, run_id, manifest):
+            raise ScanRunAssignmentConflict("A scope-limited scan cannot be reassigned.")
         if str(row[0]) != "queued" or manifest.get("status") != "queued":
             raise ScanRunAssignmentConflict(
                 "The scan is no longer waiting, so the assignment was not saved. Reload Active Scans and review its current state."
@@ -9891,7 +9909,9 @@ def scan_queue_status(request: Request) -> dict:
     for item in runs:
         owner = item.get("owner") or item.get("created_by") or item.get("operator")
         item["can_cancel"] = actor is None or role == "admin" or actor == owner
-        item["can_reassign"] = bool(role == "admin" and item.get("status") == "queued")
+        item["can_reassign"] = bool(
+            role == "admin" and item.get("status") == "queued" and "individual_scope" not in item
+        )
     return {
         "capacity": MAX_ACTIVE_RUNS,
         "interruption": interruption,

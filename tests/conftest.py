@@ -70,7 +70,7 @@ def bypass_collection_safety_gate(monkeypatch):
 def keep_legacy_tests_focused_on_their_original_contract(request):
     """Only the dedicated setup suite exercises the new global prerequisite."""
     if request.node.path.name not in {
-        "test_collection_safety_setup.py", "test_scan_run_batch.py", "test_device_boundary_vault.py",
+        "test_scoped_nmap.py", "test_collection_safety_setup.py", "test_scan_run_batch.py", "test_device_boundary_vault.py",
     }:
         request.getfixturevalue("bypass_collection_safety_gate")
     yield
