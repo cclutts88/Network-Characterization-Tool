@@ -18489,7 +18489,7 @@ preferences.
         301 also passed 20 isolated account checks. The checker took about 26 seconds to
         start during comparison. No progress is assumed during startup or silent checks.
         Live 8d3478e unchanged. These tests do not qualify an upgrade or rollback.
-      - [ ] 2026-12-27 18:42:01 Chicago. Qualify 25d3c77 helper, console and application together, rehearse rollback,
+      - [x] 2026-12-27 18:42:01 Chicago. Qualify 25d3c77 helper, console and application together, rehearse rollback,
         then verify Accounts scrolling, measured backup progress and preserved permissions and evidence on 301.
         - Range-only procedure uses the exact 8d3478e application, caa5174 console and installed helper hashes.
           The general package lacks this source combination. A separate upgrade journal protects earlier receipts.
@@ -18498,7 +18498,16 @@ preferences.
           The first rehearsal stopped before changes. The original console files matched Git with Windows line endings.
           The exact package passed authenticated update, restart and restore with 48,025 files, protected
           accounts, overlapping scopes, later changes and a measured backup checkpoint. Live baseline captured.
-          Independent gate cleared this VM-specific procedure. Protected vault transfer and live acceptance pending.
+          Independent gate cleared this VM-specific procedure. Live installation authorized 2026-12-27 19:32:07 Chicago.
+        - 2026-12-27 19:49:11 Chicago. Local 301 verified on 25d3c77 through Update and Recovery.
+          Recovery upgraded and vault approval transferred. Recovery restored a separate backup verification copy.
+          The copy matched the originals. Existing-account sign-in and restart passed. Collection pause cleared.
+          All 96,064 retained files, 193 artifacts, 4,925 prior rows,
+          permissions and vault matched. One new login session. No new device trust. Same-VM key copy only.
+          Backup and extraction percentages advanced. Comparison warned after 30 seconds without a checkpoint
+          and resumed automatically at about 49 seconds. The restored copy check read 96,067 files.
+          Live Chrome wheel scrolling reached the final review controls with the Guide open and closed.
+          Independent review cleared this documented exception for local 301 only. See the Obsidian Recovery progress deployment report.
       - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other
