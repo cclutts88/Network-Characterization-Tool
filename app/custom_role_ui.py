@@ -29,7 +29,7 @@ function roleForm(title,content,collect){
  notice('');
  $('content').innerHTML=`<div id="roleForm"><div class="head"><h2>${esc(title)}</h2><button id="roleCancel">Cancel</button></div>
  ${content}${roleReason}<button class="primary" id="rolePreview">Preview changes</button><div id="roleResult" aria-live="polite"></div></div>`;
- $('roleCancel').onclick=()=>{if(discard())action(load)};
+ $('roleCancel').onclick=()=>leavePage();
  $('roleForm').oninput=()=>{dirty=true;$('roleResult').replaceChildren()};
  $('rolePreview').onclick=()=>action(async()=>{
   notice('');

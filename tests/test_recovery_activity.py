@@ -296,6 +296,46 @@ def test_large_verification_syncs_completed_batches_before_comparison(tmp_path, 
     assert not list(host.data.parent.glob("nct-backup-verification-*"))
 
 
+def test_candidate_start_reports_each_boundary_before_evidence(tmp_path, monkeypatch):
+    host, engine = planned_host(tmp_path)
+    command = engine.command
+    messages = []
+
+    def observe():
+        saved = host.public()
+        assert saved['phase'] == 'candidate_start_intent'
+        assert host.read()['candidate_may_have_written'] is True
+        activity = saved['activity']
+        assert activity['active'] and activity['step'] == 'start'
+        assert 'total' not in activity
+        assert 'install' not in saved.get('checklist_completed_at', {})
+        messages.append(activity['label'])
+
+    def start(*args):
+        if args == ('start', 'new') and not messages:
+            observe()
+        return command(*args)
+
+    def wait(url, accept):
+        if host.public()['activity']['step'] == 'start':
+            observe()
+        value = dict(status='ok', build_id='candidate', build_commit='b' * 40)
+        assert accept(value)
+        return value
+
+    monkeypatch.setattr(engine, 'command', start)
+    monkeypatch.setattr(host, 'wait_url', wait)
+    monkeypatch.setattr(host, 'verify_health', host_module.Host.verify_health.__get__(host))
+    host.apply('d' * 64, 'fixture')
+    assert messages == [
+        'Starting the installed release with collection paused',
+        'Checking the installed build and health',
+        'Build and health verified — checking readiness',
+    ]
+    assert host.public()['phase'] == 'awaiting_sign_in'
+    assert not host.public()['activity']['active']
+
+
 def test_installed_evidence_reports_real_boundaries_during_slow_preparation(tmp_path, monkeypatch):
     host, engine = planned_host(tmp_path)
     seen = []

@@ -4056,7 +4056,8 @@ assert.deepEqual(await viewport(),originalViewport);
 assert.match(await compact.innerText(),/192\.0\.2\.10/);
 await page.getByText('Open full details',{exact:true}).click();
 const roleDetails=page.locator('#details .mission-role-details');
-await roleDetails.waitFor();
+// The pane is visible before Open full details finishes moving keyboard focus.
+await page.locator('#details .mission-role-details:focus').waitFor();
 const ports=page.locator('#details .service-exposure-table tbody tr');
 assert.equal(await ports.count(),3);
 assert.deepEqual(await ports.first().locator('summary').allTextContents(),['Nmap (4)','Arkime (1)','Device configuration (1)']);

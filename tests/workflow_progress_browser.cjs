@@ -82,6 +82,18 @@ const root=process.argv[2];
    assert.ok(!await at('stepPercent').isVisible());
    assert.equal(await at('phaseBadge').textContent(),'No recent progress report');
    assert.equal(await page.locator('#tracker .flow-active').count(),0);
+   for(const label of ['Starting the installed release with collection paused',
+      'Checking the installed build and health','Build and health verified — checking readiness']){
+    const activity={active:true,step:'start',label,updated_at:99,started_at:75};
+    await render('candidate_start_intent',{activity});
+    assert.equal(await active(),'Install and start NCT');
+    assert.equal(await at('currentStep').textContent(),label);
+    assert.equal(await at('phaseBadge').textContent(),'Working');
+    assert.ok(!await at('stepPercent').isVisible()&&!await at('verifyButton').isVisible());
+    await bounds();
+    await render('candidate_start_intent',{activity:{...activity,updated_at:69,started_at:60}});
+    assert.equal(await at('phaseBadge').textContent(),'No recent progress report');
+   }
    for(const label of ['Stopping the new NCT release for a read-only evidence check',
       'NCT stopped — preparing the database for verification',
       'Database ready — reading the original evidence inventory',

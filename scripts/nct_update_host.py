@@ -1902,6 +1902,9 @@ class Host:
         value = self.wait_url(self.config["application_url"] + "/health",
             lambda value: value.get("status") == "ok" and value.get("build_id") == expected["build_id"]
             and value.get("build_commit") == expected["build_commit"])
+        activity = state.get("activity", {})
+        if not original and activity.get("active") and activity.get("step") == "start":
+            self.activity(state, "start", "Build and health verified — checking readiness", force=True)
         self.wait_url(self.config["application_url"] + "/health/readiness", lambda value: value.get("status") in {"ok", "ready"})
         state["running_build_id"], state["running_build_commit"] = value["build_id"], value["build_commit"]
         return value
@@ -1997,13 +2000,15 @@ class Host:
                 self.engine.command("rename", state["original"]["Id"], rollback_name)
                 candidate = self.engine.create(self.config["container"], self.replacement(state))
                 self.phase(state, "candidate_created", candidate_id=candidate)
-                self.activity(state, "start", "Starting and checking the installed release", force=True)
                 # From this durable intent onward, Docker start may execute candidate
                 # code against /data even if the host command later reports failure.
                 self.phase(state, "candidate_start_intent", candidate_may_have_written=True)
+                # phase() ends prior activity. Report startup against the saved intent.
+                self.activity(state, "start", "Starting the installed release with collection paused", force=True)
                 os.close(lock)
                 lock = None
                 self.engine.command("start", candidate)
+                self.activity(state, "start", "Checking the installed build and health", force=True)
                 self.verify_health(state)
                 self.check_installed_release(state, candidate)
                 self.phase(state, "awaiting_sign_in", completion_kind="update", detail="Build, health and retained evidence passed. Verify an existing NCT account before finishing.")

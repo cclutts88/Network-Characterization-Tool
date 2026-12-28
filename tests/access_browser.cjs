@@ -85,6 +85,47 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     if(step<5)await page.locator('#nct-tutorial-next').click();
    }
    await page.locator('#nct-tutorial-exit').click();
+   // Cancel the actual editor after preview. No browser prompt or role write.
+   const nativeDialogs=[],roleRequests=[];
+   const catchDialog=async d=>{nativeDialogs.push(d.message());await d.dismiss()};
+   const capture=req=>{const path=new URL(req.url()).pathname;if(path.includes('/roles'))roleRequests.push(path)};
+   page.on('dialog',catchDialog);
+   page.on('request',capture);
+   await click('Custom roles');
+   for(const width of [900,1024,1366,2560]){
+    await page.setViewportSize({width,height:900});
+    if(width===1024)await theme('sage_operations');
+    if(width===2560)await theme('graphite_soc');
+    await click('Create role');
+    await page.fill('#roleName','Map viewer preview');
+    await page.locator('#roleForm [data-id=map]').check();
+    await page.fill('#roleReason','Check cancellation');
+    await click('Preview changes');
+    const preview=page.getByText(/People 0 · Current assignments 0/);
+    await preview.waitFor();
+    for(const trigger of ['Cancel','Refresh','Permissions']){
+     await click(trigger);
+     const prompt=page.getByRole('dialog',{name:'Discard role changes?'});
+     await prompt.waitFor();
+     assert.equal(await page.evaluate(()=>document.activeElement.id),'cancel');
+     assert.ok(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth));
+     if(trigger==='Refresh')await page.keyboard.press('Escape');
+     else await click('Keep editing');
+     await prompt.waitFor({state:'hidden'});
+     assert.equal(await page.inputValue('#roleName'),'Map viewer preview');
+     assert.ok(await preview.isVisible());
+    }
+    roleRequests.length=0;
+    await click('Cancel');
+    await click('Discard changes');
+    await page.getByText('No custom roles yet.').waitFor();
+    assert.deepEqual(roleRequests,['/api/access/roles']);
+    assert.deepEqual(nativeDialogs,[]);
+    await shot('discard-'+width);
+   }
+   page.off('dialog',catchDialog);
+   page.off('request',capture);
+   await click('Permissions');
    await page.locator('[data-id=inventory]').check();
    await page.locator('[data-id=map]').check();
    await click('Save as role');

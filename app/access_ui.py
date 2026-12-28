@@ -39,7 +39,7 @@ nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge
 <main id="accessWorkspace" tabindex="0" aria-label="Access and saved accounts"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a>
 <div id="notice" role="status"></div><div id="pick" class="row"></div>
 <nav id="tabs" aria-label="Available areas"></nav><div id="content"></div></main>
-<dialog id="dialog"><form id="confirm"><div id="question"></div><div class="row line"><button type="button" id="cancel">Cancel</button>
+<dialog id="dialog" aria-labelledby="questionTitle"><form id="confirm"><div id="question"></div><div class="row line"><button type="button" id="cancel">Cancel</button>
 <button class="primary" id="submit">Confirm</button></div></form></dialog>
 <script>
 (() => {
@@ -66,8 +66,9 @@ async function action(fn){
  busy=true; $('pick').inert=$('tabs').inert=$('content').inert=true;
  try{await fn()}catch(e){showError(e)}finally{busy=false;$('pick').inert=$('tabs').inert=$('content').inert=false}
 }
-function ask(heading,html,label,fn,area=scopeName()){
- $('question').innerHTML=`<h2>${esc(heading)}</h2><p>${esc(area)} · Signed in as ${esc(ctx.username)}</p>${html}`;
+function ask(heading,html,label,fn,area=scopeName(),cancelLabel='Cancel'){
+ $('question').innerHTML=`<h2 id="questionTitle">${esc(heading)}</h2><p>${esc(area)} · Signed in as ${esc(ctx.username)}</p>${html}`;
+ $('cancel').textContent=cancelLabel;
  $('submit').textContent=label;
  $('confirm').onsubmit=e=>{e.preventDefault();const fields=new FormData(e.target);
   const first=e.target.querySelector('[name="role"]');
@@ -99,11 +100,25 @@ async function init(){
   let previous=el.value;
   el.onchange=()=>{if(!discard()){el.value=previous;return}previous=el.value;tab='';action(load)}
  }
- $('refresh').onclick=()=>{if(discard())action(load)};
+ $('refresh').onclick=()=>leavePage();
  await load()
 }
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=true}});
 function discard(){return !dirty||confirm('Discard your unsaved permission changes?')}
+function leavePage(destination=tab){
+ async function proceed(){
+  tab=destination;
+  await load();
+  if(tab==='roles')requestAnimationFrame(()=>$('createRole')?.focus())
+ }
+ if(dirty&&tab==='roles'){
+  ask('Discard role changes?','<p>Your unsaved changes and preview will be lost.</p>',
+      'Discard changes',proceed,'Custom roles','Keep editing');
+  $('cancel').focus();
+  return
+ }
+ if(discard())action(proceed)
+}
 function changeScope(previous){
  if(!discard()){$('scope').value=previous;return}
  sourceScope=$('scope').value;tab='';action(load)
@@ -122,7 +137,7 @@ async function load(message=''){
  for(const [key,text] of Object.entries(pages)){
   const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-current',key===tab);
   if(key==='roles')b.id='customRoles';
-  b.onclick=()=>{if(discard()){tab=key;action(load)}};$('tabs').append(b)
+  b.onclick=()=>leavePage(key);$('tabs').append(b)
  }
  if($('person'))$('person').parentElement.hidden=tab!=='edit';
  $('scope').parentElement.hidden=tab==='roles';
@@ -252,7 +267,7 @@ function editor(data){
   if(selected().length&&!confirm(bulk()?'Replace permission choices for all active scopes in this draft?':'Replace all group and account selections in this draft?')){e.target.value='';return}
   for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
  $('independent').onchange=render;$('reason').oninput=render;
- $('manageRoles').onclick=()=>{if(discard()){tab='roles';action(load)}};
+ $('manageRoles').onclick=()=>leavePage('roles');
  $('saveRole').onclick=()=>roleDefinition(null,selected().filter(k=>!isAccount(k)));
  $('reset').onclick=()=>{notice('');editor(data)};
  $('review').onclick=()=>{
