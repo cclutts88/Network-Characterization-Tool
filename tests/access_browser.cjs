@@ -42,6 +42,25 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await route.fulfill(response)
   });
   const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const sharedGuide=async()=>{
+   await page.waitForFunction(()=>window.NCTShell);
+   const panel=page.locator('#nct-operator-guide'),toggle=page.locator('#nct-guide-toggle');
+   assert.equal(await page.locator('main').getByRole('button',{name:/operator guide/i,includeHidden:true}).count(),0);
+   assert.equal(await toggle.count(),1);
+   if(await toggle.isVisible()){
+    await page.locator('#nct-account-toggle').click();
+    await click('Disable Operator Guide');
+    await toggle.waitFor({state:'hidden'});
+    assert.equal(await panel.isVisible(),false);
+   }
+   await page.locator('#nct-account-toggle').click();
+   await click('Enable Operator Guide');
+   await panel.waitFor();
+   await toggle.click();
+   await panel.waitFor({state:'hidden'});
+   await toggle.click();
+   await panel.waitFor();
+  };
   const part=i=>page.locator('[data-part="'+i+'"]');
   const mark=async(i,on=true)=>part(i).getByText(on?'Grant all in this section':'Clear section').click();
   const theme=async preset=>{
@@ -54,7 +73,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.goto('https://nct.invalid/admin/users');
   await page.locator('#accounts tr').first().waitFor();
   await page.waitForFunction(()=>window.NCTShell);
-  await page.locator('[data-account-help]').click();
+  await sharedGuide();
   await page.locator('#role').focus();
   assert.match(await page.innerText('#nct-guide-description'),/Individual.*Viewer.*Analyst.*Administrator/);
   await theme('sage_operations');
@@ -116,7 +135,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('#allScopes').count(),0);
   assert.equal(await page.locator('#scope option:checked').innerText(),'Training');
   assert.equal(await page.locator('#person').inputValue(),'alex');
-  await page.locator('[data-account-help]').click();
+  await sharedGuide();
   for(const permission of await page.locator('label[data-permission]').all()){
    await permission.locator('input').focus();
    assert.equal(await page.innerText('#nct-guide-description'),await permission.getAttribute('data-explanation'));
@@ -284,11 +303,12 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('#rows').waitFor();
   assert.equal(await scope.locator('[data-all-scopes]').count(),0);
   assert.equal(await page.locator('#person').count(),0);
-  await page.locator('[data-account-help]').click();
+  await sharedGuide();
   assert.match(await page.innerText('#nct-guide-relevance'),/non-administrator/);
   adminOnly=false;
   user='alex';await page.goto('https://nct.invalid/access');
   await page.waitForFunction(()=>window.NCTShell);
+  await sharedGuide();
   assert.equal(await page.textContent('#nct-guide-stage'),'Contextual guidance');
   assert.equal(await page.locator('#nct-guide-steps li').count(),0);
   await click('Nmap');

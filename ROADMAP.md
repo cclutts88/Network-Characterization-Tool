@@ -18523,7 +18523,9 @@ preferences.
         - The original session, permission, scope association, safety checks and network must remain current through admission and each new phase. A running phase may finish. Administrators can cancel but cannot transfer these requests.
         - Fixed retained work after role conversion, partial status and misleading queue controls. Added Guide, tutorial and restricted status checks. No manual targets, schedules, fallback expansion or general evidence access.
         - Linux regression passed with one sealed R4 qualification check skipped. Independent browser and backend reviews and isolated Proxmox 301 authorization checks passed with synthetic data and dispatch disabled. See Obsidian Scoped Nmap permission.
-      - [ ] Qualify update and rollback before live installation. VM 301 remains on 25d3c77. Real scan execution and live permission changes are outside this check.
+      - [ ] Started 2026-12-27 21:05:46 local. Qualify 54ada05 update and rollback before live installation. VM 301 remains on 25d3c77. Real scan execution and live permission changes are outside this check.
+      - [x] 2026-12-27 21:15:09 to 2026-12-27 21:21:58 Chicago. Removed the extra Operator Guide buttons from Accounts. NCT workspaces use the shared menu and Guide tab. Keep standalone Recovery help available during downtime.
+        - Independent review CLEAR. 3,400 Linux checks passed, one older R4 sealed release check skipped. 180 focused checks and six browser widths passed. Isolated VM 301 verified the four changed files and both Accounts pages without live data or network access. Separate from 54ada05.
       - [ ] Consider putting assigned workspace guidance first in Help.
       - [ ] Further scoped operations need separate server checks before enabling
         evidence upload, hostname approval, shared retirement, full Map and other

@@ -22,6 +22,16 @@ from app.storage_ui import storage_page
 from app.ui import operator_page
 
 
+def test_workspaces_use_shared_guide_controls_only():
+    app = Path(__file__).resolve().parents[1] / "app"
+    for page in app.rglob("*.py"):
+        source = page.read_text(encoding="utf-8")
+        assert "data-account-help" not in source, page
+        for button in re.findall(r"<button\b[^>]*>[^<]*operator guide[^<]*</button>", source, re.I):
+            assert page.name == "shell_ui.py" and 'id="nct-guide-menu"' in button, page
+    assert b"choose Enable Operator Guide from the top-left menu" in how_nct_works_page().body
+
+
 def test_all_tutorials_belong_to_exactly_one_expandable_topic():
     catalog = SHELL_SCRIPT.split("const TUTORIALS={", 1)[1].split("const defaultTutorialState", 1)[0]
     topics = SHELL_SCRIPT.split("const tutorialTopics=[", 1)[1].split("];", 1)[0]

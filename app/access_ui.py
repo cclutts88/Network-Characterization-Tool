@@ -35,7 +35,7 @@ nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge
 }
 </style><script src="/assets/nct-session.js"></script></head><body data-access-mode="__ACCESS_MODE__">
 <header><div class="nct-brand"><strong>NCT</strong><span>Network Characterization Tool</span></div></header>
-<main id="accessWorkspace" tabindex="0" aria-label="Access and saved accounts"><div class="head"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a><button type="button" data-account-help>Operator Guide</button></div>
+<main id="accessWorkspace" tabindex="0" aria-label="Access and saved accounts"><a href="/admin/users" id="admin" hidden>← Analyst accounts</a>
 <div id="notice" role="status"></div><div id="pick" class="row"></div>
 <nav id="tabs" aria-label="Available areas"></nav><div id="content"></div></main>
 <dialog id="dialog"><form id="confirm"><div id="question"></div><div class="row line"><button type="button" id="cancel">Cancel</button>
