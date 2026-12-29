@@ -8402,14 +8402,24 @@ _map_traffic_selection = TypeAdapter(Annotated[
 
 
 @app.get("/network-map/traffic", response_class=HTMLResponse)
-def map_connection_traffic(selection: str = Query(default="", max_length=4096)) -> HTMLResponse:
+def map_connection_traffic(request: Request, selection: str = Query(default="", max_length=4096)) -> HTMLResponse:
     try:
         selected = _map_traffic_selection.validate_json(selection)
     except ValidationError:
         return connection_traffic_page(None, status_code=400)
     try:
         if isinstance(selected, TrafficPlacement):
-            traffic = read_placement_traffic(DB_PATH, selected, topology=build_map_topology)
+            def revalidate(db: sqlite3.Connection) -> None:
+                if auth_enabled():
+                    identity = session_identity(DB_PATH, request.cookies.get(SESSION_COOKIE), connection=db)
+                    if not identity or identity != request.state.analyst:
+                        raise ValueError("Access changed while opening this connection.")
+                if _retirement_projection_hold(request) is not None:
+                    raise ValueError("Protected evidence state is unavailable.")
+
+            traffic = read_placement_traffic(
+                DB_PATH, selected, topology=build_map_topology, revalidate=revalidate,
+            )
         else:
             traffic = read_comparison_traffic(DB_PATH, selected)
     except (ValueError, LookupError, OSError, sqlite3.Error,

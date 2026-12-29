@@ -1571,6 +1571,24 @@ async function checkEndpointTypes(page,width,guide){
  await page.selectOption('#techType','phone');
  await page.check('#techTypeConfirmed');await page.click('#techTypeApply');
  assert.equal(await page.innerText('#techTypeStatus'),'Confirmed by analyst');
+ // Traffic details must leave an uncommitted device edit in the original Map tab.
+ const traffic='https://nct.invalid/network-map/traffic?selection=example';
+ const detail=route=>route.fulfill({contentType:'text/html',body:'<h1>Saved example</h1>'});
+ await page.context().route(traffic,detail);
+ await page.selectOption('#techScope',':all');
+ await placement.press('Enter');
+ const [tab]=await Promise.all([page.waitForEvent('popup'),page.locator('#techInfo a').click()]);
+ await tab.getByText('Saved example').waitFor();
+ assert.equal(tab.url(),traffic);
+ await tab.close();
+ await page.context().unroute(traffic,detail);
+ assert.equal(saves,0);
+ assert.equal(await page.inputValue('#techScope'),':all');
+ await page.click('#techDismiss');
+ await page.selectOption('#techScope','blue');
+ await page.selectOption('#techLabels','detailed');
+ await inspect(0,'Phone','Confirmed by analyst');
+ console.log('Traffic details opened separately with scope and pending edit intact',width,guide);
  await page.selectOption('#techLayout','web');await inspect(0,'Phone','Confirmed by analyst');
  await page.selectOption('#techScope','gold');await page.selectOption('#techLabels','detailed');
  await inspect(0,'Workstation','Inferred');

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
+import secrets
 import sqlite3
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -166,12 +167,14 @@ def test_possible_duplicate_preserves_each_source(sample):
         capture.read_comparison_traffic(db, selected)
 
 
-def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_path, monkeypatch):
+def _traffic_attachment(tmp_path, monkeypatch):
     from app import main
 
     db, config_dir, config_run, manifest = finalized_collection(tmp_path, monkeypatch)
     monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
     monkeypatch.setattr(main, "DB_PATH", db)
+    # Only the deliberate writes below should decide which verification pass runs.
+    monkeypatch.setattr(main, "start_derived_job_worker", lambda *_: None)
     prepare_capture_database(db)
     local, unrelated = scope(db, "Blue"), scope(db, "Overlapping scope")
     cidr = "10.88.0.0/24"
@@ -205,6 +208,102 @@ def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_p
         kind="placement", feed_id=reviewed["feed_id"], revision=1, scope_id=local["scope_id"],
         saved_network_id=network["saved_network_id"], device_id=device["id"],
     )
+    return db, config_run, manifest, unrelated, network, local_receipt, other_receipt, nodes, selected
+
+
+@pytest.mark.parametrize("write", ["unrelated", "changed_scope", "ambiguous", "twice", "retired", "moved"])
+def test_traffic_placement_rechecks_one_concurrent_commit(tmp_path, monkeypatch, write):
+    from app import main
+
+    db, _, _, _, _, receipt, _, nodes, selected = _traffic_attachment(tmp_path, monkeypatch)
+    calls = 0
+
+    def topology_with_write():
+        nonlocal calls
+        calls += 1
+        if calls == 1 or write == "twice":
+            if write == "changed_scope":
+                with connect_database(db) as writer:
+                    writer.execute("UPDATE network_scopes SET version = version + 1 WHERE scope_id = ?",
+                                   (selected.scope_id,))
+            else:
+                scope(db, f"Unrelated scope {calls}")
+        if calls == 2 and write == "retired":
+            retire_evidence(db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=receipt.import_id,
+                            actor="analyst", reason="wrong retained capture",
+                            adapter=adapter_for_source(ARKIME_SESSIONS_IMPORT))
+        if calls == 2 and write == "moved":
+            with connect_database(db) as writer:
+                writer.execute("UPDATE device_collection_authority SET revision = revision + 1")
+        if calls == 2 and write == "ambiguous":
+            return {"nodes": [*nodes, {**nodes[0], "id": "another-router"}]}
+        return {"nodes": nodes}
+
+    with TestClient(main.app) as client:
+        params = {"selection": selected.model_dump_json()}
+        original = client.get("/network-map/traffic", params=params)
+        assert original.status_code == 200
+        monkeypatch.setattr(main, "build_map_topology", topology_with_write)
+        reopened = client.get("/network-map/traffic", params=params)
+        assert calls == (1 if write == "changed_scope" else 2)
+        if write in {"unrelated", "twice"}:
+            assert reopened.status_code == 200
+            assert reopened.text == original.text
+        else:
+            assert reopened.status_code == 409
+            assert receipt.receipt_id not in reopened.text
+
+
+@pytest.mark.parametrize("change", ["unrelated", "sign_out", "late_logout", "downgrade", "protected_state"])
+def test_traffic_recheck_requires_current_session_and_evidence_access(tmp_path, monkeypatch, change):
+    from app import auth, main
+
+    db, _, _, _, _, receipt, _, _, selected = _traffic_attachment(tmp_path, monkeypatch)
+    auth.init_auth_storage(db)
+    auth.create_user(db, username="reviewer", display_name="Reviewer", role="viewer",
+                     password=secrets.token_urlsafe(32), created_by="admin")
+    token, _ = auth.create_session(db, "reviewer")
+    monkeypatch.setenv("NCT_AUTH_MODE", "local")
+    original_topology = main.build_map_topology
+    calls = 0
+
+    def write_during_read():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            if change == "sign_out":
+                auth.end_session(db, token)
+            elif change == "downgrade":
+                with connect_database(db) as writer:
+                    writer.execute("UPDATE analyst_users SET role = 'individual' WHERE username = 'reviewer'")
+            else:
+                scope(db, "Another network")
+        if calls == 2 and change == "late_logout":
+            auth.end_session(db, token)
+        return original_topology()
+
+    if change == "protected_state":
+        monkeypatch.setattr(main, "retirement_runtime_config", lambda: SimpleNamespace(mode="required"))
+        monkeypatch.setattr(main, "validate_retirement_projection_runtime",
+                            lambda *_: SimpleNamespace(ready=calls == 0, reason="Protected state unavailable"))
+    monkeypatch.setattr(main, "build_map_topology", write_during_read)
+    with TestClient(main.app) as client:
+        client.cookies.set(auth.SESSION_COOKIE, token)
+        page = client.get("/network-map/traffic", params={"selection": selected.model_dump_json()})
+        if change == "unrelated":
+            assert calls == 2 and page.status_code == 200
+            assert receipt.receipt_id in page.text
+        else:
+            assert calls == (2 if change == "late_logout" else 1)
+            assert page.status_code == 409
+            assert receipt.receipt_id not in page.text
+
+
+def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_path, monkeypatch):
+    from app import main
+
+    (db, config_run, manifest, unrelated, network, local_receipt,
+     other_receipt, nodes, selected) = _traffic_attachment(tmp_path, monkeypatch)
     with TestClient(main.app) as client:
         def get(selection=selected):
             return client.get("/network-map/traffic", params={"selection": selection.model_dump_json()})
@@ -229,7 +328,7 @@ def test_traffic_placement_requires_exact_current_scoped_device_attachment(tmp_p
         assert get(selected.model_copy(update={"scope_id": unrelated["scope_id"]})).status_code == 409
         assert get(selected.model_copy(update={"device_id": "other"})).status_code == 409
         assert get(selected.model_copy(update={"device_id": "next-hop"})).status_code == 409
-        nodes.append({**device, "id": "ambiguous-second-device"})
+        nodes.append({**nodes[0], "id": "ambiguous-second-device"})
         assert "Connection evidence unavailable" in get().text
         nodes.pop()
         assert client.get("/network-map/traffic", params={"selection": "{}"}).status_code == 400

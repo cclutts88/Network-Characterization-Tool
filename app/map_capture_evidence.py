@@ -22,7 +22,7 @@ from app.device_analysis import analyze_device_collection
 from app.device_configs import CONFIG_DIR, _labeled_command_sections, download_artifact
 from app.device_collection_authority import (
     COLLECTED_DEVICE_SELECTION_CONTRACT, MANUAL_UPLOAD_SELECTION_CONTRACT, PFSENSE_STATE_UPLOAD,
-    get_device_collection_authority,
+    _authority_input_rows, _authority_row, get_device_collection_authority,
 )
 from app.device_limits import MAX_PFSENSE_STATE_BYTES
 from app.device_summary_result import (
@@ -359,56 +359,98 @@ def capture_placements(db_path: Path, scope_id: str | None = None) -> tuple[list
 
 def read_placement_traffic(
     db_path: Path, selected: TrafficPlacement, *, topology: Callable[[], dict],
+    revalidate: Callable[[sqlite3.Connection], None],
 ) -> dict:
     with connect_database(db_path, read_only=True) as db:
         db.row_factory = sqlite3.Row
+        # data_version covers every table. Recheck the exact selection once
+        # after a concurrent commit, without following a newer placement.
         version = db.execute("PRAGMA data_version").fetchone()[0]
         db.execute("BEGIN")
-        row = db.execute(
-            """SELECT * FROM map_capture_placements WHERE feed_id = ?
-               ORDER BY revision DESC LIMIT 1""",
-            (selected.feed_id,),
-        ).fetchone()
-        if row is None or (row["scope_id"], row["revision"]) != (selected.scope_id, selected.revision):
-            raise ValueError("The reviewed capture placement changed.")
-        session = _session(db, Reference(import_id=row["import_id"], receipt_id=row["receipt_id"]))
-        if (
-            not session["scope_active"] or session["feed_id"] != row["feed_id"]
-            or session["scope_id"] != row["scope_id"]
-            or _time(row["effective_from"]) > _time(session["first_packet"])
-        ):
-            raise ValueError("The saved session no longer matches this placement.")
-        details = _verify_placement(db_path, db, dict(row), {})
-        run_id, interface = details.get("device_run_id"), details.get("device_interface")
-        if not run_id or not interface or details.get("saved_network_id") != selected.saved_network_id:
-            raise ValueError("The device or Saved Network could not be verified.")
-        _verified_device_snapshot(db_path, run_id, db)
-        nodes = topology()["nodes"]
-        prefix = f"/api/device-configs/{run_id}/files/"
-        devices = [
-            node for node in nodes
-            if node["kind"] in {"device", "gateway"}
-            and run_id in node.get("device_configuration_run_ids", [])
-        ]
-        networks = [
-            node for node in nodes
-            if node["kind"] == "subnet" and node.get("scope_id") == selected.scope_id
-            and node.get("saved_network_id") == selected.saved_network_id
-            and node.get("network") == details["network"]
-            and node["id"] == f"subnet:{selected.scope_id}:{details['network']}"
-        ]
-        if len(devices) != 1 or devices[0]["id"] != selected.device_id or len(networks) != 1:
-            raise ValueError("The selected Map connection no longer resolves to one device and network.")
+        context = _placement_context(db, selected)
+        original = _placement_snapshot(db_path, db, selected, context, topology)
         db.commit()
-        if db.execute("PRAGMA data_version").fetchone()[0] != version:
-            raise ValueError("Saved evidence changed while opening this connection.")
-        return {
-            "status": "Reviewed capture placement",
-            "connection": f"{devices[0]['label']} ↔ {networks[0]['label']}",
-            "reason": "This saved example shows what the feed saw at the reviewed capture point during its observation window.",
-            "observations": [_capture_observation(session, details)],
-            "device_url": f"{prefix}manifest.json",
-        }
+        current = db.execute("PRAGMA data_version").fetchone()[0]
+        if current != version:
+            db.execute("BEGIN")
+            revalidate(db)
+            if _placement_context(db, selected) != context:
+                raise ValueError("Saved evidence changed while opening this connection.")
+            checked = _placement_snapshot(db_path, db, selected, context, topology)
+            db.commit()
+            if checked != original:
+                raise ValueError("The verified Map connection changed.")
+            # Startup work can commit during both slow file and topology
+            # checks. Finish with a short, fresh read of the exact bindings.
+            final = db.execute("PRAGMA data_version").fetchone()[0]
+            if final != current:
+                db.execute("BEGIN")
+                revalidate(db)
+                unchanged = _placement_context(db, selected) == context
+                db.commit()
+                if not unchanged or db.execute("PRAGMA data_version").fetchone()[0] != final:
+                    raise ValueError("Saved evidence changed while opening this connection.")
+        return original[1]
+
+
+def _placement_context(db: sqlite3.Connection, selected: TrafficPlacement) -> tuple:
+    row = db.execute(
+        """SELECT * FROM map_capture_placements WHERE feed_id = ?
+           ORDER BY revision DESC LIMIT 1""",
+        (selected.feed_id,),
+    ).fetchone()
+    if row is None or (row["scope_id"], row["revision"]) != (selected.scope_id, selected.revision):
+        raise ValueError("The reviewed capture placement changed.")
+    session = _session(db, Reference(import_id=row["import_id"], receipt_id=row["receipt_id"]))
+    if (
+        not session["scope_active"] or session["feed_id"] != row["feed_id"]
+        or session["scope_id"] != row["scope_id"]
+        or _time(row["effective_from"]) > _time(session["first_packet"])
+    ):
+        raise ValueError("The saved session no longer matches this placement.")
+    details = json.loads(row["details"])
+    run_id, interface = details.get("device_run_id"), details.get("device_interface")
+    if not run_id or not interface or details.get("saved_network_id") != selected.saved_network_id:
+        raise ValueError("The device or Saved Network could not be verified.")
+    require_active_encounter(db, source_family=DEVICE_COLLECTION, encounter_id=run_id)
+    return (
+        row, session, get_saved_network_on_connection(db, selected.saved_network_id),
+        current_scope_association_in_transaction(db, selected.saved_network_id),
+        _authority_row(db, run_id), _authority_input_rows(db, run_id),
+    )
+
+
+def _placement_snapshot(
+    db_path: Path, db: sqlite3.Connection, selected: TrafficPlacement, context: tuple,
+    topology: Callable[[], dict],
+) -> tuple[tuple, dict]:
+    row, session = context[:2]
+    details = _verify_placement(db_path, db, dict(row), {})
+    run_id = details["device_run_id"]
+    snapshot = _verified_device_snapshot(db_path, run_id, db)
+    nodes = topology()["nodes"]
+    prefix = f"/api/device-configs/{run_id}/files/"
+    devices = [
+        node for node in nodes
+        if node["kind"] in {"device", "gateway"}
+        and run_id in node.get("device_configuration_run_ids", [])
+    ]
+    networks = [
+        node for node in nodes
+        if node["kind"] == "subnet" and node.get("scope_id") == selected.scope_id
+        and node.get("saved_network_id") == selected.saved_network_id
+        and node.get("network") == details["network"]
+        and node["id"] == f"subnet:{selected.scope_id}:{details['network']}"
+    ]
+    if len(devices) != 1 or devices[0]["id"] != selected.device_id or len(networks) != 1:
+        raise ValueError("The selected Map connection no longer resolves to one device and network.")
+    return (snapshot["authority_inputs"], snapshot["manifest_sha256"]), {
+        "status": "Reviewed capture placement",
+        "connection": f"{devices[0]['label']} ↔ {networks[0]['label']}",
+        "reason": "This saved example shows what the feed saw at the reviewed capture point during its observation window.",
+        "observations": [_capture_observation(session, details)],
+        "device_url": f"{prefix}manifest.json",
+    }
 
 
 def _capture_observation(session: dict, placement: dict) -> dict:

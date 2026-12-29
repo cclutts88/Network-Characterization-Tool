@@ -37,6 +37,8 @@ def test_arkime_handoff_distinguishes_saved_rows_from_live_requests():
     assert "Import time comes from the NCT host clock" in html
     assert "browser local time" in html
     assert "Retry same window contacts Arkime again" in html
+    assert "Opening details does not save your layout" in html
+    assert "checks the same selection once more" in html
     assert "Nothing is saved by following a link" in html
 
 

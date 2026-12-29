@@ -17268,7 +17268,38 @@ preferences.
     retained VyOS Core Router showed as Router on the standard board,
     in Hierarchy and in Spider web. The worker failure case still
     needs its own Range check.
-- [ ] Review transient traffic detail conflicts during simultaneous
+- [ ] ToDo · Silent hunt Map exercise (requested 2026-12-29, deferred).
+  Start an isolated Range copy with empty inventory and no prior scans,
+  device configurations or manual enrichment. Use only passive capture
+  records from known sensor locations. Disable scheduled and active work,
+  discovery, probes, device pulls and external enrichment. Independently
+  check for zero NCT-initiated contact with monitored hosts. Record any
+  sensor management traffic separately. Compare Map snapshots over time
+  with a separately held Range inventory and observed traffic. Report
+  coverage, false matches and unknowns for hosts, names, MACs, roles,
+  subnets, interfaces, services and paths. Check evidence links, duplicate
+  sensors and overlapping scopes. Distinguish quiet or unseen devices from
+  missed observations and inferred connections from verified ones.
+- [ ] Qualify the scoped Map fix through Update and Recovery and rehearse
+  rollback before any live installation. VM 301 remains on 582f42f.
+- [x] Scoped traffic details · Started 2026-12-29 11:12:22 Chicago.
+  Development and disposable Range checks finished 2026-12-29 11:27:26 Chicago.
+  Opening a reviewed attachment never saves the layout. A database-wide
+  change check incorrectly rejected unrelated writes. The saved-analysis
+  worker reproduced this during startup. The historical writer is unknown.
+  Recheck only the same selection, evidence, device ownership and access.
+  If both expensive reads overlap writes, verify the current bindings in
+  one final short read. Another commit during that read, changed evidence,
+  retired sources or lost access still withhold details. No save retries.
+  - Linux 3,483 passed. One sealed R4 qualification check skipped. With
+    the real worker, 30/30 initial opens passed, 27 overlapped activity.
+    Guide and browser checks covered pending edits, new tabs, explicit
+    save and refresh at 1024, 1440 and 1920 using local fixtures.
+  - Disposable Proxmox copy on 301 passed with synthetic overlapping
+    scopes and topology, 10 single saves, 10 pairs of writes, sign-out
+    during recheck, restart and 20 concurrent reads. Test records and
+    original timestamps matched. Live service unchanged, media removed.
+  - Original investigation. Review transient traffic detail conflicts during simultaneous
   writes. In an offline fixture a separate, unrelated database commit
   during verification withheld the result with HTTP 409. Reopening
   the same selection returned HTTP 200. This demonstrates a possible
