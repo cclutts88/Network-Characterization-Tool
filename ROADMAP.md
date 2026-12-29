@@ -3,7 +3,7 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
-**Current** · 2026-12-29 15:06:51 Chicago · Phase 1 R3 · Check the packaged application and Recovery in isolation. No live deployment.
+**Verified in isolation** · Phase 1 R3 · 2026-12-29 15:06:51 to 15:48:51 Chicago. The [148809c package rehearsal](#ssh-package-rehearsal) passed on disposable Proxmox data. Live VM 301 remains on d106929.
 
 **Verified in isolation** · 29 December 2026 · 14:49:20 to 15:06:51 Chicago. [SSH instructions and Help](#ssh-instructions-and-help) passed Linux and disposable Proxmox checks. VM 301 remains on d106929.
 
@@ -39,9 +39,9 @@ passed on disposable Proxmox data. The storage fix is pending installation.
 
 **Earlier result** · Phase 1 · 2026-12-29 14:21 to 14:33:24 Chicago.
 [Recovery saved result](#recovery-saved-result) passed isolated display tests.
-The independent console still needs package qualification.
+See the [package rehearsal](#ssh-package-rehearsal) for subsequent checks.
 
-**Next** · Verify the actual package from empty and populated states. Monitor
+**Next** · Complete full offline installation and older-host checks. Monitor
 simultaneous inventory decisions and check helper startup at the next planned
 boot. Complete demonstration approval before new features.
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
@@ -11641,8 +11641,60 @@ from analysts. Existing tutorial groups, progress and permissions remain.
   analysis passed. Prompt checks used fixtures only. The browser walkthrough
   ran on Linux. Container and media removed. Live application and Recovery
   identities, start times, configuration and last operation matched.
-- This checks source behavior. Packaged update, rollback, older hosts,
-  next planned boot and explicit demonstration approval remain separate.
+- See the [package rehearsal](#ssh-package-rehearsal) for the later update,
+  rollback and remaining acceptance checks.
+
+#### SSH package rehearsal
+
+29 December 2026 · Phase 1 R3 · Candidate 148809c supersedes e48fdc2.
+The archive targets d106929 and reuses its eight verified runtime layers.
+SHA-256 `772f0c0968b2fcb8fc101324d94c0e5db2be403845a544feb3184abff1c34cc8`.
+
+- Linux verified all 359 packaged files for each build, including 193
+  application files for 148809c. The new app started empty. A populated
+  d106929 test set survived upgrade, restart and a separate restore.
+  Checks covered sample XML, a configuration upload, database integrity,
+  original file times, a saved Map layout and restricted and admin access.
+- The final source passed 3,495 tests, with one separate sealed R4 test
+  skipped. All 27 runtime checks and 46 simulated compatibility cases passed.
+  The browser journey covered Help, tutorials, progress, reload and navigation.
+  Repeating the collection tutorial with extracted application files passed
+  at 900 and 1024 pixels in two themes with the Guide open and closed.
+  Recovery browser fixtures covered saved results, failure and stale responses.
+- Repeating R2 with the packaged code passed 30 storage cycles, 360 reads
+  and 60 competing review pairs. Each pair had one approval and one conflict.
+  Monitor availability separately. No device credentials or contact were used.
+- The first disposable rehearsal stopped before any upgrade. The test
+  expected an older proof file. The retry checked the new proof against
+  the archived source build and the previous verified console receipt in
+  a private directory. No product files or verification rules changed.
+  Proxmox (Chicago) and VM 301 (UTC) both reported synchronized clocks
+  at 21:28:36 UTC. Chicago time is the exercise reference.
+- An additional 426 Linux tests with the extracted application and the
+  queue browser logic passed, including recovery of interrupted work.
+- Proxmox verified all 359 files in a fresh 148809c application container.
+  Admin and restricted sign-ins, the SSH guidance and restricted Help
+  passed before and after restart. Full analysis returned access denied
+  for the restricted account. The container had no network connection
+  and used temporary storage. This checks the application independently of the
+  full offline installer.
+- The isolated Recovery console passed two interruptions, a forced
+  failure, reversal of a completed upgrade and a successful upgrade.
+  The disposable source took 171 seconds to become ready without restart.
+  The longest observed interval between installed verification updates was
+  15.87 seconds. The longest extraction and comparison gap was 8.29 seconds.
+- The populated HTTPS rehearsal went from d106929 to 148809c and back.
+  Sign-in and the new SSH guidance passed. The original XML and retained
+  records matched. Verification read 48,024 test files.
+  Restart preserved test users, access, settings and evidence. A restricted
+  user was denied outside the assigned scope. After restore, original
+  permissions, vault and key matched. Later role history and a new test
+  file survived separately. Duplicate IPs remained separate by scope.
+  The installed application, console, helper files, configuration and last
+  operation matched preflight. No live upgrade or real device contact.
+- This qualifies the tested application and Recovery paths on one host.
+  A full offline install, representative older hosts, planned boot check,
+  final candidate verification and demonstration approval remain open.
 
 #### Recovery saved result
 
