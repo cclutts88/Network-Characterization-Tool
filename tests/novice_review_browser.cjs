@@ -1,6 +1,64 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+// Expose the message tables only in this isolated fixture. No production hooks.
+async function auditGuide(page,go,pages,root){
+  const asset='**/assets/nct-session.js';
+  const probe=route=>route.fulfill({contentType:'application/javascript',body:
+    fs.readFileSync(root+'session','utf8').replace('window.NCTGuide={',
+      'window.guideAudit={guideHints,actionGuideHints,actionTextGuideHints,controlGuidance,fieldGuidance};window.NCTGuide={')});
+  await page.route(asset,probe);
+  try{
+    await go('/help/how-nct-works');
+    await page.waitForFunction(()=>window.NCTGuide);
+    const count=await page.evaluate(()=>{
+      let entries=0;
+      function inspect(key,value){
+        if(!Array.isArray(value)){
+          for(const [name,child] of Object.entries(value))inspect(key+'/'+name,child);
+          return;
+        }
+        if(value.length<3||value.slice(0,3).some(text=>typeof text!=='string'||!text.trim())
+           ||value[3]!=null&&(!Array.isArray(value[3])||value[3].some(step=>typeof step!=='string'||!step.trim())))
+          throw Error('Check Guide text and steps for '+key);
+        entries++;
+      }
+      const {fieldGuidance,...groups}=window.guideAudit;
+      inspect('Guide',groups);
+      for(const [path,rows] of Object.entries(fieldGuidance))
+        for(const [ids,hint] of rows)inspect(path+'/'+ids,hint);
+      return entries;
+    });
+    assert.ok(count>0);
+    let checked=0;
+    for(const path of Object.keys(pages).filter(key=>!key.startsWith('/assets/'))){
+      await go(path);
+      await page.waitForFunction(()=>window.NCTGuide&&!document.documentElement.classList.contains('nct-shell-loading'));
+      const result=await page.evaluate(()=>{
+        window.NCTGuide.setGuideEnabled(true,true);
+        const read=()=>['nct-guide-title','nct-guide-description'].map(id=>document.getElementById(id).textContent.trim());
+        let total=0;
+        for(const el of document.querySelectorAll('main :is(button,input,select,textarea,a,summary)')){
+          if(!el.getClientRects().length)continue;
+          el.dispatchEvent(new PointerEvent(document.body.dataset.accessMode?'pointermove':'pointerover',{bubbles:true}));
+          const [title,text]=read();
+          if(el.id==='openPresets'&&!text.includes('Choose Close'))throw Error('Check the Map presets button label');
+          if(el.matches('#terms > summary')&&!text.includes('an observation and an assessment'))throw Error('Check parent topic text');
+          el.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+          const [focusTitle,focusText]=read();
+          if(!title||!text||title!==focusTitle||text!==focusText)
+            throw Error('Guide mismatch on '+location.pathname+' '+(el.id||el.textContent.trim().slice(0,48)));
+          total++;
+        }
+        return total;
+      });
+      checked+=result;
+    }
+    assert.ok(checked>0);
+    console.log('Guide messages checked',count,'visible hover and focus pairs',checked);
+  }finally{await page.unroute(asset,probe);}
+}
+
 async function checkAssignmentLinks(page,width){
  const visit=path=>page.goto('https://nct.invalid'+path);
  const writes=[],watch=r=>{if(r.method()!=='GET')writes.push(r.method()+' '+r.url())};
@@ -3479,6 +3537,10 @@ const button=name=>page.getByRole('button',{name,exact:true});
 try{
 if(guide){
  pages['/help/how-nct-works']='help';
+ if(width===1920){
+   pages['/hostnames']='hostnames';
+   await auditGuide(page,go,pages,root);
+ }
  await go('/help/how-nct-works');
  const topics=page.locator('details.help-topic');
  assert.equal(await topics.count(),25);

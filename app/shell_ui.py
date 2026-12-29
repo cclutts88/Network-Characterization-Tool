@@ -1539,7 +1539,7 @@ SHELL_SCRIPT = r"""
       ],
       '/network-map': [
         ['mapScopeFilter', ["Viewing scope", "Use one scope to follow an address. In Technical, compare scope headings before relating matching IPs.", "Changing this view leaves collection rights and saved evidence unchanged."]],
-        ['openPresets', ["Map presets", "Preview a preset before applying its layout and display settings. Cancel to keep your current view.", "A preset changes the presentation of the map. It does not change the evidence."]],
+        ['openPresets', ["Map presets", "Preview a preset before applying its layout and display settings. Choose Close without applying to keep your current view.", "A preset changes the presentation of the map. It does not change the evidence."]],
         ['search endpointSort gatewayGrouping transitVisibility', ["Find an object", "Check the scope and select a matching device to see its sources. Clear filters to recover hidden objects.", "Presentation choices do not change the source evidence."]],
         ['mapVlanOn mapVlanSelect mapVlanMode mapVlanDim mapVlanColor mapVlanReset clearVlanFocus', ["Inspect VLAN context", "Choose one scope. Check the reporting interface and configuration before relating matching VLAN numbers.", "A reused VLAN number does not prove a shared network."]],
         ['markupColor gridSnap workspaceSize minimapSize overlayMode edgeStyle lineMagnet expandedLayoutName edgeRouteStyle edgeDirection annotationText selectedAnnotationColor annotationShape annotationRotation addManualDevice', ["Map presentation", "Review the layout before saving. Keep analyst annotations distinct from observed connections.", "A layout change cannot add evidence to an observation."]],
@@ -1834,6 +1834,9 @@ SHELL_SCRIPT = r"""
           'individual-access':'Check the person, scope and preview. A permission change may end active sessions.',
           'updates-recovery':'After Console setup complete, return to NCT. No update upload is required for a fresh installation.',
           'map-connections':'Follow the interface back to its source. An unknown port is a gap in evidence.',
+          'terms':'Look up the difference between an original file, an observation and an assessment.',
+          'questions':'Choose the question that matches your result to find the checks and original sources behind it.',
+          'analysis':'Compare what the source recorded with what NCT inferred. Missing evidence can leave the answer unknown.',
           'trust':'Check which safeguards protect original files and which checks depend on the operator.',
           'actions':'Check which actions make contact before choosing an operation.',
           'build':'Compare the version and commit here with the expected installation.',
@@ -1854,9 +1857,10 @@ SHELL_SCRIPT = r"""
           '/settings/mission-environment':'Check the reviewed scope and protected addresses before collecting evidence.',
           '/settings/system-health':'Check current health and storage before choosing a recovery action.'
         };
-        const text=control?.matches('summary')?control.nextElementSibling?.querySelector('p,li')?.textContent.trim().replace(/\s+/g,' '):'';
+        const text=control?.matches('summary')?control.nextElementSibling?.querySelector(':scope > p,:scope > ol > li,:scope > ul > li')?.textContent.trim().replace(/\s+/g,' '):'';
         const lead=text?.match(/^.{1,210}?[.?!](?=\s|$)/)?.[0];
-        const hint=control?.matches('a')&&control.pathname!==location.pathname?destinations[control.pathname]:lead||purpose[destination];
+        const topicHint=control?.parentElement?.classList.contains('help-topic')?purpose[destination]||lead:lead||purpose[destination];
+        const hint=control?.matches('a')&&control.pathname!==location.pathname?destinations[control.pathname]:topicHint;
         paintGuide(name||topic||'How NCT works',hint||'Expand the topic to check what the source can establish and where to verify it.','Reading this reference does not change evidence. Open a linked workspace to review its data.',stage);
         return;
       }
