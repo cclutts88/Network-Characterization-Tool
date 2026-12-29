@@ -326,6 +326,201 @@ def test_background_status_survives_restart_and_prevents_overlap(tmp_path, monke
     assert storage_status(db_path)["status"] == "interrupted"
 
 
+@pytest.mark.parametrize("outcome", ["complete", "failed"])
+def test_storage_status_during_worker_release(tmp_path, monkeypatch, outcome):
+    import app.storage_health as storage
+
+    db_path = tmp_path / "analyzer.db"
+    finish = threading.Event()
+
+    def inspect(_):
+        assert finish.wait(10)
+        if outcome == "failed":
+            raise ValueError("test inspection failed")
+        return {"checked": True}
+
+    monkeypatch.setattr(storage, "analyze_storage", inspect)
+    start_storage_job(db_path, "dry-run")
+    worker = storage._THREADS[str(db_path)]
+    original = storage.work_lease_status
+
+    def finish_before_ownership_read(*args):
+        # Force completion between reading the running file and checking its owner.
+        finish.set()
+        worker.join(10)
+        assert not worker.is_alive()
+        return original(*args)
+
+    monkeypatch.setattr(storage, "work_lease_status", finish_before_ownership_read)
+    result = storage_status(db_path)
+    assert result["status"] == outcome
+    assert result["coordination_state"] == "available"
+    if outcome == "failed":
+        assert result["error"] == "test inspection failed"
+    else:
+        assert result["report"] == {"checked": True}
+
+
+def test_two_storage_jobs_finish_during_one_status_read(tmp_path, monkeypatch):
+    import app.storage_health as storage
+
+    db_path = tmp_path / "analyzer.db"
+    original = storage.work_lease_status
+    gates = [threading.Event(), threading.Event()]
+    workers = []
+
+    def start(index):
+        def inspect(_):
+            assert gates[index].wait(10)
+            return {"job": index}
+
+        monkeypatch.setattr(storage, "analyze_storage", inspect)
+        with monkeypatch.context() as setup:
+            setup.setattr(storage, "work_lease_status", original)
+            start_storage_job(db_path, "dry-run")
+        workers.append(storage._THREADS[str(db_path)])
+
+    def finish_and_replace(*args):
+        index = len(workers) - 1
+        gates[index].set()
+        workers[index].join(10)
+        assert not workers[index].is_alive()
+        result = original(*args)
+        if index == 0:
+            start(1)
+        return result
+
+    start(0)
+    monkeypatch.setattr(storage, "work_lease_status", finish_and_replace)
+    result = storage_status(db_path)
+    assert result["status"] == "complete"
+    assert result["report"] == {"job": 1}
+
+
+@pytest.mark.parametrize("transition,expected", [
+    ("orphan", "interrupted"),
+    ("new_owner", "running"),
+    ("safety_hold", "stopped_for_safety"),
+])
+def test_storage_status_rechecks_ownership_once(tmp_path, monkeypatch, transition, expected):
+    import app.storage_health as storage
+    from app.evidence_maintenance import recovery_required_path
+    from app.work_coordination import release_work_lease
+
+    db_path = tmp_path / "analyzer.db"
+
+    def claim(owner):
+        return acquire_work_lease(
+            db_path, lease_key="storage-maintenance", work_kind="storage-dry-run",
+            work_id=owner, owner_id=owner, expired_policy="recovery_required",
+        )
+
+    first = claim("first")
+    _save_status(db_path, {"status": "running"})
+    release_work_lease(db_path, first)
+    original = storage.work_lease_status
+    reads = []
+
+    def between_checks(*args):
+        result = original(*args)
+        reads.append(result["state"])
+        if len(reads) == 1:
+            if transition == "new_owner":
+                claim("second")
+            elif transition == "safety_hold":
+                marker = recovery_required_path(db_path)
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text("{}")
+        return result
+
+    monkeypatch.setattr(storage, "work_lease_status", between_checks)
+    assert storage_status(db_path)["status"] == expected
+    assert len(reads) == 2
+    assert json.loads((tmp_path / "storage-health.json").read_text()) == {"status": "running"}
+
+
+def test_rejected_storage_start_does_not_claim_an_extra_job(tmp_path, monkeypatch):
+    import app.storage_health as storage
+
+    db_path = tmp_path / "analyzer.db"
+    original = storage._owned_storage_transaction
+    released, cleanup = threading.Event(), threading.Event()
+
+    @contextmanager
+    def delay_cleanup(*args):
+        with original(*args) as db:
+            yield db
+        if threading.current_thread().name == "storage-health":
+            released.set()
+            assert cleanup.wait(10)
+
+    monkeypatch.setattr(storage, "_owned_storage_transaction", delay_cleanup)
+    start_storage_job(db_path, "dry-run")
+    worker = storage._THREADS[str(db_path)]
+    try:
+        assert released.wait(10)
+        assert storage_status(db_path)["status"] == "complete"
+        with pytest.raises(ValueError, match="already running"):
+            start_storage_job(db_path, "dry-run")
+    finally:
+        cleanup.set()
+        worker.join(10)
+    assert storage_status(db_path)["status"] == "complete"
+    assert storage.work_lease_status(db_path, "storage-maintenance")["state"] == "released"
+
+
+def test_storage_start_failure_leaves_no_active_owner(tmp_path, monkeypatch):
+    import app.storage_health as storage
+
+    db_path = tmp_path / "analyzer.db"
+    monkeypatch.setattr(storage, "_SHUTTING_DOWN", True)
+    with pytest.raises(ValueError, match="shutting down"):
+        start_storage_job(db_path, "dry-run")
+    assert storage.work_lease_status(db_path, "storage-maintenance") is None
+
+    monkeypatch.setattr(storage, "_SHUTTING_DOWN", False)
+    def fail_save(*args):
+        raise OSError("cannot write status")
+    monkeypatch.setattr(storage, "_save_status", fail_save)
+    with pytest.raises(OSError, match="cannot write status"):
+        start_storage_job(db_path, "dry-run")
+    assert storage.work_lease_status(db_path, "storage-maintenance")["state"] == "released"
+
+
+def test_shutdown_during_blocked_storage_admission(tmp_path, monkeypatch):
+    import app.storage_health as storage
+    from app.work_coordination import init_work_coordination_storage
+    from concurrent.futures import ThreadPoolExecutor
+
+    db_path = tmp_path / "analyzer.db"
+    init_work_coordination_storage(db_path)
+    acquiring = threading.Event()
+    original = storage.acquire_work_lease
+
+    def acquire(*args, **kwargs):
+        acquiring.set()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "acquire_work_lease", acquire)
+    try:
+        with ThreadPoolExecutor(2) as pool, sqlite3.connect(db_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            start = pool.submit(start_storage_job, db_path, "dry-run")
+            assert acquiring.wait(3)
+            stop = pool.submit(storage.stop_storage_jobs, timeout=0)
+            try:
+                assert stop.result(timeout=2) is False
+            finally:
+                db.rollback()
+            with pytest.raises(ValueError, match="shutting down"):
+                start.result(timeout=5)
+            assert storage.stop_storage_jobs(timeout=0) is True
+            assert not (tmp_path / "storage-health.json").exists()
+            assert storage.work_lease_status(db_path, "storage-maintenance")["state"] == "released"
+    finally:
+        storage.resume_storage_jobs()
+
+
 def test_storage_job_refuses_another_current_instance(tmp_path):
     db_path = tmp_path / "analyzer.db"
     acquire_work_lease(

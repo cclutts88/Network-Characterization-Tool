@@ -28,15 +28,15 @@ historical records and the [development gates](#13-development-gates).
 **Assessment complete** · 2026-12-29 13:38:38 to 13:57:19 Chicago. Delivery order approved by Chris on 29 December. The [28 capabilities](docs/DELIVERY_PLAN.md) include
 dependencies, unfinished work and acceptance checks.
 
-**Latest result** · [Interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
-passed on local Proxmox. **Next** · Reproduce the separate storage
-completion issue under load, monitor simultaneous decisions and finish
-the stable demonstration checks. Run the passive-only exercise in Phase 3
-before advanced Timeline validation.
+**Latest result** · Phase 1, R2 · 2026-12-29 14:00:57 to 14:18:26 Chicago.
+The [interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
+and [storage completion checks](#storage-completion-and-concurrent-decisions)
+passed on disposable Proxmox data. The storage fix is pending installation.
 
-**Current** · Phase 1, R2 · Started 2026-12-29 14:00:57 Chicago.
-Check for a false interruption during storage completion and repeat
-simultaneous inventory decisions using disposable records. No live data changes.
+**Next** · Distinguish saved Recovery results from current health. Monitor
+simultaneous inventory decisions and check helper startup at the next planned
+boot. Finish fresh and populated demonstration checks before new features.
+Run the passive-only exercise in Phase 3 before advanced Timeline validation.
 
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
 development. The only active priority is making every capability already present in
@@ -11596,6 +11596,42 @@ completed work, work in progress, validation, deviations and deployment limitati
 
 ### Deviation history
 
+#### Storage completion and concurrent decisions
+
+29 December 2026 · Phase 1, R2. A job could finish or fail between reading
+its saved status and checking ownership. NCT could then report an interruption.
+The fix rechecks inconsistent results and handles a second completion during
+that recheck. A genuinely abandoned job still shows interrupted. Safety holds
+take priority. Continuous turnover can require the next normal refresh.
+This reproduced a failure mechanism. The original isolated incident had
+insufficient detail to establish its cause.
+
+Independent review also found that a rejected start could claim a job
+that never ran, and that waiting for storage could delay shutdown. Reserve
+a local start while checking admission, release it on failure and prevent
+a late launch after shutdown. No change to stored records, permissions,
+polling interval or operator steps. The Guide still matches the workflow.
+
+- Isolated Linux on the adopted roadmap with the revised storage module.
+  3,492 tests passed. One legacy bridge check requires the exact sealed
+  R4 release and was skipped. All 27 JavaScript checks and compilation
+  passed. The backend reviewer also verified 20 contested shutdown cases
+  on Linux. The novice reviewer checked reload, failures, interrupted jobs,
+  safety holds and Guide behavior at 900, 1024 and 1366 px.
+- Linux exercised 50 previews, 50 compactions and 50 forced failures
+  with 600 concurrent status reads. A disposable, network-isolated
+  container on local Proxmox ran the same module against the d106929
+  runtime with 10 of each and 120 reads. All terminal results agreed.
+  Synthetic evidence, manifests and database integrity checks passed.
+- Each of 100 Linux and 20 Proxmox inventory decision pairs produced
+  one approval and one conflict. Another 30 paired Linux requests through
+  the application with simulated analyst identity returned one success
+  and one conflict each. The previously reported unavailable response
+  did not recur. Continue monitoring it separately.
+- Temporary Range media and container removed. No live update, restart,
+  evidence comparison or readiness promotion. Repeat with an exact
+  packaged build during R3 before considering deployment.
+
 #### 2026-12-29 · Seven-phase order adopted
 
 Chris approved the [delivery plan](docs/DELIVERY_PLAN.md). It supersedes
@@ -18315,7 +18351,9 @@ preferences.
       and viewer tested at 900 and 1024 px. Fixed stale reads during
       reassignment and retirement. On 301, 26 tests and four synthetic
       workflows passed without changing live NCT. No deployment or push.
-    - [ ] Separately check storage job status during completion under load.
+    - [x] Separately check storage job status during completion under load.
+      See [29 December results](#storage-completion-and-concurrent-decisions).
+      Original observation follows.
       One parallel test saw interrupted. All 675 tests in its group passed
       on rerun and the affected test passed ten further times. Cause open.
     - [x] 26 December - Compare profiles in Host Inventory / Device identity.

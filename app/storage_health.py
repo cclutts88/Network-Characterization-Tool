@@ -1121,12 +1121,29 @@ def _owned_storage_transaction(
         connection.close()
 
 
-def storage_status(db_path: Path) -> dict:
+def _read_storage_status(db_path: Path) -> dict:
     try:
-        value = json.loads(_status_path(db_path).read_text(encoding="utf-8"))
+        return json.loads(_status_path(db_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        value = {"status": "not_run", "report": None}
+        return {"status": "not_run", "report": None}
+
+
+def storage_status(db_path: Path) -> dict:
+    value = _read_storage_status(db_path)
     coordination = work_lease_status(db_path, _STORAGE_LEASE_KEY)
+    changed_owner = False
+    if value.get("status") == "running" and coordination and coordination["state"] == "released":
+        # A worker publishes its final file before committing the lease release.
+        # Reconcile this split read once, including any new owner or safety hold.
+        epoch = coordination["fencing_epoch"]
+        value = _read_storage_status(db_path)
+        coordination = work_lease_status(db_path, _STORAGE_LEASE_KEY)
+        if coordination and coordination["state"] == "released" and coordination["fencing_epoch"] != epoch:
+            # A second job also ended during this request. Only a stable
+            # released owner proves interruption. Leave continuing churn to
+            # the next normal refresh instead of looping or acquiring a lock.
+            changed_owner = True
+            value = _read_storage_status(db_path)
     if recovery_required(db_path) and not (
         coordination is not None
         and coordination["state"] == "active"
@@ -1154,6 +1171,8 @@ def storage_status(db_path: Path) -> dict:
         value["status"] = "running"
         value["coordination_state"] = "owned"
     else:
+        if changed_owner and value.get("status") == "running":
+            return value
         value["coordination_state"] = "available"
         if value.get("status") == "running":
             value["status"] = "interrupted"
@@ -1188,22 +1207,6 @@ def start_storage_job(
             raise ValueError("Run and review a current storage dry run before compaction")
     value: dict = {}
     operation_id = f"storage-{mode}-{uuid.uuid4().hex}"
-    try:
-        lease = acquire_work_lease(
-            db_path,
-            lease_key=_STORAGE_LEASE_KEY,
-            work_kind=f"storage-{mode}",
-            work_id=operation_id,
-            owner_id=_STORAGE_OWNER,
-            lease_seconds=30,
-            expired_policy="recovery_required",
-        )
-    except WorkRecoveryRequired as exc:
-        raise ValueError(
-            "Storage maintenance is stopped for safety. An administrator must verify the former NCT instance and retained evidence before it can resume."
-        ) from exc
-    except WorkLeaseConflict as exc:
-        raise ValueError("Another NCT instance is already running storage maintenance") from exc
 
     def work():
         heartbeat_stop = threading.Event()
@@ -1291,14 +1294,35 @@ def start_storage_job(
                     _ACTIVE.discard(str(db_path))
                     _THREADS.pop(str(db_path), None)
 
-    # The shutdown fence, registration, and thread start share one lock. A
-    # shutdown caller can therefore never observe an empty registry and then
-    # have a storage writer appear after it decides the writer guard is safe.
+    # Reserve the local slot before waiting for SQLite. Shutdown can see
+    # this pending start without waiting on the database writer lock.
+    key = str(db_path)
     with _LOCK:
         if _SHUTTING_DOWN:
             raise ValueError("Storage maintenance is shutting down")
-        if str(db_path) in _ACTIVE:
+        if key in _ACTIVE:
             raise ValueError("A storage operation is already running")
+        _ACTIVE.add(key)
+
+    lease = None
+    try:
+        try:
+            lease = acquire_work_lease(
+                db_path,
+                lease_key=_STORAGE_LEASE_KEY,
+                work_kind=f"storage-{mode}",
+                work_id=operation_id,
+                owner_id=_STORAGE_OWNER,
+                lease_seconds=30,
+                expired_policy="recovery_required",
+            )
+        except WorkRecoveryRequired as exc:
+            raise ValueError(
+                "Storage maintenance is stopped for safety. An administrator must verify the former NCT instance and retained evidence before it can resume."
+            ) from exc
+        except WorkLeaseConflict as exc:
+            raise ValueError("Another NCT instance is already running storage maintenance") from exc
+
         previous = storage_status(db_path)
         value.update({
             "status": "running",
@@ -1308,20 +1332,31 @@ def start_storage_job(
             "coordination_state": "owned",
         })
         heartbeat_lost = threading.Event()
-        with _owned_storage_transaction(db_path, lease, heartbeat_lost):
-            _save_status(db_path, value)
         thread = _new_storage_thread(work)
-        _ACTIVE.add(str(db_path))
-        _THREADS[str(db_path)] = thread
+        with _owned_storage_transaction(db_path, lease, heartbeat_lost):
+            with _LOCK:
+                if _SHUTTING_DOWN:
+                    raise ValueError("Storage maintenance is shutting down")
+            _save_status(db_path, value)
+
+        # A stop after publishing the running file must still prevent launch.
+        with _LOCK:
+            if _SHUTTING_DOWN:
+                raise ValueError("Storage maintenance is shutting down")
+            _THREADS[key] = thread
+            try:
+                thread.start()
+            except BaseException:
+                _THREADS.pop(key, None)
+                raise
+    except BaseException:
         try:
-            thread.start()
-        except BaseException:
-            _THREADS.pop(str(db_path), None)
-            _ACTIVE.discard(str(db_path))
-            release_work_lease(
-                db_path, lease, detail="Storage thread did not start.",
-            )
-            raise
+            if lease is not None:
+                release_work_lease(db_path, lease, detail="Storage thread did not start.")
+        finally:
+            with _LOCK:
+                _ACTIVE.discard(key)
+        raise
     return value.copy()
 
 
@@ -1335,7 +1370,7 @@ def stop_storage_jobs(timeout: float = 2.0) -> bool:
     for thread in threads:
         thread.join(timeout=max(0.0, deadline - time.monotonic()))
     with _LOCK:
-        return not any(thread.is_alive() for thread in _THREADS.values())
+        return not _ACTIVE and not any(thread.is_alive() for thread in _THREADS.values())
 
 
 def resume_storage_jobs() -> None:
