@@ -3,7 +3,7 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
-**Current** · 2026-12-29 16:27:29 Chicago · Phase 1 R3 · Verify a full offline install on a disposable Linux system. Foundation published through 7de11b1. Keep VM 301 and stable main unchanged. The first walkthrough found confusing preflight and console instructions and a mismatch between password checks. The first disposable installation resumed after interruption and retained both sample files. It showed a false failure before loading images on an empty host. Retest the corrected progress message and verify that an actual mismatch still stops installation. Two launcher simulations picked up Compose from the host. Isolate the test tools and repeat the suite.
+**Verified in isolation** · 29 December 2026 · 16:27:29 to 17:02:34 Chicago · Phase 1 R3 · Fresh-only 100e56a passed on isolated Linux and local Proxmox. VM 301 remains on d106929. No live installation. [Offline checks and limits](#full-offline-installation)
 
 **Verified in isolation** · Phase 1 R3 · 2026-12-29 15:06:51 to 15:48:51 Chicago. The [148809c package rehearsal](#ssh-package-rehearsal) passed on disposable Proxmox data. Live VM 301 remains on d106929.
 
@@ -43,9 +43,7 @@ passed on disposable Proxmox data. The storage fix is pending installation.
 [Recovery saved result](#recovery-saved-result) passed isolated display tests.
 See the [package rehearsal](#ssh-package-rehearsal) for subsequent checks.
 
-**Next** · Complete full offline installation and older-host checks. Monitor
-simultaneous inventory decisions and check helper startup at the next planned
-boot. Complete demonstration approval before new features.
+**ToDo** · Keep monitoring simultaneous inventory decisions. At the next planned VM 301 boot verify Recovery starts automatically. Qualify the final demonstration candidate with clean and populated installs, restricted and administrator workflows and independent review. Explicit demonstration approval remains open.
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
 
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
@@ -11645,6 +11643,79 @@ from analysts. Existing tutorial groups, progress and permissions remain.
   identities, start times, configuration and last operation matched.
 - See the [package rehearsal](#ssh-package-rehearsal) for the later update,
   rollback and remaining acceptance checks.
+
+#### Full offline installation
+
+29 December 2026 · Phase 1 R3 · Local fresh-install candidate `100e56a`.
+The subsequent `f1e1c82` changes the test environment and roadmap only.
+The package has **no upgrade route**. Keep the separate populated upgrade
+and rollback result for `148809c` under its original build.
+
+- Corrected a password prompt that accepted fewer than 12 characters when
+  those characters occupied at least 12 bytes. The reader checks both the
+  account minimum and the 256-byte installer limit before writing. Tests
+  covered mismatched entries, short multibyte entries and the byte limit.
+- First-load progress now explains an empty image cache. A mismatch after
+  loading still stops installation. The guide describes temporary checks,
+  automatic setup after sign-in, manual fallback and **Console setup complete**.
+- Built images on the connected development host. Clean Debian 12.15 guests
+  used only the supplied offline package, with no external network access.
+  Both used kernel 6.1.0-56-amd64 and real system services. Docker 27.5.1
+  boot IDs changed from `e2f3c90c` to `d0fa2c81`. Docker 20.10.24 changed
+  from `d8f09bea` to `301e85ed`. Each restarted its helper automatically.
+  This covers an older engine on the same OS. It leaves other host and
+  security policy combinations unverified.
+- Both runs refused occupied paths, symbolic links, existing containers
+  and prior Recovery state. They resumed after interruption at password
+  entry. Verified the empty library and one admin, exact application and
+  console, initial sign-in, repeated login, helper outage and restart,
+  console closure and byte-identical XML and device files after power-off.
+  Guest HTTPS checked the certificate authority. Isolated Chrome used a
+  certificate-specific exception through loopback to check sign-in, build
+  details, health, Recovery status and return on both engines. No live keys,
+  accounts or evidence were transferred. Offline clock synchronization
+  was unavailable. No clocks or source timestamps were edited.
+- Independent review cleared local packaging with a documented limitation.
+  The standard receipts omit boot IDs and engine versions. The sealed QA
+  record includes the separate observations for both systems. The first
+  runs used a separate Recovery state directory. A clean repeat from the
+  rebuilt ZIP used the defaults and an uninterrupted install. A stale
+  test logging reference stopped the first repeat after setup. The corrected
+  runner passed on another empty disk.
+- Local QA ZIP `NCT-QA-100e56a.zip` is 82,417,493 bytes. SHA-256
+  `73f90a309dcb036272a810b0c51cd468ec7505b275243ebe82f67f2db28cbcde`.
+  The `NCT-QA-100e56a-Transfer-Parts` directory contains two pieces of
+  50,331,648 and 32,085,845 bytes plus the joiner, readme and identity
+  record. Verified exact reconstruction, repeat, damaged-piece refusal,
+  preservation of unrelated output and extracted package checksums.
+- Linux regression passed 3,499 tests with one historical sealed R4 test
+  skipped. The archived R4 ZIP matched the recorded release and every
+  file matched its manifest. All 11 bridge tests then passed separately,
+  covering the skip and bringing the combined total to 3,500 distinct tests.
+  The first pass had two failures because simulations inherited
+  the workstation's Compose executable. Isolated their utilities and
+  reran all eight groups. All 27 runtime scripts and 46 compatibility
+  checks passed. Another 60 simultaneous review pairs each produced one
+  approval and one conflict. Thirty storage cycles and 360 reads passed
+  integrity and preservation checks.
+- Local Proxmox acceptance passed on Rachael in a transient KVM guest
+  with a disposable disk, no network adapter and Docker 27.5.1. The boot
+  media and ZIP matched the local checksums. The guest rebuilt the ZIP,
+  passed preflight, installed with default paths, verified both images,
+  signed in and checked Recovery and the original downloads. The host
+  log recorded boot IDs `5c18fef9` and `e3c6a5ad`. Debian waited for
+  network configuration before Docker in this adapter-free exercise.
+  Recovery started automatically and both original files matched again.
+  The guest reported `NCT_QA_100e56a_COMPLETE` and powered down. Removed
+  the temporary ISO from Rachael and closed the test tabs. VM 301 was
+  running before and after. This did not test a live VM 301 reboot.
+- Novice and backend checks cleared. Independent review cleared the
+  isolated result with the separate boot records described above.
+  GitHub tests passed on f1e1c82.
+- No deployment, mission approval or stable release. Check the live
+  helper on the next planned boot. Retain the final candidate's combined
+  clean and populated qualification, restricted user walkthrough and
+  explicit demonstration approval as separate gates.
 
 #### SSH package rehearsal
 
