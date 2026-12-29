@@ -144,6 +144,7 @@ from app.scan_work_recovery import (
     clear_passive_recovery_pause,
     clear_recovery_gate,
     clear_recovery_pause,
+    collection_pause_summary,
     device_contact_paused,
     diagnose_scan_work,
     local_processing_paused,
@@ -4334,6 +4335,9 @@ def current_analyst(request: Request) -> dict:
         "authentication_enabled": auth_enabled(),
         "analyst": request.state.analyst,
         "active_collection": active_collection_status(),
+        "collection_pause": collection_pause_summary(
+            DATA_DIR, cancellation_review=cancellation_review_required()
+        ),
     }
 
 

@@ -152,6 +152,24 @@ SHELL_SCRIPT = r"""
       body.nct-shell{padding-left:var(--nct-sidebar-width)!important;box-sizing:border-box}
       body.nct-shell>header{position:sticky!important;top:0!important;box-sizing:border-box;width:calc(100% + var(--nct-sidebar-width))!important;max-width:none!important;min-height:64px!important;margin:0 0 0 calc(-1 * var(--nct-sidebar-width))!important;padding:12px 24px 12px 70px!important;z-index:180;background:var(--nct-header)!important}
       body.nct-shell>header .nct-brand{flex-direction:row!important;align-items:center!important;gap:15px;margin:0!important;width:max-content!important;text-align:left!important}
+      #nct-pause-toggle[hidden]{display:none!important}
+      body.nct-shell>header #nct-pause-toggle{flex:none;width:auto;min-height:34px;padding:6px 11px;margin:0 0 0 12px;vertical-align:middle;
+        display:inline-flex;align-items:center;gap:8px;font:600 14px/1.25 system-ui;letter-spacing:normal;
+        text-transform:none;cursor:pointer;border:1px solid var(--nct-accent)!important;border-radius:18px;
+        color:var(--nct-text)!important;background:var(--nct-panel)!important}
+      #nct-pause-toggle:before{content:"Ⅱ";color:var(--nct-accent);font-weight:900}
+      #nct-pause-toggle:after{content:"▾"}
+      #nct-pause-toggle[aria-expanded=true]:after{content:"▴"}
+      #nct-pause-toggle:focus-visible,#nct-pause-details:focus-visible{outline:2px solid var(--nct-accent);outline-offset:3px}
+      #nct-pause-details{position:fixed;box-sizing:border-box;inset:calc(var(--nct-header-height) + 6px) auto auto 12px;
+        width:min(370px,calc(100vw - 24px));max-height:calc(100dvh - var(--nct-header-height) - 24px);
+        padding:16px 18px;margin:0;overflow:auto;overflow-wrap:anywhere;border-radius:10px;
+        border:1px solid var(--nct-line);background:var(--nct-panel);color:var(--nct-text);font:14px/1.5 system-ui}
+      #nct-pause-details strong{font-size:16px;color:var(--nct-text)}
+      #nct-pause-details p{margin:8px 0 0;color:var(--nct-text)}
+      #nct-pause-details small{display:block;margin-top:8px;color:var(--nct-muted)}
+      @media(max-width:900px){body.nct-shell>header .nct-brand:has(#nct-pause-toggle:not([hidden]))>span,
+        body.nct-shell>header .nct-brand:has(#nct-pause-toggle:not([hidden])):after{display:none!important}}
       body.nct-shell>header .header-workspace{justify-content:flex-start!important}
       body.nct-shell>header .nct-brand>strong{padding-left:0!important;font-size:25px!important;letter-spacing:.16em!important}
       body.nct-shell>header .nct-brand span{margin:0!important;padding:0!important;border:0!important;font-size:11px!important;letter-spacing:.04em!important}
@@ -670,6 +688,10 @@ SHELL_SCRIPT = r"""
         {id:'review-1',path:'/settings/system-health',hash:'',selector:'#runtimeHealthPanel',title:'Read current activity',instruction:'Check the measurement time and available samples. Compare current activity with recent peaks.',dataUse:'An unavailable reading is not zero.'},
         {id:'review-2',path:'/settings/system-health',hash:'',selector:'#deploymentProfile',title:'Check installation type',instruction:'Check which installation is running before interpreting recovery checks. Use cluster checks only for a cluster deployment.',dataUse:'These checks do not perform a restore.'}
       ]},
+      collection_pause:{title:'Understand a collection pause',audience:'Recovery review',summary:'Read the header and decide who needs to act. This walkthrough never resumes work.',steps:[
+        {id:'status',path:'/scans',hash:'#queuePanel',selector:'#scanRecoveryPanel',title:'Identify the hold',instruction:'If the header says Collection paused or Background work paused, expand it. Read the reason, time and affected work. A missing time means no start was recorded. During an update, wait for verification in Recovery first.',dataUse:'The header reports recovery holds. It does not grant access or change your scope.'},
+        {id:'review',path:'/scans',hash:'#queuePanel',selector:'#checkScanRecovery',title:'Check unfinished work',instruction:'For unfinished work, choose Run unfinished work self-check. Report blockers to an administrator. For a recovery review, the administrator checks each category before choosing its Resume action. Stop here for practice.',dataUse:'The self-check is read-only. Resuming scans or pulls may start waiting work. Storage and local processing have separate controls.'}
+      ]},
       recovery_handoff:{title:'Open Updates & Recovery',audience:'Administrator maintenance',summary:'Find the independent workspace and its update, backup, and staging controls.',steps:[
         {id:'review',path:'/settings/updates',hash:'',selector:'main ol',title:'Review the update steps',instruction:'Read the steps for validating the package, applying it and verifying your existing account after the restart.',dataUse:'The independent recovery console can stay available while NCT restarts.'},
         {id:'handoff',path:'/settings/updates',hash:'',selector:'#openRecovery',title:'Finish this tutorial, then open recovery',instruction:'Choose Open update and recovery workspace after finishing. If the workspace cannot be reached, NCT retries opening it once. The workspace has numbered update steps and a Staging cleanup guide for archiving and deletion.',dataUse:'The workspace reports the active step and preserves the recovery operation history.'}
@@ -705,7 +727,7 @@ SHELL_SCRIPT = r"""
       ['Inventory, Map and comparisons',['inventory_handoff','map_connections','map_compare','scan_comparison','review_hunt','reach_review']],
       ['Network scans',['nmap_scan','scheduled_scans','nmap_import']],
       ['Device configurations',['device_queue','device_upload','credential_vault','device_history','device_boundary']],
-      ['Mission setup and recovery',['mission_environment','recovery_handoff','mission_review','system_health']]
+      ['Mission setup and recovery',['mission_environment','collection_pause','recovery_handoff','mission_review','system_health']]
     ];
     function tutorialCard(trackId){
       const track=TUTORIALS[trackId];
@@ -1568,7 +1590,81 @@ SHELL_SCRIPT = r"""
       guideNotes.hidden=!sources.length;
     }
     main?.addEventListener('toggle',syncGuideNotes,true);
-    function showTask(task){syncGuideNotes();if(location.pathname==='/access'){paintContextGuide(accessGuide);return}if(!task&&location.pathname==='/admin/users'){paintContextGuide(accountGuide);return}if(location.pathname==='/evidence-library'){paintGuide('Evidence Library','Filter by File format to find attachments, then choose Apply filters. Open Files and context to inspect one encounter. Dates refer to when evidence was saved in UTC.','Viewing filters never assign scope. For a device report, Unassigned means there is no reviewed whole-report assignment. The original collection may still record a scope. Check the exact encounter before retirement.');return;}if(!task&&location.pathname==='/settings/updates'){paintGuide('Updates and recovery','Open the independent workspace, upload the single trusted update file, review validation, then choose Apply. After NCT restarts, verify an existing account. Use the recovery controls for a reviewed backup restore or unfinished-work repair.','The cold backup protects existing accounts and evidence before the new release writes. Collection stays paused during verification. Restore returns to the shown backup time and preserves later evidence separately. Validation alone does not replace NCT.');return;}if(!guidePinned)guideContextTarget=null;if(!task&&location.pathname==='/hunting/offline-references'){paintGuide('Offline exploit references','Review the installed Exploit-DB reference version, then choose one deliberate maintenance action: upload an air-gapped archive, update a connected system, or reactivate an earlier saved version. Every change requires confirmation.','Later supported evidence processing can use the active reference version for offline candidate matching. This never runs exploit code, contacts a scanned device, proves a vulnerability, or rewrites earlier saved assessments.');return;}if(!task&&location.pathname==='/settings/system-health'){paintGuide('System health and recovery readiness','Check Live performance and reliability first. Then review storage, interrupted work and recovery checks for this installation.','Unavailable does not mean zero. Measurements show local activity. They cannot verify the age of network evidence or establish that a restore will succeed.');return;}if(!task&&location.pathname==='/settings/network-scopes'){paintGuide('Network scopes','Use this order: scope → named subnet → CIDR → IP address. A scope names the larger network context. For example, AFB Dev can contain Development Servers at 10.50.15.0/24 and Development Clients at 10.50.16.0/24. Create separate scopes when environments are isolated or the same address could mean different systems. Hover over or focus a field for a short explanation. Press Alt+P to keep it visible.','This page creates and manages the stable scope identity, such as AFB Dev. In Saved Networks, analysts can explicitly connect a named subnet and CIDR to one active scope for future scans. This page does not start scans or change current analysis.');return;}if(location.pathname==='/settings/mission-environment'&&(!task||task.href==='/settings/mission-environment')){paintGuide('Mission Environment','Use this order: choose the active Network Scope, review Global No-Strike, record available tools and access, inspect Networks, Devices, and Visibility, then record Mission Partner Identified special-device roles. One role may contain primary, alternate, and backup IP addresses, and one IP may have several roles. Unknown means no reviewed answer, not zero or healthy.','Collection readiness comes only from the reviewed scope and Global No-Strike revisions. Special roles keep each address tied to its exact scope and declaration history. Retained Nmap, device, and Arkime signals may support an evidence assessment, but they never validate live operation, recommend a device, assign a role, authorize contact, or prove complete coverage. Operator authorization and No-Strike controls remain separately authoritative.');return;}if(!task&&location.pathname==='/help/how-nct-works'){paintGuide('How NCT works','Use this built-in README to follow data from collection through retention, scope assignment, parsing, analysis, and later comparison. Status labels distinguish available behavior from foundation work and planned capability.','The guide identifies which workflows retain original files, what remains foundation work, and how an analyst can trace supported results back to their source.');return;}if(!task)return;const stage=taskStage(task),tailored=taskGuidance[task.href];if(task.href==='/analysis#xmlImport'&&new URLSearchParams(location.search).get('run')){paintGuide('Review a saved scan','Check the selected name, date and outcome. Read the original observations separately from later analyst decisions. Return to Host Inventory for the wider picture.','Opening a retained result requires no upload. Missing evidence does not prove that a host or service is absent.',stage);return;}paintGuide(task.title,tailored?.[0]||task.description,tailored?.[1]||`You are working in ${task.parent}. NCT keeps the supporting source separate, then carries the resulting context forward without requiring the analyst to repeat the collection.`,stage);}
+    const pauseButton=make('button');
+    pauseButton.id='nct-pause-toggle';pauseButton.type='button';pauseButton.hidden=true;
+    pauseButton.setAttribute('aria-expanded','false');
+    const pauseDetails=make('section');
+    pauseDetails.id='nct-pause-details';pauseDetails.setAttribute('popover','auto');
+    pauseDetails.setAttribute('aria-label','Collection and processing status');pauseDetails.tabIndex=0;
+    pauseButton.setAttribute('popovertarget',pauseDetails.id);
+    pauseButton.setAttribute('aria-controls',pauseDetails.id);
+    (header.querySelector('.nct-brand')||header).append(pauseButton);
+    document.body.append(pauseDetails);
+    const pauseCategories={scan_contact:'Nmap scans',passive_contact:'Arkime pulls',device_contact:'Device collections',
+      local_processing:'Local processing',storage_maintenance:'Storage maintenance'};
+    const pauseHelp=['Collection pauses','Expand the header indicator to see which work is on hold. Only the listed categories are paused by this check.',
+      'A missing start time means no time was recorded. A clear header does not grant permission to collect.',
+      ['During an update or restore, wait for the operator running Recovery to verify sign-in and finish the restart.',
+       'For unfinished work, ask an administrator to check Nmap Scans → Active scans → Unfinished work self-check.',
+       'An administrator reviews each category separately. Resuming scans or pulls can start waiting work.'],
+      'Opening this status does not change work, permissions or saved evidence.'];
+    function explainPause(){
+      if(!guide.hidden&&!guidePinned){guideContextTarget=pauseButton;paintContextGuide(pauseHelp)}
+    }
+    pauseButton.addEventListener('focus',explainPause);
+    pauseButton.addEventListener('pointerenter',explainPause);
+    function positionPause(){
+      if(pauseDetails.matches(':popover-open')){
+        const stacked=!guide.hidden&&document.body.classList.contains('nct-guide-stacked');
+        const beside=stacked&&guide.getBoundingClientRect().left>=276;
+        pauseDetails.style.maxWidth=beside?(guide.getBoundingClientRect().left-56)+'px':'';
+        const left=beside?12:pauseButton.getBoundingClientRect().left;
+        pauseDetails.style.left=Math.max(12,Math.min(left,document.documentElement.clientWidth-pauseDetails.offsetWidth-12))+'px';
+      }
+    }
+    pauseDetails.addEventListener('toggle',()=>{
+      const open=pauseDetails.matches(':popover-open');
+      pauseButton.setAttribute('aria-expanded',String(open));
+      if(open){positionPause();explainPause()}
+    });
+    window.addEventListener('resize',positionPause);
+    document.addEventListener('nct:pause-status',({detail:{pause,admin}})=>{
+      if(!pause){
+        if(pauseDetails.matches(':popover-open'))pauseDetails.hidePopover();
+        pauseButton.hidden=true;pauseDetails.replaceChildren();
+        if(!guidePinned&&guideContextTarget===pauseButton)showTask(currentTask());
+        return;
+      }
+      const {state,held=[],recorded_at,cancellation_review}=pause;
+      const work=new Set(held);
+      if(cancellation_review)work.add('scan_contact');
+      const background=[...work].every(key=>['local_processing','storage_maintenance'].includes(key));
+      const unavailable=state==='unavailable';
+      const updating=state==='update_in_progress';
+      const reviewing=state==='review_required';
+      const label=unavailable?'Pause status unavailable':background?'Background work paused':'Collection paused';
+      const reasons={update_in_progress:'Update or restore verification',review_required:'Recovered work needs review',
+        diagnosis_required:'Unfinished work needs investigation',invalid:'Recovery record could not be verified',
+        cancellation_review:'Cancelled scan needs verification',unavailable:'Cannot check recovery status'};
+      pauseButton.hidden=false;
+      if(pauseButton.textContent!==label)pauseButton.textContent=label;
+      pauseDetails.replaceChildren(make('strong',reasons[state]||reasons.invalid));
+      const line=text=>pauseDetails.append(make('p',text));
+      if(unavailable){line('Check your connection and sign-in. NCT will retry automatically.');return}
+      line('On hold · '+Object.keys(pauseCategories).filter(k=>work.has(k)).map(k=>pauseCategories[k]).join(', '));
+      pauseDetails.append(make('small','Pause recorded · '+(recorded_at?.replace('T',' ').replace('Z',' UTC')||'Not recorded')));
+      if(updating){
+        line(admin?'Finish Verify sign-in in Recovery. This hold clears automatically after the final restart. Other holds may remain.':
+          'Wait for an administrator to finish verification in Recovery. This hold clears automatically after the final restart. Other holds may remain.');
+      }else if(admin){
+        line(reviewing?'In Nmap Scans → Active scans, open Unfinished work self-check. Review and resume each ready category separately.':
+          'Open Nmap Scans → Active scans → Unfinished work self-check. Administrator review is required before work can resume.');
+      }else{
+        line('Ask an administrator to review the hold. Work will not resume automatically.');
+      }
+      if(cancellation_review)line('A saved cancellation must be verified before scans resume.');
+    });
+    function showTask(task){syncGuideNotes();if(pauseDetails.matches(':popover-open')){explainPause();return}if(location.pathname==='/access'){paintContextGuide(accessGuide);return}if(!task&&location.pathname==='/admin/users'){paintContextGuide(accountGuide);return}if(location.pathname==='/evidence-library'){paintGuide('Evidence Library','Filter by File format to find attachments, then choose Apply filters. Open Files and context to inspect one encounter. Dates refer to when evidence was saved in UTC.','Viewing filters never assign scope. For a device report, Unassigned means there is no reviewed whole-report assignment. The original collection may still record a scope. Check the exact encounter before retirement.');return;}if(!task&&location.pathname==='/settings/updates'){paintGuide('Updates and recovery','Open the independent workspace, upload the single trusted update file, review validation, then choose Apply. After NCT restarts, verify an existing account. Use the recovery controls for a reviewed backup restore or unfinished-work repair.','The cold backup protects existing accounts and evidence before the new release writes. Collection stays paused during verification. Restore returns to the shown backup time and preserves later evidence separately. Validation alone does not replace NCT.');return;}if(!guidePinned)guideContextTarget=null;if(!task&&location.pathname==='/hunting/offline-references'){paintGuide('Offline exploit references','Review the installed Exploit-DB reference version, then choose one deliberate maintenance action: upload an air-gapped archive, update a connected system, or reactivate an earlier saved version. Every change requires confirmation.','Later supported evidence processing can use the active reference version for offline candidate matching. This never runs exploit code, contacts a scanned device, proves a vulnerability, or rewrites earlier saved assessments.');return;}if(!task&&location.pathname==='/settings/system-health'){paintGuide('System health and recovery readiness','Check Live performance and reliability first. Then review storage, interrupted work and recovery checks for this installation.','Unavailable does not mean zero. Measurements show local activity. They cannot verify the age of network evidence or establish that a restore will succeed.');return;}if(!task&&location.pathname==='/settings/network-scopes'){paintGuide('Network scopes','Use this order: scope → named subnet → CIDR → IP address. A scope names the larger network context. For example, AFB Dev can contain Development Servers at 10.50.15.0/24 and Development Clients at 10.50.16.0/24. Create separate scopes when environments are isolated or the same address could mean different systems. Hover over or focus a field for a short explanation. Press Alt+P to keep it visible.','This page creates and manages the stable scope identity, such as AFB Dev. In Saved Networks, analysts can explicitly connect a named subnet and CIDR to one active scope for future scans. This page does not start scans or change current analysis.');return;}if(location.pathname==='/settings/mission-environment'&&(!task||task.href==='/settings/mission-environment')){paintGuide('Mission Environment','Use this order: choose the active Network Scope, review Global No-Strike, record available tools and access, inspect Networks, Devices, and Visibility, then record Mission Partner Identified special-device roles. One role may contain primary, alternate, and backup IP addresses, and one IP may have several roles. Unknown means no reviewed answer, not zero or healthy.','Collection readiness comes only from the reviewed scope and Global No-Strike revisions. Special roles keep each address tied to its exact scope and declaration history. Retained Nmap, device, and Arkime signals may support an evidence assessment, but they never validate live operation, recommend a device, assign a role, authorize contact, or prove complete coverage. Operator authorization and No-Strike controls remain separately authoritative.');return;}if(!task&&location.pathname==='/help/how-nct-works'){paintGuide('How NCT works','Use this built-in README to follow data from collection through retention, scope assignment, parsing, analysis, and later comparison. Status labels distinguish available behavior from foundation work and planned capability.','The guide identifies which workflows retain original files, what remains foundation work, and how an analyst can trace supported results back to their source.');return;}if(!task)return;const stage=taskStage(task),tailored=taskGuidance[task.href];if(task.href==='/analysis#xmlImport'&&new URLSearchParams(location.search).get('run')){paintGuide('Review a saved scan','Check the selected name, date and outcome. Read the original observations separately from later analyst decisions. Return to Host Inventory for the wider picture.','Opening a retained result requires no upload. Missing evidence does not prove that a host or service is absent.',stage);return;}paintGuide(task.title,tailored?.[0]||task.description,tailored?.[1]||`You are working in ${task.parent}. NCT keeps the supporting source separate, then carries the resulting context forward without requiring the analyst to repeat the collection.`,stage);}
     let guideEnabled=false;const guideMenu=document.getElementById('nct-guide-menu');
     function setGuidePinned(pinned){if(pinnedGuideTarget)pinnedGuideTarget.classList.remove('nct-guide-pinned-target');pinnedGuideTarget=null;guidePinned=Boolean(pinned);if(guidePinned&&guideContextTarget?.isConnected){pinnedGuideTarget=guideContextTarget;pinnedGuideTarget.classList.add('nct-guide-pinned-target');}guide.classList.toggle('nct-guide-pinned',guidePinned);guide.dataset.pinned=String(guidePinned);guidePin.textContent=guidePinned?'Follow hover · Alt+P':'Pin · Alt+P';guidePin.setAttribute('aria-pressed',String(guidePinned));guidePin.title=guidePinned?'Resume contextual updates and return to the page overview (Alt+P)':'Keep this explanation while moving to and scrolling the guide (Alt+P)';if(!guidePinned){guideContextTarget=null;showTask(currentTask());}}
     function setGuideOpen(open){if(!guideEnabled)return;guide.hidden=!open;guideToggle.setAttribute('aria-expanded',String(open));guideToggle.title=open?'Close the contextual Operator Guide':'Open the contextual Operator Guide';guideToggle.setAttribute('aria-label',guideToggle.title);if(open&&!guidePinned)showTask(currentTask());syncGuideLayout();}

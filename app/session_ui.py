@@ -84,7 +84,7 @@ SESSION_SCRIPT = r"""
     new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(scan))).observe(document.body, {childList: true, subtree: true});
   }
 
-  async function installAccountControls() {
+  function installAccountControls() {
     const menu = document.getElementById('nct-account-menu');
     if (!menu || menu.dataset.ready === 'true') return;
     menu.dataset.ready = 'true';
@@ -93,15 +93,66 @@ SESSION_SCRIPT = r"""
     const accounts = document.getElementById('nct-accounts-link');
     const scopes = document.getElementById('nct-scopes-link');
     const logout = document.getElementById('nct-sign-out');
-    try {
-      const response = await fetch('/api/auth/me', {credentials: 'same-origin'});
-      if (!response.ok) {
-        status.textContent = 'Not signed in';
-        signIn.hidden = false;
-        signIn.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-        return;
+    // Reuse the signed-in session read. Never run the queue diagnosis on a timer.
+    const publish = data => document.dispatchEvent(new CustomEvent('nct:pause-status', {
+      detail: {pause: data.collection_pause, admin: data.analyst?.role === 'admin' || data.authentication_enabled === false}
+    }));
+    let timer, pending = false, again = false, initialized = false, originalAccount;
+    function invalidateAccount(message) {
+      status.textContent = message;
+      status.removeAttribute('title');
+      accounts.hidden = logout.hidden = true;
+      if (scopes) scopes.hidden = true;
+      document.body.classList.add('nct-session-changed');
+      initialized = false;
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(refresh, 30000);
+    }
+    async function refresh() {
+      clearTimeout(timer);
+      if (document.hidden && initialized) return;
+      if (pending) { again = true; return; }
+      pending = true;
+      let data;
+      try {
+        const response = await fetch('/api/auth/me', {
+          credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10000)
+        });
+        if (response.status === 401) {
+          invalidateAccount('Not signed in');
+          signIn.hidden = false;
+          signIn.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+        }
+        if (!response.ok) throw new Error();
+        data = await response.json();
+        publish(data);
+      } catch {
+        if (!initialized && signIn.hidden) status.textContent = 'Account status is temporarily unavailable';
+        publish({collection_pause: {state: 'unavailable'}});
+      } finally {
+        pending = false;
+        if (again) { again = false; refresh(); } else schedule();
       }
-      const data = await response.json();
+      if (!data) return;
+      const key = JSON.stringify([data.authentication_enabled, data.analyst?.username, data.analyst?.role]);
+      originalAccount ??= key;
+      signIn.hidden = true;
+      if (key !== originalAccount) {
+        // A different tab changed identity. Preserve unsaved notes without
+        // presenting the previous account's controls to the new session.
+        invalidateAccount('Account changed. Reload this page before continuing.');
+      } else if (!initialized) {
+        initialized = true;
+        document.body.classList.remove('nct-session-changed');
+        showAccount(data);
+      }
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('nct:pause-refresh', refresh);
+    function showAccount(data) {
       if (!data.authentication_enabled) {
         status.textContent = 'Local operator mode · accounts are disabled';
         if (scopes) scopes.hidden = false;
@@ -131,8 +182,6 @@ SESSION_SCRIPT = r"""
         location.href = '/login';
       };
       if (analyst.role !== 'individual') installNotePanels(analyst);
-    } catch (_) {
-      status.textContent = 'Account status is temporarily unavailable';
     }
   }
 
@@ -153,6 +202,7 @@ SESSION_SCRIPT = r"""
 
     const style = document.createElement('style');
     style.textContent = `
+      body.nct-session-changed :is(.nct-note-panel,.nct-note-tab){display:none!important}
       body{--nct-note-panel-width:clamp(320px,26vw,380px)}
       .nct-note-tab{position:fixed;top:48%;z-index:145;display:grid!important;width:28px!important;min-width:28px!important;max-width:28px!important;height:132px!important;margin:0!important;padding:0!important;place-items:center;overflow:hidden;border:1px solid #3c6072!important;background:#102b38!important;color:#eaf4f8!important;font:800 10px system-ui!important;letter-spacing:.04em;cursor:pointer;writing-mode:horizontal-tb!important;text-orientation:mixed!important}
       .nct-note-tab-content{position:absolute;left:50%;top:50%;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}.nct-note-tab .count{margin:0;color:#57d6bf}

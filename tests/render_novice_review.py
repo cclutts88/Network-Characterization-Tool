@@ -16,6 +16,7 @@ from app.analysis_ui import analysis_page
 from app.arkime_ui import arkime_page
 from app.hostname_ui import hostname_page
 from app.hunting_ui import hunting_page
+from app.how_nct_works_ui import how_nct_works_page
 from app.network_map_ui import network_map_page
 from app.device_analysis_ui import device_analysis_page
 from app.device_ui import device_config_page
@@ -37,6 +38,7 @@ def render(root: Path) -> None:
         "analysis": analysis_page,
         "scans": operator_page,
         "accounts": analyst_admin_page,
+        "assigned-help": lambda: how_nct_works_page(assigned=True),
         "session": session_script,
         "references": scan_references_script,
         "arkime": arkime_page,

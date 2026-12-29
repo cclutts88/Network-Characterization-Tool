@@ -798,6 +798,7 @@ def test_local_operator_notes_are_persistent_without_account_sign_in(
         assert identity == {
             "authentication_enabled": False,
             "analyst": None,
+            "collection_pause": None,
             "active_collection": {
                 "enabled": True,
                 "mode": "enabled",

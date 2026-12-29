@@ -179,6 +179,36 @@ def recovery_pause(data_dir: Path) -> dict[str, Any] | None:
     }
 
 
+def collection_pause_summary(data_dir: Path, *, cancellation_review: bool) -> dict | None:
+    """Project only public status for the shared header, never the recovery plan."""
+    try:
+        pause = recovery_pause(data_dir) or {}
+    except (OSError, ValueError, TypeError, RecursionError):
+        return {"state": "unavailable"}
+    state = pause.get("state")
+    if state not in ("update_in_progress", "review_required", "diagnosis_required", "invalid"):
+        state = "invalid" if pause else "cancellation_review"
+    held = [key for key in ("scan_contact", "passive_contact", "device_contact",
+                            "local_processing", "storage_maintenance")
+            if pause.get(key + "_paused")]
+    if not held and not cancellation_review:
+        return None
+    # The update marker and cancellation flag have no authoritative start time.
+    # Do not substitute a file timestamp, page load or browser clock.
+    recorded = pause.get("recorded_at")
+    if isinstance(recorded, str) and len(recorded) <= 40 and re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", recorded
+    ):
+        try:
+            datetime.fromisoformat(recorded.replace("Z", "+00:00"))
+        except ValueError:
+            recorded = None
+    else:
+        recorded = None
+    return {"state": state, "held": held, "recorded_at": recorded,
+            "cancellation_review": cancellation_review}
+
+
 def scan_contact_paused(data_dir: Path) -> bool:
     current = recovery_pause(data_dir)
     return bool(current and current.get("scan_contact_paused", True))
