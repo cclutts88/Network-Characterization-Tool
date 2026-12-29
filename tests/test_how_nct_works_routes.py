@@ -99,7 +99,7 @@ def test_update_sign_in_guide_explains_wait_and_uncertain_result():
 def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     html = how_nct_works_page().body.decode()
 
-    assert "Built-in README · Living operator guide" in html
+    assert "Operator reference" in html
     assert 'href="#scoped-hostnames"' in html
     assert 'href="/hostnames#scopedHostnameReview"' in html
     assert 'href="/hostnames#arkimeDnsEvidence"' in html
@@ -195,7 +195,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Forced or abnormal capture shutdown" in html
     assert "initial discovery capture separately" in html
     assert "not captured" in html
-    assert "One-time passwords are discarded after use" in html
+    assert "NCT discards that entry after use" in html and "One-time passwords" not in html
     assert "Device boundary and shared vault" in html
     assert "An empty enabled list blocks all pulls" in html
     assert "unlock it for each matching prompt" in html
@@ -261,7 +261,8 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "never treats processing time as observation time" in html
     assert "Bounded manual or automatic Arkime Sessions JSON intake" in html
     assert "A complete Arkime query result does not prove complete packet capture" in html
-    assert "The page itself never contacts Arkime" in html
+    assert "Opening the page reads saved records" in html
+    assert "Pull now, Retry same window, Pull DNS details and enabled schedules contact Arkime" in html
     assert "Failed, cancelled, interrupted, capped, and incomplete pulls remain visible" in html
     assert "Arkime traffic-pattern review" in html
     assert "a destination-port choice keeps its transport and port together" in html
@@ -422,3 +423,20 @@ def test_readme_route_redirects_an_unauthenticated_user(tmp_path, monkeypatch):
         response = client.get("/help/how-nct-works")
         assert response.status_code == 303
         assert response.headers["location"] == "/login?next=/help/how-nct-works"
+
+
+def test_first_reader_topics_and_accurate_boundaries():
+    import re
+    full = how_nct_works_page().body.decode()
+    restricted = how_nct_works_page(assigned=True).body.decode()
+    assert full.index('class="quick-links"') < full.index("Find a walkthrough")
+    assert full.index("Review an existing network") < full.index("Manage custom roles")
+    assert "Historical device records without verified analysis require conversion" in full
+    assert "earlier on-demand behavior" not in full
+    assert "Ask an administrator to manage uploads" in full
+    assert "only Pull now or an enabled schedule" not in full
+    assert "Build details" not in restricted and "Manage custom roles" not in restricted
+    assert set(re.findall(r'<a href="([^"]+)"', restricted)) == {"/access"}
+    assert "This field defines how the current task" not in SHELL_SCRIPT
+    assert "panel.querySelectorAll('.hint,.meta')" not in SHELL_SCRIPT
+    assert "Array.isArray(steps)" in SHELL_SCRIPT

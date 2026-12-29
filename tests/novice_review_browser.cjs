@@ -3397,7 +3397,8 @@ await page.route('**/*',async route=>{
     {address:'192.0.2.10',protocol:'tcp',port:443,service:'HTTPS',sources:[]}
    ],sources:[],interfaces:[],routes:[],mac_observations:[],scan_observations:[]}]},
  '/api/auth/users':[], '/api/auth/audit':[],
- '/api/arkime/pull-profiles':pair,'/api/arkime/pull-runs':pair,'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
+ '/api/arkime/pull-profiles':{...pair,items:pair.items.map((row,i)=>({...row,enabled:i===0}))},
+ '/api/arkime/pull-runs':{...pair,items:pair.items.map((row,i)=>({...row,state:i?'running':'failed'}))},'/api/arkime/imports':pair,'/api/arkime/summary-imports':pair,
  '/api/arkime/traffic-analysis':{...retained,import_id:url.searchParams.get('import_id'),source_kind:'sessions_json',unfiltered_row_count:8,filtered_row_count:2,
    active_filters:expression?[{field:'ip.src',operator:'==',value:'192.0.2.1'}]:[],filter_expression:expression||'',
    metric_definition:'Saved rows',top_source_addresses:[],top_destination_addresses:[],public_destination_addresses:[],
@@ -3476,6 +3477,50 @@ const checkLayout=async id=>{
 };
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
+if(guide){
+ pages['/help/how-nct-works']='help';
+ await go('/help/how-nct-works');
+ const topics=page.locator('details.help-topic');
+ assert.equal(await topics.count(),25);
+ assert.equal(await page.locator('main > p.callout').count(),0);
+ assert.equal(await page.locator('.help-topic[open]').count(),0);
+ const first=page.locator('.quick-links a[href="#arkime-setup"]');
+ await first.focus();await page.keyboard.press('Enter');
+ await page.locator('#arkime-setup[open]').waitFor();
+ await page.keyboard.press('Space');
+ await page.locator('#arkime-setup:not([open])').waitFor();
+ await first.click();await page.locator('#arkime-setup[open]').waitFor();
+ await page.locator('a[href="#context"]').click();
+ await page.locator('#context[open]').waitFor();
+ await page.goBack();
+ assert.equal(await page.evaluate(()=>location.hash),'#arkime-setup');
+ await go('/help/how-nct-works#individual-access');
+ await page.locator('#individual-access[open]').waitFor();
+ assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('main a[href^="#"]')).filter(a=>!document.getElementById(a.hash.slice(1))).map(a=>a.hash)),[]);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ for(const [path,id,title] of [['/hunting','protocol','Evidence Source'],['/reachability','protocol','Path Protocol'],['/device-config','username','SSH Username'],['/arkime','refreshPulls','Refresh Pull Status']]){
+   await go(path);
+   await page.waitForFunction(()=>window.NCTGuide);
+   const text=await page.locator('#'+id).evaluate(c=>{
+     c.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+     const guide=()=>document.querySelector('#nct-guide-title').textContent;
+     const pointer=guide();
+     c.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+     return [pointer,guide()];
+   });
+   assert.deepEqual(text.map(s=>s.toLowerCase()),Array(2).fill(title.toLowerCase()));
+ }
+ await go('/network-map');
+ await page.waitForFunction(()=>window.NCTGuide);
+ const items=await page.evaluate(()=>{
+   const box=document.createElement('div');box.className='interface-scope-review';
+   const input=document.createElement('button');box.append(input);document.querySelector('main').append(box);
+   input.focus();
+   const result=Array.from(document.querySelectorAll('#nct-guide-steps li'),li=>li.textContent);
+   box.remove();return result;
+ });
+ assert.equal(items.length,2);assert.ok(items.every(s=>s.length>10));
+}
 await go('/analysis?inventoryScope=lab&inventorySubnet=192.0.2.0%2F24#networkOverview');
 await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.locator('#networkScopeFilter').inputValue(),'lab');
@@ -3492,6 +3537,7 @@ const tracks=page.locator('#nct-tutorial-track-list');
 await tracks.locator('summary').filter({hasText:'Mission setup and recovery'}).click();
 const progress=await tracks.innerText();
 assert.match(progress,/Administrator setup · Step 2 of/);
+assert.doesNotMatch(progress,/Open Updates & Recovery/);
 const activeId=()=>page.evaluate(()=>document.activeElement.id);
 await page.keyboard.press('Escape');
 assert.equal(await activeId(),'nct-account-toggle');
@@ -3623,6 +3669,13 @@ await page.locator('#trafficContext').filter({hasText:'Other observation point'}
 assert.match(await page.innerText('#trafficContext'),/Saved communication summary.*Start with the reported groups/s);
 await go('/arkime#arkimeConnector');
 for(const id of ['pullRows','pullRunRows','rows'])await checkLayout(id);
+if(guide){
+ for(const [label,expected] of [['Pull now',/new window from Arkime/],['Retry same window',/contacts Arkime again/],['Enable',/schedule contact Arkime/],['Pause',/future scheduled requests/],['Cancel',/stop this attempt/]]){
+   const trigger=page.locator('#pullRows,#pullRunRows').getByRole('button',{name:label,exact:true}).first();
+   await trigger.hover();
+   assert.match(await page.innerText('#nct-guide-description'),expected);
+ }
+}
 await go('/arkime#arkimeSummaryHistory');
 await checkLayout('summaryRows');
 await go('/reachability#exposureReportPanel');

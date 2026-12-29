@@ -3,6 +3,8 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
+**Current** · 29 December 2026 · 17:09:36 Chicago · Phase 1 R3 · Audit contextual guidance and How NCT Works, then qualify one build on isolated Linux and local Proxmox for clean offline installation, populated upgrade, rollback and both user roles. No live changes.
+
 **Verified in isolation** · 29 December 2026 · 16:27:29 to 17:02:34 Chicago · Phase 1 R3 · Fresh-only 100e56a passed on isolated Linux and local Proxmox. VM 301 remains on d106929. No live installation. [Offline checks and limits](#full-offline-installation)
 
 **Verified in isolation** · Phase 1 R3 · 2026-12-29 15:06:51 to 15:48:51 Chicago. The [148809c package rehearsal](#ssh-package-rehearsal) passed on disposable Proxmox data. Live VM 301 remains on d106929.

@@ -105,6 +105,7 @@ SESSION_SCRIPT = r"""
       accounts.hidden = logout.hidden = true;
       if (scopes) scopes.hidden = true;
       if (health) health.hidden = true;
+      document.dispatchEvent(new Event('nct:account-visibility'));
       document.body.classList.add('nct-session-changed');
       initialized = false;
     }
@@ -149,6 +150,7 @@ SESSION_SCRIPT = r"""
         initialized = true;
         document.body.classList.remove('nct-session-changed');
         showAccount(data);
+        document.dispatchEvent(new Event('nct:account-visibility'));
       }
     }
     refresh();

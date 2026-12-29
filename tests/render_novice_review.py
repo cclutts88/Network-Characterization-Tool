@@ -38,6 +38,7 @@ def render(root: Path) -> None:
         "analysis": analysis_page,
         "scans": operator_page,
         "accounts": analyst_admin_page,
+        "help": how_nct_works_page,
         "assigned-help": lambda: how_nct_works_page(assigned=True),
         "session": session_script,
         "references": scan_references_script,

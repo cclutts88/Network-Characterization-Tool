@@ -9,6 +9,7 @@ async function check(browser,width,preset,role){
   const files={'/hostnames':'hostnames','/assets/nct-session.js':'session'};
   // Old account and browser sizes must not constrain either layout.
   let snapshot={appearance:{preset},guide_enabled:true,guide_dock:'bottom',guide_size:{width:555,height:180}},fail=false;
+  if(role==='analyst')snapshot.guided_tutorials={version:1,enabled:true,panel_open:true,active_track:'mission_environment',tracks:{mission_environment:{step_id:'scope-description',completed:false}}};
   await page.addInitScript(()=>localStorage.setItem('nct-operator-guide-size-v1','{"width":555,"height":180}'));
   const ip='192.0.2.9',name='training.example.test';
   page.setDefaultTimeout(4500);
@@ -96,8 +97,12 @@ async function check(browser,width,preset,role){
     await open();
     assert.equal(await page.getAttribute('html','data-nct-theme'),preset);
     assert.equal(await page.locator('#nct-account-menu a[href="/settings/system-health"]').evaluate(e=>e.hidden),role!=='admin');
+    if(role==='analyst'){
+      assert.equal(await page.locator('body.nct-tutorial-active').count(),0);
+      assert.equal(await page.getByText('Prepare the Mission Environment',{exact:true}).count(),0);
+    }
     assert.equal(await page.locator('.nct-tutorial-topic').count(),role==='admin'?8:7);
-    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?34:30);
+    assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?34:28);
     assert.equal(await page.locator('.nct-tutorial-track:visible').count(),0);
     await shot('topics');
     const summary=topic.locator('summary');

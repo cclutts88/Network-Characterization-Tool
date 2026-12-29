@@ -401,7 +401,7 @@ def test_system_health_explains_bounded_calculation_status():
     assert "kubernetesDeploymentGuide:['Deployment and pods'" in SHELL_SCRIPT
     assert "kubernetesMetricsGuide:['Optional pod resource measurements'" in SHELL_SCRIPT
     assert "kubernetesStatusMeaningSummary:['Kubernetes status terms'" in SHELL_SCRIPT
-    assert "summary,[data-guide-context]" in SHELL_SCRIPT
+    assert "a,summary')" in SHELL_SCRIPT and "field||event.target.closest?.('[data-guide-context]" in SHELL_SCRIPT
     assert "[data-guide-context=\"safe-diagnostics\"]" in SHELL_SCRIPT
     assert "Diagnose without changing NCT" in SHELL_SCRIPT
     assert "does not stop, restart, reset, repair, migrate, or upload NCT" in SHELL_SCRIPT
@@ -1923,7 +1923,8 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert 'data-host-continuation="true"' in html
     assert "matching service${groupSize===1?'':'s'} on this host" in html
     assert "Hunt rows per page" in SHELL_SCRIPT
-    assert "Filters apply to the complete loaded evidence before NCT chooses the page" in SHELL_SCRIPT
+    assert "The page count reflects your filters" in SHELL_SCRIPT
+    assert "The complete filtered result stays loaded" not in SHELL_SCRIPT
     assert "function anyHuntFilterActive()" in html
     assert ".finding-summary-row.hidden-row,.finding-summary-continuation.hidden-row{display:none}" in html
     assert "content-visibility:auto" in html
