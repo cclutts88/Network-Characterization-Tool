@@ -6,6 +6,18 @@ from fastapi.responses import HTMLResponse
 def how_nct_works_page(*, assigned: bool = False, app_version: str = "development",
                        build_id: str = "unknown",
                        build_commit: str = "unknown") -> HTMLResponse:
+    workspace_steps = r'''<details><summary>Viewing evidence · Read a restricted workspace</summary><div>
+<p>Choose an assigned scope. Map overview groups the displayed page of addresses by saved network. Overlapping networks stay unresolved. Approved hostnames appear only with permission. The Evidence Library lists source types and dates. Original files can include information beyond the summary.</p></div></details>
+<details><summary>Scoped Nmap · Review one Saved Network</summary><div>
+<ol><li>In My workspace, choose the authorized scope and Nmap. The selected view cannot change the active Mission Environment. Ask the administrator to check its review, Nmap authorization and analyzer interface if unavailable.</li>
+<li>Choose a Saved Network. Unassigned networks, fully excluded networks and overlaps with another scope or an unassigned network are unavailable. Manual addresses, schedules and alternate profiles are excluded.</li>
+<li>Choose Review scan. Check the scope, address range and interface. Cancel makes no contact. Start scan authorizes one Standard scan with accountability capture and Global No-Strike exclusions.</li>
+<li>Stay signed in and use Refresh to check My recent scans. Completed · partial means some results are unknown. Sign-out, expired access or changed safety checks can stop later phases. A phase already running may finish. Ask the operator to stop active work immediately if needed. Scan files require separate access.</li></ol></div></details>
+<details><summary>Device Collections · Verify, start and review</summary><div>
+<p>Select one assigned account per device, choose Single device or Reviewed batch, select the accountability interface and give a purpose. Choose Review plan. Verify your own NCT password once for this session. Review the destinations and commands. Only Start collection makes contact. Lock vault or sign out when finished.</p>
+<p>A single verified collection takes effect immediately. For a batch, expand Review batch result on the device row. Match the time, batch and run before approving. Check retained files when permitted, confirm supported roles, acknowledge unknown hardware where applicable and record a reason before publishing. If blocked, leave it for an authorized reviewer. Originals remain unchanged.</p>
+<p>After a failed sign-in, stop and have the saved account reviewed. For a changed plan or expired session, refresh, verify and review again.</p></div></details>
+'''
     page = r'''<!doctype html>
 <html class="nct-shell-loading" lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NCT · How NCT Works</title><style id="nct-shell-bootstrap">html.nct-shell-loading body{visibility:hidden}</style>
@@ -15,6 +27,29 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 </style><script src="/assets/nct-session.js"></script></head><body>
 <header><div class="nct-brand" style="display:flex"><strong>NCT</strong><span>Network Characterization Tool</span></div></header><main>
 <p class="eyebrow">Built-in README · Living operator guide</p><h1>How NCT works</h1>
+'''
+    if assigned:
+        page = page.replace("<body>", '<body data-access-mode="individual">')
+        page += r'''<a href="/access">← My workspace</a>
+<section id="individual-access"><h2>Start in My workspace</h2>
+<p>Choose your assigned scope, then open an available tab. If a tab or action is missing, ask an administrator to check your permissions for that scope. Choose Operator Guide in the top-left menu for help with a control.</p>
+__WORKSPACE_STEPS__
+<details><summary>What each permission allows</summary><div>__ACCESS_CHOICES__</div></details>
+</section></main></body></html>'''
+    else:
+        page += r'''<section id="guided-topics"><h2>Find a walkthrough</h2>
+<p>Open Account and settings → Guided Setup &amp; Tutorials. Expand a topic to see the steps available to your account. Choose Start tutorial or Resume tutorial. Opening a topic does not change your progress. For field help, choose Enable Operator Guide from the top-left menu. If minimized, reopen the Guide tab on the right or in the header on narrow screens. Expand the headings under How to use this for details about open panels. The side Guide fills the available height and scrolls independently. Pin holds the current explanation. Close it with × and reopen it from the Guide tab. In narrow windows, use Dock to switch between top and bottom and the header Guide button to close it.</p>
+<p>Under <strong>Hostname evidence</strong>, choose Import a Hostname List for an analyst file or Check and Upload DHCP or DNS Evidence for a server export. After upload, open <a href="/hostnames#hostnameReview">Review Hostnames</a> and expand Unscoped legacy names. A scoped decision requires its own supporting evidence.</p>
+<p>Under <strong>Arkime sessions and DNS</strong>, choose Save and Review an Arkime Pull for first use or Pull DNS Details for a Saved Session for one observation. Reopen saved details to check the original JSON and parent session. Multiple answers in one session are one source.</p>
+<details><summary>Device Collections · Answer an SSH prompt</summary><div>
+<p>Start SSH and collect makes contact. Check the username, address and port in the prompt. If they differ from the reviewed plan, choose Cancel and close SSH.</p>
+<p><strong>Device password required</strong> means the password for the device account. A matching saved password can be used only at a recognized password prompt. Never enter your NCT password in the SSH dialog.</p>
+<p><strong>Check the SSH request</strong> means NCT cannot identify the response. Do not guess. If unsure, choose Cancel and close SSH and check with the device administrator. NCT does not save your typed response.</p>
+<p>If cancelled or expired, use Check stop status. Wait for confirmation in Collection history before starting another plan. Ask an administrator to review any interrupted contact.</p></div></details>
+</section>
+<section><h2>Review an existing network</h2>
+<p>Start with <a href="/settings/mission-environment#observedCoveragePanel">Networks, Devices and Visibility</a>. Check scope, observation dates and gaps. Open <a href="/analysis#networkOverview">Host Inventory</a> and expand Evidence and history on a host. Use the <a href="/evidence-library">Evidence Library</a> to trace a source.</p>
+<p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p>
 <section id="individual-access"><h2>Access and saved accounts</h2>
 <details><summary>Administration · Manage custom roles</summary><ol>
 <li>Open Custom roles and choose Create role or use Save as role from Permissions. Give it a unique name, choose permissions and enter a reason. Creating a role changes no account. Templates still fill one draft. Cancel in the role editor lets you choose Keep editing or Discard changes. Escape keeps your draft.</li>
@@ -38,33 +73,16 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <li>Read Access preview and resolve missing prerequisites. For collection, select Device Collections, a method and Use assigned accounts. Select each approved account separately or grant the currently eligible accounts together.</li>
 <li>Enter a reason and review additions and removals. Converting an existing role replaces broad access everywhere. Apply signs the person out. Verify the result by opening their permissions again.</li>
 <li>Require a different person applies to everyone in this scope. Self-approval remains ineffective while this rule is enabled.</li></ol></div></details>
-<details><summary>Viewing evidence · Read a restricted workspace</summary><div>
-<p>Choose an assigned scope. Map overview groups the displayed page of addresses by saved network. Overlapping networks stay unresolved. Approved hostnames appear only with permission. The Evidence Library lists source types and dates. Original files can include information beyond the summary. Grant original access only after checking the whole source.</p></div></details>
 <details><summary>Vault · Enroll or suspend a saved account</summary><div>
 <p>In Saved accounts, verify the scope, device, username, address, port and version. A profile alone holds no shared password. A separate passphrase entry stays separate. Enrollment requires a protected server key, the approved device boundary and an eligible fixed profile. Ask the administrator to verify the device trust file before first use.</p>
 <p>Enroll stores the device password. Replace password and Suspend invalidate existing assignments. Review permissions again before reuse. The person using the account never receives the password. Check Activity for recent changes.</p></div></details>
-<details><summary>Scoped Nmap · Review one Saved Network</summary><div>
 <p>Administrators can grant Start a saved network scan in Scoped Nmap. Use a named scope to limit access. All active scopes grants it in every listed scope. Each grant includes future eligible Saved Networks in that scope.</p>
-<ol><li>In My workspace, choose the authorized scope and Nmap. The selected view cannot change the active Mission Environment. Ask the administrator to check its review, Nmap authorization and analyzer interface if unavailable.</li>
-<li>Choose a Saved Network. Unassigned networks, fully excluded networks and overlaps with another scope or an unassigned network are unavailable. Manual addresses, schedules and alternate profiles are excluded.</li>
-<li>Choose Review scan. Check the scope, address range and interface. Cancel makes no contact. Start scan authorizes one Standard scan with accountability capture and Global No-Strike exclusions.</li>
-<li>Stay signed in and use Refresh to check My recent scans. Completed · partial means some results are unknown. Sign-out, expired access or changed safety checks can stop later phases. A phase already running may finish. Ask the operator to stop active work immediately if needed. Scan files require separate access.</li></ol></div></details>
-<details><summary>Device Collections · Verify, start and review</summary><div>
-<p>Select one assigned account per device, choose Single device or Reviewed batch, select the accountability interface and give a purpose. Choose Review plan. Verify your own NCT password once for this session. Review the destinations and commands. Only Start collection makes contact. Lock vault or sign out when finished.</p>
-<p>A single verified collection takes effect immediately. For a batch, expand Review batch result on the device row. Match the time, batch and run before approving. Check retained files when permitted, confirm supported roles, acknowledge unknown hardware where applicable and record a reason before publishing. If blocked, leave it for an authorized reviewer. Originals remain unchanged.</p>
-<p>After a failed sign-in, stop and have the saved account reviewed. For a changed plan or expired session, refresh, verify and review again.</p></div></details>
+__WORKSPACE_STEPS__
 </section>
 <section id="evidence-dates"><h2>Read dates and changes</h2>
 <p>In Host Inventory, Recorded scope reflects the collection context. Assigned scope is a separate review of the whole report. An unassigned collection in the Evidence Library can still have a recorded scope. Check the original before deciding whether to assign it.</p>
 <p>In Host Inventory, expand the evidence for a host. Each scan shows its own completion time. A later device report does not make an earlier scan newer. If the time is missing, the source says Not recorded.</p>
 <p>In Scan Comparisons, check coverage before counting changes. A missing result is Not assessed. A gap alone does not count as a changed address. Two reported states can differ even if coverage cannot establish whether a service appeared or disappeared. Check the original reports for the same address.</p></section>
-<section id="guided-topics"><h2>Find a walkthrough</h2>
-<p>Open Account and settings → Guided Setup &amp; Tutorials. Expand a topic to see the steps available to your account. Choose Start tutorial or Resume tutorial. Opening a topic does not change your progress. For field help, choose Enable Operator Guide from the top-left menu. If minimized, reopen the Guide tab on the right or in the header on narrow screens. Expand the headings under How to use this for details about open panels. The side Guide fills the available height and scrolls independently. Pin holds the current explanation. Close it with × and reopen it from the Guide tab. In narrow windows, use Dock to switch between top and bottom and the header Guide button to close it.</p>
-<p>Under <strong>Hostname evidence</strong>, choose Import a Hostname List for an analyst file or Check and Upload DHCP or DNS Evidence for a server export. After upload, open <a href="/hostnames#hostnameReview">Review Hostnames</a> and expand Unscoped legacy names. A scoped decision requires its own supporting evidence.</p>
-<p>Under <strong>Arkime sessions and DNS</strong>, choose Save and Review an Arkime Pull for first use or Pull DNS Details for a Saved Session for one observation. Reopen saved details to check the original JSON and parent session. Multiple answers in one session are one source.</p></section>
-<section><h2>Review an existing network</h2>
-<p>Start with <a href="/settings/mission-environment#observedCoveragePanel">Networks, Devices and Visibility</a>. Check scope, observation dates and gaps. Open <a href="/analysis#networkOverview">Host Inventory</a> and expand Evidence and history on a host. Use the <a href="/evidence-library">Evidence Library</a> to trace a source.</p>
-<p>Compare compatible observations in <a href="/analysis#networkChangesPanel">Scan Comparisons</a>. Record the scope, dates, sources, supported observations and what is still unknown. These review steps do not require new collection.</p>
 <section class="panel" id="arkime-setup"><h2>From Arkime setup to a saved result</h2>
 <p>Go to <a href="/arkime#arkimeConnector">Arkime → Sessions and API pulls</a>. Opening the page reads NCT settings and history. It does not contact the Viewer. Available Tools And Access is a description only.</p>
 <ol>
@@ -237,7 +255,7 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <p class="callout"><strong>Kubernetes cold recovery:</strong> the foundation single-replica analysis package includes an administrator-run cold backup and isolated restore exercise. NCT must first be scaled to zero. The backup Job requires the existing writer lock, copies the full source through protected file handles into a private snapshot, and validates the database, registered artifacts, supported evidence references, observations, and active-work state on that snapshot rather than opening the live database. Source, backup, and empty restore claims must be separately qualified and their exact identities and report digests remain bound to the manifest and receipts. Restore accepts only the separately retained backup-receipt digest, verifies every archived path and byte within fixed limits, checks the restored database and evidence again, and writes a receipt to the Kubernetes termination record as well as standard output. The administrator must retain those receipts outside the claims, start the restored copy with the same exact image, and verify readiness, sign-in, retained history, and an evidence download. System Health explains this boundary but has no recovery button. Until the runbook succeeds on the exact cluster and storage set, recovery remains unverified for that installation and does not prove node-loss, upgrade, rollback, Range, or mission readiness.</p>
 <p class="callout"><strong>Kubernetes failure and replacement testing:</strong> the administrator package uses an isolated restored copy to test a forced process stop, Recreate replacement, controlled rescheduling, and node loss. Waiting work must remain saved or complete once. An expired retained-evidence calculation must keep its earlier attempt as Interrupted and create exactly one new protected recovery attempt; the former worker cannot publish. Network scans and device contact never transfer automatically. Uncertain storage maintenance becomes Stopped for safety. During uncertain node loss, NCT waits until an infrastructure operator proves the old node is fenced and the exact storage attachment is detached. ReadWriteOnce, Recreate, a missing Pod, or the file lock alone is not enough. Until these exercises pass on the exact cluster, failure recovery remains unverified.</p>
 <p class="callout"><strong>Kubernetes guarded upgrade and rollback:</strong> each participating image owns a machine-readable contract that names its build, readable and writable data format, evidence layout, and migration plan. This foundation package establishes the first compatible baseline; an older image without that contract uses cold recovery and cannot pass this upgrade gate. NCT records the migration start, completion, originating build, attempts, and the database structure before and after; readiness remains unavailable until that work completes. The administrator must stop the old copy, prove the writer released, verify a separate cold backup, and run a read-only preflight before starting one candidate image. A direct image rollback is allowed only when the old image's own contract proves it can safely read and write the exact current format. A changed or unknown format requires a data rollback: preserve the failed upgraded claim, restore the pre-upgrade backup into a different empty qualified target, verify it, and then start the old image there. That restored copy returns to the backup time, so later changes are not present. System Health contains explanation only and gives analysts no upgrade or rollback control.</p>
-<p><a href="/settings/system-health">Open System Health &amp; Storage</a> · <a href="/settings/mission-environment#missionScopePanel">Open Mission Environment Network Scope</a></p></section>
+<p><a href="/settings/system-health">Open System Health &amp; Storage (administrators)</a> · <a href="/settings/mission-environment#missionScopePanel">Open Mission Environment Network Scope</a></p></section>
 
 <section class="panel" id="context"><h2>Saved Networks and Network Scopes</h2>
 <div class="storage-grid"><article class="storage-card"><strong>Saved Network</strong><p>An editable operator record used to select and organize scan targets. It carries a name, CIDR, category, tags, and an authorized scanning context into the scan workflow.</p></article><article class="storage-card"><strong>Network Scope</strong><p>A stable identity for the larger network context that gives an address meaning. It prevents an address reused in isolated environments from being treated as one endpoint merely because the text of the IP matches.</p></article></div>
@@ -308,9 +326,7 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <details><summary>Derived result</summary><div><p>A calculation, correlation, finding, comparison, or visualization created from retained inputs. It can be refreshed without changing the original evidence.</p></div></details>
 <p class="footer-note">This README describes the current foundation build on <code>foundation/evidence-engine-v2</code>. It is maintained with the data-flow contract: features that change collection, storage, ingestion, correlation, analysis, retention, role access, or evidence presentation must update this guide and its checks in the same change.</p></section>
 </main></body></html>'''
-    if assigned:
-        page = page.replace("<body>", '<body data-access-mode="individual">').replace(
-            "<main>", '<main><a href="/access">← My workspace</a>')
+    page = page.replace('__WORKSPACE_STEPS__', workspace_steps)
     from app.individual_access import EXPLANATIONS, GROUPS
     reference = "".join(
         "<details><summary>" + escape(section) + "</summary><div>" +

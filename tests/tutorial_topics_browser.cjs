@@ -95,6 +95,7 @@ async function check(browser,width,preset,role){
     await page.locator('#nct-account-status').filter({hasText:role}).waitFor({state:'attached'});
     await open();
     assert.equal(await page.getAttribute('html','data-nct-theme'),preset);
+    assert.equal(await page.locator('#nct-account-menu a[href="/settings/system-health"]').evaluate(e=>e.hidden),role!=='admin');
     assert.equal(await page.locator('.nct-tutorial-topic').count(),role==='admin'?8:7);
     assert.equal(await page.locator('.nct-tutorial-track').count(),role==='admin'?34:30);
     assert.equal(await page.locator('.nct-tutorial-track:visible').count(),0);

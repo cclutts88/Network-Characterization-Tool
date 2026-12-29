@@ -91,6 +91,7 @@ SESSION_SCRIPT = r"""
     const status = document.getElementById('nct-account-status');
     const signIn = document.getElementById('nct-account-link');
     const accounts = document.getElementById('nct-accounts-link');
+    const health = document.querySelector('#nct-account-menu a[href="/settings/system-health"]');
     const scopes = document.getElementById('nct-scopes-link');
     const logout = document.getElementById('nct-sign-out');
     // Reuse the signed-in session read. Never run the queue diagnosis on a timer.
@@ -103,6 +104,7 @@ SESSION_SCRIPT = r"""
       status.removeAttribute('title');
       accounts.hidden = logout.hidden = true;
       if (scopes) scopes.hidden = true;
+      if (health) health.hidden = true;
       document.body.classList.add('nct-session-changed');
       initialized = false;
     }
@@ -153,6 +155,7 @@ SESSION_SCRIPT = r"""
     document.addEventListener('visibilitychange', refresh);
     document.addEventListener('nct:pause-refresh', refresh);
     function showAccount(data) {
+      if (health) health.hidden = data.authentication_enabled !== false && data.analyst?.role !== 'admin';
       if (!data.authentication_enabled) {
         status.textContent = 'Local operator mode · accounts are disabled';
         if (scopes) scopes.hidden = false;

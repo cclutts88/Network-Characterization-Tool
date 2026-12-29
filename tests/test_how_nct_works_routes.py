@@ -4,6 +4,21 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_help_starts_with_available_actions():
+    assigned = how_nct_works_page(assigned=True).body.decode()
+    full = how_nct_works_page().body.decode()
+    assert assigned.index("Start in My workspace") < assigned.index("Viewing evidence")
+    assert "Guided Setup" not in assigned and "Manage custom roles" not in assigned
+    assert "My workspace help" in SHELL_SCRIPT
+    assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
+    assert full.index("Find a walkthrough") < full.index("Manage custom roles")
+    for text in (assigned, full):
+        assert text.count("Scoped Nmap · Review one Saved Network") == 1
+        assert "Verify your own NCT password" in text and "__WORKSPACE_STEPS__" not in text
+    for text in ("Device password required", "Check the SSH request", "Cancel and close SSH", "Check stop status"):
+        assert text in full and text in SHELL_SCRIPT
+
+
 def test_custom_role_instructions():
     html = how_nct_works_page().body.decode()
     for label in ("Manage custom roles", "Save as role", "Include future scopes",

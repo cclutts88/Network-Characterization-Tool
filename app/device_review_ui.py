@@ -193,7 +193,7 @@ const deviceReview=(()=>{
     for(const p of row.profiles)picker.add(new Option(p.account+' · '+p.name+' · port '+p.port+' · v'+p.version,p.id));
     picker.disabled=!available;
     $('reviewAccountHint').textContent=available?
-      'Select an account to load its settings. Enter the device password when prompted. Administrators can unlock a matching saved credential over HTTPS.':
+      'Select an account to load its settings. Check the SSH request before responding. A saved password requires a recognized password prompt.':
       'Enter an authorized username below or ask an administrator to assign a profile.';
     $('collectionProfiles').open=false;
     openPlan(available?'reviewAccount':'username');

@@ -3,6 +3,10 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
+**Current** · 2026-12-29 15:06:51 Chicago · Phase 1 R3 · Check the packaged application and Recovery in isolation. No live deployment.
+
+**Verified in isolation** · 29 December 2026 · 14:49:20 to 15:06:51 Chicago. [SSH instructions and Help](#ssh-instructions-and-help) passed Linux and disposable Proxmox checks. VM 301 remains on d106929.
+
 **29 December 2026 · Stabilization remains active.** The last verified
 local installation is d106929. Foundation through ace27e2 includes the
 deployment record. Neither fact establishes mission acceptance or a main release.
@@ -33,13 +37,13 @@ The [interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-ran
 and [storage completion checks](#storage-completion-and-concurrent-decisions)
 passed on disposable Proxmox data. The storage fix is pending installation.
 
-**Latest result** · Phase 1 · 2026-12-29 14:21 to 14:33:24 Chicago.
+**Earlier result** · Phase 1 · 2026-12-29 14:21 to 14:33:24 Chicago.
 [Recovery saved result](#recovery-saved-result) passed isolated display tests.
 The independent console still needs package qualification.
 
-**Next** · Correct the manual SSH challenge wording and check Help order. Monitor
+**Next** · Verify the actual package from empty and populated states. Monitor
 simultaneous inventory decisions and check helper startup at the next planned
-boot. Finish fresh and populated demonstration checks before new features.
+boot. Complete demonstration approval before new features.
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
 
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
@@ -11600,6 +11604,40 @@ completed work, work in progress, validation, deviations and deployment limitati
 
 ### Deviation history
 
+#### SSH instructions and Help
+
+29 December 2026 · Phase 1. At a recognized device password prompt, use
+the device account. Assigned collections verify the analyst's own NCT account
+in My workspace. An uncertain SSH request now shows a neutral label and
+advises cancelling if unsure. It cannot offer a saved password. The prompt
+uses the remaining portion of the existing 90 seconds. The server enforces
+the deadline. Cancel or expiry clears the field and lets the operator check
+the stop. The plan stays locked until the matching run confirms the outcome.
+Existing prompt recognition, account checks and evidence storage are unchanged.
+
+How NCT Works opens with walkthroughs. Individual users see assigned tasks
+and a permission reference with a return to My workspace. The contextual
+Guide follows that distinction. The menu hides administrator health tools
+from analysts. Existing tutorial groups, progress and permissions remain.
+
+- Linux passed 3,495 tests with one sealed R4 release skip, 27 runtime
+  checks and 46 simulated compatibility cases. Browser checks covered
+  cancellation, expiry, saved entries, role-specific tutorials, keyboard
+  navigation, restart, progress and reload. The new browser test initially
+  checked the wrong panel and themed capitalization. The restart test still
+  expected admin instructions for an Individual. Corrected and rerun.
+- R2 follow-up passed 60 simultaneous approval pairs with one decision
+  and one conflict per pair, 30 storage cycles and 360 reads. The earlier
+  availability issue remains under observation.
+- Proxmox VM 301 ran a disposable network-isolated container with all
+  193 application files checked against the staged source. Fresh and
+  restarted admin and Individual sign-ins, Help, Guide and denial of full
+  analysis passed. Prompt checks used fixtures only. The browser walkthrough
+  ran on Linux. Container and media removed. Live application and Recovery
+  identities, start times, configuration and last operation matched.
+- This checks source behavior. Packaged update, rollback, older hosts,
+  next planned boot and explicit demonstration approval remain separate.
+
 #### Recovery saved result
 
 29 December 2026 · A completed operation could look like a current health
@@ -18209,7 +18247,8 @@ preferences.
       Independent verdict CLEAR — DOCUMENTED DEVIATION for local VM 301
       at `169d20c` only, with archived dependency layers as recorded above.
       No broader Range, main, exercise or mission release.
-- [ ] Novice follow-up. Use neutral wording for a manual SSH challenge
+- [x] [SSH instructions and Help](#ssh-instructions-and-help) · Original finding follows.
+  Use neutral wording for a manual SSH challenge
   throughout the form. Advise cancellation when the expected response
   is unknown. Keep vault use limited to recognized password prompts.
 - [x] [Saved result display](#recovery-saved-result) · Original finding follows.

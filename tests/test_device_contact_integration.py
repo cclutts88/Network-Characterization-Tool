@@ -387,6 +387,32 @@ def test_admin_file_review_includes_exact_attempt_private_evidence(
     fence.stop()
 
 
+@pytest.mark.parametrize("challenge,recognized", [("Password:", True), ("Verification code:", False)])
+def test_ssh_prompt_uses_remaining_time_and_safe_instructions(tmp_path, monkeypatch, challenge, recognized):
+    _isolate_http_device_storage(tmp_path, monkeypatch)
+
+    def synthetic_prompt(session, *_args):
+        session.created_monotonic -= 8
+        return challenge
+
+    monkeypatch.setattr(device_configs, "start_accountability_capture", _capture_stub)
+    monkeypatch.setattr(device_configs.subprocess, "Popen", lambda *_a, **_k: _FakeProcess())
+    monkeypatch.setattr(device_configs, "_read_pty", synthetic_prompt)
+    monkeypatch.setattr(device_configs, "_control_check", lambda *_a: False)
+    with TestClient(_http_app(), base_url="https://testserver") as client:
+        started = client.post("/api/device-configs/interactive/start", json=PASSWORD_PLAN)
+        assert started.status_code == 200, started.text
+        data = started.json()
+        try:
+            assert data["password_prompt"] is recognized
+            assert 0 < data["expires_in_seconds"] <= device_configs.PASSWORD_SESSION_TTL_SECONDS - 8
+            assert ("password" in data["message"]) is recognized
+            assert challenge not in data["message"]
+        finally:
+            cancelled = client.post(f"/api/device-configs/interactive/{data['session_id']}/cancel")
+            assert cancelled.status_code == 200 and data["session_id"] not in device_configs._INTERACTIVE_SESSIONS
+
+
 @pytest.mark.parametrize("damaged", [False, True])
 def test_password_http_lifecycle_completes_without_retaining_secret(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool,

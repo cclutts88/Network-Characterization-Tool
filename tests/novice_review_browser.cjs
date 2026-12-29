@@ -1016,8 +1016,9 @@ async function checkDeviceReview(page,width){
  assert.ok(await page.locator('#manualPlan').evaluate(e=>!e.inert));
  await page.unroute(startURL,delayedStart);await page.unroute(previewURL,previewFixture);
  const runId='d'.repeat(32),cancelURL='**/api/device-configs/contact-runs/'+runId+'/cancel';
+ const expires=width===1440,knownPrompt=width>=1920;
  const promptFixture=r=>r.fulfill({json:{status:'waiting_for_password',run_id:runId,session_id:'mock',username:'example',
-   device_address:peer.address,ssh_port:22,password_prompt:true,expires_in_seconds:60}});
+   device_address:peer.address,ssh_port:22,password_prompt:expires?'false':knownPrompt,expires_in_seconds:expires?1:60}});
  let acknowledgeStop;
  const stopReply=new Promise(resolve=>{acknowledgeStop=resolve});
  const cancelFixture=async r=>{
@@ -1031,15 +1032,29 @@ async function checkDeviceReview(page,width){
  await page.route(startURL,promptFixture);await page.route(cancelURL,cancelFixture);await page.route(historyURL,historyFixture);
  await page.click('#startSsh');
  await page.locator('#passwordDialog[open]').waitFor({timeout:4000});
- await page.keyboard.press('Escape');
- await page.locator('#activeDeviceContactDetail').filter({hasText:'Waiting for confirmation'}).waitFor({timeout:4000});
- assert.ok(await page.isDisabled('#stopDeviceContact'));
- assert.doesNotMatch(await page.innerText('#activeDeviceContactDetail'),/saved/i);
- acknowledgeStop();
+ assert.equal(await page.textContent('#sshLabel'),knownPrompt?'Device password':'SSH response');
+ assert.match(await page.innerText('#sshInstructions'),knownPrompt?/Do not enter your NCT password/:/Do not guess/);
+ assert.equal(await page.innerText('#result'),knownPrompt?'Waiting for password':'Waiting for SSH response');
+ await page.fill('#sessionPassword','discard-this-fixture');
+ assert.ok(await page.isHidden('#vaultPrompt'));
+ if(expires){
+   await page.locator('#checkDeviceStop:visible').waitFor({timeout:4000});
+   assert.equal(await page.inputValue('#sessionPassword'),'');
+   assert.match(await page.innerText('#result'),/expired/);
+ }else{
+   await page.keyboard.press('Escape');
+   await page.locator('#activeDeviceContactDetail').filter({hasText:'Waiting for confirmation'}).waitFor({timeout:4000});
+   assert.ok(await page.isDisabled('#stopDeviceContact'));
+   assert.doesNotMatch(await page.innerText('#activeDeviceContactDetail'),/saved/i);
+   assert.equal(await page.inputValue('#sessionPassword'),'');
+   assert.match(await page.innerText('#result'),/Cancelling/);
+   acknowledgeStop();
+ }
  await page.locator('#checkDeviceStop:enabled').waitFor({timeout:4000});
  assert.ok(await page.isDisabled('#planBack'));
  assert.ok(await page.isHidden('#passwordDialog'));
- stopped=true;await page.click('#checkDeviceStop');
+ await page.waitForFunction(()=>document.activeElement.id==='checkDeviceStop',null,{timeout:4000});
+ stopped=true;await page.keyboard.press('Enter');
  await page.locator('#planBack:enabled').waitFor({timeout:4000});
  assert.match(await page.innerText('#result'),/Cancelled/);
  assert.ok(await page.isDisabled('#startSsh'));

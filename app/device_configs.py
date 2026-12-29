@@ -1398,7 +1398,7 @@ def build_plan(plan: DeviceConfigPlan) -> dict:
             "NCT host",
             "system command",
             shlex.join(control_args[:-1] + ["-O", "check", control_args[-1]]),
-            "Checks the private control session after immediate authentication or again after the one-time password prompt succeeds.",
+            "Checks the private control session after immediate authentication or again after SSH authentication succeeds.",
         )
         remote_input, remote_command = _interactive_collection_command(
             plan, collection_commands, remote_output
@@ -1933,7 +1933,7 @@ def _expire_interactive_session(session_id: str) -> None:
         _finish_interactive_session(
             session,
             status="expired",
-            stderr="The password prompt expired before the operator completed authentication.",
+            stderr="The SSH prompt expired before the operator completed authentication.",
             failure_class="authentication_expired",
         )
 
@@ -4192,7 +4192,7 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
                     stderr="Expected a verified password prompt.", failure_class="authentication_prompt_failed")
             return _run_interactive_collection(session)
         if not re.search(r"(?i)(password|verification code)[^:\r\n]*:\s*$", prompt_output):
-            message = "SSH did not present a supported password prompt. Check reachability, the username, and device SSH settings."
+            message = "SSH did not present a supported SSH prompt. Check reachability, the username, and device SSH settings."
             if "permission denied" in prompt_output.lower():
                 message = "The device rejected password authentication for this account."
             return _finish_interactive_session(
@@ -4204,7 +4204,8 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
             )
         with _INTERACTIVE_SESSIONS_LOCK:
             _INTERACTIVE_SESSIONS[session_id] = session
-        timer = threading.Timer(PASSWORD_SESSION_TTL_SECONDS + 1, _expire_interactive_session, args=(session_id,))
+        remaining = max(0, PASSWORD_SESSION_TTL_SECONDS - (time.monotonic() - session.created_monotonic))
+        timer = threading.Timer(remaining + 1, _expire_interactive_session, args=(session_id,))
         timer.daemon = True
         session.timer = timer
         timer.start()
@@ -4216,10 +4217,10 @@ def start_interactive_session(plan: DeviceConfigPlan, request: Request) -> dict:
             "device_address": plan.device_address,
             "username": plan.username,
             "ssh_port": plan.ssh_port,
-            "expires_in_seconds": PASSWORD_SESSION_TTL_SECONDS,
+            "expires_in_seconds": int(remaining),
             "message": (
-                "SSH is waiting for the password for "
-                f"{plan.username}@{plan.device_address}."
+                f"SSH is waiting for the password for {plan.username}@{plan.device_address}."
+                if session.password_prompt else "Check the SSH request before responding. Cancel if unsure."
             ),
         }
     except (FileNotFoundError, OSError, RuntimeError, ValueError, DeviceContactConflict) as exc:
@@ -4275,17 +4276,17 @@ def submit_interactive_password(
     with _INTERACTIVE_SESSIONS_LOCK:
         session = _INTERACTIVE_SESSIONS.get(session_id)
     if session is None:
-        raise HTTPException(status_code=404, detail="The SSH password prompt is no longer active")
+        raise HTTPException(status_code=404, detail="The SSH prompt is no longer active")
     actor = _device_profile_actor(request)
     if actor != session.session_owner:
         raise HTTPException(
             status_code=403,
-            detail="Only the analyst who started this password prompt can complete it",
+            detail="Only the analyst who started this SSH prompt can complete it",
         )
     with session.action_lock:
         try:
             if session.closed:
-                raise HTTPException(status_code=409, detail="The SSH password prompt is already closed")
+                raise HTTPException(status_code=409, detail="The SSH prompt is already closed")
             try:
                 require_device_contact_manifest_ready(session.manifest, DB_PATH)
             except CollectionSafetySetupIncomplete as exc:
@@ -4303,10 +4304,10 @@ def submit_interactive_password(
                 _finish_interactive_session(
                     session,
                     status="expired",
-                    stderr="The password prompt expired before the operator completed authentication.",
+                    stderr="The SSH prompt expired before the operator completed authentication.",
                     failure_class="authentication_expired",
                 )
-                raise HTTPException(status_code=410, detail="The SSH password prompt expired; start a new session")
+                raise HTTPException(status_code=410, detail="The SSH prompt expired; start a new session")
             managed = getattr(request.state, "managed_plan", None)
             use = None if managed else submission.vault_use
             if use:
@@ -4389,7 +4390,7 @@ def cancel_interactive_session(session_id: str, request: Request) -> dict:
     with _INTERACTIVE_SESSIONS_LOCK:
         session = _INTERACTIVE_SESSIONS.get(session_id)
     if session is None:
-        return {"status": "closed", "message": "The SSH password prompt is already closed."}
+        return {"status": "closed", "message": "The SSH prompt is already closed."}
     actor = _device_profile_actor(request)
     if actor != session.session_owner:
         raise HTTPException(status_code=403, detail="Only the analyst who started this session can cancel it")
@@ -4402,11 +4403,11 @@ def cancel_interactive_session(session_id: str, request: Request) -> dict:
     session.fence.request_stop()
     with session.action_lock:
         if session.closed:
-            return {"status": "closed", "message": "The SSH password prompt is already closed."}
+            return {"status": "closed", "message": "The SSH prompt is already closed."}
         result = _finish_interactive_session(
             session,
             status="cancelled",
-            stderr="The operator cancelled the SSH password prompt.",
+            stderr="The operator cancelled the SSH prompt.",
             failure_class="operator_cancelled",
         )
     return {"status": result["status"], "run_id": result["run_id"], "message": "The SSH session was closed."}
@@ -5250,7 +5251,7 @@ def history(limit: int = Query(default=25, ge=1, le=100), offset: int = 0) -> li
                 elif durable_state == "needs_attention":
                     contact_label = "Interrupted — Needs attention"
                 elif value.get("status") == "waiting_for_password":
-                    contact_label = "Waiting for password"
+                    contact_label = "Waiting for SSH response"
                 elif durable_state in {"preparing", "waiting"}:
                     contact_label = "Getting ready"
                 elif durable_state in {"contact_starting", "contact_active"}:

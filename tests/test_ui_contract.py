@@ -128,7 +128,7 @@ def test_device_collection_start_requires_a_real_preview_and_explains_refusal():
     assert "refreshCollectionStartState()" in html
     assert "Generate and review a valid command set before starting SSH." in html
     assert "Resolve the Mission Environment scope and No-Strike checks shown in the preview" in html
-    assert "Open NCT at its approved HTTPS address before entering a device password." in html
+    assert "Open NCT at its approved HTTPS address before answering an SSH prompt." in html
 
 
 def test_guide_distinguishes_count_units_report_coverage_and_device_comparisons():

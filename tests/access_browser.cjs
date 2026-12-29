@@ -477,6 +477,9 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);
+  assert.equal(await page.locator('main h2').first().textContent(),'Start in My workspace');
+  assert.doesNotMatch(await page.innerText('main'),/Guided Setup|Manage custom roles/);
+  assert.ok(await page.isHidden('#nct-tutorial-menu'));
   await page.getByText('Scoped Nmap · Review one Saved Network').click();
   await page.getByText(/A phase already running/).waitFor();
   await page.locator('main a[href="/access"]').click();

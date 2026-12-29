@@ -276,6 +276,7 @@ with TestClient(main.app,base_url="https://testserver") as c:
     if os.environ["PHASE"]=="seed":
         login("training")
         assert "Edit access" in c.get("/admin/users").text
+        assert "Grant a whole section" in c.get("/help/how-nct-works").text
         assert "Grant all in this section" in c.get("/access").text
         scope=create_network_scope(main.DB_PATH,label="Allowed",created_by="training")["scope_id"]
         create_network_scope(main.DB_PATH,label="Outside",created_by="training")
@@ -289,7 +290,8 @@ with TestClient(main.app,base_url="https://testserver") as c:
         c.post("/api/auth/logout")
     login("individual")
     assert c.get("/").url.path=="/access"
-    assert "Grant a whole section" in c.get("/help/how-nct-works").text
+    help_text = c.get("/help/how-nct-works").text
+    assert "Start in My workspace" in help_text and "Grant a whole section" not in help_text
     scope,=c.get("/api/access/context").json()["scopes"]
     assert scope["label"]=="Allowed"
     for endpoint in ("workspace","library","hosts?area=map","hosts?area=inventory","hosts?area=names","arkime"):
