@@ -380,7 +380,8 @@ def test_readme_escapes_build_identity():
 def test_hamburger_menu_links_to_built_in_readme_and_guide_knows_the_page():
     assert 'id="nct-readme-link" href="/help/how-nct-works">How NCT Works</a>' in SHELL_SCRIPT
     assert "location.pathname==='/help/how-nct-works'" in SHELL_SCRIPT
-    assert "Status labels distinguish available behavior from foundation work and planned capability" in SHELL_SCRIPT
+    assert "Start with Review a network." in SHELL_SCRIPT
+    assert "Check What makes contact before starting a scan or device collection." in SHELL_SCRIPT
 
 
 def test_readme_route_is_available_to_every_authenticated_role(tmp_path, monkeypatch):

@@ -271,15 +271,16 @@ async function editDuringPreviewCannotPublishStaleResult() {
   assert.equal(startButton.disabled, true);
 }
 
-async function exitInvalidatesDeferredNavigation() {
+async function exitInvalidatesDeferredNavigation(changeRole = false) {
   let resolveSave;
   let assignments = 0;
   const save = new Promise(resolve => { resolveSave = resolve; });
   const step = { id: 'scope', path: '/settings/mission-environment', hash: '#missionScopePanel' };
   const runtime = context({
     tutorialTransitionRevision: 1,
-    tutorialState: { enabled: true, panel_open: true, active_track: 'mission' },
-    TUTORIALS: { mission: { steps: [step] } },
+    tutorialState: { enabled: true, panel_open: true, active_track: 'mission_environment' },
+    TUTORIALS: { mission_environment: { steps: [step] } },
+    accountMenu: { querySelector: () => ({hidden:false}) },
     tutorialProgress: () => ({ step }),
     flushShellPreferenceSave: () => save,
     tutorialTargetStatus: { textContent: '', className: '' },
@@ -287,11 +288,15 @@ async function exitInvalidatesDeferredNavigation() {
     renderTutorialPanel: () => {},
     highlightTutorialTarget: () => {},
   });
-  vm.runInContext(`${extractFunction('openCurrentTutorialStep')}; this.openStep = openCurrentTutorialStep;`, runtime);
+  vm.runInContext(`${extractFunction('tutorialAvailable')}; ${extractFunction('openCurrentTutorialStep')}; this.openStep = openCurrentTutorialStep;`, runtime);
   const pending = runtime.openStep(1);
-  runtime.tutorialState.enabled = false;
-  runtime.tutorialState.panel_open = false;
-  runtime.tutorialTransitionRevision = 2;
+  if (changeRole) {
+    runtime.accountMenu.querySelector = () => ({hidden:true});
+  } else {
+    runtime.tutorialState.enabled = false;
+    runtime.tutorialState.panel_open = false;
+    runtime.tutorialTransitionRevision = 2;
+  }
   resolveSave(true);
   assert.equal(await pending, false);
   assert.equal(assignments, 0);
@@ -313,7 +318,7 @@ async function savedDnsStepKeepsOnlyOneVisibleLocalAnswer() {
       document:{querySelectorAll:()=>links.map(href=>({href,getClientRects:()=>[{}]})).concat({getClientRects:()=>[]})},
       location:{pathname:'/arkime',origin:'https://nct.invalid',assign:value=>{destination=value;}},
     });
-    vm.runInContext(`${extractFunction('openCurrentTutorialStep')}; this.openStep = openCurrentTutorialStep;`,runtime);
+    vm.runInContext(`${extractFunction('tutorialAvailable')}; ${extractFunction('openCurrentTutorialStep')}; this.openStep = openCurrentTutorialStep;`,runtime);
     await runtime.openStep(1);
     assert.equal(destination,expected);
   }
@@ -328,4 +333,5 @@ sidebarRestoreIsScopedToConfirmedOwner();
 await anotherAccountKeepsItsServerSidebarPreference();
 await failedLoadCannotWriteAnonymousProgress();
 await exitInvalidatesDeferredNavigation();
+await exitInvalidatesDeferredNavigation(true);
 console.log('tutorial runtime regressions passed');

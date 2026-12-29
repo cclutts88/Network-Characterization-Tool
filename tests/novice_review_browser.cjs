@@ -3215,7 +3215,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const root=(process.argv[2]||'/fixture')+'/';
 const stateId='b'.repeat(32);
-const pages={'/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-config':'configuration','/device-analysis':'device','/reachability':'reachability'};
+const pages={'/settings/updates':'updates','/admin/users':'accounts','/assets/nct-evidence-retirement.js':'retirement','/evidence-library':'library','/analysis':'analysis','/scans':'scans','/assets/nct-session.js':'session','/assets/nct-scan-references.js':'references','/settings/mission-environment':'mission','/arkime':'arkime','/device-config':'configuration','/device-analysis':'device','/reachability':'reachability'};
 pages['/network-map']='map';pages['/hunting']='hunting';
 const host={ip:'192.0.2.1',host_key:'key',scope_id:'lab',scope_label:'Lab',source_refs:[{analysis_url:'/analysis?run=saved',label:'Retained example'}]};
 const run={run_id:'saved',status:'completed',name:'Example',display_name:'Example',targets:['192.0.2.0/24'],created_at:'2026-01-01T00:00:00Z',completed_at:'2026-01-01T01:00:00Z',analysis_job_status:{current_job:{latest_attempt:{state:'completed'}}}};
@@ -3498,7 +3498,7 @@ if(guide){
  await page.locator('#individual-access[open]').waitFor();
  assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('main a[href^="#"]')).filter(a=>!document.getElementById(a.hash.slice(1))).map(a=>a.hash)),[]);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
- for(const [path,id,title] of [['/hunting','protocol','Evidence Source'],['/reachability','protocol','Path Protocol'],['/device-config','username','SSH Username'],['/arkime','refreshPulls','Refresh Pull Status']]){
+ for(const [path,id,title] of [['/network-map','openPresets','Map Presets'],['/settings/updates','openRecovery','Updates And Recovery'],['/hunting','protocol','Evidence Source'],['/reachability','protocol','Path Protocol'],['/device-config','username','SSH Username'],['/arkime','refreshPulls','Refresh Pull Status']]){
    await go(path);
    await page.waitForFunction(()=>window.NCTGuide);
    const text=await page.locator('#'+id).evaluate(c=>{
@@ -3515,7 +3515,7 @@ if(guide){
  const items=await page.evaluate(()=>{
    const box=document.createElement('div');box.className='interface-scope-review';
    const input=document.createElement('button');box.append(input);document.querySelector('main').append(box);
-   input.focus();
+   input.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
    const result=Array.from(document.querySelectorAll('#nct-guide-steps li'),li=>li.textContent);
    box.remove();return result;
  });
