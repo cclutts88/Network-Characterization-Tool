@@ -1,5 +1,6 @@
 import os
 import hashlib
+import shutil
 from pathlib import Path
 import subprocess
 
@@ -146,7 +147,13 @@ esac
         fake_legacy_compose.write_text("#!/bin/sh\nprintf '1.29.2\\n'\n", encoding="utf-8")
         fake_legacy_compose.chmod(0o755)
     environment = os.environ.copy()
-    environment["PATH"] = f"{fake_bin}:{environment['PATH']}"
+    # Expose only the utilities used by the launcher. A host docker-compose
+    # or firewall binary must never turn an absent-tool fixture into a real probe.
+    for tool in "awk cat chmod cp cut date dirname grep head mkdir mktemp mv openssl rm rmdir sed sh sha256sum sort tail tee tr uname wc".split():
+        executable = shutil.which(tool)
+        if executable:
+            (fake_bin / tool).symlink_to(executable)
+    environment["PATH"] = str(fake_bin)
     environment["TMPDIR"] = str(tmp_path)
     environment["FAKE_DOCKER_API"] = api_version
     environment["FAKE_ARCHITECTURE"] = architecture
