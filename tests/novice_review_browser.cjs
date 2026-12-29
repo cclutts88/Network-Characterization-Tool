@@ -1454,6 +1454,68 @@ async function checkVlans(page,width,guide){
  await page.unroute(api,serve);await page.unroute(layouts,grouped);
  console.log('VLAN Focus, trunks, modes, scope, hidden exports, port inspection and restoration passed',width,guide);
 }
+async function checkOverlayDiscard(page,width,guide){
+ const device={id:'edge',kind:'device',label:'Border',scope_id:'lab',scope_label:'Lab',
+   interfaces:[],routes:[],services:[],sources:[],scan_observations:[],mac_observations:[]};
+ const nodes=[device,{...device,id:'lan',kind:'subnet',network:'192.0.2.0/24',label:'LAN'}];
+ const routes=[
+  ['**/api/network-map',()=>({generated_at:run.created_at,nodes,edges:[],summary:{},warnings:[]})],
+  ['**/api/network-map/capture-placements*',()=>({placements:[]})],
+  ['**/api/workspaces/layouts',()=>({server_persistence:true,analyst:{username:'tester',role:'analyst'},layouts:[]})],
+ ];
+ const writes=[],handlers=[];
+ for(const [url,data] of routes){
+   const handle=r=>{
+     if(r.request().method()!=='GET')writes.push(r.request().method());
+     return r.fulfill({json:data()});
+   };
+   await page.route(url,handle);
+   // Retain our handler so earlier test routes stay intact.
+   handlers.push([url,handle]);
+ }
+ const bar=page.locator('#layoutDirtyBar'),discard=page.locator('#discardLayoutChanges');
+ const leaveBlocked=()=>page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+ const confirm=async accept=>{
+   const pending=page.waitForEvent('dialog');
+   const click=discard.click();
+   const dialog=await pending;
+   assert.match(dialog.message(),/Discard all unsaved map changes/);
+   if(accept)await dialog.accept();else await dialog.dismiss();
+   await click;
+ };
+ await page.goto('https://nct.invalid/network-map');
+ await page.locator('#map [data-node="edge"]').waitFor();
+ await page.getByRole('button',{name:'Map controls',exact:true}).click();
+ await page.selectOption('#overlayMode','capture');
+ await bar.waitFor();
+ // A newly visible device becomes part of the board, even after the overlay is removed.
+ nodes.push({...device,id:'new',label:'New router'});
+ await page.click('#refresh');
+ await page.locator('#map [data-node="new"]').waitFor();
+ await confirm(false);
+ assert.equal(await page.inputValue('#overlayMode'),'capture');
+ assert.ok(await bar.isVisible()&&await leaveBlocked());
+ await confirm(true);
+ assert.equal(await page.inputValue('#overlayMode'),'none');
+ assert.ok(await bar.isHidden(),'Discard should clear the warning on a refreshed board');
+ assert.ok(!await leaveBlocked());
+ assert.ok(await page.locator('#map [data-node="new"]').isVisible());
+ // Returning an overlay to None by hand must never clear an unrelated edit.
+ await page.selectOption('#gridSnap','20');
+ await page.selectOption('#overlayMode','capture');
+ await page.selectOption('#overlayMode','none');
+ await confirm(false);
+ assert.equal(await page.inputValue('#gridSnap'),'20');
+ assert.ok(await bar.isVisible()&&await leaveBlocked());
+ await confirm(true);
+ assert.equal(await page.inputValue('#gridSnap'),'0');
+ assert.ok(await bar.isHidden()&&!await leaveBlocked());
+ assert.deepEqual(writes,[]);
+ for(const [url,handle] of handlers)await page.unroute(url,handle);
+ console.log('Map discard, refresh, cancel and protected grid edit passed',width,guide);
+}
+
+
 async function checkEndpointTypes(page,width,guide){
  const api='**/api/network-map',layouts='**/api/workspaces/layouts';
  const nodes=[],edges=[];
@@ -4266,6 +4328,7 @@ await checkMapMovement(page,width,guide);
 await checkSubnetExpansion(page,width,guide);
 await checkVlans(page,width,guide);
 await checkTechnical(page,width,guide);
+await checkOverlayDiscard(page,width,guide);
 await checkEndpointTypes(page,width,guide);
 await checkLinkReviews(page,width);
 await checkDeviceReview(page,width);

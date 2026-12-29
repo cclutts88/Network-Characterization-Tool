@@ -1033,7 +1033,17 @@ async function saveNamedLayout() { if(layoutSaveBlocks('starting another save'))
 async function overwriteCurrentLayout(confirmed=false) { if(layoutSaveBlocks('starting another save'))return null;const item=activeNamedLayout();if(!item||!layoutOwnedByAnalyst(item)){$('notice').textContent='The current map is not your saved layout. Use Save as new to create a personal copy.';$('notice').className='bad';return null;}if(!confirmed&&!confirm(`Overwrite ${item.name} with the current map changes?`))return null;return persistNamedLayout(item.name,capturePresentation(),item); }
 function performLoadNamedLayout(item) { const before=capturePresentation();restorePresentation(item.snapshot||{});commitHistorySnapshot(before,`load ${item.name}`);activeLayoutKey=layoutKey(item);$('layoutName').value=item.name;$('expandedLayoutName').value=item.name;fitBounds(currentContentBounds(),zoomLevel);markLayoutClean(item);$('notice').textContent=`Loaded ${item.visibility==='shared'?'shared':'personal'} layout ${item.name}.`;$('notice').className='good'; }
 function loadNamedLayout() { if(layoutSaveBlocks('loading another layout'))return;const item=selectedNamedLayout();if(!canLoadLayout(item))return;if(workingLayoutDirty){openUnsavedLayoutDialog(`Loading ${item.name} will replace the current edited map.`,()=>performLoadNamedLayout(item));return;}performLoadNamedLayout(item); }
-function discardLayoutChanges(confirmed=false) { if(layoutSaveBlocks('discarding map changes'))return false;if(!cleanLayoutSnapshot)return false;if(!confirmed&&!confirm('Discard all unsaved map changes and return to the last saved state?'))return false;restorePresentation(cleanLayoutSnapshot,true);undoStack.length=0;redoStack.length=0;updateHistoryButtons();workingLayoutDirty=false;syncLayoutDirtyState();$('notice').textContent='Discarded unsaved map changes.';$('notice').className='good';return true; }
+function discardLayoutChanges(confirmed=false) {
+  if(layoutSaveBlocks('discarding map changes')||!cleanLayoutSnapshot)return false;
+  if(!confirmed&&!confirm('Discard all unsaved map changes and return to the last saved state?'))return false;
+  restorePresentation(cleanLayoutSnapshot,true);
+  undoStack.length=0;redoStack.length=0;updateHistoryButtons();
+  // Restore can place or park devices discovered since the previous baseline.
+  // Only an explicit discard accepts that restored board as clean.
+  markLayoutClean(activeNamedLayout());
+  $('notice').textContent='Discarded unsaved map changes.';$('notice').className='good';
+  return true;
+}
 function closeUnsavedLayoutDialog() { if(layoutSaveBlocks('closing the save prompt'))return false;pendingLayoutTransition=null;$('unsavedLayoutDialog').close();return true; }
 function openUnsavedLayoutDialog(prompt,action) { if(layoutSaveBlocks('starting another layout action'))return false;pendingLayoutTransition=action;$('unsavedLayoutPrompt').textContent=`${prompt} Save the current map, discard it, or stay on Map.`;const active=activeNamedLayout(),suggested=$('layoutName').value.trim()||`${active?.name||'Map layout'} copy`;$('unsavedNewLayoutName').value=active&&suggested.toLowerCase()===active.name.toLowerCase()?`${active.name} copy`:suggested;$('unsavedOverwrite').disabled=!active||!layoutOwnedByAnalyst(active);$('unsavedLayoutDialog').showModal();return true; }
 function continuePendingLayoutTransition() { const action=pendingLayoutTransition;pendingLayoutTransition=null;$('unsavedLayoutDialog').close();if(action)action(); }

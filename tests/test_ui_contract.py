@@ -3544,6 +3544,9 @@ def test_map_editing_exposes_safe_save_choices_and_direct_text_editing():
     assert 'id="layoutDirtyBar"' in html
     assert 'id="saveCurrentLayout"' in html
     assert 'id="discardLayoutChanges"' in html
+    assert "To remove only an overlay, choose Overlay: None." in SHELL_SCRIPT
+    guide = how_nct_works_page().body.decode()
+    assert "confirm to undo all unsaved layout edits. Cancel keeps your edits." in guide
     assert 'id="unsavedLayoutDialog"' in html
     assert 'id="unsavedOverwrite"' in html
     assert 'id="unsavedSaveAsNew"' in html

@@ -17280,9 +17280,18 @@ preferences.
   subnets, interfaces, services and paths. Check evidence links, duplicate
   sensors and overlapping scopes. Distinguish quiet or unseen devices from
   missed observations and inferred connections from verified ones.
-- [ ] Investigate why discarding Sensor coverage returns the overlay to
-  None but can leave an unsaved changes warning in the working Map.
-  Include Chrome confirmation in a background tab and preserve real edits.
+- [x] Map overlay discard warning. Started 2026-12-29 12:19:31 Chicago.
+  Tested 2026-12-29 12:35:56 Chicago. A device discovered during refresh could
+  leave the restored Map flagged as edited. Confirming Discard now accepts
+  the restored board, including parked devices. Cancel keeps pending edits.
+  Overlay None removes only the overlay. Guide and regression tests updated.
+  Linux passed 3,483 tests with one sealed-package skip, the full browser
+  journey and focused reload checks. Chrome passed 16 confirmation and
+  cancellation checks with the Map tab hidden. Eight isolated Proxmox 301
+  browser cases passed on the running build's image with sample data.
+  The exact original tab trigger remains unconfirmed. At 900 pixels the
+  warning wraps narrowly and remains readable. Live 301 stays on 060123a.
+- [ ] Qualify update and rollback for the Map discard fix before deployment.
 - [x] Installed 060123a through Update and Recovery on local Range VM 301.
   Started 2026-12-29 12:03:29 Chicago. Verified 2026-12-29 12:17:23 Chicago.
   Existing vault approval transferred to the rehearsed image only. Backup,
