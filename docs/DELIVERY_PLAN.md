@@ -1,12 +1,12 @@
-# NCT delivery plan for review
+# NCT delivery plan
 
-**29 December 2026 · Foundation through ace27e2 · Local Range application d106929**
+**Adopted 29 December 2026 · Assessment baseline df7b891 · Local Range application d106929**
 
-[Current work and decisions](../ROADMAP.md#current-work-and-proposed-delivery-order) · [Detailed requirements](../ROADMAP.md#implementation-phases) · [Acceptance rules](NCT_PROJECT_OPERATING_RULES.md)
+[Current work and decisions](../ROADMAP.md#current-work-and-adopted-delivery-order) · [Detailed requirements](../ROADMAP.md#implementation-phases) · [Acceptance rules](NCT_PROJECT_OPERATING_RULES.md)
 
-**Recommendation** — Finish the stable demonstration checks, starting with storage completion under load. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
+**Delivery order** — Finish the stable demonstration checks, starting with storage completion under load. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
 
-This is a proposal for sequencing existing requirements. The stabilization freeze and approval gates in the [governing roadmap](../ROADMAP.md) still apply. No change of scope, collection authority, release status or exercise restrictions follows from this plan.
+Chris approved this sequence for the existing requirements. The stabilization freeze and approval gates in the [governing roadmap](../ROADMAP.md) still apply. No change of scope, collection authority, release status or exercise restrictions follows from this plan.
 
 ## How to read this plan
 
@@ -68,12 +68,12 @@ These streams can move independently. An analyst must still be able to use retai
 | C2 · Collection and file intake | Partial. Saved networks, profiles, schedules, [limited scope operations](../app/scoped_nmap.py), manual uploads and historical imports exist. | E3, E4. Verify each supported source, partial files, duplicate uploads, cancellation, offline imports, permission changes and resume boundaries. | One authorized action yields one attributable record. Incomplete files are distinguished from complete ones and do not initiate automatic retries. |
 | C3 · Device characterization | Partial. [Identity review](DEVICE_IDENTIFICATION_REVIEW.md), interface scope, profile comparison, single pulls and reviewed [batch publishing](../app/device_publication.py) exist. | E2, E3, E4. Validate device trust after routing changes, vendor and switch coverage, management address, VLAN and role uncertainty. Keep analyst approval inline for mass results. | Verify roles against original reports. No transferred approval across interfaces. Singles and uploads retain existing behavior. Keep automatic one-hour acceptance off until provenance is reliable. |
 | C4 · Passive sources | Partial. [Arkime imports](ARKIME_MANUAL_INGESTION.md), bounded API retrieval, scheduling, exclusions, session DNS, [coverage](../app/arkime_coverage.py), aggregate views and Map handoff exist. | E1, E2, E3, E4. Verify native export variants against real samples, historical gaps, sensor visibility, duplicates and retention. Keep optional Kibana ingestion independent of filter copying. | A novice can configure a reader, save a bounded window and open both source links. Distinguish quiet time, collection failure and missing sensor coverage. |
-| C5 · Silent hunt | Deferred. Passive Inventory and Traffic Patterns supply inputs. No whole-Map coverage result is assumed. | C4. Schedule before advanced Timeline acceptance if approved. Start empty with no prior enrichment. Use known sensor placement and a separately held reference inventory. | Independently verify zero contact with monitored hosts. Separate management traffic. Score correct, wrong, missing and unobservable hosts, names, roles, services, interfaces and paths over time. |
+| C5 · Silent hunt | Planned. Passive Inventory and Traffic Patterns supply inputs. No whole-Map coverage result is assumed. | C4. Run in Phase 3 before advanced Timeline acceptance. Start empty with no prior enrichment. Use known sensor placement and a separately held reference inventory. | Independently verify zero contact with monitored hosts. Separate management traffic. Score correct, wrong, missing and unobservable hosts, names, roles, services, interfaces and paths over time. |
 | C6 · Complete remaining coverage | Planned. The current record can identify partial work. | R1, R3, C1, C2. After stabilization and retained-data acceptance, offer a separately authorized, linked continuation only where the exact unfinished coverage is provable. | Preserve both originals. If the remainder is uncertain, show Not assessed and offer a full retry. Never derive the remainder from a percentage. |
 
 ## 4. Take a finding from NCT to another tool or a partner
 
-**First proposed feature after stabilization.** Start with one saved observation supported by E1, E2, E3, E4. Reuse that selection for two different outputs. A filter recreates a search elsewhere. An export records exactly what an analyst saw and chose to share. Neither needs a dashboard, a live tool connection or every type of input to be finished.
+**First feature after stabilization.** Start with one saved observation supported by E1, E2, E3, E4. Reuse that selection for two different outputs. A filter recreates a search elsewhere. An export records exactly what an analyst saw and chose to share. Neither needs a dashboard, a live tool connection or every type of input to be finished.
 
 | Capability | Available today | Dependency and remaining work | Exit check |
 |---|---|---|---|
@@ -88,7 +88,7 @@ These streams can move independently. An analyst must still be able to use retai
 
 | Capability | Available today | Dependency and remaining work | Exit check |
 |---|---|---|---|
-| T1 · Hunt Timeline | Planned. [Passive summaries](../app/arkime_analytics.py), last-seen observations and comparison history are inputs. | P1, E2, E5, C4 and Gate 2. Build time buckets, zoom, categories, active and passive layers, source links, first and last observations, gaps and clock uncertainty. | Use passive-only and mixed data. A quiet period, a missing feed and an unassessed interval look different. Totals reconcile to sources without counting duplicate observations twice. |
+| T1 · Hunt Timeline | Planned. [Passive summaries](../app/arkime_analytics.py), last-seen observations and comparison history are inputs. | P1, E2, E5, C4, C5 and Gate 2 for advanced validation. Build time buckets, zoom, categories, active and passive layers, source links, first and last observations, gaps and clock uncertainty. | Use passive-only and mixed data. A quiet period, a missing feed and an unassessed interval look different. Totals reconcile to sources without counting duplicate observations twice. |
 | T2 · Saved investigations | Planned. [Workspace state](../app/workspaces.py) and Map layouts cover individual views. | P1, E4. Save the investigation definition privately, including scope, time, categories and filters. Add T1 ranges and P3 snapshot references as available. Separate shared copies from live views. | Reopen the same question, distinguish updated answers from a fixed finding and share with selected analysts without widening permissions. |
 | T3 · Notebook and crew | Partial. [Investigation notes](../app/investigation_notes.py) and permission roles exist. | T2, E4 and Gate 3 for crew use. Link context, mentions, tasks, handoffs and lead review. Preserve accountable identity behind callsigns. Add optional Markdown and Obsidian exchange without requiring a vault. | A second analyst resumes an assigned investigation from sources, sees allowed shared context and cannot see private scratch work. Audit identity survives name changes. |
 
@@ -139,7 +139,8 @@ flowchart TD
     E --> X
     E --> V
     K -->|Crew approval| H
-    V --> T["Timeline T1"]
+    V --> Q["Passive-only exercise C5"]
+    Q --> T["Timeline T1"]
     C --> T
     C --> L["Saved investigations T2"]
     T --> D["Dashboard D1"]
@@ -153,7 +154,7 @@ flowchart TD
     D --> P
 ```
 
-Arrows describe the proposed integration path. Existing functions stay available throughout. Dashed arrows add later content. Specialist deployment and multi-site exchange have their own acceptance paths.
+Arrows describe the adopted integration path. Existing functions stay available throughout. Dashed arrows add later content. Specialist deployment and multi-site exchange have their own acceptance paths.
 
 ## Where the previous plan went
 
@@ -173,4 +174,4 @@ Arrows describe the proposed integration path. Existing functions stay available
 - For every change, record the work ID, owner, start and end, exact build, evidence of the exit check, open limitations and next action. Distinguish local development, exact-build Range acceptance, mission approval and release to main. A successful update proves only the workflows tested.
 - Include the [Operator Guide](EVIDENCE_AND_GUIDE_WALKTHROUGH.md) and category tutorial with each workflow. Test the full journey, guide open and closed, both themes, 900 and 1024 px plus a normal desktop, keyboard navigation and retained drafts. Keep detailed instruction out of the working pane.
 - Use isolated Linux regression, separate novice and backend checks, stability and independent review, then representative local Proxmox acceptance. Qualify update and rollback before deployment. Maintain the project hub, handoff and Graphify alongside the governing roadmap.
-- **For review** — adopt the new order after stabilization, pair P2 and P3 in the first delivery, and consider moving C5 ahead of advanced Timeline validation. This is a proposal to change priority only. No automatic collection, unattended approval, changed retention policy or platform migration is authorized.
+- **Adopted order** — pair P2 and P3 in the first feature delivery after stabilization on a verified source. Complete C5 before advanced Timeline validation. No automatic collection, unattended approval, retention policy change or platform migration is authorized.

@@ -1,7 +1,7 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-## Current work and proposed delivery order
+## Current work and adopted delivery order
 
 **29 December 2026 · Stabilization remains active.** The last verified
 local installation is d106929. Foundation through ace27e2 includes the
@@ -9,7 +9,7 @@ deployment record. Neither fact establishes mission acceptance or a main release
 
 **Start with the [delivery plan and dependency diagram](docs/DELIVERY_PLAN.md).**
 It separates working capabilities, gaps, decisions and acceptance checks.
-The numbers below describe a proposal. The original phase IDs still apply to
+These seven phases govern delivery from 29 December 2026. Use the work IDs in the delivery plan for new entries. The original phase IDs still apply to
 historical records and the [development gates](#13-development-gates).
 
 | Order | Outcome | What can proceed separately |
@@ -17,23 +17,26 @@ historical records and the [development gates](#13-development-gates).
 | 1 · Current | Prove interrupted work is safe, resolve reliability gaps and qualify a stable demonstration. | Monitor concurrent reviews and storage completion separately. |
 | 2 | Make identity, time, permissions, coverage and retention consistent. | Close gaps one supported source at a time. |
 | 3 | Verify collection paths and measure how far passive evidence alone gets us. | Manual intake, device review and Arkime can progress independently. |
-| 4 · First proposed feature | Carry one selection into Arkime and Kibana filter previews and the first reusable export. | Start on a verified source once stable. Neither output depends on Dashboard. |
+| 4 · First feature after stabilization | Carry one selection into Arkime and Kibana filter previews and the first reusable export. | Start on a verified source once stable. Neither output depends on Dashboard. |
 | 5 | Reconstruct events in Hunt Timeline and save investigations. | Private views can precede team sharing. Passive evidence must pass Gate 2 before advanced Timeline. |
 | 6 | Explain paths, review recommendations, build Dashboard and compose reports. | Start reports from pinned evidence. Add Dashboard widgets and recommendations as available. |
 | 7 · Separate tracks | Qualify deployment choices and offline exchange. Keep optional Physical Map late. | Single-site use stays independent of site synchronization and rack documentation. |
 
 [Original requirements](#contents) · [Original development order](#14-development-order) ·
-[Delivery history](#architecture-and-delivery-history) · [Proposed changes](#deviation-history)
+[Delivery history](#architecture-and-delivery-history) · [Decisions and changes](#deviation-history)
 
-**Assessment complete** · 2026-12-29 13:38:38 to 13:57:19 Chicago. Proposed order
-for review. The [28 capabilities](docs/DELIVERY_PLAN.md) include
+**Assessment complete** · 2026-12-29 13:38:38 to 13:57:19 Chicago. Delivery order approved by Chris on 29 December. The [28 capabilities](docs/DELIVERY_PLAN.md) include
 dependencies, unfinished work and acceptance checks.
 
 **Latest result** · [Interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
 passed on local Proxmox. **Next** · Reproduce the separate storage
 completion issue under load, monitor simultaneous decisions and finish
-the stable demonstration checks. Keep the passive-only exercise deferred
-until its scheduling is agreed.
+the stable demonstration checks. Run the passive-only exercise in Phase 3
+before advanced Timeline validation.
+
+**Current** · Phase 1, R2 · Started 2026-12-29 14:00:57 Chicago.
+Check for a false interruption during storage completion and repeat
+simultaneous inventory decisions using disposable records. No live data changes.
 
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
 development. The only active priority is making every capability already present in
@@ -8615,6 +8618,11 @@ Do not call multi-site mission synchronization mission-ready until:
 
 ## 14. Development Order
 
+The [seven-phase order](#current-work-and-adopted-delivery-order) and
+[work IDs](docs/DELIVERY_PLAN.md) supersede the sequence below. Retain
+this original numbering for the detailed requirements and historical
+references. Section 13 gates continue to apply.
+
 ```text
 PHASE 0  Protect + Benchmark
    ↓
@@ -8678,7 +8686,7 @@ The following run horizontally across phases:
 ## 15. Immediate Next Implementation Target
 
 This is the original starting milestone. For today's work and the status
-of these items, see [Current work](#current-work-and-proposed-delivery-order).
+of these items, see [Current work](#current-work-and-adopted-delivery-order).
 
 After this roadmap is accepted, the first implementation milestone is:
 
@@ -11587,6 +11595,18 @@ completed work, work in progress, validation, deviations and deployment limitati
     acceptance checks; it is not Range-accepted, mission-ready, or available on `main`.
 
 ### Deviation history
+
+#### 2026-12-29 · Seven-phase order adopted
+
+Chris approved the [delivery plan](docs/DELIVERY_PLAN.md). It supersedes
+the original linear sequence because several later capabilities already
+exist in part. Finish Phase 1 reliability and stable demonstration approval
+first. Close evidence and collection gaps by source, including the passive-only
+exercise before advanced Timeline validation. Deliver shared selection,
+external filter previews and reusable exports together on the first
+qualified source. This avoids rebuilding existing features or delaying
+reports until Dashboard. Keep all evidence, approval and release gates.
+The late optional Physical Map remains separate from routine use.
 
 #### 2026-12-29 · Delivery order proposed for review
 
@@ -17323,7 +17343,7 @@ preferences.
     retained VyOS Core Router showed as Router on the standard board,
     in Hierarchy and in Spider web. The worker failure check was pending
     at that time. See the [29 December result](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result).
-- [ ] ToDo · Silent hunt Map exercise (requested 2026-12-29, deferred).
+- [ ] ToDo · Silent hunt Map exercise (requested 2026-12-29, planned for Phase 3, C5).
   Start an isolated Range copy with empty inventory and no prior scans,
   device configurations or manual enrichment. Use only passive capture
   records from known sensor locations. Disable scheduled and active work,
