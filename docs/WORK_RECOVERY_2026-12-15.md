@@ -99,6 +99,8 @@ The original lost renewal has no established cause.
 
 ## Remaining validation
 
+Historical status on 15 December. See the [29 December result](#disposable-range-result).
+
 The original missed renewal on VM 301 is unexplained. The recorded
 device collection started after the hold. These tests establish how the
 application handles competing ownership and interrupted file writes.
@@ -110,3 +112,51 @@ Check a blocked update and return to the original build, restart with
 pending file verification, compare original evidence and confirm that
 unrelated waiting work was preserved. An app-only update cannot replace
 the host helper. The main branch and production data were unchanged.
+
+## Disposable Range result
+
+29 December 2026, 13:31:16–13:54:02 Chicago. **Passed for the tested
+interruption and blocked-update paths.** No deployment or mission release.
+
+A disposable application, console and copy of the installed helper ran
+on the local VM 301 Docker host with separate data and no external network.
+This was an isolated application copy on the existing guest. The fixture
+used synthetic records, a saved XML download and a device report. The
+installed application stayed on d106929. The rehearsal started with
+060123a and deliberately refused the real d106929 package before installation.
+The work recovery implementation and helper are unchanged between these
+builds. Application changes between them concern the Map, Guide and shell.
+
+| Test | Observed |
+|---|---|
+| Stop after status replacement and before the audit receipt | A single outstanding verification blocked admission. Restart wrote exactly one receipt and left the failed status file's modification time unchanged. |
+| Malformed status and idle control | Unreadable status stopped admission with a distinct verification error. The same check accepted the clean control. |
+| Exit with a claimed job and two others waiting | The signed-in self-check identified the interruption, held both waiting records in order and reported collection and local processing paused. No network work ran. |
+| Validate and attempt the update over the isolated HTTPS console | Recovery stopped before backup or replacement, restarted the original container without swapping data and kept the specific refusal through sign-in. The original XML download matched. |
+| Preview and approve repair, verify sign-in, restart again | The separate repair backup verified. The abandoned run became interrupted. Both pre-interruption status files and partial contents survived. One receipt per interruption. The two waiting rows alone still blocked updates. Neither was replayed. |
+| Compare before and after | All 20 tracked fixture files matched by content, five completed run records matched and both queued records matched including order. Database integrity and references passed. The repair backup digest still matched. |
+
+The test compared saved files outside the database, vault and Recovery
+state, with separate checks of the database records above. The signed-in
+checks used the actual endpoints. Browser checks covered isolated Linux
+fixtures. No full live evidence recount was attempted. Cleanup found zero
+containers carrying the test label. The installed application and console
+identity and startup state, helper files, configuration and last operation
+matched preflight. Private test receipts remain separate from live evidence.
+
+Repeat the two forced worker exits only with synthetic data and no route
+to monitored hosts. Check a pending-only refusal before adding queued
+records. Compare complete rows in order and hash original files before
+and after the update refusal, the repair and the extra restart. Require
+manual review to remain in effect afterward.
+
+- Reviewed test launcher SHA-256 · `7d3cdf073f1e79c0141e616f92f2b104fa189400f94b5c526affbf1975eb4667`
+- Rehearsal SHA-256 · `67aec46876bb30af6ab642af85c09946d304b7b65ee65b8983acfff257cca4d0`
+- Update SHA-256 · `eb57667d2f1d67069978466b2bce2fff29c55dbe1f8cc86acc86d84badda479b`
+
+Linux baseline ace27e2 passed 312 focused tests with one existing warning
+after correcting test-directory permissions. Queue and Recovery scripts
+and Chromium feedback checks passed, including reduced motion. The [GitHub
+run](https://github.com/cclutts88/Network-Characterization-Tool/actions/runs/52596706354)
+also passed on ace27e2. These checks establish safe handling of the
+simulated interruptions. The cause of the December 15 incident remains open.

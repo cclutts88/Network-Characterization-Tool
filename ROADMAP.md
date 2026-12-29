@@ -1,6 +1,40 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+## Current work and proposed delivery order
+
+**29 December 2026 · Stabilization remains active.** The last verified
+local installation is d106929. Foundation through ace27e2 includes the
+deployment record. Neither fact establishes mission acceptance or a main release.
+
+**Start with the [delivery plan and dependency diagram](docs/DELIVERY_PLAN.md).**
+It separates working capabilities, gaps, decisions and acceptance checks.
+The numbers below describe a proposal. The original phase IDs still apply to
+historical records and the [development gates](#13-development-gates).
+
+| Order | Outcome | What can proceed separately |
+|---|---|---|
+| 1 · Current | Prove interrupted work is safe, resolve reliability gaps and qualify a stable demonstration. | Monitor concurrent reviews and storage completion separately. |
+| 2 | Make identity, time, permissions, coverage and retention consistent. | Close gaps one supported source at a time. |
+| 3 | Verify collection paths and measure how far passive evidence alone gets us. | Manual intake, device review and Arkime can progress independently. |
+| 4 · First proposed feature | Carry one selection into Arkime and Kibana filter previews and the first reusable export. | Start on a verified source once stable. Neither output depends on Dashboard. |
+| 5 | Reconstruct events in Hunt Timeline and save investigations. | Private views can precede team sharing. Passive evidence must pass Gate 2 before advanced Timeline. |
+| 6 | Explain paths, review recommendations, build Dashboard and compose reports. | Start reports from pinned evidence. Add Dashboard widgets and recommendations as available. |
+| 7 · Separate tracks | Qualify deployment choices and offline exchange. Keep optional Physical Map late. | Single-site use stays independent of site synchronization and rack documentation. |
+
+[Original requirements](#contents) · [Original development order](#14-development-order) ·
+[Delivery history](#architecture-and-delivery-history) · [Proposed changes](#deviation-history)
+
+**Assessment complete** · 2026-12-29 13:38:38 to 13:57:19 Chicago. Proposed order
+for review. The [28 capabilities](docs/DELIVERY_PLAN.md) include
+dependencies, unfinished work and acceptance checks.
+
+**Latest result** · [Interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
+passed on local Proxmox. **Next** · Reproduce the separate storage
+completion issue under load, monitor simultaneous decisions and finish
+the stable demonstration checks. Keep the passive-only exercise deferred
+until its scheduling is agreed.
+
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
 development. The only active priority is making every capability already present in
 NCT dependable, understandable and usable through its complete operator workflow.
@@ -8643,6 +8677,9 @@ The following run horizontally across phases:
 
 ## 15. Immediate Next Implementation Target
 
+This is the original starting milestone. For today's work and the status
+of these items, see [Current work](#current-work-and-proposed-delivery-order).
+
 After this roadmap is accepted, the first implementation milestone is:
 
 ### Data & Analysis Engine v2
@@ -11550,6 +11587,18 @@ completed work, work in progress, validation, deviations and deployment limitati
     acceptance checks; it is not Range-accepted, mission-ready, or available on `main`.
 
 ### Deviation history
+
+#### 2026-12-29 · Delivery order proposed for review
+
+The original order runs from protection through Dashboard, with exports
+and retention spread across phases. Real deployments now include partial
+work from several later phases. The [proposed plan](docs/DELIVERY_PLAN.md)
+keeps the stabilization freeze, maps the existing requirements to seven
+groups and pairs external filters with the first reusable export. One
+shared selection reduces repeated work and lets partners receive a
+reviewed finding before Dashboard. Review the order and timing of the
+passive-only exercise before adopting it. No feature, gate or delivery
+commitment has changed.
 
 #### 2026-11-02 · Unified Evidence Library navigation index
 
@@ -17193,7 +17242,13 @@ preferences.
     conflicting evidence available for troubleshooting.
   - Pan, zoom, inspect, move and undo in Technical topology. Keep edits
     local to this page and preserve saved analyst layouts and locks.
-- [ ] Fix the stale Running status after a worker loses ownership
+- [x] 2026-12-29 13:31:16 to 13:54:02 Chicago. [Disposable Range proof](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result).
+  Recovery blocked the update from 060123a to d106929 before replacement.
+  Repair and restart preserved 20 tracked files, five completed runs and two
+  queued records in order. No change to the live application.
+- [ ] Investigate the original missed renewal separately. Handling the
+  interruption is verified. Its original cause remains unknown.
+- [x] Fix the stale Running status after a worker loses ownership
   during evidence registration. On VM 301 on 2026-12-15 the failure
   handler also lost ownership, leaving the run visibly active without
   a worker. The later device collection began after the hold.
@@ -17248,8 +17303,8 @@ preferences.
     cleared development. VM 301 passed the matching host helper,
     console and application update on December 15. Operation
     `304b9680` verified the backup, account and retained evidence.
-    Interrupted-work and blocked-update trials remain open on a
-    disposable Proxmox installation. The initial cause is unresolved.
+    The December 29 disposable rehearsal above closes the interrupted-work
+    and blocked-update checks. The initial cause is unresolved.
 - [x] Verify the collection role in both Map views on the updated Range
   build. The 2026-12-15 VyOS collection was saved as Router. The old
   projection promoted filter text to a Firewall role. The local fix
@@ -17266,8 +17321,8 @@ preferences.
     Final Linux suite passed 3,120 tests with 25 skips and four
     warnings. Node ran separately. On VM 301 build `da55914` the
     retained VyOS Core Router showed as Router on the standard board,
-    in Hierarchy and in Spider web. The worker failure case still
-    needs its own Range check.
+    in Hierarchy and in Spider web. The worker failure check was pending
+    at that time. See the [29 December result](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result).
 - [ ] ToDo · Silent hunt Map exercise (requested 2026-12-29, deferred).
   Start an isolated Range copy with empty inventory and no prior scans,
   device configurations or manual enrichment. Use only passive capture
