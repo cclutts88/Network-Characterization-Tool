@@ -17301,8 +17301,19 @@ preferences.
   Longest backup comparison interval 8.78 seconds, installed check 16.03.
   Live 301 remains on 060123a. Two checks matched 96,064 saved files,
   193 registered artifacts, rights and vault. No live changes applied.
-- [ ] Transfer existing vault access to the qualified d106929 image, install
-  through Update and Recovery and verify Map, rights and retained data.
+- [x] Installed d106929 through Update and Recovery on local Range VM 301.
+  Started 2026-12-29 13:06:18 Chicago. Verified 2026-12-29 13:24:40 Chicago.
+  Existing vault approval transferred to the rehearsed image only. Backup,
+  evidence, sign-in and restart passed. Collection pause cleared. The first
+  comparison stopped while the console was closing. Two full checks
+  then matched 96,064 files, 193 registered artifacts, layouts, settings,
+  roles, permissions and vault. Only the expected sign-in session was added.
+  Discard after a refresh cleared Sensor coverage and the warning. Cancel,
+  removing only the overlay and Stay on Map preserved a pending grid edit.
+  Reload in an automation-attached tab cleared a test edit without a visible
+  prompt. In an ordinary Chrome tab Ctrl+R warned, Escape kept the edit,
+  and a clean reload after confirmed discard showed no warning. No live
+  layouts saved. New devices during refresh were tested in isolation only.
 - [x] Isolate collection pause files in Map and local operator tests.
   On 29 December 2026 the packaged run passed 627 of 628 checks. A Map
   test with its own database wrote a simulated pause to a shared directory.
