@@ -1,6 +1,7 @@
 """Independent GUI; the only host mount is its narrow management socket."""
 import os
 import asyncio
+from http.client import HTTPException
 from tempfile import TemporaryFile
 
 from fastapi import FastAPI, Request
@@ -47,6 +48,7 @@ async def proxy(action: str, request: Request):
     if methods.get(action) != request.method:
         return JSONResponse({"detail": "Unsupported recovery action"}, status_code=404)
     token = request.cookies.get(COOKIE, "")
+    checking_sign_in = False
     socket = os.environ.get("NCT_RECOVERY_SOCKET", "/run/nct-recovery/control.sock")
     try:
         if action == "upload":
@@ -87,6 +89,7 @@ async def proxy(action: str, request: Request):
                     raw.extend(block)
                 import json
                 body = json.loads(raw or b"{}")
+            checking_sign_in = action == "verify-sign-in"
             value = await run_in_threadpool(local_request, socket, request.method, "/" + action, body, token=token)
         response = JSONResponse(value)
         if action == "exchange":
@@ -95,12 +98,16 @@ async def proxy(action: str, request: Request):
             response.set_cookie(COOKIE, session, httponly=True, secure=os.environ.get("NCT_RECOVERY_INSECURE_TEST") != "1", samesite="strict", max_age=3600)
         return response
     except LocalRequestError as exc:
+        if checking_sign_in and exc.status_code >= 500:
+            return JSONResponse({"detail": "Check the saved sign-in result."}, status_code=502)
         access_required = action == "status" and exc.status_code == 403
         return JSONResponse({"detail": str(exc)[:400], "access_required": access_required},
                             status_code=403 if access_required else 409)
-    except OSError:
+    except (OSError, HTTPException):
         return JSONResponse({"detail": "Cannot reach the recovery helper. Retry the connection; the saved operation is not cancelled."}, status_code=503)
     except ValueError as exc:
+        if checking_sign_in:
+            return JSONResponse({"detail": "Check the saved sign-in result."}, status_code=502)
         return JSONResponse({"detail": str(exc)[:400]}, status_code=409)
 
 

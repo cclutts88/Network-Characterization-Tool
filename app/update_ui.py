@@ -113,11 +113,12 @@ main{max-width:1440px}
 <p id="pendingReview" role="status" hidden></p>
 <p id="updateFailure" class="warning" role="status" hidden></p>
 <div id="savedReview"><div class="step-activity"><p id="reviewActivity" role="status"></p><progress id="activityProgress" hidden aria-label="Measured work in the current step"></progress><p id="activityMeasurement"></p><p id="activityAge"></p><p id="connectionAge"></p></div><div class="table-wrap" data-nct-table-mode="static"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table></div><p id="detail"></p><button id="apply" class="primary" aria-describedby="applyFeedback" disabled>Apply validated update</button><p id="applyFeedback" tabindex="-1" role="status"></p><p>Apply stops NCT, checks unfinished work, verifies schema compatibility again, makes and independently restores a cold backup, then replaces NCT. Unresolved work blocks the update.</p></div></section>
+<p id="signInResult" role="status" tabindex="-1" hidden></p>
 <section id="verifySection" hidden><h2 id="verifyHeading">3. Verify sign-in and finish</h2><p>Use an existing NCT account. The password is sent only to your local NCT instance for this check and is never saved by the recovery helper. Collection and processing remain paused until verification succeeds. NCT then performs its final restart and resumes only the services paused for this update. This check confirms the running NCT version accepts your existing account; it does not sign your browser into NCT. Normal NCT sign-in may be needed after returning.</p><form id="verifyForm"><label>NCT username<input id="username" autocomplete="username" required></label><label>NCT password<input id="password" type="password" autocomplete="current-password" required></label><button id="verifyButton">Verify sign-in</button></form><p id="verifyFeedback" role="status" aria-live="polite">The password field clears when submitted. Wait here for the sign-in and final restart result.</p><progress id="verifyProgress" hidden aria-label="Checking sign-in and final restart"></progress></section>
 <section id="repairSection" hidden><h2>Review unfinished-work repair</h2><p>NCT is stopped for this review. The check preserves completed evidence and valid waiting scans. Apply only after reviewing the affected work and blockers. Restored collection remains paused for review in NCT.</p><pre id="repairSummary" tabindex="-1"></pre><div class="actions"><button id="applyRepair" disabled>Apply reviewed work repair</button><button id="cancelRepair">Resume NCT without repair</button></div></section>
 <section id="compatibleRecoverySection" class="warning" hidden><h2>Start the checked recovery version</h2><p>The saved backup and protected retirement history were restored, but the older NCT version cannot safely read them. It remains stopped. The helper has already checked one exact recovery version without using your saved data. Choose this action to start only that checked version, verify readiness and retained evidence, and then continue to normal sign-in verification.</p><button id="resumeCompatible" class="primary">Start checked recovery version</button></section>
 <details><summary id="diagnosticHeading">Recovery controls and diagnostics</summary><p>Start, stop and restart affect only the configured NCT container. Review diagnostics before recovery. The host distinguishes an actual backup restore from resuming the original installation without a backup swap. Older records may require administrator review.</p><div class="actions"><button data-action="diagnose">Investigate NCT</button><button data-action="verify-backup">Verify saved backup</button><button id="prepareRepair">Check unfinished work for repair</button><button data-action="start">Start NCT</button><button data-action="stop">Stop NCT</button><button data-action="restart">Restart NCT</button><button id="rollback">Restore saved backup</button><button id="export">Export diagnostic summary</button></div><pre id="diagnostic" role="status"></pre></details>
-<details id="operatorGuide"><summary>Operator Guide</summary><ol><li>Transfer the single NCT update .tar.gz file to the computer running this browser, then choose it here. The full deployment ZIP is for the host installer.</li><li>If staging is full, uploads archive older completed files automatically. Use Archive completed updates to make room ahead of time.</li><li>Wait for upload and package checks. NCT continues running during validation.</li><li>Compare the installed and proposed releases. Choose Apply validated update, then Install update to confirm. Watch for the request result and the current step below.</li><li>NCT stops while the helper checks saved data and unfinished work.</li><li>The helper creates a cold backup, checks its checksum, and extracts a separate verification copy.</li><li>Byte counts describe only the named step, not the entire update. Steps without a known total show an indeterminate bar.</li><li>After installation, Recovery stops the new release to prepare the database and check retained evidence. It restarts NCT with collection paused. Wait for the sign-in prompt.</li><li>Enter an existing NCT account when prompted. Clearing the password field means it was submitted, not that it was rejected.</li><li>Wait for the final restart and an explicit completion result before returning to NCT.</li><li>After returning, sign in normally if prompted, check the installed release, open an older scan in Scan History and save its XML. Keep the original full deployment ZIP for host recovery.</li></ol><h3 id="cleanupGuide">Free staging slots or disk space</h3>
+<details id="operatorGuide"><summary>Operator Guide</summary><ol><li>Transfer the single NCT update .tar.gz file to the computer running this browser, then choose it here. The full deployment ZIP is for the host installer.</li><li>If staging is full, uploads archive older completed files automatically. Use Archive completed updates to make room ahead of time.</li><li>Wait for upload and package checks. NCT continues running during validation.</li><li>Compare the installed and proposed releases. Choose Apply validated update, then Install update to confirm. Watch for the request result and the current step below.</li><li>NCT stops while the helper checks saved data and unfinished work.</li><li>The helper creates a cold backup, checks its checksum, and extracts a separate verification copy.</li><li>Byte counts describe only the named step, not the entire update. Steps without a known total show an indeterminate bar.</li><li>After installation, Recovery stops the new release to prepare the database and check retained evidence. It restarts NCT with collection paused. Wait for the sign-in prompt.</li><li>Enter an existing NCT account when prompted. Clearing the password field means it was submitted, not that it was rejected.</li><li>If the reply is lost, keep Recovery open while it checks the saved result. Wait for verified completion and choose Return to NCT. Only sign in again if Recovery asks. Do not apply the update again.</li><li>After returning, sign in normally if prompted, check the installed release, open an older scan in Scan History and save its XML. Keep the original full deployment ZIP for host recovery.</li></ol><h3 id="cleanupGuide">Free staging slots or disk space</h3>
 <ol>
   <li>To make room for another upload, select <strong>Archive completed updates</strong>. Recovery also archives the oldest eligible uploads automatically when staging fills.</li>
   <li>After a successful retry, choose <strong>Archive recovered duplicates</strong> if offered. Recovery checks the current installer and copies from earlier attempts that safely restarted the original version. Only identical copies move. If staging remains full, ask the host administrator to review the remaining files. Deleting archived files cannot free upload slots.</li>
@@ -217,6 +218,10 @@ function trackerModel(){
       next:'Apply currently targets '+current.build_id+'. Check the release and commit below before continuing.',
       target:'applyFeedback',jump:'Review saved release'};
   }
+  if(pendingSignInReceipt&&current.id===pendingSignInReceipt.id&&
+     !['failed','interrupted'].includes(phase))
+    return {kind:'wait',label:'Checking sign-in result',text:$('signInResult').textContent,
+      next:'Keep Recovery open. Do not apply the update again.'};
   if(errorStep===statusKey()&&!$('actionError').hidden&&$('actionError').textContent)return {kind:'issue',label:'Action needs attention',
     text:$('actionError').textContent,next:'Review the action message and saved status before trying again.',
     target:'actionError',jump:'Read action message'};
@@ -347,6 +352,7 @@ function canVerify(){return signInReady&&!reconnecting&&!verifying}
 function renderSignIn(){
   $('verifySection').hidden=!verifying&&!canVerify();
   $('verifyButton').disabled=!canVerify();
+  $('return').disabled=verifying||!!pendingSignInReceipt;
   $('username').disabled=verifying;
   $('password').disabled=verifying;
 }
@@ -371,6 +377,7 @@ function updateActivityTimes(){
   }
   $('activityAge').textContent=(activity.active&&elapsed!==null?'Time in this step: '+elapsed+' seconds. ':'')+(age!==null?'Last work update '+age+' seconds ago.':'No work-update time reported by this helper.')+(activity.active===true&&age!==null&&age>=30?' Work has not reported a new checkpoint recently; keep this page open and review diagnostics if it continues.':'')+' A connected helper does not prove work is advancing.';}
 function operationStatusText(fallback){
+  if(!current.detail&&['complete','restored'].includes(current.phase))return completedLabel()+'.';
   if(!current.detail)return fallback;
   return ['complete','restored'].includes(current.phase)?'Latest completed operation. '+current.detail:current.detail;
 }
@@ -379,28 +386,47 @@ const fragment=new URLSearchParams(location.hash.slice(1)),handoff=fragment.get(
 async function api(route,body,method='POST'){const response=await fetch('/api'+route,{method,headers:{'Content-Type':'application/json','X-NCT-Recovery':'1'},...(method==='GET'?{}:{body:JSON.stringify(body||{})})});const value=await response.json();if(!response.ok){const error=Error(value.detail||'Recovery action failed');error.signInBusy=route==='/verify-sign-in'&&response.status===409&&value.detail==='Another recovery operation is already running';error.recoveryRejected=response.status>=400&&response.status<500&&typeof value?.detail==='string';error.accessRequired=route==='/status'&&value.access_required===true&&response.status===403;throw error}return value}
 // A final restart may interrupt the sign-in response. Only a verified
 // receipt for the same operation can resolve that particular warning.
-let pendingSignInReceipt=null;
-function reconcileSignIn(){
+let pendingSignInReceipt=null,confirmedSignIn=null;
+function verifiedReceipt(operation,expected){
+  return operation?.id===expected.id&&operation?.phase===expected.phase&&operation.controller_sign_in_verified===true;
+}
+function signInResult(text){
+  if($('signInResult').textContent===text&&text)return;
+  $('signInResult').hidden=!text;
+  $('signInResult').textContent=text;
+  if(text)$('signInResult').scrollIntoView?.({block:'nearest'});
+}
+function reconcileSignIn(state){
   const pending=pendingSignInReceipt;
-  if(!pending||current.id!==pending.id||current.phase!==pending.phase||current.controller_sign_in_verified!==true)return;
+  if(!pending)return;
+  if(current.id!==pending.id||(awaitingSignIn()&&current.phase!==pending.start)){
+    signInResult('Recovery is showing a different operation or sign-in step. Check the earlier result separately.');
+  }else if(verifiedReceipt(current,pending)){
+    signInResult('Recovery verified sign-in and completed the restart. Return to NCT to review the result.');
+  }else if(['complete','restored'].includes(current.phase)){
+    signInResult('The saved result does not confirm this sign-in. Check the operation history before continuing.');
+  }else if(['interrupted','failed'].includes(current.phase)){
+    signInResult('Recovery stopped before completion. Review diagnostics before continuing.');
+  }else if(current.phase===pending.start&&state?.sign_in_ready===true){
+    $('verifyFeedback').textContent='Recovery still needs sign-in. Enter your password and choose Verify sign-in again.';
+    signInResult($('verifyFeedback').textContent);
+  }else{
+    signInResult(current.phase===pending.start&&state&&state.sign_in_ready===undefined?
+      'This older helper cannot confirm readiness. Check the saved step and reopen Recovery if it still needs sign-in.':
+      'The reply was interrupted. Checking the saved sign-in result. Do not apply the update again.');
+    return;
+  }
   pendingSignInReceipt=null;
-  errorStep='';
-  $('actionError').textContent='';
-  $('actionError').hidden=true;
-  $('verifyFeedback').textContent='Recovery verified sign-in and completed the restart. Return to NCT to review the result.';
-  return true;
 }
 function message(text){if($('status').textContent!==text)$('status').textContent=text}
 async function action(work){
   if(working)return;
   working=true;
-  pendingSignInReceipt=null;
+  if(!pendingSignInReceipt)signInResult('');
   $('actionError').hidden=true;
   $('actionError').textContent='';
   $('busy').hidden=false;
   try{await work()}catch(error){
-    pendingSignInReceipt=error.pendingSignInReceipt||null;
-    if(reconcileSignIn())return;
     errorStep=statusKey();
     $('actionError').textContent=error.message;
     $('actionError').hidden=false;
@@ -408,18 +434,27 @@ async function action(work){
   }finally{working=false;$('busy').hidden=true;updateTracker();updateActivityTimes()}
 }
 function render(state){if(!state||typeof state!=='object'||Array.isArray(state)||!state.operation||typeof state.operation!=='object'||Array.isArray(state.operation)||typeof state.operation.phase!=='string'||typeof state.application_url!=='string'||typeof state.actor!=='string')throw Error('Recovery helper returned an invalid status.');const summary=state.operation.repair_summary;if(summary!==undefined&&summary!==null&&(typeof summary!=='object'||Array.isArray(summary)||!Number.isInteger(summary.affected_count)||summary.affected_count<0||!Number.isInteger(summary.preserved_scan_queue)||summary.preserved_scan_queue<0||typeof summary.safe_to_apply!=='boolean'||!Array.isArray(summary.categories)||!Array.isArray(summary.blockers)||!summary.blockers.every(item=>typeof item==='string')||!summary.categories.every(group=>group&&typeof group.category==='string'&&Array.isArray(group.actions)&&group.actions.every(item=>item&&typeof item.action==='string'&&typeof item.record==='string'))))throw Error('Recovery helper returned an invalid repair summary.');const failure=state.operation.apply_failure;if(failure!==undefined&&(failure===null||typeof failure!=='object'||Array.isArray(failure)||typeof failure.phase!=='string'||typeof failure.detail!=='string'||!Number.isFinite(failure.recorded_at)))throw Error('Recovery helper returned an invalid saved update failure.');if(current.plan_digest!==state.operation.plan_digest){submittedApply=null;applyAttempt=null;shownRejection=null;applyFeedback('')}if(state.sign_in_ready!==undefined&&typeof state.sign_in_ready!=='boolean')throw Error('Recovery helper returned an invalid sign-in status.');
+  if((pendingSignInReceipt||signInPhases.includes(state.operation.phase))&&
+     (typeof state.operation.id!=='string'||!state.operation.id.trim()))
+    throw Error('Recovery did not identify the operation. Waiting for fresh status.');
   if(current.id!==state.operation.id||current.phase!==state.operation.phase)$('password').value='';
   if(previousReceipt&&state.operation.phase==='validated')
     $('uploadStatus').textContent=uploadNote+' Package checked. Review the release and choose Apply to install it.';
   previousReceipt=null;
+  if(!pendingSignInReceipt&&(current.id!==state.operation.id||
+     (current.phase!==state.operation.phase&&signInPhases.includes(state.operation.phase)))){
+    signInResult('');
+    $('verifyFeedback').textContent='';
+  }
   current=state.operation;
-  reconcileSignIn();
+  reconcileSignIn(state);
   if(!pendingPackage())selection=null;
   legacySignIn=awaitingSignIn()&&state.sign_in_ready===undefined&&current.activity?.active!==true;
-  signInReady=awaitingSignIn()&&(state.sign_in_ready===true||legacySignIn);
+  const alreadyConfirmed=current.id===confirmedSignIn?.id&&current.phase===confirmedSignIn?.start;
+  signInReady=!pendingSignInReceipt&&!alreadyConfirmed&&awaitingSignIn()&&(state.sign_in_ready===true||legacySignIn);
   $('updateFailure').hidden=!failure;
   $('updateFailure').textContent=failure?'Update stopped. '+failure.detail:'';
-  showApplyRejection(current.apply_rejection);applicationUrl=state.application_url;$('workspace').hidden=false;$('access').hidden=true;const rows=[['Operator',state.actor],['Current saved step',awaitingSignIn()&&!signInReady&&!verifying?signInWaitText():current.activity&&current.activity.active&&typeof current.activity.label==='string'?current.activity.label:({idle:'Ready',validated:'Ready to apply',fence_intent:'Stopping NCT',backup_verified:'Backup verified',replace_intent:'Replacing NCT',candidate_created:'Starting the new version',awaiting_compatible_recovery:'Review checked recovery version',compatible_recovery_create_intent:'Creating checked recovery version',compatible_recovery_created:'Checked recovery version ready',compatible_recovery_start_intent:'Starting checked recovery version',awaiting_sign_in:'Verify your NCT sign-in',awaiting_restore_sign_in:'Verify sign-in after recovery',awaiting_repair_sign_in:'Verify NCT after repair',repair_review:'Review unfinished work',repair_intent:'Repairing unfinished work',repair_verified:'Repair verified',release_intent:'Finishing verification',complete:completedLabel(),failed:'Update failed — review recovery result',restored:({work_repair:'Unfinished-work repair complete',preview_cancel:'Preview closed without repair',backup_restore:'Saved backup restored',original_reconciliation:'Original installation resumed without a backup swap',original_restart_unknown_history:'Original installation resumed; earlier write history unknown'})[current.completion_kind]||'Recovery complete',interrupted:'Needs recovery review',restore_intent:'Recovering the original installation',restore_swap_intent:'Returning to the backup time'})[current.phase]||'Working'],['Installed to proposed release',(current.installed_build_id||'Installed release not reported')+' to '+(current.build_id||'No package validated')],['Commit',current.build_commit||'—'],['Last verified running build',current.running_build_id||'Not yet verified'],['Running build commit',current.running_build_commit||'Not yet verified'],...(failure?[['Update failure that started recovery',failure.detail+' · saved at '+new Date(failure.recorded_at*1000).toLocaleString()]]:[]),['Cold backup',current.backup_verified?'Verified · '+new Date(current.backup_at*1000).toLocaleString():current.activity&&current.activity.active&&current.activity.step==='backup_create'?'Creating — verification follows':current.backup_path||current.activity&&['backup_hash','backup_extract','backup_compare'].includes(current.activity.step)?'Awaiting independent verification':'No verified backup reported'],['Preserved post-backup data',current.quarantine_path||'No restore performed'],['Saved backup file',current.backup_path||'Not yet created'],['Retained evidence',current.evidence_verified?'Verified':'Not yet checked'],['Existing-account sign-in',current.controller_sign_in_verified?'Verified':'Not yet checked']];$('checks').replaceChildren();for(const [key,value] of rows){const row=document.createElement('tr');for(const text of [key,value]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}$('checks').append(row)}$('detail').textContent=operationStatusText('Upload a package to begin.');$('apply').disabled=!canApply();renderSignIn();$('busy').hidden=!working&&['idle','validated','complete','restored','failed','interrupted','awaiting_sign_in','awaiting_compatible_recovery','awaiting_restore_sign_in','awaiting_repair_sign_in'].includes(current.phase);showActivity(state);
+  showApplyRejection(current.apply_rejection);applicationUrl=state.application_url;$('workspace').hidden=false;$('access').hidden=true;const rows=[['Operator',state.actor],['Current saved step',awaitingSignIn()&&!signInReady&&!verifying?signInWaitText():current.activity&&current.activity.active&&typeof current.activity.label==='string'?current.activity.label:({idle:'Ready',validated:'Ready to apply',fence_intent:'Stopping NCT',backup_verified:'Backup verified',replace_intent:'Replacing NCT',candidate_created:'Starting the new version',awaiting_compatible_recovery:'Review checked recovery version',compatible_recovery_create_intent:'Creating checked recovery version',compatible_recovery_created:'Checked recovery version ready',compatible_recovery_start_intent:'Starting checked recovery version',awaiting_sign_in:'Verify your NCT sign-in',awaiting_restore_sign_in:'Verify sign-in after recovery',awaiting_repair_sign_in:'Verify NCT after repair',repair_review:'Review unfinished work',repair_intent:'Repairing unfinished work',repair_verified:'Repair verified',release_intent:'Finishing verification',complete:completedLabel(),failed:'Update failed — review recovery result',restored:({work_repair:'Unfinished-work repair complete',preview_cancel:'Preview closed without repair',backup_restore:'Saved backup restored',original_reconciliation:'Original installation resumed without a backup swap',original_restart_unknown_history:'Original installation resumed; earlier write history unknown'})[current.completion_kind]||'Recovery complete',interrupted:'Needs recovery review',restore_intent:'Recovering the original installation',restore_swap_intent:'Returning to the backup time'})[current.phase]||'Working'],['Installed to proposed release',(current.installed_build_id||'Installed release not reported')+' to '+(current.build_id||'No package validated')],['Commit',current.build_commit||'—'],['Last verified running build',current.running_build_id||'Not yet verified'],['Running build commit',current.running_build_commit||'Not yet verified'],...(failure?[['Update failure that started recovery',failure.detail+' · saved at '+new Date(failure.recorded_at*1000).toLocaleString()]]:[]),['Cold backup',current.backup_verified?'Verified · '+new Date(current.backup_at*1000).toLocaleString():current.activity&&current.activity.active&&current.activity.step==='backup_create'?'Creating — verification follows':current.backup_path||current.activity&&['backup_hash','backup_extract','backup_compare'].includes(current.activity.step)?'Awaiting independent verification':'No verified backup reported'],['Preserved post-backup data',current.quarantine_path||'No restore performed'],['Saved backup file',current.backup_path||'Not yet created'],['Retained evidence',current.evidence_verified?'Verified':'Not yet checked'],['Existing-account sign-in',current.controller_sign_in_verified?'Verified':'Not yet checked']];$('checks').replaceChildren();for(const [key,value] of rows){const row=document.createElement('tr');for(const text of [key,value]){const cell=document.createElement('td');cell.textContent=text;row.append(cell)}$('checks').append(row)}$('detail').textContent=operationStatusText(current.phase==='idle'?'Upload a package to begin.':'Checking the current operation.');$('apply').disabled=!canApply();renderSignIn();$('busy').hidden=!working&&['idle','validated','complete','restored','failed','interrupted','awaiting_sign_in','awaiting_compatible_recovery','awaiting_restore_sign_in','awaiting_repair_sign_in'].includes(current.phase);showActivity(state);
   if(current.phase!=='validated'&&$('uploadStatus').textContent.includes('Package checked.'))$('uploadStatus').textContent=uploadNote;
   if(current.phase!=='validated'&&submittedApply)applyFeedback('');
   if(uploadFailure&&current.phase==='validated'&&current.build_id&&canApply()&&!applyNeedsReview)
@@ -675,6 +710,8 @@ $('verifyForm').onsubmit=event=>{
     verifying=true;
     signInRevision++;
     const {id:operationId,phase}=current;
+    const expected={id:operationId,start:phase,phase:phase==='awaiting_restore_sign_in'?'restored':'complete'};
+    const returnUrl=applicationUrl;
     const password=$('password').value;
     $('password').value='';
     renderSignIn();updateTracker();
@@ -683,10 +720,14 @@ $('verifyForm').onsubmit=event=>{
     $('verifyFeedback').textContent='Checking sign-in and finishing NCT’s restart. Please wait—you will return to NCT automatically. The password field has been cleared after submission.';
     let confirmed=false;
     try{
-      const operation=operationId?{operation_id:operationId,phase}:{};
+      const operation={operation_id:operationId,phase};
       const verified=await api('/verify-sign-in',{username:$('username').value,password,...operation});
-      if(!verified||typeof verified.url!=='string'||!verified.url||!verified.operation||!['complete','restored'].includes(verified.operation.phase)||verified.operation.controller_sign_in_verified!==true)throw Error('Recovery returned an incomplete sign-in result.');
+      if(!returnUrl||verified?.url!==returnUrl||!verifiedReceipt(verified.operation,expected))
+        throw Error('Recovery returned an incomplete sign-in result.');
       confirmed=true;
+      confirmedSignIn=expected;
+      signInRevision++;
+      signInReady=false;
       $('verifyFeedback').textContent='Sign-in and final restart verified. Returning to NCT…';
       await api('/close');
       location.assign(verified.url);
@@ -699,12 +740,19 @@ $('verifyForm').onsubmit=event=>{
         await refresh();
         return;
       }
-      $('verifyFeedback').textContent=(confirmed?'Sign-in and final restart passed, but returning to NCT could not be completed. Reopen NCT to check the result; do not apply the update again. ':'Sign-in completion could not be confirmed. Check the current recovery status before trying again. ')+error.message;
-      const warning=Error($('verifyFeedback').textContent);
-      if(operationId&&!confirmed&&!error.recoveryRejected){
-        warning.pendingSignInReceipt={id:operationId,phase:phase==='awaiting_restore_sign_in'?'restored':'complete'};
+      if(!confirmed&&!error.recoveryRejected){
+        // Drop in-flight status reads. A new ready observation is required
+        // for another attempt. A verified terminal poll may already be here.
+        signInRevision++;
+        signInReady=false;
+        pendingSignInReceipt=expected;
+        reconcileSignIn();
+        $('verifyFeedback').textContent=$('signInResult').textContent;
+        return;
       }
-      throw warning;
+      $('verifyFeedback').textContent=(confirmed?'Sign-in and final restart passed, but returning to NCT could not be completed. Reopen NCT to check the result; do not apply the update again. ':'Sign-in completion could not be confirmed. Check the current recovery status before trying again. ')+error.message;
+      if(confirmed)signInResult($('verifyFeedback').textContent);
+      throw Error($('verifyFeedback').textContent);
     }finally{
       verifying=false;
       $('verifyProgress').hidden=true;

@@ -157,7 +157,7 @@ assert.equal(apply.disabled, true, 'a refusal after a lost acknowledgement does 
 assert.equal(postCalls.length, 3, 'status refresh never resends Apply');
 
 for (const phase of ['validated', 'repair_review', 'awaiting_sign_in']) {
-  state.operation = {phase};
+  state.operation = {phase,id:'saved'};
   context.fetch = async () => ({ok: true, json: async () => state});
   await vm.runInContext('refresh()', context);
   const previous = JSON.stringify(element('checks').children);
@@ -195,7 +195,7 @@ context.fetch = async () => ({ok: true, json: async () => state});
 await vm.runInContext('refresh()', context);
 const failureText='Update blocked by unfinished work. Review saved status files.';
 for (const phase of ['awaiting_restore_sign_in','restored']) {
-  const operation={phase,completion_kind:'original_reconciliation',
+  const operation={phase,id:'resumed',completion_kind:'original_reconciliation',
     apply_failure:{phase:'fence_intent',detail:failureText,recorded_at:1234}};
   context.fetch=async()=>({ok:true,json:async()=>({...state,operation})});
   await vm.runInContext('refresh()', context);
@@ -241,6 +241,15 @@ assert.equal(element('access').hidden, true);
 assert.equal(element('retryStatus').hidden, false);
 poll(); await new Promise(resolve=>setImmediate(resolve));
 assert.equal(handoffCalls.filter(([url])=>url==='/api/exchange').length,1, 'status retry must not replay a one-use handoff');
+for(const id of [undefined,'','   ',23]){
+  context.fetch=async url=>{
+    assert.equal(url,'/api/status');
+    return {ok:true,json:async()=>({...state,operation:{id,phase:'awaiting_sign_in'},sign_in_ready:true})};
+  };
+  await vm.runInContext('refresh()',context);
+  assert.equal(element('verifyButton').disabled,true);
+  await element('verifyForm').onsubmit({preventDefault(){}});
+}
 // A saved sign-in step can become visible before the worker releases its lock.
 for(const phase of ['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repair_sign_in']){
   state.operation={id:'reviewed-operation',phase};
@@ -315,21 +324,21 @@ poll();await new Promise(resolve=>setImmediate(resolve));
 assert.deepEqual(verifyCalls,['/api/verify-sign-in','/api/status']);
 assert.equal(element('verifySection').hidden,false);
 assert.match(element('currentStep').textContent,/Finishing restart/);
-finishVerification({ok:true,json:async()=>({url:'/nct',operation:{phase:'complete',controller_sign_in_verified:true}})});
+finishVerification({ok:true,json:async()=>({url:'/nct',operation:{id:'different-operation',phase:'complete',controller_sign_in_verified:true}})});
 await pending;
 assert.equal(destination,'/nct');
 assert.match(element('verifyFeedback').textContent,/Sign-in and final restart verified/);
 assert.equal(element('verifyProgress').hidden,true);
 assert.deepEqual(verifyCalls,['/api/verify-sign-in','/api/status','/api/close']);
 
-for(const problem of ['refused','connection','close']){
+for(const problem of ['refused','close']){
+  state.operation.id=problem;
   destination=undefined;const calls=[];
   context.fetch=async(url)=>{
     calls.push(url);
     if(url==='/api/status') return {ok:true,json:async()=>state};
-    if(problem==='connection') throw Error('Connection lost');
     if(problem==='refused') return {ok:false,status:403,json:async()=>({detail:'Account check refused'})};
-    if(url==='/api/verify-sign-in') return {ok:true,json:async()=>({url:'/nct',operation:{phase:'complete',controller_sign_in_verified:true}})};
+    if(url==='/api/verify-sign-in') return {ok:true,json:async()=>({url:'/nct',operation:{id:problem,phase:'complete',controller_sign_in_verified:true}})};
     throw Error('Close failed');
   };
   await vm.runInContext('refresh()',context);
@@ -339,10 +348,11 @@ for(const problem of ['refused','connection','close']){
   assert.equal(destination,undefined);
   assert.equal(element('password').value,'');
   assert.equal(element('verifyProgress').hidden,true);
-  assert.equal(element('verifyButton').disabled,false);
+  assert.equal(element('verifyButton').disabled,problem==='close');
   assert.match(element('verifyFeedback').textContent,problem==='close'?/Sign-in and final restart passed/:/could not be confirmed/);
   const feedback=element('verifyFeedback').textContent;
   await vm.runInContext('refresh()',context);
+  assert.equal(element('verifyButton').disabled,problem==='close');
   assert.equal(element('verifyFeedback').textContent,feedback,'polling must not erase nearby sign-in feedback');
   assert.equal(element('actionError').hidden,false);
   const original=state.operation;
@@ -350,15 +360,18 @@ for(const problem of ['refused','connection','close']){
   for(const change of [{phase:'release_intent'},{id:'other'},{phase:'restored'},{controller_sign_in_verified:false},{}]){
     state.operation={...complete,...change};
     await vm.runInContext('refresh()',context);
-    const resolved=problem==='connection'&&!Object.keys(change).length;
-    assert.equal(element('actionError').hidden,resolved);
-    assert.equal(element('actionError').textContent,resolved?'':feedback);
-    if(resolved) assert.match(element('verifyFeedback').textContent,/verified/i);
+    assert.equal(element('actionError').hidden,false);
+    assert.equal(element('actionError').textContent,feedback);
   }
   state.operation=original;
   await vm.runInContext('refresh()',context);
   assert.equal(calls.filter(x=>x==='/api/verify-sign-in').length,1);
   assert.equal(calls.filter(x=>x==='/api/close').length,problem==='close'?1:0);
+  if(problem==='close'){
+    state.operation={id:problem,phase:'awaiting_restore_sign_in'};
+    await vm.runInContext('refresh()',context);
+    assert.equal(element('verifyButton').disabled,false,'same ID can require a new restore verification');
+  }
 }
 // The polling receipt can also arrive before the sign-in connection drops.
 for(const phase of ['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repair_sign_in']){
@@ -385,13 +398,66 @@ for(const phase of ['awaiting_sign_in','awaiting_restore_sign_in','awaiting_repa
 state.operation={id:'different-operation',phase:'awaiting_sign_in'};
 context.fetch=async()=>({ok:true,json:async()=>state});
 await vm.runInContext('refresh()',context);
-for(const response of [null,{}, {url:'/nct',operation:{phase:'release_intent',controller_sign_in_verified:true}}, {url:'/nct',operation:{phase:'complete',controller_sign_in_verified:false}}]){
+// Ambiguous outcomes require a new status read. Neither a stale ready
+// poll nor an unrelated action can make the password available again.
+const valid={id:'different-operation',phase:'complete',controller_sign_in_verified:true};
+for(const response of [null,{}, {url:'/elsewhere',operation:valid},
+  ...[{id:'other'},{id:undefined},{phase:'restored'},{phase:'release_intent'},
+    {controller_sign_in_verified:false}].map(change=>({url:'/nct',operation:{...valid,...change}})),
+  '503','disconnect']){
   const calls=[];destination=undefined;
-  context.fetch=async(url)=>{calls.push(url);return {ok:true,json:async()=>response};};
+  let fail,oldReady;
+  context.fetch=async url=>{
+    calls.push(url);
+    if(url==='/api/status')return new Promise(resolve=>{oldReady=resolve});
+    return new Promise(resolve=>{fail=resolve});
+  };
+  const attempt=element('verifyForm').onsubmit({preventDefault(){}});
+  const stale=vm.runInContext('refresh()',context);
+  fail(response==='disconnect'?Promise.reject(Error('Connection lost')):
+    {ok:response!=='503',status:503,json:async()=>response});
+  await attempt;
+  oldReady({ok:true,json:async()=>state});await stale;
+  await vm.runInContext('action(async()=>{})',context);
+  assert.equal(element('verifyButton').disabled,true);
   await element('verifyForm').onsubmit({preventDefault(){}});
   assert.equal(destination,undefined);
-  assert.deepEqual(calls,['/api/verify-sign-in']);
-  assert.match(element('verifyFeedback').textContent,/could not be confirmed/);
+  assert.deepEqual(calls,['/api/verify-sign-in','/api/status']);
+  assert.match(element('signInResult').textContent,/Checking the saved/);
+  const original=state.operation;
+  for(const change of [{id:undefined},{id:' '},{phase:'release_intent'},{}]){
+    context.fetch=async url=>{
+      assert.equal(url,'/api/status');
+      return {ok:true,json:async()=>({...state,operation:{...valid,...change}})};
+    };
+    await vm.runInContext('refresh()',context);
+    assert.equal(element('verifyButton').disabled,true);
+    assert.match(element('signInResult').textContent,Object.keys(change).length?/Checking the saved/:/verified sign-in/);
+  }
+  context.fetch=async()=>({ok:true,json:async()=>({...state,operation:original})});
+  await vm.runInContext('refresh()',context);
+  assert.equal(destination,undefined);
+}
+for(const outcome of ['retry','other','restore','interrupted','restored','unverified']){
+  context.fetch=async()=>{throw Error('Lost reply')};
+  await element('verifyForm').onsubmit({preventDefault(){}});
+  for(const ready of [false,undefined,true]){
+    const operation={...state.operation};
+    if(ready&&outcome==='other')Object.assign(operation,valid,{id:'other'});
+    if(ready&&outcome==='restored')Object.assign(operation,valid,{phase:'restored'});
+    if(ready&&outcome==='unverified')Object.assign(operation,valid,{controller_sign_in_verified:false});
+    if(ready&&outcome==='restore')operation.phase='awaiting_restore_sign_in';
+    if(ready&&outcome==='interrupted')operation.phase='interrupted';
+    context.fetch=async()=>({ok:true,json:async()=>({...state,operation,sign_in_ready:ready})});
+    await vm.runInContext('refresh()',context);
+    assert.equal(element('verifyButton').disabled,!(ready&&['retry','restore'].includes(outcome)));
+  }
+  assert.equal(element('return').disabled,false);
+  const expectedNotice={retry:/still needs sign-in/,other:/different operation/,restore:/different operation/,
+    interrupted:/diagnostics/,restored:/does not confirm/,unverified:/does not confirm/};
+  assert.match(element('signInResult').textContent,expectedNotice[outcome]);
+  context.fetch=async()=>({ok:true,json:async()=>state});
+  await vm.runInContext('refresh()',context);
 }
 assert.ok(!element('verifyFeedback').textContent.includes('synthetic-only'));
 

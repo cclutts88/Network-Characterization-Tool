@@ -26,9 +26,19 @@ class LocalConnection(http.client.HTTPConnection):
 
 
 def local_request(path: str, method: str, route: str, body=None, *, token="", stream=None, size=0):
-    connection = LocalConnection(path, timeout=1800 if route in ("/upload", "/archive-recovered-uploads") else 90)
+    timeout = 90
+    if route in ("/upload", "/archive-recovered-uploads"):
+        timeout = 1800
+    elif method == "POST" and route == "/verify-sign-in":
+        # The synchronous reply includes health and readiness checks both
+        # before login and after a checkpoint and restart. Status polls are
+        # independent. Never retry a request carrying account credentials.
+        timeout = 900
+    connection = LocalConnection(path, timeout=timeout)
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
-    payload = json.dumps(body or {}).encode()
+    # The helper answers GET from headers alone. A separate write of "{}"
+    # can race its close and turn a successful status read into a broken pipe.
+    payload = None if method == "GET" else json.dumps(body or {}).encode()
     if stream is not None:
         payload = stream
         headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(size)})

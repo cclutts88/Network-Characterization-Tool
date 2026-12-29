@@ -74,7 +74,7 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
           return route.fulfill({contentType:'text/html',body:html});
         assert.equal(route.request().method(),'GET');
         return route.fulfill({json:{actor:'fixture',application_url:'/nct',sign_in_ready:true,
-          operation:{phase,completion_kind:'original_reconciliation',apply_failure:failure}}});
+          operation:{phase,id:'restore',completion_kind:'original_reconciliation',apply_failure:failure}}});
       });
       for(phase of ['awaiting_restore_sign_in','restored']){
         await receipt.goto('https://recovery.invalid/');

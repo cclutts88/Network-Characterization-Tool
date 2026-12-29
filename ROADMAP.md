@@ -8607,6 +8607,27 @@ PHASE 10 Hardening + Simulation
 PHASE 11 Dashboard
 ```
 
+**Late optional deliverable · Physical Map and partner handoff** (design
+approved 2026-12-28). Schedule among the last additions, after Dashboard
+and core workflow hardening. No physical inventory is required to use NCT.
+
+- [ ] Add a Physical view alongside Standard and Technical. Let analysts
+  place equipment by site, building, room, rack and numbered U position,
+  including non-rack equipment, patch panels and passive components.
+- [ ] Switch between front/network and rear/power views. Highlight ports
+  on hover and select one to trace a path to its endpoints and evidence.
+  Include UPS units, PDUs, outlets, power supplies and PoE.
+- [ ] Support analyst uploads of authorized manufacturer images from the
+  web for offline use (PNG, JPEG or WebP). No site photography required.
+  Align front and rear templates per model, hide markers until aligned
+  after image changes and provide generic faces when images are unavailable.
+- [ ] Suggest names, models, interfaces, speed, VLANs, LLDP/CDP neighbors
+  and PoE only where retained sources support them. Keep gaps unknown,
+  preserve manual placements and distinguish overlapping scopes even
+  for identical IPs. Require confirmation of physical placement and cabling.
+- [ ] Offer partner exports respecting access and image redistribution
+  rights. Include a Guide tutorial and isolated Linux and Range checks.
+
 The following run horizontally across phases:
 
 - Report Composer / Export Manager
@@ -17253,6 +17274,10 @@ preferences.
   the same selection returned HTTP 200. This demonstrates a possible
   cause of the intermittent warning. Keep the original scope, revision,
   ownership and evidence checks on any future retry.
+  - 2026-12-28. The Recovery regression run also saw an initial HTTP
+    409 opening a scoped attachment. All 20 Map capture tests and the
+    full 483-test group passed on unchanged reruns. Cause unconfirmed.
+    Keep this open and investigate without weakening the evidence checks.
 - [x] Confirm Technical topology line spacing on the updated Range build.
   - Local development adds Compact, Standard (default) and Wide in
     both Hierarchy and Spider web. The choice lasts for the page
@@ -18518,6 +18543,11 @@ preferences.
           Linux 3,372 passed, one sealed R4 check skipped. Isolated browser and five disposable 301 evidence cases passed.
           Older runs lack this marker. Check original phase files. See Obsidian Limited account walkthrough. Live remains 25d3c77.
       - [ ] Full UDP coverage remains unverified. Review historical timeout handling without rewriting prior evidence.
+        - 2026-12-28 18:00 Chicago. A synthetic historical summary listed both
+          protocols. Only the original UDP phase retained the timeout marker.
+          A separate derived view excluded UDP and preserved all three source
+          files. Next, review how to flag incomplete or unavailable original
+          phases on older results. No historical data migrated or rescanned.
       - [x] 2026-12-27 20:37:58 Chicago to 2026-12-27 20:56:45 Chicago. Individual users can request one Standard scan per confirmation in an explicitly granted scope.
         - Current and future eligible Saved Networks must match the active review and Nmap declaration. Ambiguous or unassigned overlaps, missing permission, multiple interfaces and fully excluded networks are unavailable.
         - The original session, permission, scope association, safety checks and network must remain current through admission and each new phase. A running phase may finish. Administrators can cancel but cannot transfer these requests.
@@ -18562,6 +18592,11 @@ preferences.
           - [x] 2026-12-28 13:30:15 to 2026-12-28 13:34:47 Chicago. Design preview only. Independent review CLEAR for illustration. Implementation pending user review. Proposed one linked role per person per scope, with explicit individual exceptions and blocks taking priority. Preview everyone, including unchanged assignments and sign-outs. Keep current templates and unlinked grants intact. Nine isolated browser layouts passed with fictional data. No live or application change.
         - 2026-12-28 09:27:41 Chicago. Isolated VM 301 passed helper failure recovery, upgrade and rollback, exact HTTPS application upgrade and restore, sign-in, limited access and evidence downloads. Longest observed gap from extraction through comparison and cleanup was 9.77 seconds across 48,025 files. Linux rerun passed 341 checks.
         - First rehearsal stopped on a simultaneous review returning temporary unavailability instead of a conflict. Only one approval was recorded. No integrity errors. Unchanged clean repeat passed with one success and one conflict, as did 50 Linux pairs. A forced lock reproduced the temporary error without writing. Original cause unconfirmed. Track recurrence separately.
+        - 2026-12-28 17:57–17:58 Chicago follow-up. Another 50 Linux
+          pairs recorded exactly one approval and one conflict each.
+          A held writer blocked the decision with no change. After release
+          the first retry succeeded and the stale retry was rejected.
+          All nine inventory tests passed. Continue monitoring.
       - [x] 2026-12-27 21:15:09 to 2026-12-27 21:21:58 Chicago. Removed the extra Operator Guide buttons from Accounts. NCT workspaces use the shared menu and Guide tab. Keep standalone Recovery help available during downtime.
         - Independent review CLEAR. 3,400 Linux checks passed, one older R4 sealed release check skipped. 180 focused checks and six browser widths passed. Isolated VM 301 verified the four changed files and both Accounts pages without live data or network access. Separate from 54ada05.
       - [ ] Consider putting assigned workspace guidance first in Help.
@@ -18802,9 +18837,31 @@ preferences.
   endpoints. No live declarations were saved. Custom recognition was
   tested on fixtures. Operator, backend and independent reviews cleared
   this scoped validation. The original failure cause remains unproven.
-- [ ] Investigate HTTP 503 during final sign-in. Reconnecting showed
+- [x] Investigate HTTP 503 during final sign-in. Reconnecting showed
   the same completed operation. Test slow restarts and lost responses
   without repeating verification or Apply. Recurred on `6caf3d33`.
+  - 2026-12-28 17:42:24 Chicago start on `19050c3`. A delayed fixture
+    reproduced 503 at 90 seconds followed by verified completion. The
+    original VM incident has no definitive cause. The console now waits
+    up to 15 minutes for the sign-in reply and separately checks status.
+    Lost replies never replay credentials or Apply. Match operation and
+    expected update, repair or restore result before confirming success.
+    Explicit refusals, failed returns and changed outcomes remain distinct.
+  - The helper answers status from headers alone. Sending an empty JSON
+    body after the headers caused 136 broken pipes in 1,500 isolated reads.
+    Omitting the body for GET produced zero errors in 1,500 reads.
+    POST and upload contents are unchanged.
+  - 158 focused Linux tests and four Chromium widths passed. Two earlier
+    full runs passed 3,429 each with one sealed package skip. A later run
+    had one unrelated Map conflict documented above, clear on rerun.
+  - 2026-12-28 18:05:35 Chicago. Final Linux suite 3,430 passed, one
+    sealed R4 package check skipped. Disposable Proxmox VM 301 console
+    with a simulated helper confirmed one 93-second submission, live
+    status reads at seconds 2 and 91, 1,500 additional reads, malformed
+    reply, explicit refusal and dropped connection followed by verified
+    status. Live NCT stayed on `7f49b52`. No production data mounted.
+  - [ ] Qualify the separate console upgrade and rollback before delivery.
+    An application-only upload cannot change the running console.
 - [x] Reproduced a refused Recovery connection after acknowledged startup
   and before upload in isolation. The exact cause on VM 301 is unconfirmed
   without host logs. On `6caf3d33`, reopening after

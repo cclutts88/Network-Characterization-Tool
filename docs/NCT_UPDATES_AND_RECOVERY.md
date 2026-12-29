@@ -141,9 +141,14 @@ The newer console source also explains the account-check wait beside **Verify
 sign-in**. Submitting intentionally clears the password field, disables repeat
 submission and shows **Checking sign-in and finishing NCT's restart** with an
 activity indicator. The field clearing alone does not mean success or failure.
-Only a confirmed completed response says the account and final restart passed.
-An error remains beside the form; a connection failure may leave the outcome
-unconfirmed, so inspect current status before another attempt. If verification
+The console allows up to 15 minutes for a reply from the helper during this
+step. It continues to check status separately. If the reply is interrupted,
+keep Recovery open. Only a verified result for the same operation and
+expected outcome can confirm completion. Choose **Return to NCT** after
+that confirmation. No password or installation request is repeated.
+Enter your password again only if a fresh check says sign-in is still
+needed. For a different operation, check the earlier record separately.
+Review diagnostics if Recovery reports an interruption. If verification
 passed but returning to NCT failed, reopen NCT rather than applying the update
 again. This feedback also requires the separate console delivery.
 
