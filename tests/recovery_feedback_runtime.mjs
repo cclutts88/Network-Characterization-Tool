@@ -53,9 +53,24 @@ for (const phase of ['complete', 'restored']) {
   state.operation = {phase, detail: 'Retained evidence verified.'};
   await vm.runInContext('refresh()', context);
   for (const id of ['status', 'currentStep', 'reviewActivity', 'detail']) {
-    assert.equal(element(id).textContent, 'Latest completed operation. Retained evidence verified.');
+    assert.equal(element(id).textContent, 'Saved result · Build not recorded. Retained evidence verified.');
   }
-  assert.match(element('nextAction').textContent, /^To start a new update, upload its package below\./);
+  assert.match(element('nextAction').textContent, /System Health & Storage/);
+  state.operation = {phase, build_id:'Rejected candidate', build_commit:'a'.repeat(40),
+    running_build_id:'R9-qualified', running_build_commit:'b'.repeat(40)};
+  await vm.runInContext('refresh()', context);
+  for (const id of ['status','currentStep','reviewActivity','detail']) {
+    assert.match(element(id).textContent, /^Saved result · R9-qualified \(bbbbbbbbbbbb\)\./);
+    assert.doesNotMatch(element(id).textContent, /Rejected candidate|aaaaaaa/);
+  }
+  for(const [running_build_id,running_build_commit,label] of [
+    ['  ', 'c'.repeat(40), 'cccccccccccc'], ['R9','uncommitted','R9'],
+    [null, null, 'Build not recorded'], [17, 'unknown', 'Build not recorded']
+  ]){
+    Object.assign(state.operation,{running_build_id,running_build_commit});
+    await vm.runInContext('refresh()',context);
+    assert.ok(element('currentStep').textContent.startsWith('Saved result · '+label+'.'));
+  }
 }
 
 state.operation = {phase: 'validated', detail: 'This package passed validation.'};
@@ -505,7 +520,7 @@ context.XMLHttpRequest=class {
   open() {} setRequestHeader() {} send(){xhr=this;}
 };
 element('package').files=[{name:'example.tar.gz'}];
-state.operation={phase:'complete',completion_kind:'update',detail:'Previous update verified.'};
+state.operation={phase:'complete',completion_kind:'update',detail:'Previous update verified.',running_build_id:'Prior-build'};
 await vm.runInContext('refresh()',context);
 assert.match(JSON.stringify(element('checks').children),/Update complete/);
 assert.match(consoleSource, /id="savedReview">[\s\S]*?id="reviewActivity"[\s\S]*?id="checks"[\s\S]*?id="detail"[\s\S]*?id="applyFeedback"[\s\S]*?<\/div><\/section>/);
@@ -520,7 +535,7 @@ const assertNewUpload = (stage, label) => {
   assert.equal(element('pendingReview').hidden,false);
   assert.equal(element('apply').disabled,true);
   for(const id of ['status','currentStep','phaseBadge','pendingReview','nextAction'])
-    assert.doesNotMatch(element(id).textContent,/Previous update|Latest completed|Update complete/);
+    assert.doesNotMatch(element(id).textContent,/Previous update|Saved result|Prior-build|Update complete/);
 };
 element('package').onchange();
 await vm.runInContext('refresh()',context);
@@ -562,7 +577,9 @@ xhr.onload();
 await uploadRequest;
 assert.equal(element('pendingReview').hidden,true);
 assert.equal(element('savedReview').hidden,false);
-assert.match(element('reviewActivity').textContent,/Latest completed operation/);
+assert.match(element('reviewActivity').textContent,/Saved result · Prior-build/);
+assert.match(element('actionError').textContent,/Package not accepted/);
+assert.doesNotMatch(element('currentStep').textContent,/Prior-build/);
 assert.equal(element('phaseBadge').textContent,'Action needs attention');
 assert.equal(element('package').disabled,false);
 state.operation={phase:'validated',build_id:'Previous candidate',plan_digest:'known'};

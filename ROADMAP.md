@@ -28,12 +28,16 @@ historical records and the [development gates](#13-development-gates).
 **Assessment complete** · 2026-12-29 13:38:38 to 13:57:19 Chicago. Delivery order approved by Chris on 29 December. The [28 capabilities](docs/DELIVERY_PLAN.md) include
 dependencies, unfinished work and acceptance checks.
 
-**Latest result** · Phase 1, R2 · 2026-12-29 14:00:57 to 14:18:26 Chicago.
+**Earlier result** · Phase 1, R2 · 2026-12-29 14:00:57 to 14:18:26 Chicago.
 The [interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
 and [storage completion checks](#storage-completion-and-concurrent-decisions)
 passed on disposable Proxmox data. The storage fix is pending installation.
 
-**Next** · Distinguish saved Recovery results from current health. Monitor
+**Latest result** · Phase 1 · 2026-12-29 14:21 to 14:33:24 Chicago.
+[Recovery saved result](#recovery-saved-result) passed isolated display tests.
+The independent console still needs package qualification.
+
+**Next** · Correct the manual SSH challenge wording and check Help order. Monitor
 simultaneous inventory decisions and check helper startup at the next planned
 boot. Finish fresh and populated demonstration checks before new features.
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
@@ -11596,6 +11600,32 @@ completed work, work in progress, validation, deviations and deployment limitati
 
 ### Deviation history
 
+#### Recovery saved result
+
+29 December 2026 · A completed operation could look like a current health
+report and omit the version checked. Recovery now identifies the verified
+build in the saved result, including after restore. A missing identity
+shows “Build not recorded”. The proposed package never fills that gap.
+The Guide and next action distinguish this from System Health & Storage.
+No changes to authentication, installation, rollback or evidence.
+
+- Linux passed 244 focused tests and the full 3,492-test run with one
+  sealed R4 package skip. Browser checks covered progress and sign-in
+  at 760, 900, 1024 and 1920 px, and failed uploads, replacement, reload
+  and stale results at 1024 and 1920 px.
+- The first trial runner needed libraries absent from the installed image.
+  Independent review caught this before transfer. The corrected read-only
+  bundle included them. The disposable Proxmox container on VM 301 ran
+  the exact console script (update_ui.py SHA-256
+  53d22014f107de52d403d5458c879b37e456a14d3a1bb3990b95160626648e3a)
+  with simulated receipts, restored and missing identities, failed uploads
+  and delayed sign-in. The browser checks ran on Linux. The Range replay
+  used simulated page controls. Runtime identities, start times, Recovery
+  configuration and operation receipt remained unchanged. Test media removed.
+- Qualify the actual helper and application packages separately before
+  installation. VM 301 remains on d106929. Check the next normal boot
+  during planned maintenance.
+
 #### Storage completion and concurrent decisions
 
 29 December 2026 · Phase 1, R2. A job could finish or fail between reading
@@ -18182,7 +18212,8 @@ preferences.
 - [ ] Novice follow-up. Use neutral wording for a manual SSH challenge
   throughout the form. Advise cancellation when the expected response
   is unknown. Keep vault use limited to recognized password prompts.
-- [ ] Recovery displays a previous success prominently without naming
+- [x] [Saved result display](#recovery-saved-result) · Original finding follows.
+  Recovery displays a previous success prominently without naming
   the build in the status. Include the verified running build from the
   saved receipt and direct operators to current health. Cover missing
   identities, restore and failed uploads in recovery_feedback_runtime.mjs.

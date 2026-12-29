@@ -146,7 +146,7 @@ const root=process.argv[2];
    assert.match(await at('signInResult').textContent(),/verified sign-in/);
    assert.ok(await resultVisible());
    assert.ok(await at('return').isEnabled());
-   assert.equal(await at('detail').textContent(),'Update complete.');
+   assert.equal(await at('detail').textContent(),'Saved result · Build not recorded. Update complete.');
    assert.ok(!await at('actionError').isVisible());
    await bounds();
    assert.deepEqual(posts.splice(0),['/api/verify-sign-in']);

@@ -4,7 +4,7 @@
 
 [Current work and decisions](../ROADMAP.md#current-work-and-adopted-delivery-order) · [Detailed requirements](../ROADMAP.md#implementation-phases) · [Acceptance rules](NCT_PROJECT_OPERATING_RULES.md)
 
-**Delivery order** — Finish the stable demonstration checks, starting with Recovery status clarity and exact-package checks. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
+**Delivery order** — Finish the stable demonstration checks, including manual challenges, Help order and exact-package checks. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
 
 Chris approved this sequence for the existing requirements. The stabilization freeze and approval gates in the [governing roadmap](../ROADMAP.md) still apply. No change of scope, collection authority, release status or exercise restrictions follows from this plan.
 
@@ -117,7 +117,7 @@ These are parallel or optional tracks. Reserve stable record identities and revi
 
 | Owner | What to keep or reconcile | Next action |
 |---|---|---|
-| R1, R2 | Previous success can be confused with current health. Older notes also call for a separate host upgrade. | Check build identity, missing receipts, failed uploads, restore and the next normal boot against installed versions before scheduling another helper change. Keep the original worker-loss investigation separate. |
+| R1, R2 | [Saved results](../ROADMAP.md#recovery-saved-result) now distinguish earlier success from current health in development. Older notes also call for a separate host upgrade. | Repeat build identity, missing receipts, failed uploads and restore with the packaged helper. Verify the next planned boot. Keep the original worker-loss investigation separate. |
 | E3, E4 | Viewing scope, authority and advisory targets are separate. The approved direction lets a lead narrow the administrator's boundary. | Confirm suspension, restart, review reminders and resumption. Check individual-user restrictions on uploads, hostname approval, retirement, full Map, mixed views and delegated account assignment before enabling each. |
 | C3 | Live Host Inventory refreshes saved data every 30 seconds. Scannable is a target decision only. | Require an immutable result ID and review-ready time before reconsidering one-hour acceptance of previously verified, unchanged complete records. New, changed and ambiguous records require review. Keep time advance in the offline example only. |
 | C3, M1 | Device profiles and mapped ports rely on the same original reports. | Verify management identity after routing changes. Check switch modes, permitted versus forwarding VLANs, spanning tree, aggregated links and member roles. Never fill unknowns from proximity. |

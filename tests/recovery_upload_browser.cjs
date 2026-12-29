@@ -11,7 +11,7 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       const stagingPage=await browser.newPage({viewport:{width,height:903}});
       const keys=['upload','validate','apply','stop','backup','verify_backup','install','evidence','account','restart'];
       const times=Object.fromEntries(keys.map((key,i)=>[key,1797000000+i]));
-      const old={checklist_completed_at:times,id:'old',phase:'complete',completion_kind:'update',detail:'Previous release verified.',
+      const old={checklist_completed_at:times,id:'old',phase:'complete',completion_kind:'update',detail:'Previous release verified.',running_build_id:'R9-verified',running_build_commit:'c'.repeat(40),
         backup_verified:true,evidence_verified:true,controller_sign_in_verified:true};
       let moved=false,eligible=true,finish;
       const checking=new Promise(resolve=>{finish=resolve});
@@ -108,6 +108,8 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
       });
       await page.goto('https://recovery.invalid/');
       await page.locator('#phaseBadge').getByText('Update complete',{exact:true}).waitFor();
+      assert.match(await page.locator('#currentStep').textContent(),/Saved result · R9-verified \(cccccccccccc\)/);
+      assert.match(await page.locator('#nextAction').textContent(),/System Health & Storage/);
       const stamps=page.locator('#trackList time');
       assert.deepEqual(await stamps.evaluateAll(rows=>rows.map(t=>t.dateTime)),Object.values(times).map(at=>new Date(at*1000).toISOString()));
       assert.ok(await page.locator('#trackTimeNote').isVisible());
@@ -125,7 +127,7 @@ const html=fs.readFileSync((process.argv[2]||'/fixture')+'/recovery');
         window.stale=[];
         const inspect=()=>{
           const content=document.body.innerText;
-          if(/Update complete|Latest completed operation|Previous release verified/.test(content))
+          if(/Update complete|Saved result|R9-verified|Previous release verified/.test(content))
             window.stale.push(content.slice(0,340));
         };
         inspect();

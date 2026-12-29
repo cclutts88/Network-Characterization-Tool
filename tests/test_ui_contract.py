@@ -133,6 +133,7 @@ def test_device_collection_start_requires_a_real_preview_and_explains_refusal():
 
 def test_guide_distinguishes_count_units_report_coverage_and_device_comparisons():
     guide = how_nct_works_page().body.decode()
+    assert "Saved result" in guide and "System Health &amp; Storage" in guide
     assert "Last completed shows when Recovery recorded each finished step" in guide
     assert "Archive recovered duplicates" in guide and "verifies the installer checksums" in guide
     assert "Why the totals differ across views" in guide
