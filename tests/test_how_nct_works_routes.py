@@ -9,6 +9,9 @@ def test_help_starts_with_available_actions():
     full = how_nct_works_page().body.decode()
     assert assigned.index("Start in My workspace") < assigned.index("Viewing evidence")
     assert "Guided Setup" not in assigned and "Manage custom roles" not in assigned
+    username = SHELL_SCRIPT.split("id:'device-username'", 1)[1].split("dataUse:", 1)[0]
+    assert "Preview requires a username but no password" in username and "Cancel and close SSH" in username
+    assert "one-time password" not in username.lower()
     assert "My workspace help" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
     assert full.index("Find a walkthrough") < full.index("Manage custom roles")

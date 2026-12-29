@@ -11606,6 +11606,12 @@ completed work, work in progress, validation, deviations and deployment limitati
 
 #### SSH instructions and Help
 
+Follow-up · 29 December 2026 at 15:15 Chicago. The earlier username tutorial
+still implied that every SSH prompt expected a one-time password. Distinguish
+preview from contact and cancel if unsure. Rebuild before the packaged
+Recovery rehearsal. The first application archive passed isolated Linux
+file, account and restore checks only and was never installed live.
+
 29 December 2026 · Phase 1. At a recognized device password prompt, use
 the device account. Assigned collections verify the analyst's own NCT account
 in My workspace. An uncertain SSH request now shows a neutral label and
