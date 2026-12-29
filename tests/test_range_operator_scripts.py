@@ -94,6 +94,31 @@ def test_admin_helper_changes_nct_accounts_without_a_fixed_username():
     assert "os.fsync" in reader
 
 
+@pytest.mark.parametrize("matching", [True, False])
+def test_empty_image_cache_is_normal_but_bad_load_stops_install(tmp_path, matching):
+    launcher = (SCRIPTS / "nct-install-range.sh").read_text(encoding="utf-8")
+    check = launcher[launcher.index("exact_images_loaded()"):launcher.index("fi\n", launcher.index("exact_images_loaded()")) + 3]
+    (tmp_path / "release.json").write_text(json.dumps({"images": {"app": {"export_runtime_id": "sha256:expected"}}}))
+    (tmp_path / "scripts").symlink_to(SCRIPTS.resolve(), target_is_directory=True)
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = load ]; then touch loaded; exit 0; fi\n'
+        "test -f loaded || exit 1\n"
+        + ("echo sha256:expected\n" if matching else "echo sha256:wrong\n")
+    )
+    docker.chmod(0o700)
+    result = subprocess.run(
+        ["sh", "-ec", 'progress() { echo "$2"; }\ndie() { exit 1; }\n' + check],
+        cwd=tmp_path, text=True, capture_output=True,
+        env={**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+             "NCT_PACKAGE_ROOT": str(tmp_path), "NCT_RECOVERY_PYTHON": sys.executable},
+    )
+    assert (tmp_path / "loaded").is_file()
+    assert (result.returncode == 0) == matching
+    assert result.stderr.count("Loaded image verification failed") == (0 if matching else 1)
+
+
 def test_fresh_package_admits_exact_images_early_without_loading_them_twice():
     installer = (SCRIPTS / "nct-install-range.sh").read_text(encoding="utf-8")
     starter = (SCRIPTS / "nct-start-docker.sh").read_text(encoding="utf-8")

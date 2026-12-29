@@ -118,10 +118,11 @@ NCT_CONSOLE_IMAGE=$("$NCT_RECOVERY_PYTHON" -c 'import json,sys; print(json.load(
 exact_images_loaded() {
     "$NCT_RECOVERY_PYTHON" "$NCT_PACKAGE_ROOT/scripts/nct-verify-loaded-images.py" "$NCT_PACKAGE_ROOT/release.json"
 }
-if exact_images_loaded; then
+# Empty hosts normally miss this cache check. Always report failures after load.
+if exact_images_loaded 2>/dev/null; then
     progress "3/6" "The exact release images are already loaded; the large archive will not be loaded again."
 else
-    progress "3/6" "Loading the verified offline images. This is usually the longest step."
+    progress "3/6" "The exact image set is not present. Loading the verified offline images. This is usually the longest step."
     docker load -i "$NCT_PACKAGE_ROOT/offline-images/nct-range-images.tar"
     exact_images_loaded || die "Loaded images do not match this release manifest. NCT storage and services were not created."
 fi

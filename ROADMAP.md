@@ -3,7 +3,7 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
-**Current** · 2026-12-29 16:27:29 Chicago · Phase 1 R3 · Verify a full offline install on a disposable Linux system. Foundation published through 7de11b1. Keep VM 301 and stable main unchanged. The first walkthrough found confusing preflight and console instructions and a mismatch between password checks. Check the corrected prompts, retry and handoff in isolation.
+**Current** · 2026-12-29 16:27:29 Chicago · Phase 1 R3 · Verify a full offline install on a disposable Linux system. Foundation published through 7de11b1. Keep VM 301 and stable main unchanged. The first walkthrough found confusing preflight and console instructions and a mismatch between password checks. The first disposable installation resumed after interruption and retained both sample files. It showed a false failure before loading images on an empty host. Retest the corrected progress message and verify that an actual mismatch still stops installation.
 
 **Verified in isolation** · Phase 1 R3 · 2026-12-29 15:06:51 to 15:48:51 Chicago. The [148809c package rehearsal](#ssh-package-rehearsal) passed on disposable Proxmox data. Live VM 301 remains on d106929.
 
