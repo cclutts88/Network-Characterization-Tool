@@ -17280,9 +17280,19 @@ preferences.
   subnets, interfaces, services and paths. Check evidence links, duplicate
   sensors and overlapping scopes. Distinguish quiet or unseen devices from
   missed observations and inferred connections from verified ones.
-- [ ] Install 060123a through Update and Recovery on 301 after transferring
-  the existing vault approval. Compare scoped traffic details, permissions
-  and all evidence against the private pre-install baseline.
+- [ ] Investigate why discarding Sensor coverage returns the overlay to
+  None but can leave an unsaved changes warning in the working Map.
+  Include Chrome confirmation in a background tab and preserve real edits.
+- [x] Installed 060123a through Update and Recovery on local Range VM 301.
+  Started 2026-12-29 12:03:29 Chicago. Verified 2026-12-29 12:17:23 Chicago.
+  Existing vault approval transferred to the rehearsed image only. Backup,
+  evidence, account and restart verified. Collection pause cleared.
+  All ten live Range traffic views matched, including nine concurrent reads
+  in three groups. Both original sources verified. Concurrent writes were
+  exercised only in isolation. Three post-install comparisons matched
+  96,064 files, 193 registered artifacts, layouts, permissions, settings
+  and vault. Only the expected administrator session was added. The
+  temporary tab warning above did not change the saved layout.
 - [x] Scoped Map update and rollback qualification from 582f42f to 060123a.
   Started 2026-12-29 11:37:46 Chicago. Finished 2026-12-29 11:58:35 Chicago.
   All 359 packaged files matched. Same helper. Packaged Linux checks
