@@ -18862,8 +18862,9 @@ preferences.
     status. Live NCT stayed on `7f49b52`. No production data mounted.
   - [x] 2026-12-28 18:12–18:42 CST — Qualified 4530211 on disposable Proxmox data. Two interrupted console swaps, failed readiness, reversal before the application changed and reinstallation passed. The deployment command now handles a temporarily unnamed console. The host helper files are unchanged.
     - 514 packaged tests, 22 layouts and 21 sign-in scenarios passed. HTTPS update and restore each confirmed the same operation on one sign-in. Checked 48,025 files, scoped permissions, role inheritance, vault isolation and preservation of later changes. The trial relay does not exercise the full 15-minute timeout.
-  - [ ] Deliver 4530211 through Update and Recovery on 301. Compare the live accounts, permissions, vault and evidence before and after. Verify the final sign-in in Chrome.
-    An application-only upload cannot change the running console.
+  - [x] 2026-12-28 19:01–19:17 CST — Upgraded the separate Recovery console on local VM 301, transferred existing vault access only to 4530211 and installed it through Update and Recovery. The host helper files stayed unchanged.
+    - Chrome cleared the password, disabled repeat submission, reported verification and returned to Mission Environment automatically in 42 seconds on one submission. The collection pause cleared. Delayed and lost replies were tested in isolation.
+    - Verified 96,064 files, 193 registered artifacts and all 4,927 original rows across 141 tables. Only one login session was added. Permissions, accounts, configuration, vault and evidence matched. Both saved accounts displayed as enrolled and eligible.
 - [x] Reproduced a refused Recovery connection after acknowledged startup
   and before upload in isolation. The exact cause on VM 301 is unconfirmed
   without host logs. On `6caf3d33`, reopening after
