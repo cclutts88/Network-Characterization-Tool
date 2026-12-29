@@ -18860,7 +18860,9 @@ preferences.
     status reads at seconds 2 and 91, 1,500 additional reads, malformed
     reply, explicit refusal and dropped connection followed by verified
     status. Live NCT stayed on `7f49b52`. No production data mounted.
-  - [ ] Qualify the separate console upgrade and rollback before delivery.
+  - [x] 2026-12-28 18:12–18:42 CST — Qualified 4530211 on disposable Proxmox data. Two interrupted console swaps, failed readiness, reversal before the application changed and reinstallation passed. The deployment command now handles a temporarily unnamed console. The host helper files are unchanged.
+    - 514 packaged tests, 22 layouts and 21 sign-in scenarios passed. HTTPS update and restore each confirmed the same operation on one sign-in. Checked 48,025 files, scoped permissions, role inheritance, vault isolation and preservation of later changes. The trial relay does not exercise the full 15-minute timeout.
+  - [ ] Deliver 4530211 through Update and Recovery on 301. Compare the live accounts, permissions, vault and evidence before and after. Verify the final sign-in in Chrome.
     An application-only upload cannot change the running console.
 - [x] Reproduced a refused Recovery connection after acknowledged startup
   and before upload in isolation. The exact cause on VM 301 is unconfirmed
