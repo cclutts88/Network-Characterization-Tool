@@ -17291,7 +17291,25 @@ preferences.
   browser cases passed on the running build's image with sample data.
   The exact original tab trigger remains unconfirmed. At 900 pixels the
   warning wraps narrowly and remains readable. Live 301 stays on 060123a.
-- [ ] Qualify update and rollback for the Map discard fix before deployment.
+- [x] Map discard d106929 qualified from 060123a on isolated local Proxmox.
+  Started 2026-12-29 12:38:55 Chicago. Checks finished 2026-12-29 13:00:54 Chicago.
+  All 359 packaged files matched. Recovery and dependencies unchanged.
+  Linux passed 3,483 tests with one expected sealed-release skip. Browser
+  checks covered discard, protected edits, sign-in, Guide and permissions.
+  Update and rollback passed with 48,000 generated files and retained sample
+  evidence. Verified separate scopes, original access, settings and vault.
+  Longest backup comparison interval 8.78 seconds, installed check 16.03.
+  Live 301 remains on 060123a. Two checks matched 96,064 saved files,
+  193 registered artifacts, rights and vault. No live changes applied.
+- [ ] Transfer existing vault access to the qualified d106929 image, install
+  through Update and Recovery and verify Map, rights and retained data.
+- [x] Isolate collection pause files in Map and local operator tests.
+  On 29 December 2026 the packaged run passed 627 of 628 checks. A Map
+  test with its own database wrote a simulated pause to a shared directory.
+  Windows restarted unexpectedly during the first rerun. The same package
+  then passed all 628 checks in the original order using separate test
+  folders, and all unchanged tests in two groups of 31 and 597. No changes
+  to the application, update package or collection safeguards.
 - [x] Installed 060123a through Update and Recovery on local Range VM 301.
   Started 2026-12-29 12:03:29 Chicago. Verified 2026-12-29 12:17:23 Chicago.
   Existing vault approval transferred to the rehearsed image only. Backup,

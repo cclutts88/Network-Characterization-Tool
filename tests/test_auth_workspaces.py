@@ -792,6 +792,7 @@ def test_local_operator_notes_are_persistent_without_account_sign_in(
 ):
     monkeypatch.setenv("NCT_AUTH_MODE", "disabled")
     monkeypatch.setattr("app.main.DB_PATH", tmp_path / "analyzer.db")
+    monkeypatch.setattr("app.main.DATA_DIR", tmp_path)
 
     with TestClient(app) as client:
         identity = client.get("/api/auth/me").json()

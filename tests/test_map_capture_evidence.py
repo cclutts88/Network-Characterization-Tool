@@ -173,6 +173,8 @@ def _traffic_attachment(tmp_path, monkeypatch):
     db, config_dir, config_run, manifest = finalized_collection(tmp_path, monkeypatch)
     monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
     monkeypatch.setattr(main, "DB_PATH", db)
+    # Startup records collection pauses beside the database, even in a read-only Map test.
+    monkeypatch.setattr(main, "DATA_DIR", db.parent)
     # Only the deliberate writes below should decide which verification pass runs.
     monkeypatch.setattr(main, "start_derived_job_worker", lambda *_: None)
     prepare_capture_database(db)
@@ -466,6 +468,7 @@ def test_native_pfsense_comparison_links_all_originals_and_checks_authority(tmp_
     )
     monkeypatch.setattr(capture, "CONFIG_DIR", config_dir)
     monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "DATA_DIR", db.parent)
     monkeypatch.setattr(derived_jobs, "start_derived_job_worker", lambda *_: None)
     prepare_capture_database(db)
     inside, wan = scope(db, "Inside"), scope(db, "WAN")
