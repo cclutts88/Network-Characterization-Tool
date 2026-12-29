@@ -17280,8 +17280,18 @@ preferences.
   subnets, interfaces, services and paths. Check evidence links, duplicate
   sensors and overlapping scopes. Distinguish quiet or unseen devices from
   missed observations and inferred connections from verified ones.
-- [ ] Qualify the scoped Map fix through Update and Recovery and rehearse
-  rollback before any live installation. VM 301 remains on 582f42f.
+- [ ] Install 060123a through Update and Recovery on 301 after transferring
+  the existing vault approval. Compare scoped traffic details, permissions
+  and all evidence against the private pre-install baseline.
+- [x] Scoped Map update and rollback qualification from 582f42f to 060123a.
+  Started 2026-12-29 11:37:46 Chicago. Finished 2026-12-29 11:58:35 Chicago.
+  All 359 packaged files matched. Same helper. Packaged Linux checks
+  passed 628 tests and browser checks for Accounts, Recovery, Guide, roles
+  and scoped traffic. Disposable local Proxmox update and explicit restore
+  verified the 48,025-file backup, existing sign-in, vault, role access,
+  retained records and overlapping scopes. The exact candidate also passed
+  10 single saves, 10 pairs and 20 concurrent reads with synthetic evidence.
+  No live changes in rehearsal. This qualifies only the local Range package.
 - [x] Scoped traffic details · Started 2026-12-29 11:12:22 Chicago.
   Development and disposable Range checks finished 2026-12-29 11:27:26 Chicago.
   Opening a reviewed attachment never saves the layout. A database-wide
