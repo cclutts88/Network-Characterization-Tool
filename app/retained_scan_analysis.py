@@ -9,6 +9,7 @@ import sqlite3
 
 from app.comparison import describe_run_group, group_run_manifests, merge_scan_group
 from app.database import connect_database
+from app.nmap_phase_evidence import review_scan_group
 from app.derived_contracts import (
     NMAP_BASE_ANALYSIS_FAMILY,
     NMAP_BASE_ANALYSIS_VERSION,
@@ -24,7 +25,7 @@ from app.evidence_retirement import (
 from app.evidence_retirement_sources import NMAP_SCAN_RUN
 
 
-GROUP_COMPOSITION_VERSION = "nmap-group-composition:2"
+GROUP_COMPOSITION_VERSION = "nmap-group-composition:3"
 TERMINAL_SAVED_STATES = {
     "completed",
     "completed_without_nmap",
@@ -346,7 +347,7 @@ def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]
 
 
 def load_prepared_scan_group(db_path: Path, data_dir: Path, run_id: str) -> dict:
-    """Load one exact saved scan group without parsing, queuing, or writing."""
+    """Reuse saved analyses unchanged and check original phases separately on read."""
     if not Path(db_path).is_file():
         raise KeyError("Scan run not found")
     with connect_database(db_path, read_only=True) as db:
@@ -357,15 +358,21 @@ def load_prepared_scan_group(db_path: Path, data_dir: Path, run_id: str) -> dict
             local_path = Path(data_dir) / "scan-runs" / manifest["run_id"] / "scan.xml"
             _stable_verified_bytes(local_path, receipt["sha256"], receipt["size_bytes"], "Run-local Nmap evidence")
             _stable_verified_bytes(Path(receipt["canonical_path"]), receipt["sha256"], receipt["size_bytes"], "Canonical Nmap evidence")
-    description = describe_run_group(manifests)
+        description = describe_run_group(manifests)
+        analyses = [item[0]["payload"] for item in children]
+        manifests = review_scan_group(
+            db, db_path, manifests, [receipt for _, receipt in children], data_dir=data_dir, analyses=analyses,
+        )
     return {
         "manifests": manifests,
         "group": description,
-        "analysis": merge_scan_group([item[0]["payload"] for item in children], manifests),
+        "analysis": merge_scan_group(analyses, manifests),
         "provenance": {
             "composition_version": GROUP_COMPOSITION_VERSION,
             "composition": "deterministic read-only merge of exact prepared child results",
             "children": [item[1] for item in children],
+            "phase_sources": {m["run_id"]: m["coverage"]["phase_sources"] for m in manifests
+                              if (m.get("coverage") or {}).get("phase_sources")},
         },
     }
 

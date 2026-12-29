@@ -80,6 +80,10 @@ await eval(`(() => {
   const row=historyRunRow({run_id:'cancelled-run',status:'cancelled',created_at:'start',completed_at:'finish',profile:'Quick',profile_version:1,host_count:1,interface:'eth0'});
   assert.match(row,/Cancelled finish/,'the terminal timestamp uses the retained outcome label');
   assert.doesNotMatch(row,/Completed finish/,'cancelled evidence must not be described as completed');
+  const unchecked=historyRunRow({run_id:'history',status:'completed',phase_review_needed:true,created_at:'start',completed_at:'finish'});
+  assert.match(unchecked,/Completed finish/);
+  assert.match(unchecked,/Open details to check coverage/);
+  assert.match(unchecked,/Requested TCP/);
   const failedReady=historyRunRow({run_id:'failed-ready',status:'failed',created_at:'start',completed_at:'finish',profile:'Quick',profile_version:1,host_count:0,interface:'eth0',analysis_job_status:{eligible:true,current_job:{latest_attempt:{state:'completed'}}}});
   assert.match(failedReady,/data-analyze="failed-ready"/,'prepared failed XML remains reviewable in Analyze');
   assert.doesNotMatch(failedReady,/data-hunt=/,'failed sources must remain outside Hunt');

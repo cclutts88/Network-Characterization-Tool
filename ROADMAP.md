@@ -18542,7 +18542,12 @@ preferences.
           Active Scans, history, Guide and comparisons distinguish incomplete protocols from assessed results across chunks.
           Linux 3,372 passed, one sealed R4 check skipped. Isolated browser and five disposable 301 evidence cases passed.
           Older runs lack this marker. Check original phase files. See Obsidian Limited account walkthrough. Live remains 25d3c77.
-      - [ ] Full UDP coverage remains unverified. Review historical timeout handling without rewriting prior evidence.
+      - [ ] Full historical UDP coverage remains unverified wherever original records are incomplete. Do not infer missing results or rescan automatically.
+        - [x] 2026-12-28 19:34 to 2026-12-28 19:53:49 Chicago. Historical scan reporting cleared for development and isolated local Range. All three reviews CLEAR. Linux 3,452 passed, one sealed R4 package check skipped.
+          - Scan History leaves phase coverage unchecked until Open details. Analyze and Compare verify the registered original phases, run-local files and exact aggregate separately from saved analysis. A timeout or failed phase limits coverage. Missing, inconsistent or over-budget evidence stays unverified. Keep observed facts and exclude unassessed results from change counts.
+          - Reused the passive phase verifier, existing partial presentation and Guide. Updated the read-only group composition to version 3. Group identity and child results stay unchanged. No migration, background job or network contact. Each check is bounded to 32 runs and 64 MiB of registered phase and aggregate evidence per group.
+          - Corrected conflicting date labels, malformed summaries, mismatched run identity and omitted child protocols. Preserved cancelled and failed outcomes. Novice passed 12 browser cases across 900 and 1024 in both themes. Backend and stability checks passed, including 100 concurrent reads.
+          - Disposable Proxmox 301 passed all 10 synthetic cases with the exact application changes. All 49 evidence files matched in content and modification time, along with 10 run records, 27 observations, 12 registrations and 5 prepared results. Live remains on 4530211. See Obsidian Historical scan coverage 8b7c87f.
         - 2026-12-28 18:00 Chicago. A synthetic historical summary listed both
           protocols. Only the original UDP phase retained the timeout marker.
           A separate derived view excluded UDP and preserved all three source

@@ -5216,7 +5216,10 @@ def get_scan_run_plan(run_id: str, db_path: Path = DB_PATH) -> dict | None:
         row = db.execute(
             "SELECT manifest_json FROM scan_runs WHERE run_id = ?", (run_id,)
         ).fetchone()
-    return with_queue_state(with_host_count(json.loads(row[0])), db_path) if row else None
+    manifest = json.loads(row[0]) if row else None
+    if not isinstance(manifest, dict) or manifest.get("run_id") != run_id:
+        return None
+    return with_queue_state(with_host_count(manifest), db_path)
 
 
 class ScanRunMetadataConflict(RuntimeError):
@@ -9997,12 +10000,14 @@ SCAN_HISTORY_FIELDS = {
 
 
 def _enrich_scan_history_runs(runs: list[dict]) -> list[dict]:
+    from app.nmap_phase_evidence import phase_review_needed
     run_ids = [run["run_id"] for run in runs]
     foundation_statuses = get_automated_scan_foundation_statuses(DB_PATH, run_ids)
     analysis_jobs = scan_run_job_statuses(DB_PATH, run_ids, DATA_DIR)
     return [
         {
             **{key: value for key, value in run.items() if key in SCAN_HISTORY_FIELDS},
+            "phase_review_needed": phase_review_needed(run) and not run.get("partial_results"),
             "foundation_status": foundation_statuses[run["run_id"]],
             "analysis_job_status": analysis_jobs.get(run["run_id"], {}),
         }
@@ -10079,18 +10084,21 @@ def grouped_scan_run_history(
 @router.get("/scan-runs/{run_id}")
 def scan_run_detail(run_id: str) -> dict:
     manifest = get_scan_run_plan(run_id)
-    if manifest is None:
+    if manifest is None or manifest.get("run_id") != run_id:
         raise HTTPException(status_code=404, detail="Scan run not found")
     try:
+        from app.nmap_phase_evidence import review_scan_group
         with connect_database(DB_PATH, read_only=True) as db:
+            db.execute("BEGIN")
             require_active_encounter(
                 db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
             )
+            reviewed = review_scan_group(db, DB_PATH, [manifest], data_dir=DATA_DIR)[0]
     except RetiredEvidenceDependency:
         raise HTTPException(status_code=404, detail="Scan run not found") from None
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return manifest
+    return reviewed
 
 
 @router.get("/scan-runs/{run_id}/artifacts")

@@ -5264,7 +5264,11 @@ def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = 
                 scopes[manifest["run_id"]],
             )
         analyses.append(analysis)
-    return merge_scan_group(analyses, manifests)
+    from app.nmap_phase_evidence import review_scan_group
+    with connect_database(DB_PATH, read_only=True) as db:
+        db.execute("BEGIN")
+        views = review_scan_group(db, DB_PATH, manifests, data_dir=DATA_DIR, analyses=analyses)
+        return merge_scan_group(analyses, views)
 
 
 def _run_group_analysis_with_overrides(

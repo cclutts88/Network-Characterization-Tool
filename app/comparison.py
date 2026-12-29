@@ -88,7 +88,7 @@ def effective_scope(manifests: Iterable[dict]) -> dict:
     target_entries: list[str] = []
     exclusion_entries: list[str] = []
     for manifest in manifests:
-        coverage = manifest.get("coverage") or {}
+        coverage = manifest["coverage"] if isinstance(manifest.get("coverage"), dict) else {}
         target_entries.extend(_entries(coverage.get("targets") or manifest.get("targets")))
         exclusion_entries.extend(_entries(coverage.get("no_strike") or manifest.get("no_strike")))
     targets = _ipv4_networks(target_entries)
@@ -220,21 +220,37 @@ def select_same_scope_baseline(current_run_id: str, manifests: list[dict]) -> di
     }
 
 
-def _apply_host_timeouts(coverage: dict, manifests: list[dict]) -> None:
+def _apply_phase_limits(coverage: dict, manifests: list[dict]) -> None:
     # A successful phase exit does not prove all hosts finished. Treat the
     # affected protocol conservatively across all chunks, keeping observations.
     incomplete = {
         protocol for manifest in manifests
         for protocol in (manifest.get("coverage") or {}).get("host_timeouts", {})
     }
+    for field in ("unverified_protocols", "failed_protocols"):
+        limited = {p for m in manifests for p in (m.get("coverage") or {}).get(field, [])}
+        if limited:
+            coverage[field] = sorted(limited)
+            incomplete.update(limited)
     if incomplete:
-        coverage["protocols"] = [p for p in coverage.get("protocols", []) if p not in incomplete]
+        for key in ("protocols", "actual_protocols"):
+            if key in coverage:
+                coverage[key] = [p for p in coverage[key] if p not in incomplete]
+        coverage["partial_results"] = True
         coverage["incomplete_protocols"] = sorted(incomplete)
+
+
+def _phase_limit_reason(coverage, protocol):
+    if protocol in coverage.get("unverified_protocols", []):
+        return f"{protocol} coverage is unverified because original phases could not be verified"
+    if protocol in coverage.get("failed_protocols", []):
+        return f"{protocol} coverage is incomplete because the phase did not finish"
+    return f"{protocol} coverage is incomplete due to a host timeout"
 
 
 def representative_coverage(manifests: list[dict]) -> dict:
     coverage = dict((manifests[0].get("coverage") or {}) if manifests else {})
-    _apply_host_timeouts(coverage, manifests)
+    _apply_phase_limits(coverage, manifests)
     coverage["profile_id"] = manifests[0].get("profile_id") if manifests else None
     coverage["profile_version"] = manifests[0].get("profile_version") if manifests else None
     coverage["interface"] = manifests[0].get("interface") if manifests else None
@@ -278,7 +294,7 @@ def coverage_warnings(before: dict, after: dict) -> list[str]:
     warnings = []
     for side, coverage in (("Earlier", before), ("Later", after)):
         for protocol in coverage.get("incomplete_protocols", []):
-            warnings.append(f"{side} {protocol} coverage is incomplete due to a host timeout")
+            warnings.append(f"{side} {_phase_limit_reason(coverage, protocol)}")
     for field, label in labels.items():
         old = before.get(field)
         new = after.get(field)
@@ -312,7 +328,7 @@ def merge_scan_group(analyses: Iterable[dict], manifests: list[dict]) -> dict:
     if not notes:
         return merged
     coverage = {**(merged.get("coverage") or {}), "partial_results": True}
-    _apply_host_timeouts(coverage, manifests)
+    _apply_phase_limits(coverage, manifests)
     warnings = list(dict.fromkeys([
         *(merged.get("warnings") or []),
         *[f"Partial scan evidence: {note}" for note in notes],
@@ -542,7 +558,7 @@ def _analysis_protocols(analysis: dict) -> set[str]:
 def _explicit_port_assessed(analysis: dict, protocol: str, port: int) -> tuple[bool, str]:
     coverage = analysis.get("coverage") or {}
     if protocol.upper() in coverage.get("incomplete_protocols", []):
-        return False, f"{protocol.upper()} coverage is incomplete due to a host timeout"
+        return False, _phase_limit_reason(coverage, protocol.upper())
     completion = coverage.get("completion") or {}
     if not completion.get("successful"):
         return False, "The source did not prove successful completion"
