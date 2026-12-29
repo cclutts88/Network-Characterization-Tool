@@ -21,6 +21,11 @@ assert.match(scanRunStateLabel({status:"failed", partial_results:true}), /^faile
 assert.match(scanRunStateLabel({status:"failed", partial_results:true, scan_results_retained:true}), /^Failed/);
 assert.equal(scanRunStateClass({status:"failed", partial_results:true}), "failed");
 assert.equal(scanArtifactLabel("discovery_pcap"), "Initial discovery packet capture (PCAP)");
+const cancelled = {status:"cancelled",coverage:{protocols:["TCP","UDP"]}};
+assert.match(scanRunStateLabel(cancelled), /^cancelled/i);
+assert.match(scanArtifactNote(cancelled), /Cancelled/);
+assert.doesNotMatch(scanArtifactNote(cancelled), /both completed|analysis-ready/i);
+assert.match(scanArtifactMarkup({name:"xml"},cancelled), /Retained scan evidence/);
 for (const retained of [false, true]) {
   const messages = [];
   const context = {activeScanWorkspace:()=>true, currentId:"failed-run", activeViewRevision:1,

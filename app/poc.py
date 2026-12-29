@@ -28,9 +28,10 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.cancelled_scan_evidence import cancelled_links, needs_cancelled_links
 from app.comparison import compare_analyses, coverage_warnings
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.accountability import inspect_scan_accountability_capture
@@ -10081,6 +10082,11 @@ def grouped_scan_run_history(
     return groups
 
 
+def _cancelled_files(db, run, requested=None):
+    directory = DATA_DIR.resolve() / RUNS_DIR_NAME / run["run_id"]
+    return cancelled_links(db, DB_PATH, directory, run, ARTIFACT_FILES, requested=requested)
+
+
 @router.get("/scan-runs/{run_id}")
 def scan_run_detail(run_id: str) -> dict:
     manifest = get_scan_run_plan(run_id)
@@ -10094,6 +10100,8 @@ def scan_run_detail(run_id: str) -> dict:
                 db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
             )
             reviewed = review_scan_group(db, DB_PATH, [manifest], data_dir=DATA_DIR)[0]
+            if needs_cancelled_links(reviewed):
+                reviewed, _ = _cancelled_files(db, reviewed)
     except RetiredEvidenceDependency:
         raise HTTPException(status_code=404, detail="Scan run not found") from None
     except EvidenceRetirementError as exc:
@@ -10111,6 +10119,8 @@ def scan_run_artifacts(run_id: str) -> list[dict]:
             require_active_encounter(
                 db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
             )
+            if needs_cancelled_links(manifest):
+                manifest, _ = _cancelled_files(db, manifest)
     except RetiredEvidenceDependency:
         raise HTTPException(status_code=404, detail="Scan run not found") from None
     except EvidenceRetirementError as exc:
@@ -10119,7 +10129,7 @@ def scan_run_artifacts(run_id: str) -> list[dict]:
 
 
 @router.get("/scan-runs/{run_id}/artifacts/{artifact_name}")
-def download_scan_artifact(run_id: str, artifact_name: str) -> FileResponse:
+def download_scan_artifact(run_id: str, artifact_name: str) -> Response:
     manifest = get_scan_run_plan(run_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Scan run not found")
@@ -10128,6 +10138,15 @@ def download_scan_artifact(run_id: str, artifact_name: str) -> FileResponse:
             require_active_encounter(
                 db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
             )
+            if needs_cancelled_links(manifest):
+                _, content = _cancelled_files(db, manifest, artifact_name)
+                if content is None:
+                    raise HTTPException(status_code=404, detail="Artifact not found")
+                filename, media_type = ARTIFACT_FILES[artifact_name]
+                return Response(content, media_type=media_type, headers={
+                    "Content-Disposition": f'attachment; filename="{run_id}-{filename}"',
+                    "Cache-Control": "no-store",
+                })
     except RetiredEvidenceDependency:
         raise HTTPException(status_code=404, detail="Artifact not found") from None
     except EvidenceRetirementError as exc:
