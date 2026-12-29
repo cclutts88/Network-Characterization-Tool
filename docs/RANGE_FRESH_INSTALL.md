@@ -56,8 +56,9 @@ sh scripts/nct-install-range.sh NCT_HOST_IP check-fresh
 
 Every checksum should say **OK**. The second command checks prerequisites, loads
 the exact packaged images when they are not already present, and tests both
-application runtimes under the host's normal container security. It does not
-create NCT storage, a container, an account, a certificate or a service. A later
+application runtimes in temporary containers under normal host security. The
+checks remove those containers and leave no NCT data, accounts, certificates
+or installed services. A later
 install reuses those exact verified images instead of loading the large archive
 again. Fresh setup refuses an existing
 NCT container, nonempty NCT storage or an existing recovery service/state. It
@@ -71,7 +72,8 @@ sh scripts/nct-install-range.sh NCT_HOST_IP fresh
 ```
 
 The default NCT account name is **admin**. Enter a new password when prompted,
-then enter it again. It must be 12–256 characters; spaces and symbols are allowed.
+then enter it again. Use at least 12 characters and stay within 256 UTF-8 bytes.
+Spaces and symbols are allowed. Some characters use several bytes.
 Nothing is displayed while typing the password. This is a new NCT account,
 separate from the controller login. The temporary startup password file is
 removed after the selected password is saved.
@@ -117,18 +119,20 @@ host address and certificate rather than silently bypassing a browser warning.
    automatically. If it takes longer than expected, reload the page once. Sign in
    again only if the restart cleared the browser session.
 3. Open **hamburger → Updates & Recovery**, then select **Open update and recovery
-   workspace**. Confirm the workspace reports **Update complete**. The independent
-   console is normally on
-   `https://NCT_HOST_IP:8446` and starts on demand through NCT.
+   workspace**. The console starts on demand at `https://NCT_HOST_IP:8446`.
+   After successful setup, look for **Console setup complete**. A fresh install
+   needs no update upload. Choose **Return to NCT and close recovery workspace**.
 4. If the fresh proof expired, changed, or the installation was no longer empty,
    the sign-in page explains that automatic setup could not finish and offers
    **Open Updates & Recovery**. Select **Open update and recovery workspace**, then
    complete **Verify sign-in and finish** there. No evidence or safety check is
    bypassed.
-5. Confirm the build matches `release.json` in this package.
-6. Begin in **Mission Environment**: establish Scope and No-Strike controls before
-   network collection. Then create Saved Networks and use the normal collection
-   workflow. **Evidence Library** starts empty and fills as evidence is retained.
+5. In **How NCT Works → Build details**, compare the build with `release.json`.
+   Check **System Health & Storage** and confirm **Evidence Library** starts empty.
+6. Open **Guided Setup & Tutorials → Mission setup and recovery → Prepare the
+   Mission Environment**. Review Scope and No-Strike controls before collection.
+   Installation alone does not authorize network contact. Using saved device
+   accounts also requires a protected vault key, device trust and permission.
 
 The administrator must allow only the approved analyst addresses to reach HTTPS
 ports 8445 and 8446 using the Range's existing firewall policy. This package does

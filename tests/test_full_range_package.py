@@ -68,6 +68,12 @@ def test_release_declares_completed_retirement_contract():
 def test_fresh_install_guide_describes_only_the_fresh_route():
     guide = (Path(__file__).parents[1] / "docs" / "RANGE_FRESH_INSTALL.md").read_text()
     assert "fresh-install-only" in guide
+    assert "Console setup complete" in guide and "**Update complete**" not in guide
+    assert "Return to NCT and close recovery workspace" in guide
+    assert "Verify sign-in and finish" in guide
+    assert "temporary containers" in guide
+    assert "256 UTF-8 bytes" in guide
+    assert "Build details" in guide and "Mission setup and recovery" in guide
     assert "fresh_only: true" in guide
     assert "`supported_sources` list" in guide
     assert "Existing Fresh-r2" not in guide

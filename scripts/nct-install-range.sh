@@ -137,7 +137,7 @@ done
 progress "4/6" "Exact application and recovery runtimes passed normal-security admission."
 case "$NCT_SETUP_MODE" in
     check-fresh)
-        printf '%s\n' "Fresh-install preflight passed. No NCT storage, container, account, certificate or service was created."
+        printf '%s\n' "Fresh-install preflight passed. Temporary runtime checks finished. No NCT storage, account, certificate or service was installed."
         exit 0
         ;;
     check) exit 0 ;;

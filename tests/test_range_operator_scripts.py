@@ -222,7 +222,12 @@ def test_admin_secret_reader_restores_echo_when_interrupted(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="PTY retry behavior is POSIX-only")
-def test_admin_secret_reader_keeps_secret_absent_after_mismatch_then_retries(tmp_path):
+@pytest.mark.parametrize("first,second", [
+    (b"first mismatch 123!", b"second mismatch 123!"),
+    (("é" * 6).encode(),) * 2,
+    (("é" * 129).encode(),) * 2,
+])
+def test_admin_secret_reader_keeps_secret_absent_after_invalid_input_then_retries(tmp_path, first, second):
     import pty
     import select
     import time
@@ -236,7 +241,7 @@ def test_admin_secret_reader_keeps_secret_absent_after_mismatch_then_retries(tmp
         )
     captured = bytearray()
     status = None
-    good = b"correct password 123!"
+    good = ("é" * 128).encode()
     sent = 0
     try:
         deadline = time.monotonic() + 10
@@ -248,10 +253,10 @@ def test_admin_secret_reader_keeps_secret_absent_after_mismatch_then_retries(tmp
                     pass
             prompt_count = captured.count(b"New password") + captured.count(b"Confirm password")
             if sent == 0 and prompt_count >= 1:
-                os.write(terminal, b"first mismatch 123!\n")
+                os.write(terminal, first + b"\n")
                 sent = 1
             elif sent == 1 and prompt_count >= 2:
-                os.write(terminal, b"second mismatch 123!\n")
+                os.write(terminal, second + b"\n")
                 sent = 2
             elif sent == 2 and captured.count(b"New password") >= 2:
                 assert not output.exists()
@@ -267,6 +272,7 @@ def test_admin_secret_reader_keeps_secret_absent_after_mismatch_then_retries(tmp
         assert status is not None, captured.decode(errors="replace")
         assert os.waitstatus_to_exitcode(status) == 0, captured.decode(errors="replace")
         assert sent == 4 and output.read_bytes() == good
+        assert first not in captured and second not in captured
         assert good not in captured
     finally:
         os.close(terminal)

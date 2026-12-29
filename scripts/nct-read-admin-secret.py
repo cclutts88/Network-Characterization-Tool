@@ -48,7 +48,7 @@ def main() -> int:
         termios.tcflush(terminal_fd, termios.TCIFLUSH)
         for attempt in range(1, args.attempts + 1):
             first = getpass.getpass(
-                "New password (12-256 characters; spaces and symbols are accepted): "
+                "New password (at least 12 characters, at most 256 UTF-8 bytes): "
             )
             second = getpass.getpass("Confirm password: ")
             if first != second:
@@ -59,10 +59,10 @@ def main() -> int:
                 )
                 continue
             length = len(first.encode("utf-8"))
-            if not 12 <= length <= 256:
+            if len(first) < 12 or length > 256:
                 first = second = ""
                 print(
-                    f"Password must be 12-256 UTF-8 bytes; received {length}. "
+                    "Use at least 12 characters and at most 256 UTF-8 bytes. "
                     f"Try again ({attempt}/{args.attempts}).",
                     file=sys.stderr,
                 )
