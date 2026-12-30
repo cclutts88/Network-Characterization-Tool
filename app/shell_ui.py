@@ -1583,7 +1583,7 @@ SHELL_SCRIPT = r"""
         if(control.matches('[data-account],#method,#iface,#purpose,#plan')||control.closest('label')?.querySelector('[data-account]'))
           return ['Review collection plan','Choose one assigned account per device, the method and interface. Enter a purpose and select Review plan. Verify your own NCT password if asked.','Check every destination and its commands. Cancel an incomplete preview. Only Start collection makes contact.'];
         if(control.closest('#rows details'))
-          return ['Review batch result','Check the device, time and run against the retained report. Confirm only roles that the report supports.','Complete means the pull finished. An unsupported role stays pending. Your scope may require another reviewer.'];
+          return ['Review batch result','Match the address and run ID. Select a file name to download the original when permitted. Approve only supported roles.','For independent review, share the scope, address and run ID with another reviewer. After approval, check the confirmation against that device.'];
         return accessGuide;
       }
       if(control.matches('input[type=hidden]'))return null;

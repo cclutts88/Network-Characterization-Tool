@@ -786,7 +786,7 @@ def test_device_receipt_view_finishes_loading_and_explains_missing_addresses():
     assert "A held run also prevents maintenance or an upgrade from starting" in SHELL_SCRIPT
     assert "Start by choosing what the rule protects" in SHELL_SCRIPT
     assert "no route step is used" in SHELL_SCRIPT
-    assert "Forwarded traffic uses the route-and-forward-policy workflow" in SHELL_SCRIPT
+    assert "For forwarded traffic keep the existing route or propose a route change" in SHELL_SCRIPT
     assert "An earlier matching rule can decide the traffic first" in SHELL_SCRIPT
     assert "Validation uses the written rule" in SHELL_SCRIPT
     assert 'id="nct-guide-pin"' in SHELL_SCRIPT

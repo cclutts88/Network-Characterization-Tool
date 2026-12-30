@@ -22,6 +22,7 @@ aside{position:sticky;top:0}dialog{width:min(670px,94vw);margin:auto;max-height:
 .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:3px 14px;padding-top:10px}
 summary{font-weight:700}details{margin-top:10px}.part{padding:14px 16px}.part h3{margin:0}.part button{padding:6px 10px}
 nav{margin:15px 0}.warn{color:var(--alert)}.line{border-top:1px solid var(--edge);padding:12px 0;margin-top:10px}
+#rows details button{display:block;margin-top:12px}
 #notice:not(:empty){position:sticky;top:0;background:var(--panel);padding:12px;border-left:4px solid currentColor;z-index:3;margin:8px 0}
 #notice:has(~ #content :is(.permission-grid,#roleForm,#roleHome)){position:static}
 #roleForm :is(h2,h3),#roleHome h3,#question h3{text-transform:none}
@@ -438,17 +439,26 @@ function devices(){
 }
 async function reviewResult(container,run,at){
  const data=await api('result',{run});
- container.innerHTML=`<p>${esc(data.platform)} · ${esc(data.outcome)} · ${esc(data.original_roles.join(', '))}</p>${(data.files||[]).map(filename=>`<a download href="${url('result',{run,filename})}">${esc(filename)}</a>`).join(' · ')}`;
+ const name=typeof data.device_name==='string'?data.device_name.trim():'';
+ container.innerHTML=`<p>${name?'<strong>'+esc(name)+'</strong> · ':''}${esc(data.platform)} · ${esc(data.outcome)} · ${esc(data.original_roles.join(', '))}</p>${(data.files||[]).map(filename=>`<a download href="${url('result',{run,filename})}">${esc(filename)}</a>`).join(' · ')}`;
  if(!data.token){container.insertAdjacentHTML('beforeend',`<p>${esc(data.detail||'Publication unavailable.')}</p>`);return}
- const button=document.createElement('button');button.textContent='Review for publication';container.append(button);
- button.onclick=()=>ask('Publish result for '+data.address,`<p>Batch ${esc(data.batch)} · ${esc(at)}<br>Run ${esc(run)}<br>Original roles · ${esc(data.original_roles.join(', '))}</p><p>${esc(data.identity.make||'Unknown make')} · ${esc(data.identity.model||'Unknown model')}</p>
-  ${data.choices.map(role=>`<label><input name="role" type="checkbox" value="${esc(role)}">${esc(role)}</label>`).join('')}
+ const button=document.createElement('button');button.textContent='Review for publication';
+ container.append(button);
+ const device=[name||data.platform,data.address].filter(Boolean).join(' · ');
+ const subject=device+' · '+scopeName()+' · Run '+run.slice(0,8);
+ button.onclick=()=>ask('Publish result for '+device,`<p>Batch ${esc(data.batch)} · ${esc(at)}<br>Run ${esc(run)}<br>Original roles · ${esc(data.original_roles.join(', '))}</p><p>${esc(data.identity.make||'Unknown make')} · ${esc(data.identity.model||'Unknown model')}</p>
+  <strong>Roles supported by the evidence</strong>
+  ${data.choices.map(role=>`<label><input name="role" type="checkbox" value="${esc(role)}">${esc(role)}${data.original_roles.includes(role)?' · original role':''}</label>`).join('')}
   ${data.identity.make&&data.identity.model?'':'<label><input type="checkbox" name="unknown" required>Accept incomplete hardware identification</label>'}
   <label class="field">Reason for approval<input name="reason" required maxlength="200"></label>`,'Approve and publish',async f=>{
-    const saved=await api('publish',{run},{token:data.token,roles:f.getAll('role'),reason:f.get('reason'),confirm_unknown:f.has('unknown')});
-    if(saved?.published!==true)throw Error('Publication was not confirmed. Refresh and check the result before trying again.');
-    try{await load('Approved and published. The retained original is unchanged.')}
-    catch{showError(Error('Approved and published. The workspace could not reload. Choose Refresh. Do not approve again.'))}
+    let saved;
+    try{
+     saved=await api('publish',{run},{token:data.token,roles:f.getAll('role'),reason:f.get('reason'),confirm_unknown:f.has('unknown')});
+    }catch(e){throw Error(subject+' · '+e.message)}
+    if(saved?.published!==true)throw Error(subject+' · Publication was not confirmed. Refresh and check the result before trying again.');
+    const message='Approved and published · '+subject+'. ';
+    try{await load(message+'The retained original is unchanged.')}
+    catch{showError(Error(message+'The workspace could not reload. Choose Refresh. Do not approve again.'))}
   })
 }
 __CUSTOM_ROLE_EDITOR__

@@ -20,9 +20,14 @@ def test_help_starts_with_available_actions():
         assert "Verify your own NCT password" in text and "__WORKSPACE_STEPS__" not in text
         assert "Cancel if the preview is empty" in text
         assert "Complete means the pull finished" in text
+        assert "give them the scope, address and run ID" in text
+        assert "short run ID in the confirmation" in text
+        assert "original role label" in text
+        assert "Do not approve again" in text
         for step in ("Two reports, one ready", "Example · Partial result", "No approved hostname",
                      "Assign role", "Observation only", "Who handles each step?"):
             assert step in text
+    assert "Select a file name to download the original" in SHELL_SCRIPT
     assert "before linking a role with scan access" in full
     assert "Test a firewall change without a route change" in full
     assert "first save any personal limits" in SHELL_SCRIPT

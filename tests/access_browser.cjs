@@ -574,9 +574,14 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    const filename=new URL(route.request().url()).searchParams.get('filename');
    if(filename){await route.abort('blockedbyclient');confirmAttempt(filename);return}
    await route.fulfill({json:{files:['router-config.txt'],platform:'Test',outcome:'complete',original_roles:['router'],
-    token:'sample',address:'192.0.2.1',batch:'training',choices:['router'],identity:{make:'Training',model:'Sample'}}});
+    device_name:'Core <Lab>',token:'sample',address:'192.0.2.1',batch:'training',choices:['firewall','router'],identity:{make:'Training',model:'Sample'}}});
   });
   await page.locator('#rows details summary').click();
+  await page.locator('#rows a[download]').waitFor();
+  assert.match(await page.innerText('#rows details'),/Core <Lab>/);
+  const link=await page.locator('#rows a[download]').boundingBox();
+  const reviewButton=await page.getByRole('button',{name:'Review for publication'}).boundingBox();
+  assert.ok(reviewButton.y>=link.y+link.height+8,'Keep review controls clear of downloads');
   await page.locator('#rows a[download]').click();
   assert.equal(await Promise.race([attempted,new Promise(resolve=>setTimeout(resolve,4000))]),'router-config.txt');
   assert.equal(page.url(),here);
@@ -587,14 +592,28 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.route('**/api/access/publish?*',route=>{publishes++;return route.fulfill({json:{published:true}})});
   await page.route('**/api/access/workspace?*',route=>route.fulfill({status:409,json:{detail:'Review again'}}));
   await click('Review for publication');
-  await page.locator('#question [name=role]').check();
+  assert.equal(await page.innerText('#questionTitle'),'Publish result for Core <Lab> · 192.0.2.1');
+  assert.equal(await page.locator('#question [name=role]:checked').count(),0);
+  await page.getByRole('checkbox',{name:'firewall',exact:true}).waitFor();
+  await page.getByRole('checkbox',{name:'router · original role',exact:true}).check();
   await page.fill('#question [name=reason]','Training');
   await click('Approve and publish');
-  await page.getByText(/Approved and published.*Do not approve again/).waitFor();
+  await page.getByText(/Approved and published · Core <Lab> · 192\.0\.2\.1 · Training · Run sample.*Do not approve again/).waitFor();
   await page.unroute('**/api/access/workspace?*');
   await click('Refresh');
   await page.locator('#rows details summary').waitFor();
   assert.equal(publishes,1);
+  // Older results may only supply the platform and address.
+  await page.route('**/api/access/result?*',route=>route.fulfill({json:{
+   platform:'VyOS',outcome:'complete',original_roles:['router'],token:'sample',
+   address:'192.0.2.1',batch:'training',choices:['router'],identity:{make:'Training',model:'Sample'}}}));
+  await page.locator('#rows details summary').click();
+  await click('Review for publication');
+  await page.locator('#question [name=role]').check();
+  await page.fill('#question [name=reason]','Training');
+  await click('Approve and publish');
+  await page.getByText('Approved and published · VyOS · 192.0.2.1 · Training · Run sample. The retained original is unchanged.',{exact:true}).waitFor();
+  assert.equal(publishes,2);
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);

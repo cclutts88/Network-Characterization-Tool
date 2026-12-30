@@ -305,7 +305,7 @@ async function openMassResult(button){
         const saved=await inventoryRequest(url+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({token:item.token,roles,reason,confirm_unknown:fields.has('unknown')})});
         if(!saved.published)throw new Error('Publication was not confirmed. Reopen this result.');
-        const message='Approved and published · '+item.address+' · '+item.scope;
+        const message=['Approved and published',item.device_name||item.platform,item.address,item.scope,'Run '+item.run_id.slice(0,8)].filter(Boolean).join(' · ');
         feedback.textContent=message;
         if(!closeMassReview(row))return;
         if(currentAnalysisTask()==='networkOverview'){

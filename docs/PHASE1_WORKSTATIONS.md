@@ -63,7 +63,7 @@ Two concurrent training copies initially used one Chrome profile on the same hos
 - Image SHA-256 `0bc0921c7c2cc7990cce7083c7119ec4ff52228f9ddf59b426e5342ae37429d2`
 - Guest application and test tree digest `24d25f4d321260f51e3fe9ef7ed3738b814ce31f1c954a609ad54179a8591270`
 - Graphify refreshed at 846240a. The network choice list is shared by access routes and permission validation. The graph does not cover all embedded browser behavior. No symbols were extracted from the build metadata or Windows browser sample.
-- **ToDo** · Identify the device in each approval message. The same text remained visible across consecutive approvals. Verify opening original batch files from managed Chrome and assess the reviewer handoff with independent approval required. Keep the restricted account limits in place.
+- **Follow-up at the time** · Identify the device in each approval message. The same text remained visible across consecutive approvals. Verify opening original batch files from managed Chrome and assess the reviewer handoff with independent approval required. Keep the restricted account limits in place.
 - **Status** · Development and isolated local Range checks passed. The live follow-up is recorded below.
 
 ## Live installation on VM 301
@@ -75,4 +75,33 @@ Two concurrent training copies initially used one Chrome profile on the same hos
 - Update SHA-256 `7d59356fbf73bd564074115af882409688d56796bef6ff77b9211bb4d2752ab4`.
 - Two live comparisons, after restart and after browser checks, confirmed 96,064 saved file hashes and 193 registered artifacts. Database integrity and relationships passed across 141 tables. One expected migration completed. Two expired sessions ended and the administrator signed in. Both users, three scopes, permissions, assignments, settings, access history and both vault accounts matched. The protected key matched its recovery copy.
 - Chrome showed the new Hunt and Reach category for existing tutorials and the updated access and firewall guidance in How NCT Works. An unsaved permission preview limited the test user to Workstations only. Mouse selection and keyboard clearing worked. Reset left the original zero scan grants intact. VyOS and pfSense both showed enrolled and eligible. Chrome downloaded an 813-byte original Arkime record that matched its receipt and pre-update file by SHA-256.
-- VM 301 had no individual grants or trusted device entries. Populated grant migration, restricted-user enforcement, publication and retry behavior were exercised in isolation. Live verification made no permission changes, contacted no devices and started no scans. Independent reviewer handoff and original batch file downloads remain separate checks. Mission acceptance remains open.
+- VM 301 had no individual grants or trusted device entries. Populated grant migration, restricted-user enforcement, publication and retry behavior were exercised in isolation. Live verification made no permission changes, contacted no devices and started no scans. The separate 30 December exercise covers independent handoff and original batch files. Mission acceptance remains open.
+
+## Independent batch review on 30 December 2026
+
+### What changed
+
+- In My workspace → Device Collections, expand **Review batch result**. Eligible reviewers see the recorded device name, address and original roles before deciding. The approval dialog marks original roles among the supported choices. No role is selected automatically. File links and the review button occupy separate lines.
+- The confirmation identifies the device, address, scope and first eight characters of the run. Older records fall back to platform and address when a name is missing. The full run remains available in the review dialog. A failed list refresh after a successful approval keeps the confirmation and tells the reviewer to refresh without approving again.
+- The inventory confirmation uses the same retained report. How NCT Works and the Operator Guide describe the handoff. Existing scoped review, file authorization and publication checks remain in force. The restricted result supplies the name only to eligible publishers. No second lookup, storage change, background work, device contact or migration was added.
+
+### Checks for a first-time reviewer
+
+1. In a training scope require a different person to publish batch results. Assign two device accounts to a collector. Give a second person Device Collections, Open retained batch files and Publish reviewed batch results without collection rights.
+2. Submit a reviewed batch with both devices. Even with self-approval permission, the collector must see both results held. Without file permission the collector gets no download links.
+3. Sign in as the reviewer. Match scope, address and run. Download originals before publishing. Check roles against the configuration and leave unsupported roles clear. Record a reason and acknowledge missing hardware details only if appropriate.
+4. Approve one report. Check the confirmation and that the other remains pending. Approve the second and confirm the list clears. A refresh must never publish a second time.
+
+### Observed results
+
+- Two separate Chrome walkthroughs used generated accounts and simulated device responses in isolated Linux. The first exposed a crowded review button and ambiguity between original and supported roles. The corrected version passed a repeat in Graphite SOC and Sage Operations with the Guide open and closed.
+- Final Range training scope, one submission, two held reports and exactly two decisions by the other account. VyOS Core at 192.0.2.1 (run b89d9c82) was approved as router. pfSense Edge at 198.51.100.1 (run 60a9425e) was approved as firewall. Both retained unknown hardware. The reviewer had no device accounts. No collection retry, duplicate decision or application error occurred. Two browser icon requests returned access denied. Sign-out left no sessions, unlocks or pending plans.
+- Each rehearsal used Chrome to download six files per device. All 12 per rehearsal matched the original sizes and SHA-256 values, including empty error logs. After final publication the 12 source files still matched on disk. The displayed status files changed from held to published as designed. The separate original reports matched the digests in both decisions. Database and relationship checks passed.
+- Automated cases covered a blocked download, a missing name, a name containing markup, original role labels, button clearance, denial of stale self-approval and a failed refresh after publication. The earlier firewall help test still expected retired wording about forwarded traffic. It now checks the existing wording that allows keeping the route.
+- The initial Linux run under a regular account reported 34 failures. All 33 installation and Recovery checks requiring protected ownership passed under the intended Linux account. The remaining Guide assertion was corrected as described above. The final isolated Linux run passed 3,514 tests with one dependency warning. The one skipped check passed separately with the exact archived R4 package.
+- Disposable Linux guests on Windows and local Proxmox each passed 211 checks plus access layouts at six widths and inventory layouts at 900, 1024 and 1680 pixels. These overlap the full suite. The Windows emulator logged a processor warning at power-off after its pass. The Proxmox guest exited successfully and its temporary media was removed. VM 301 remained running on 846240a.
+- A stale intermediate disk was caught before upload. The corrected disk matched its source byte for byte. The application and test tree matched across the final Chrome exercise, full Linux suite and both isolated guests.
+- Application and tests SHA-256 `dc24087d98985865a88cca9eb0c167791cb1e262ced04e49f1c2d12fc2047178`
+- Proxmox test media SHA-256 `55d985c8dc9403c6b90fd24d226a37ee94c4f93b0af65fb17fe2c1bfb249e40b`
+
+These checks cover the isolated handoff. No live device credentials, live collections, production grants or VM 301 files were used for the exercise. Live upgrade qualification and mission acceptance remain separate.

@@ -222,7 +222,7 @@ def _review(dc, run, record):
     if set(choices) != set(identity["indicators"]):
         result["detail"] = "Unsupported role combination. Keep this result pending."
         return result
-    result.update(eligible=bool(choices), identity=identity, choices=choices,
+    result.update(eligible=bool(choices), identity=identity, choices=choices, device_name=m.get("device_name"),
                   detail="Check the original report and confirm the roles. No further contact will occur.")
     return result
 

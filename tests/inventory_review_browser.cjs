@@ -46,7 +46,7 @@ async function exercise(browser,width,preset,guide,role){
         profiles:[{name:'Test <b>profile</b>',version:1,family:'vyos'}]}});
     }
     if(path===urlBase)return route.fulfill({json:{
-      run_id:result,batch:'Training',address:ip,scope:scope_label,token:'c'.repeat(64),eligible:true,
+      run_id:result,device_name:'Lab router',batch:'Training',address:ip,scope:scope_label,token:'c'.repeat(64),eligible:true,
       original_roles:['router'],choices:['router'],identity:{platform:'VyOS',indicators:{router:'Routing'}},
       files:['router-config.txt'],detail:'Confirm the role.'}});
     if(path===urlBase+'/publish'){
@@ -197,7 +197,7 @@ async function exercise(browser,width,preset,guide,role){
     extra=[];
     complete();
     await open.waitFor({state:'detached'});
-    await page.getByText('Approved and published',{exact:false}).waitFor();
+    await page.getByText('Approved and published · Lab router · 192.0.2.1 · Training · Run bbbbbbbb',{exact:true}).waitFor();
     assert.equal(published,2);
     await page.route('**/api/analysis/network/page?**',route=>
       route.fulfill({status:503,json:{detail:'Temporary read failure'}}),{times:1});

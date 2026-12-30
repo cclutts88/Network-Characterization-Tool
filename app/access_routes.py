@@ -348,7 +348,7 @@ def _read_result(request, scope, run, filename):
         if not access.publication_allowed(db, who, run, scope):
             data["detail"] = "An authorized reviewer must publish this result. Check the scope’s review rule and your permissions."
         else:
-            data.update(token=review["token"], choices=review["choices"],
+            data.update(token=review["token"], choices=review["choices"], device_name=review.get("device_name"),
                         identity=_fields(review["identity"], "make model"))
         return data
 

@@ -177,7 +177,7 @@ def test_policy(lab):
         assert c.get(target+"&filename=config.txt").status_code == 403
         assert lab.admin.post(lab.edit,json=dict(lab.body,independent=True)).status_code == 200
         blocked = c.get(target).json()
-        assert "token" not in blocked and "authorized reviewer" in blocked["detail"]
+        assert "token" not in blocked and "device_name" not in blocked and "authorized reviewer" in blocked["detail"]
         with patch.object(main, "_latest_network_evidence", return_value={"hosts": []}):
             unsupported = c.get(target).json()
             assert "single matching inventory row" in unsupported["detail"]
@@ -193,6 +193,7 @@ def test_policy(lab):
         assert lab.admin.post(lab.edit,json=permissions).status_code==200
         second=lab.client()
         fresh=second.get(target).json()
+        assert fresh["device_name"] == "Lab" and fresh["address"] == "192.0.2.1"
         assert "router-config.txt" in fresh["files"]
         source = root / run / "router-config.txt"
         original = source.read_bytes()
