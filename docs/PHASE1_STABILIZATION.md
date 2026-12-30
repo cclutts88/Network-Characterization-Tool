@@ -1,6 +1,6 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-The candidate is `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
+See [revised build 39e4f8a](#revised-build-39e4f8a) for the latest results. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
 
 ## What changed
 
@@ -73,3 +73,33 @@ The revised helper only waits within the original start attempt. It leaves Docke
 A separate service rehearsal rejected incomplete file replacement and a stale start request, accepted the actual maintenance lock owner for both directions, then restored the original service definition and helper bytes. The 330 focused checks included the simulated deadline, early refusal of temporary or disabled Docker startup, changed service files, new holds, interrupted reload and rollback. The first review found late refusals in installation and rollback. Both were moved ahead of changes and the independent reviewer cleared isolated candidate preparation with the cancellation limitation documented.
 
 These are additional startup results. The full-build results above still belong to 86b3776. The cause of the host runtime failure on VM 301 remains unresolved.
+
+## Revised build 39e4f8a
+
+The same foundation source `39e4f8a908f4addd12c64f1ea6490af647bdf447` produced the fresh offline package and a separate update restricted to 45ee6c6. Both platforms booted independent copies of one test disk with no network interface. The uploaded media matched the local SHA-256. Each platform produced the same decoded fresh acceptance record.
+
+| Result | Linux | Local Proxmox |
+|---|---|---|
+| Interrupted fresh setup, safe resume, cold restart, administrator and restricted access | Passed | Passed |
+| Twenty simultaneous review pairs and ten authenticated pairs | One saved decision per pair | One saved decision per pair |
+| Update from 45ee6c6, verification of 48,025 files, sign-in and explicit restore | Passed | Passed |
+| Delay to the unfinished-work step after database preparation | 0.716 s | 0.659 s |
+| Longest observed extraction and comparison gap | 2.95 s | 1.97 s |
+| Longest observed installed-file check interval | 2.53 s | 2.53 s |
+
+The populated rehearsal verified selected pre-existing roles, permissions, settings, vault access and evidence. It checked saved layouts, separate Map identities for equal addresses, workload, disk, queue and collection pause behavior. Restore returned the original records and kept later work separately. The populated test used a controlled service and a fixture for release admission. Application restore kept the new helper and console. Helper reversal ran separately. The controlled fixture cannot be used for live deployment. The fresh install ran the actual system service. The older Docker 20.10.24 Linux check covered the fresh path and cold restart only.
+
+The final installed Linux disk also passed separate forced Docker retry and manual cancellation trials. Both sockets were available after automatic recovery, the console stayed closed and no start overrode a deliberate stop. See [administrator instructions](NCT_UPDATES_AND_RECOVERY.md#recovery-after-host-startup) for Linux's cancellation status. A separate Linux service trial repeated guarded starts, stale requests and reload on the earlier disposable installation with all three starting files matched to the retained VM 301 helper hashes. After reversal, the original unit, three files and test configuration matched. This was a service test with a synthetic journal. It did not exercise the live application stack. The offline ZIP is fresh-only. Its helper upgrader does not admit 45ee6c6. The separate application update targets 45ee6c6 but cannot install host changes. A separately qualified service migration is required before live use.
+
+The backend reviewer matched 843 source files, all 17 application layers and the application configuration across both package types. Linux passed 3,569 tests, 27 JavaScript checks, 46 compatibility checks and 415 overlapping checks against packaged code. The repeated warning was a dependency deprecation. Browser checks covered 434 Guide messages and 248 visible hover and focus pairs at desktop layouts. The [first-use exercises](#first-use) on 86b3776 remain separate. A new administrator on 39e4f8a found the boot instructions, retry limits, sign-in and later-evidence behavior from the UI without assistance. They first tried the sidebar. Detailed troubleshooting was easier to find in How NCT Works than the contextual Guide. Track a shorter path to those instructions. At 390 pixels an expanded sidebar obscured the Guide. This lies outside the requested desktop tests and is not a mobile usability pass.
+
+| Local record | SHA-256 |
+|---|---|
+| Offline QA archive | `0fb39f5df5dc85ce3765c94ec554b15083b270a0a51579306d0548acc25d8965` |
+| Update from 45ee6c6 | `2fa3ceef1c0f2c20065e667dbd25a47c23bb8fdb94bdde36af3ed9214c072f24` |
+| Proxmox media | `3edcec2003643725afab22242416a36a8cf6df7368c51c17d16a800ce30ccc67` |
+| Fresh acceptance record | `8b794626259bf984247ff087a1c2016738decb764eb517ace425ad46e466bd76` |
+| Linux combined run | `ebf22baab4848903e3df05b8e6ac13d9856b412b7d4bc629af697491627e8059` |
+| Disposable Proxmox combined run | `4b06b081e2747f66d059b1b05274a33c910b73e2b59fae053fdb5566b6cb7aca` |
+
+Before scheduling a live change, independently verify the installed release, enabled services, protected vault access, disposable rollback and retained-data baseline. Require a planned maintenance window for the helper change and reboot. Verify a new boot identity, automatic startup, signed-in Recovery and return, saved rights and unchanged evidence. Preserve startup diagnostics before manual intervention. The original container runtime failure remains unexplained. Phase 2 and the stable demonstration still require the live gate and explicit operator sign-off.
