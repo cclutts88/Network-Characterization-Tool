@@ -42,7 +42,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    if(user!=='lead')restrictedRequests.push(url.pathname);
    proc.stdin.write(JSON.stringify({user,path:url.pathname+url.search,method:req.method(),data:req.postData()})+'\n');
    const response=JSON.parse((await replies.next()).value);
-   if(user==='alex'&&url.pathname==='/api/access/workspace'){
+   if(!process.env.NCT_ROLES_ONLY&&user==='alex'&&url.pathname==='/api/access/workspace'){
     const data=JSON.parse(response.body);
     data.devices['192.0.2.1']=[{run:'sample',at:'now'}];
     response.body=JSON.stringify(data);
@@ -140,7 +140,6 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     assert.deepEqual(nativeDialogs,[]);
     await shot('discard-'+width);
    }
-   page.off('dialog',catchDialog);
    page.off('request',capture);
    await click('Permissions');
    await page.locator('[data-id=inventory]').check();
@@ -150,9 +149,31 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await page.fill('#roleReason','Training');
    await click('Save role');
    await page.getByText(/Role created/).waitFor();
-   await click('Reset draft');
+   const draft=page.getByRole('dialog',{name:'Discard permission draft?'});
+   const original=await page.locator('#person').inputValue();
+   await page.locator('#person').selectOption(original==='alex'?'fixture':'alex');
+   await draft.waitFor();
+   await page.keyboard.press('Escape');
+   assert.equal(await page.locator('#person').inputValue(),original);
+   await page.locator('#template').selectOption('Viewer');
+   await click('Keep editing');
    await click('Manage roles');
+   await draft.waitFor();
+   assert.ok(await page.locator('#cancel').evaluate(el=>document.activeElement===el));
+   await click('Keep editing');
+   assert.ok(await page.locator('[data-id=inventory]').isChecked());
+   assert.ok(await page.locator('[data-id=map]').isChecked());
+   await page.locator('#template').selectOption('Viewer');
+   await click('Use template');
+   await page.locator('#template').selectOption('Reviewer');
+   await click('Keep editing');
+   assert.equal(await page.locator('#template').inputValue(),'Viewer');
+   assert.ok(await page.locator('[data-id=inventory]').isChecked());
+   await click('Manage roles');
+   await click('Discard changes');
    await click('Assign role');
+   assert.deepEqual(nativeDialogs,[]);
+   page.off('dialog',catchDialog);
    for(const person of ['alex','fixture'])await page.locator('[name=assignee][value='+person+']').check();
    await page.selectOption('#roleCoverage','all');
    assert.ok(await page.isChecked('#includeFuture'));
@@ -385,8 +406,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('#reason').inputValue(),'Single draft');
   assert.ok(await page.locator('[data-id="inventory"]').isChecked());
   await choose(every);
-  page.once('dialog',dialog=>dialog.dismiss());
   await choose('Restricted');
+  await click('Keep editing');
   await destination(every);
   await click('Reset draft');
   await destination('Training');

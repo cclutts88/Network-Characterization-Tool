@@ -103,30 +103,34 @@ async function init(){
  if($('person')){
   const el=$('person');
   let previous=el.value;
-  el.onchange=()=>{if(!discard()){el.value=previous;return}previous=el.value;tab='';action(load)}
+  el.onchange=()=>{
+   const next=el.value;el.value=previous;
+   confirmDiscard(()=>{previous=el.value=next;tab='';return load()})
+  }
  }
  $('refresh').onclick=()=>leavePage();
  await load()
 }
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=true}});
-function discard(){return !dirty||confirm('Discard your unsaved permission changes?')}
+function confirmDiscard(proceed){
+ if(!dirty)return action(proceed);
+ const role=tab==='roles';
+ ask(role?'Discard role changes?':'Discard permission draft?',
+     role?'<p>Your unsaved changes and preview will be lost.</p>':
+          '<p>Only unsaved permission changes will be lost. Saved roles and current access stay unchanged.</p>',
+     'Discard changes',proceed,role?'Custom roles':scopeName(),'Keep editing');
+ $('cancel').focus()
+}
 function leavePage(destination=tab){
- async function proceed(){
+ confirmDiscard(async()=>{
   tab=destination;
   await load();
   if(tab==='roles')requestAnimationFrame(()=>$('createRole')?.focus())
- }
- if(dirty&&tab==='roles'){
-  ask('Discard role changes?','<p>Your unsaved changes and preview will be lost.</p>',
-      'Discard changes',proceed,'Custom roles','Keep editing');
-  $('cancel').focus();
-  return
- }
- if(discard())action(proceed)
+ })
 }
 function changeScope(previous){
- if(!discard()){$('scope').value=previous;return}
- sourceScope=$('scope').value;tab='';action(load)
+ const next=$('scope').value;$('scope').value=previous;
+ confirmDiscard(()=>{sourceScope=next;tab='';return load()})
 }
 async function load(message=''){
  const v=++version;
@@ -285,11 +289,25 @@ function editor(data){
   }
   previous=scope.value;notice('');render()
  };
- for(const b of all('#content [data-all]'))b.onclick=()=>{for(const x of b.closest('section').querySelectorAll('input'))x.checked=b.dataset.all==='yes';$('template').value='';render()};
- for(const b of boxes)b.onchange=()=>{$('template').value='';render()};
- $('template').onchange=e=>{if(!e.target.value)return;
-  if(selected().length&&!confirm(bulk()?'Replace permission choices for all active scopes in this draft?':'Replace all group and account selections in this draft?')){e.target.value='';return}
-  for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
+ let currentTemplate='';
+ function customSelection(){currentTemplate=$('template').value='';render()}
+ for(const b of all('#content [data-all]'))b.onclick=()=>{for(const x of b.closest('section').querySelectorAll('input'))x.checked=b.dataset.all==='yes';customSelection()};
+ for(const b of boxes)b.onchange=customSelection;
+ $('template').onchange=e=>{
+  const field=e.target,next=field.value;
+  if(!next)return customSelection();
+  function replace(){
+   currentTemplate=field.value=next;
+   for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[next].includes(b.dataset.id);
+   render()
+  }
+  if(!selected().length)return replace();
+  field.value=currentTemplate;
+  ask('Replace draft selections?',bulk()?'<p>Replace permission choices for all active scopes in this draft.</p>':
+      '<p>Replace all group and account selections in this draft.</p>',
+      'Use template',replace,scopeName(),'Keep editing');
+  $('cancel').focus()
+ };
  $('independent').onchange=render;$('reason').oninput=render;
  $('manageRoles').onclick=()=>leavePage('roles');
  $('saveRole').onclick=()=>roleDefinition(null,selected().filter(k=>!isAccount(k)),mode.value==='some'||bulk());
