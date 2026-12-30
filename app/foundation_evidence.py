@@ -1879,12 +1879,14 @@ def scoped_hostname_support(
                 continue
             facts = _json(row['endpoint_facts_json'])
             names = sorted({str(item['name']).rstrip('.').lower() for item in facts.get('hostnames', []) if item.get('name')})
-            if not names:
+            # An unnamed endpoint can contradict a lease, but cannot supply a hostname.
+            macs = _reported_macs(facts)
+            if not names and not macs:
                 continue
             support.append({
                 'scope_id': endpoint['scope_id'], 'scope_label': endpoint['label'],
                 'endpoint_id': endpoint['entity_id'], 'names': names,
-                'macs': _reported_macs(facts), 'source': source,
+                'macs': macs, 'source': source,
                 'assignment': record['assignment'], 'assessment': record['assessment'],
                 'collection_window': record['collection_window'],
             })

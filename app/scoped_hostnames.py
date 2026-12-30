@@ -17,13 +17,15 @@ from app.artifacts import artifact_root_for, canonical_artifact_path, sha256_fil
 from app.auth import auth_enabled, session_identity
 from app.database import connect_database
 from app.evidence_maintenance import evidence_mutation
-from app.evidence_time import time_key
 from app.evidence_retirement import (
     RetiredEvidenceDependency, require_artifact_observation_authority, require_retirement_authority, retired_dependency,
 )
-from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
-from app.foundation_evidence import scoped_hostname_support
-from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
+from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, artifact_observation_dependency
+from app.foundation_evidence import FoundationEvidenceConflict, scoped_hostname_support
+from app.hostname_imports import (
+    _active_hostname_upload, _file_stamp, active_arkime_dns_parent, dns_observation_window,
+    read_scoped_dns_answer, saved_detail_end,
+)
 from app.hostname_network_evidence import network_hostname_support
 from app.scoped_hostname_inventory import (
     address_sources, identity_assessment, identity_observations, inventory_params, normalized_endpoint, read_scope, review_reference,
@@ -163,13 +165,6 @@ def save_scope_rule(
         return next(item for item in _current_rules(db) if item['suffix'] == suffix)
 
 
-def _file_stamp(path: Path) -> tuple[int, int, int, int, int]:
-    if path.resolve(strict=True) != path.absolute() or not path.is_file():
-        raise OSError('Evidence is not a regular canonical file')
-    info = path.stat()
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
 @lru_cache(maxsize=1024)
 def _verified_digest(path: Path, stamp: tuple[int, int, int, int, int]) -> str:
     digest, size = sha256_file(path)
@@ -257,6 +252,31 @@ def identity_revision(db, db_path, scope_id, ip):
     return _token(identity_observations(db, params, [ip])[ip])
 
 
+def _dns_scan_support(db, db_path, answer, scope_id):
+    records = []
+    unavailable = 0
+    window = dns_observation_window(db, answer)
+    answer["verified_observation_end"] = window[1].isoformat() if window else None
+    if scope_id and window:
+        for item in scoped_hostname_support(
+            db, answer['ip'], Decimal(str(window[0].timestamp())), observed_until=Decimal(str(window[1].timestamp())),
+        ):
+            if item["scope_id"] != scope_id and answer["hostname"] not in item["names"]:
+                continue
+            source = item['source']
+            if not _verified_canonical_artifact(db_path, source['sha256']):
+                unavailable += 1
+                continue
+            if source['source_kind'] == 'nmap_import':
+                source['source_url'] = f"/api/nmap-observations/{source['observation_id']}/raw"
+            records.append(item)
+    name = answer['hostname']
+    supporting = [item for item in records if item['scope_id'] == scope_id and name in item['names']]
+    conflicting = [item for item in records if item["names"] and (item['scope_id'] == scope_id) != (name in item['names'])]
+    unnamed = [item for item in records if not item["names"]]
+    return supporting, conflicting, unavailable, unnamed
+
+
 def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_index: int) -> dict:
     require_retirement_authority(db)
     answer = read_scoped_dns_answer(db, db_path.parent / 'hostname-evidence', evidence_id, answer_index)
@@ -265,22 +285,11 @@ def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_inde
     answer['hostname'] = normalize_hostname(answer['hostname'])
     rule = match_scope_rule(answer['hostname'], _current_rules(db))
     scope_id = rule['scope_id'] if rule else None
-    records = []
-    unavailable = []
-    if scope_id and answer['observed_at']:
-        observed = datetime.fromisoformat(answer['observed_at'])
-        for item in scoped_hostname_support(db, answer['ip'], Decimal(str(observed.timestamp()))):
-            source = item['source']
-            if not _verified_canonical_artifact(db_path, source['sha256']):
-                unavailable.append(source['observation_id'])
-                continue
-            if source['source_kind'] == 'nmap_import':
-                source['source_url'] = f"/api/nmap-observations/{source['observation_id']}/raw"
-            records.append(item)
-    name = answer['hostname']
-    supporting = [item for item in records if item['scope_id'] == scope_id and name in item['names']]
-    conflicting = [item for item in records if (item['scope_id'] == scope_id) != (name in item['names'])]
-    network = network_hostname_support(db, db_path, answer, scope_id) if scope_id else None
+    supporting, conflicting, unavailable, unnamed = _dns_scan_support(db, db_path, answer, scope_id)
+    network = network_hostname_support(db, db_path, answer, scope_id, scan_support=supporting + unnamed) if scope_id else None
+    if network:
+        disputed = {lease["mac"] for lease in network["conflicting"] if lease.get("scan_mac_conflict")}
+        conflicting.extend(item for item in unnamed if any(disputed - {mac["mac"].lower()} for mac in item["macs"]))
     required_lease = None
     if network and not supporting and network['supporting']:
         required_lease = network['supporting'][0]
@@ -292,7 +301,7 @@ def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_inde
         'answer': answer, 'rule': rule, 'supporting': supporting, 'conflicting': conflicting,
         'previous': previous, 'revision': revision,
         'identity_revision': identity_revision(db, db_path, scope_id, answer['ip']) if scope_id else None,
-        'unavailable_source_count': len(unavailable),
+        'unavailable_source_count': unavailable,
         'network_evidence': network, 'required_lease': required_lease,
         'approve_ready': ready,
     }
@@ -505,6 +514,19 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
         return False
     if not _verified_parent(db, db_path, answer.get('parent')):
         return False
+    # The original rule and approval are immutable. Re-evaluate the destination by ID.
+    rules = _current_rules(db)
+    rule = match_scope_rule(answer["hostname"], rules)
+    if not rule or rule["scope_id"] != context["rule"]["scope_id"]:
+        return False
+    if "invalid_observation_end" not in answer and not answer.get("observation_end"):
+        # Older reviews did not distinguish absent from malformed detail times.
+        try:
+            answer["observation_end"], answer["invalid_observation_end"] = saved_detail_end(
+                folder, answer["stored_name"], answer["source_sha256"],
+            )
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            return False
     short_lease = context.get("vyos_lease")
     if short_lease:
         from app.short_hostname_review import _answer_review
@@ -514,35 +536,48 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
             current_lease = short_vyos_lease(db, db_path, short_lease["evidence_id"], short_lease["ordinal"])
         except KeyError:
             return False
-        rules = _current_rules(db)
-        if current_lease != short_lease or match_scope_rule(answer["hostname"], rules) != context["rule"]:
+        if current_lease != short_lease:
             return False
-    for support in context['supporting']:
-        assignment_id = support['assignment']['assignment_id']
-        if db.execute('''SELECT 1 FROM artifact_scope_assignments a WHERE a.assignment_id=?
-            AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments later WHERE later.supersedes_assignment_id=a.assignment_id)
-        ''', (assignment_id,)).fetchone() is None:
+        review = _answer_review(db, db_path, short_lease, answer, rules, include_context=False)
+        if not review["approve_ready"]:
             return False
-        item = support['source']
-        family = NMAP_SCAN_RUN if item['source_kind'] == 'nmap_scan' else NMAP_IMPORT
-        if (retired_dependency(db, artifact_observation_dependency(family, item['observation_id']))
-                or not _verified_canonical_artifact(db_path, item['sha256'])):
+        supporting = review["supporting"]
+    else:
+        try:
+            supporting, conflicting, unavailable, unnamed = _dns_scan_support(db, db_path, answer, rule["scope_id"])
+        except FoundationEvidenceConflict:
             return False
+        if not answer["verified_observation_end"] or conflicting or unavailable:
+            return False
+    # Another scan covering the same time cannot stand in for a reviewed encounter.
+    def binding(item):
+        return (item["source"]["observation_id"], item["assignment"]["assignment_id"],
+                item["assessment"]["assessment_id"])
+    if not {binding(item) for item in context["supporting"]} <= {binding(item) for item in supporting}:
+        return False
     if short_lease:
-        return _answer_review(db, db_path, short_lease, answer, rules, include_context=False)["approve_ready"]
-    network = network_hostname_support(db, db_path, answer, context['rule']['scope_id'], include_context=False)
+        return True
+    network = network_hostname_support(db, db_path, answer, rule["scope_id"], include_context=False,
+                                       scan_support=supporting + unnamed)
     if network['overflow'] or network['conflicting']:
         return False
     required = context.get('required_lease')
     if required:
         fields = ('evidence_id', 'ordinal', 'association_id', 'source_sha256', 'manifest_sha256')
         return any(all(item[key] == required[key] for key in fields) for item in network['supporting'])
-    return True
+    # Optional corroboration can constrain a match only while its exact source is active.
+    original = {(item["evidence_id"], item["ordinal"]) for item in
+                (context.get("network_evidence") or {}).get("supporting", [])}
+    context["confirmed_lease_macs"] = [
+        item["mac"].upper() for item in network["supporting"]
+        if (item["evidence_id"], item["ordinal"]) in original
+    ]
+    return bool(context["supporting"])
 
 
-def _eligible_scan_sources(records, reference, context, hostname, sources):
+def _eligible_scan_sources(records, reference, hostname, sources):
     """Only the reviewed encounter, or corroborated evidence strictly after it."""
-    end = reference.end if reference else time_key(context.get("answer", {}).get("observed_at"))
+    end = reference.end if reference else ""
     names = {hostname.casefold(), *(reference.names if reference else ())}
     macs = set(reference.macs if reference else ())
     eligible, rejected = set(), set()
@@ -572,10 +607,10 @@ def supported_hostname_services(db, db_path, decision_id, scope_id, ip, hostname
     sources = {}
     params = inventory_params(db, db_path, scope_id, ip)
     records = identity_observations(db, params, [ip], scan_sources=sources)[ip]
-    if current_hostname_selection(db, db_path, row, signals=records)["status"] != "approved":
-        return set()
     context = json.loads(row["context_json"])
-    eligible = _eligible_scan_sources(records, review_reference(records, context), context, hostname, sources)
+    if current_hostname_selection(db, db_path, row, signals=records, context=context)["status"] != "approved":
+        return set()
+    eligible = _eligible_scan_sources(records, review_reference(records, context), hostname, sources)
     receipts = {record.receipt: sources[record.source_id][1] for record in records
                 if record.receipt and sources.get(record.source_id) in eligible
                 and sources[record.source_id][0] == "nmap_scan"}
@@ -620,10 +655,11 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None, *, for_sca
                                                 scan_sources=sources)
                    for scope, addresses in by_scope.items()}
         for row in rows:
-            selected = current_hostname_selection(db, db_path, row, signals=signals[row["scope_id"]][row["ip"]])
+            context = json.loads(row["context_json"])
+            selected = current_hostname_selection(db, db_path, row, signals=signals[row["scope_id"]][row["ip"]],
+                                                  context=context)
             if selected['status'] == 'approved':
                 records = signals[row["scope_id"]][row["ip"]]
-                context = json.loads(row["context_json"])
                 reference = review_reference(records, context)
                 identity = approved[row['scope_id'], row['ip']] = {
                     "reviewed_names": reference.names if reference else [],
@@ -636,13 +672,14 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None, *, for_sca
                 }
                 if for_scans:
                     identity["_scan_sources"] = _eligible_scan_sources(
-                        records, reference, context, row["hostname"], sources,
+                        records, reference, row["hostname"], sources,
                     )
         return approved
 
 
-def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row, *, signals=None) -> dict:
-    context = json.loads(row["context_json"])
+def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row, *, signals=None, context=None) -> dict:
+    if context is None:
+        context = json.loads(row["context_json"])
     active = (read_scope(db, row["scope_id"])["active"]
               and not _decision_suspension(db, row["decision_id"], context)
               and _active_decision(db, db_path, context))
@@ -661,7 +698,7 @@ def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row, *, si
 
 
 def _decision_suspension(db: sqlite3.Connection, decision_id: str, context: dict) -> dict | None:
-    if context.get("vyos_lease"):
+    if context.get("answer"):
         from app.short_hostname_review import short_hostname_suspension
 
         conflict = short_hostname_suspension(db, decision_id)
@@ -694,9 +731,20 @@ def scoped_hostname_history(
         ''', (ip, ip, decision_id, decision_id, offset)).fetchall()
         if rows:
             require_retirement_authority(db)
+        retired_exports = {
+            f"/api/hostnames/evidence/{item[0]}/file"
+            for item in db.execute("""SELECT encounter_id FROM evidence_retirement_events
+                WHERE source_family=? AND sealed=1""", (HOSTNAME_EVIDENCE_UPLOAD,))
+        } if rows else set()
         items = []
         for row in rows[:25]:
             context = json.loads(row['context_json'])
+            # Strip retired download targets only from this response, never the saved decision.
+            for group in ("supporting", "corroborating", "conflicting", "uncertain"):
+                for receipt in (context.get("network_evidence") or {}).get(group, []):
+                    if receipt.get("source_url") in retired_exports:
+                        receipt["source_url"] = None
+                        receipt.pop("source_line_url", None)
             status = row['action']
             suspension = _decision_suspension(db, row['decision_id'], context) if status == 'approved' else None
             if status == 'approved':

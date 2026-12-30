@@ -66,7 +66,8 @@ _SOURCES = _SCAN_SOURCES + """
     SELECT * FROM scoped_scan
     UNION ALL
     SELECT json_extract(value,'$.ip'),'dns',json_extract(value,'$.evidence_id'),NULL,NULL,NULL,NULL,
-           json_extract(value,'$.sensor'),json_extract(value,'$.observed_at'),NULL,
+           json_extract(value,'$.sensor'),json_extract(value,'$.verified_observation_end'),
+           json_object('dns_start',json_extract(value,'$.observed_at')),
            json_extract(value,'$.hostname'),json_extract(value,'$.answer_index')
     FROM json_each(:dns)
 )
@@ -182,7 +183,8 @@ def _signals(row):
 _IDENTITY_FIELDS = """
     json_extract(facts_json,'$.hostnames') AS names_json,
     json_extract(facts_json,'$.addresses') AS addresses_json,
-    CASE WHEN observed_at IS NOT NULL THEN json_extract(facts_json,'$.evidence_time.host_start.utc') END AS started_at,
+    CASE WHEN kind='dns' THEN json_extract(facts_json,'$.dns_start')
+         WHEN observed_at IS NOT NULL THEN json_extract(facts_json,'$.evidence_time.host_start.utc') END AS started_at,
     json_extract(facts_json,'$.presence.classification') AS presence
 """
 
@@ -233,7 +235,8 @@ def identity_observations(db, params, addresses, *, scan_sources=None):
         if answer["ip"] in result and answer.get("hostname"):
             instant = time_key(answer.get("observed_at"))
             result[answer["ip"]].append(IdentitySignal(answer["evidence_id"], None, answer["answer_index"],
-                                         instant, instant, [answer["hostname"].rstrip(".").casefold()], []))
+                                         instant, time_key(answer.get("verified_observation_end")),
+                                         [answer["hostname"].rstrip(".").casefold()], []))
     if not db.execute("SELECT 1 FROM endpoint_entities WHERE scope_id=? LIMIT 1", (params["scope"],)).fetchone():
         return result
     query = _SCAN_SOURCES + """SELECT ip,kind,source_id,receipt,answer_index,observed_at,hostname,label,locator,sha256,
@@ -257,6 +260,19 @@ def identity_observations(db, params, addresses, *, scan_sources=None):
 
 
 def review_reference(records, context):
+    answer = (context or {}).get("answer")
+    if answer:
+        # Only the reviewed address binding is a hardware baseline. The DNS
+        # session endpoints can be a resolver or a gateway on another segment.
+        lease = context.get("required_lease") or context.get("vyos_lease")
+        macs = {item["mac"].upper() for scan in context.get("supporting", ()) for item in scan["macs"]}
+        if lease:
+            macs.add(lease["mac"].upper())
+        else:
+            macs.update(context.get("confirmed_lease_macs", []))
+        return IdentitySignal(answer["evidence_id"], None, answer["answer_index"],
+                              time_key(answer.get("observed_at")), time_key(answer.get("verified_observation_end")),
+                              [answer["hostname"].casefold()], sorted(macs))
     anchor = (context or {}).get("anchor")
     if anchor:
         return next((item for item in records if item[:3] == (

@@ -10,10 +10,10 @@ from app.database import connect_database
 from app.evidence_retirement import require_retirement_authority
 from app.evidence_retirement_sources import ARKIME_SESSIONS_IMPORT, HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, NMAP_SCAN_RUN
 from app.foundation_evidence import FoundationEvidenceConflict, scoped_hostname_support
-from app.hostname_imports import MAX_ARKIME_DNS_BYTES, _active_hostname_upload, read_scoped_dns_source
+from app.hostname_imports import MAX_ARKIME_DNS_BYTES, _active_hostname_upload, dns_observation_window, read_scoped_dns_source
 from app.hostname_network_evidence import network_hostname_support
 from app.scoped_hostnames import (
-    identity_revision, _current_rules, _previous, _token, _verified_canonical_artifact, _verified_parent,
+    identity_revision, _current_rules, _dns_scan_support, _previous, _token, _verified_canonical_artifact, _verified_parent,
     match_scope_rule, normalize_hostname,
 )
 from app.vyos_lease_evidence import short_vyos_lease
@@ -117,25 +117,10 @@ def short_hostname_suspension(db: sqlite3.Connection, decision_id: str) -> sqlit
 
 
 def _observation_window(db: sqlite3.Connection, answer: dict, lease: dict) -> tuple[datetime, datetime] | None:
-    parent = answer["parent"]
-    if not parent or not answer["observed_at"]:
+    window = dns_observation_window(db, answer) if answer["parent"] else None
+    if not window:
         return None
-    row = db.execute("""SELECT first_packet, last_packet, source_node, session_id
-        FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?""",
-        (parent["import_id"], parent["receipt_id"])).fetchone()
-    if (not row or not row["first_packet"] or not row["last_packet"] or row["source_node"] != answer["sensor"]
-            or row["session_id"] != parent["session_id"]):
-        return None
-    start = datetime.fromisoformat(answer["observed_at"])
-    end = datetime.fromisoformat(row["last_packet"])
-    if start != datetime.fromisoformat(row["first_packet"]) or end < start:
-        return None
-    # Cover both retained bounds when the selected detail reports a later last packet.
-    if answer["observation_end"]:
-        detail_end = datetime.fromisoformat(answer["observation_end"])
-        if detail_end < start:
-            return None
-        end = max(end, detail_end)
+    start, end = window
     if not datetime.fromisoformat(lease["valid_from"]) <= start <= end < datetime.fromisoformat(lease["valid_until"]):
         return None
     return start, end
@@ -174,13 +159,13 @@ def _answer_review(db: sqlite3.Connection, db_path: Path, lease: dict, answer: d
             source["source_url"] = f"/api/nmap-observations/{source['observation_id']}/raw"
         if same_scope and any(candidate.split(".", 1)[0] == lease["hostname"] for candidate in item["names"]):
             result["plausible"] = True
-        different_mac = same_scope and item["macs"] and any(mac["mac"] != lease["mac"] for mac in item["macs"])
+        different_mac = same_scope and any(mac["mac"].lower() != lease["mac"].lower() for mac in item["macs"])
         alternate_name = same_scope and any(
             candidate != name and candidate.startswith(lease["hostname"] + ".") for candidate in item["names"]
         )
         if same_scope and same_name and not different_mac and not alternate_name:
             result["supporting"].append(item)
-        if same_scope != same_name or different_mac or alternate_name:
+        if (item["names"] and same_scope != same_name) or different_mac or alternate_name:
             result["conflicting"].append(item)
     answer["verified_observation_end"] = window[1].isoformat()
     network = network_hostname_support(
@@ -319,6 +304,30 @@ def index_and_check_new_dns(
                 ))
 
 
+def _record_dns_scan_conflict(db, db_path, decision_id, context, observation_id):
+    """Reuse the scan suspension ledger for full names, including lease-first reviews."""
+    answer, scope_id = context["answer"], context["rule"]["scope_id"]
+    try:
+        matching, conflicting, _, unnamed = _dns_scan_support(db, db_path, answer, scope_id)
+    except FoundationEvidenceConflict:
+        return  # An unavailable interval is not proof of a new conflict.
+    item = next((entry for entry in conflicting if entry["source"]["observation_id"] == observation_id), None)
+    reason = "A later scoped Nmap observation conflicts with this hostname decision."
+    if item is None:
+        item = next((entry for entry in matching + unnamed if entry["source"]["observation_id"] == observation_id), None)
+        if not item or not item["macs"]:
+            return
+        network = network_hostname_support(db, db_path, answer, scope_id, include_context=False, scan_support=[item])
+        if not any(lease.get("scan_mac_conflict") for lease in network["conflicting"]):
+            return
+        reason = "A later scoped Nmap observation disagrees with the DHCP lease MAC."
+    source = item["source"]
+    family = NMAP_IMPORT if source["source_kind"] == "nmap_import" else NMAP_SCAN_RUN
+    db.execute("INSERT INTO short_hostname_suspensions VALUES (?,?,?,?,?,?)", (
+        decision_id, family, observation_id, None, reason, source["source_url"],
+    ))
+
+
 def suspend_for_new_nmap_observation(
     db: sqlite3.Connection, db_path: Path, assessment_id: str, observation_id: str,
 ) -> None:
@@ -329,7 +338,7 @@ def suspend_for_new_nmap_observation(
         FROM endpoint_receipts r JOIN endpoint_entities e ON e.entity_id=r.host_id
         JOIN scoped_hostname_decisions d ON d.ip=e.address
         WHERE r.assessment_id=? AND d.action='approved'
-          AND json_extract(d.context_json, '$.vyos_lease.hostname') IS NOT NULL
+          AND json_extract(d.context_json, '$.answer.ip') IS NOT NULL
           AND NOT EXISTS(SELECT 1 FROM scoped_hostname_decisions newer
               WHERE newer.scope_id=d.scope_id AND newer.ip=d.ip
                 AND newer.action='approved' AND newer.revision>d.revision)
@@ -343,6 +352,9 @@ def suspend_for_new_nmap_observation(
         rules = _current_rules(db)
         for decision_id, payload in decisions:
             context = json.loads(payload)
+            if not context.get("vyos_lease"):
+                _record_dns_scan_conflict(db, db_path, decision_id, context, observation_id)
+                continue
             lease = context["vyos_lease"]
             try:
                 current = short_vyos_lease(db, db_path, lease["evidence_id"], lease["ordinal"])

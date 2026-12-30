@@ -18,7 +18,7 @@ from app.database import connect_database
 from app.evidence_maintenance import evidence_mutation
 from app.evidence_retirement import require_retirement_authority
 from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD
-from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES, _active_hostname_upload, store_hostname_evidence
+from app.hostname_imports import MAX_HOSTNAME_NETWORK_EXPORT_BYTES, _active_hostname_upload, dns_observation_window, store_hostname_evidence
 from app.saved_network_scope_associations import current_scope_association_in_transaction
 from app.saved_networks import get_saved_network_on_connection
 
@@ -227,6 +227,9 @@ def retain_network_export(
 
 def _record_conflict_suspensions(db: sqlite3.Connection, db_path: Path, evidence_id: str, scope_id: str) -> None:
     """Keep an approval suspended until an analyst records a replacement decision."""
+    from app.foundation_evidence import FoundationEvidenceConflict
+    from app.scoped_hostnames import _dns_scan_support
+
     decisions = db.execute("""SELECT d.decision_id, d.scope_id, d.context_json
         FROM scoped_hostname_decisions d
         WHERE d.action='approved'
@@ -242,9 +245,18 @@ def _record_conflict_suspensions(db: sqlite3.Connection, db_path: Path, evidence
         context = json.loads(payload)
         if "kind" in context:
             continue
+        scans = context.get("supporting", ())
+        if not context.get("vyos_lease"):
+            # A different receipt can provide hardware without supplying a name.
+            try:
+                matching, _, _, unnamed = _dns_scan_support(db, db_path, context["answer"], recorded_scope)
+            except FoundationEvidenceConflict:
+                pass  # Check recorded support only. Current selection still blocks on unavailable coverage.
+            else:
+                scans = matching + unnamed
         conflicts = network_hostname_support(
             db, db_path, context["answer"], recorded_scope, preferred_evidence_id=evidence_id, include_context=False,
-            comparison_lease=context.get("vyos_lease"),
+            comparison_lease=context.get("vyos_lease"), scan_support=scans,
         )["conflicting"]
         if conflicts:
             conflict = conflicts[0]
@@ -255,7 +267,7 @@ def _record_conflict_suspensions(db: sqlite3.Connection, db_path: Path, evidence
 def network_hostname_support(
     db: sqlite3.Connection, db_path: Path, answer: dict, scope_id: str, *,
     preferred_evidence_id: str = "", include_context: bool = True,
-    comparison_lease: dict | None = None,
+    comparison_lease: dict | None = None, scan_support=(),
 ) -> dict:
     from app.scoped_hostnames import _matches_file
 
@@ -266,16 +278,8 @@ def network_hostname_support(
         "SELECT 1 FROM sqlite_master WHERE name='hostname_network_rows'"
     ).fetchone():
         return result
-    observed = datetime.fromisoformat(observed_at)
-    end_text = answer.get("verified_observation_end") if comparison_lease else answer.get("observation_end")
-    if answer.get("parent") and not comparison_lease:
-        parent = answer["parent"]
-        end_row = db.execute(
-            "SELECT last_packet FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?",
-            (parent["import_id"], parent["receipt_id"]),
-        ).fetchone()
-        end_text = end_row[0] if end_row else None
-    observed_end = datetime.fromisoformat(end_text) if end_text else None
+    window = dns_observation_window(db, answer)
+    observed, observed_end = window or (None, None)
     native = db.execute("SELECT 1 FROM sqlite_master WHERE name='hostname_vyos_bindings'").fetchone()
     encounter = "COALESCE(native.evidence_id,exports.evidence_id)" if native else "exports.evidence_id"
     native_column = "native.evidence_id" if native else "NULL"
@@ -306,7 +310,7 @@ def network_hostname_support(
     comparable = """current_binding=1 AND retired=0 AND issue IS NULL AND
         ((native_interface IS NULL AND valid_until>? AND valid_from<=?) OR
          (native_interface IS NOT NULL AND valid_from>=? AND valid_from<=?))"""
-    observed_text = observed.astimezone(timezone.utc).isoformat()
+    observed_text = observed.astimezone(timezone.utc).isoformat() if observed else ""
     end = observed_end.astimezone(timezone.utc).isoformat() if observed_end and observed_end >= observed else ""
     parameters = (HOSTNAME_EVIDENCE_UPLOAD, answer["ip"], scope_id, answer["hostname"],
                   observed_text, end, observed_text, end)
@@ -355,9 +359,9 @@ def network_hostname_support(
             receipt["interface"] = row["native_interface"]
             receipt["captured_at"] = receipt["valid_from"]
             receipt["valid_from"] = None
-            if not verified[encounter_id]:
-                receipt["source_url"] = None
-                receipt.pop("source_line_url", None)
+        if not verified[encounter_id]:
+            receipt["source_url"] = None
+            receipt.pop("source_line_url", None)
         issue = row["issue"]
         if not row["current_binding"]:
             issue = "The reviewed Saved Network association is no longer current."
@@ -382,10 +386,15 @@ def network_hostname_support(
         else:
             arp.append(receipt)
     named_leases = [lease for lease in leases if lease["scope_id"] == scope_id and lease["hostname"] == answer["hostname"]]
-    supporting = [lease for lease in named_leases if lease["covers_answer"]]
+    scan_macs = {entry["mac"].lower() for item in scan_support for entry in item["macs"]}
+    supporting = [lease for lease in named_leases if lease["covers_answer"] and not scan_macs - {lease["mac"]}]
     result["supporting"] = supporting
     for lease in leases:
-        if (lease not in named_leases or any(other["mac"] != lease["mac"] for other in named_leases)
+        if lease in named_leases and scan_macs - {lease["mac"]}:
+            result["conflicting"].append(lease | {
+                "issue": "The DHCP lease and scoped Nmap observation show different MACs.", "scan_mac_conflict": True,
+            })
+        elif (lease not in named_leases or any(other["mac"] != lease["mac"] for other in named_leases)
                 or comparison_lease and lease["mac"] != comparison_lease["mac"]):
             result["conflicting"].append(lease | {"issue": "An overlapping DHCP assignment disagrees with the suggested scope, name, or MAC."})
         elif not lease["covers_answer"]:

@@ -30,7 +30,7 @@ def hostname_page() -> HTMLResponse:
     #hostnameInventorySources>li::before{content:"";position:absolute;left:-28px;top:13px;width:10px;height:10px;background:var(--accent);border-radius:50%}
     #hostnameInventorySources li small{display:block;color:var(--muted);margin-top:4px}
     #hostnameInventoryManual .replace-hostname-label{display:flex;gap:8px;align-items:start}
-    #hostnameInventoryManual .replace-hostname-label[hidden]{display:none}
+    #hostnameInventoryManual .replace-hostname-label[hidden],#scopedHostnameDecision[hidden],#scopedHostnameDecision [hidden]{display:none}
     #hostnameInventoryManual .replace-hostname-label input{width:auto;margin-top:3px}
     #scopedHistoryRows h3{overflow-wrap:anywhere;text-transform:none!important}
     #hostnameInventoryTable small{display:block;color:var(--muted)}
@@ -398,7 +398,7 @@ async function loadArkimeDns(offset=0){
     if(revision!==dnsRequest)return;
     if(!response.ok)throw new Error(data.detail||'Saved answers could not be loaded');
     dnsOffset=offset;
-    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${record.observed_at?esc(new Date(record.observed_at).toLocaleString()):'unknown'}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div>${record.parent_session_url?`<a href="${esc(record.parent_session_url)}">Open parent Sessions record</a>`:''}<div><a href="${esc(scopedHostnameLink(selected,record))}">Review scope</a></div></td></tr>`).join('');
+    $('arkimeDnsRows').innerHTML=data.records.map(record=>`<tr><td>${esc(record.ip)}</td><td>${esc(record.hostname)}<div class="hint">TTL ${esc(record.ttl_seconds)} s</div></td><td>${esc(record.sensor)}<div class="hint">Session start ${esc(record.observed_at||'unknown')} · End ${esc(record.verified_observation_end||'unknown')}</div></td><td><a href="${esc(record.evidence_url)}">Download JSON</a><div class="hint">${esc(record.session_id)}</div>${record.parent_session_url?`<a href="${esc(record.parent_session_url)}">Open parent Sessions record</a>`:''}<div><a href="${esc(scopedHostnameLink(selected,record))}">Review scope</a></div></td></tr>`).join('');
     $('arkimeDnsPrevious').disabled=!offset;
     $('arkimeDnsNext').disabled=!data.has_more;
     const range=data.records.length===1?String(offset+1):`${offset+1}–${offset+data.records.length}`;
@@ -449,7 +449,7 @@ $('arkimeDnsForm').onsubmit=async event=>{
 function scopedHostnameLink(scope,record){return '/hostnames?'+new URLSearchParams({scope,evidence:record.evidence_id,answer:record.answer_index})+'#scopedHostnameReview';}
 const scopedParams=new URLSearchParams(location.search);
 let scopedReview=null,scopedRole='',scopedDecisionAttempt=null,editingRule=null;
-let scopedHistoryOffset=null,scopedHistoryRequest=0;
+let scopedHistoryOffset=null,scopedHistoryRequest=0,scopedHistoryDecision='';
 const scopedReviewPath=(id,index)=>`/api/hostnames/scoped-review/${encodeURIComponent(id)}/${encodeURIComponent(index)}`;
 async function hostnameReviewRequest(url,options){
   const response=await fetch(url,options),data=await response.json();
@@ -770,7 +770,7 @@ function renderInventorySources(sources,append){
   const root=$('hostnameInventorySources');
   if(!append)root.replaceChildren();
   for(const item of sources){
-    const dates=item.kind==='nmap'&&item.started_at?[item.started_at,item.observed_at]:[item.observed_at];
+    const dates=item.started_at?[item.started_at,item.observed_at]:[item.observed_at];
     const when=dates.map(value=>'<time>'+esc(inventoryTime(value))+'</time>').join(' –<br>');
     const names=item.names.join(', '),macs=(item.macs||[]).join(', ');
     const note=item.reviewed_source?'Approval source':item.presence&&item.presence!=='confirmed'?'Presence unconfirmed':'';
@@ -870,10 +870,10 @@ function initHostnamePanel(){
 $('hostnameInventoryLegacy').ontoggle=initHostnamePanel;
 function renderScopedHostnameReview(review){
   const answer=review.answer,rule=review.rule;
-  const renderSupport=item=>`<li><strong>${esc(item.scope_label)}</strong> · ${esc(item.names.join(', '))} · <a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a>${item.macs.length?`<div class="hint">Endpoint MAC evidence ${esc(item.macs.map(mac=>mac.mac+(mac.locally_administered?' (locally administered)':'')).join(', '))}</div>`:''}</li>`;
+  const renderSupport=item=>`<li><strong>${esc(item.scope_label)}</strong> · ${esc(item.names.join(', ') || 'No reported name')} · <a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a>${item.macs.length?`<div class="hint">Endpoint MAC evidence ${esc(item.macs.map(mac=>mac.mac+(mac.locally_administered?' (locally administered)':'')).join(', '))}</div>`:''}</li>`;
   $('scopedHostnameContext').innerHTML=`<h3>${esc(answer.hostname)} · ${esc(answer.ip)}</h3>
     <p>Captured in <strong>${esc(answer.capture_scope.label)}</strong> · version ${esc(answer.capture_scope.version)} · ${esc(answer.sensor)}</p>
-    ${answer.observed_at?`<p class="hint">DNS session started ${esc(new Date(answer.observed_at).toISOString())}${answer.verified_observation_end?` · ended ${esc(answer.verified_observation_end)}`:''}</p>`:''}
+    <p class="hint">DNS session started ${esc(answer.observed_at||'unknown')} · ${answer.verified_observation_end?'ended '+esc(answer.verified_observation_end):'Needs review · full time window unavailable'}</p>
     <p>${rule?`Suggested scope <strong>${esc(rule.scope_label)}</strong> · rule .${esc(rule.suffix)}`:'Needs review · no active suffix rule'}</p>
     <p><a href="${esc(answer.evidence_url)}">Original JSON</a>${answer.parent_session_url?` · <a href="${esc(answer.parent_session_url)}">Parent Sessions record</a>`:''}</p>
     ${review.supporting.length?`<h3>Supporting scoped evidence</h3><ul>${review.supporting.map(renderSupport).join('')}</ul>`:review.network_evidence?.supporting.length?'':'<p class="hint">No retained evidence supports this name, address, and time in the suggested scope.</p>'}
@@ -901,7 +901,7 @@ function renderShortHostnameMatch(match){
     <ul>${match.candidates.map(candidate=>`<li><strong>${esc(candidate.answer.hostname)}</strong> · ${esc(candidate.issue||'Supported in this scope')}
       <ul>${candidate.originals.map((original,index)=>`<li><a href="${esc(original.evidence_url)}">Original DNS answer${candidate.originals.length>1?' '+(index+1):''}</a>
         · <a href="${esc(original.parent_session_url)}">Parent Sessions record</a>${original.observed_at?` · ${esc(original.observed_at)}`:''}</li>`).join('')}</ul>
-      ${candidate.conflicting.length?`<ul>${candidate.conflicting.map(item=>`<li><a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a> · ${esc(item.scope_label)} · ${esc(item.names.join(', '))}</li>`).join('')}</ul>`:''}
+      ${candidate.conflicting.length?`<ul>${candidate.conflicting.map(item=>`<li><a href="${esc(item.source.source_url)}">${esc(item.source.label)}</a> · ${esc(item.scope_label)} · ${esc(item.names.join(', ') || 'No reported name')}</li>`).join('')}</ul>`:''}
       ${match.review?'':renderNetworkHostnameEvidence(candidate.network_evidence)}</li>`).join('')}</ul></details>`:''}`;
 }
 function renderNetworkHostnameEvidence(evidence,unavailableSource=''){
@@ -926,7 +926,7 @@ function renderNetworkHostnameEvidence(evidence,unavailableSource=''){
 async function loadScopedHistory(offset=0,decision=''){
   const request=++scopedHistoryRequest,ip=$('scopedHistoryAddress').value.trim();
   const params=new URLSearchParams({ip,decision,offset:String(offset)});
-  if(!offset)$('scopedHistoryRows').replaceChildren();
+  if(!offset){scopedHistoryDecision=decision;$('scopedHistoryRows').replaceChildren();}
   $('scopedHistoryMore').hidden=true;
   setStatus('scopedHistoryStatus','Loading saved decisions…');
   try{
@@ -1021,7 +1021,10 @@ $('hostnameScopeRuleForm').onsubmit=async event=>{
   }catch(error){setStatus('hostnameRuleStatus',error.message,'bad');if(error.status===409){editingRule=null;await loadHostnameScopeRules();}}
   finally{button.disabled=false;}
 };
-$('scopedHostnameReload').onclick=loadScopedHostnameReview;
+$('scopedHostnameReload').onclick=()=>{
+  void loadScopedHostnameReview();
+  if(scopedHistoryRequest)void loadScopedHistory(0,scopedHistoryDecision);
+};
 $('scopedHostnameHistory').ontoggle=()=>{
   if($('scopedHostnameHistory').open&&!scopedHistoryRequest&&!scopedParams.has('decision'))void loadScopedHistory();
 };

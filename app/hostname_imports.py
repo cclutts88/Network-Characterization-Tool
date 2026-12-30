@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 from hashlib import sha256
 import io
 import ipaddress
@@ -409,6 +410,58 @@ def arkime_parent_url(parent: dict) -> str:
     return f"/arkime?{query}#arkimeConnector"
 
 
+def _file_stamp(path: Path) -> tuple[int, int, int, int, int]:
+    if path.resolve(strict=True) != path.absolute() or not path.is_file():
+        raise OSError('Evidence is not a regular canonical file')
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _detail_end(session):
+    value = session.get("lastPacket")
+    end = None
+    if type(value) is int and value > 0:
+        try:
+            end = datetime.fromtimestamp(value / 1000, timezone.utc).isoformat()
+        except (ValueError, OverflowError, OSError):
+            pass
+    return end, "lastPacket" in session and end is None
+
+
+@lru_cache(maxsize=1024)
+def _saved_detail_end(path, stamp, digest):
+    """Read old detail bounds once per unchanged original without rewriting the manifest."""
+    if stamp[2] > MAX_ARKIME_DNS_BYTES:
+        raise ValueError("Oversized DNS detail")
+    raw = path.read_bytes()
+    if (digest and sha256(raw).hexdigest() != digest) or _file_stamp(path) != stamp:
+        raise ValueError("DNS detail changed")
+    return _detail_end(json.loads(raw.decode("utf-8-sig")))
+
+
+def saved_detail_end(folder, stored_name, digest):
+    if not stored_name or Path(stored_name).name != stored_name:
+        raise ValueError("Invalid DNS source")
+    path = folder / stored_name
+    return _saved_detail_end(path, _file_stamp(path), digest)
+
+
+def _inventory_dns_end(db, folder, manifest, arkime):
+    records = manifest.get("records")
+    if not records or (arkime.get("parent") and db is None):
+        return None
+    try:
+        end, invalid = saved_detail_end(folder, manifest["stored_name"], arkime.get("source_sha256"))
+        window = dns_observation_window(db, {
+            "parent": arkime.get("parent"), "sensor": arkime["sensor"],
+            "observed_at": records[0].get("observed_at"), "observation_end": end,
+            "invalid_observation_end": invalid,
+        })
+        return window[1].isoformat() if window else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
 def read_scoped_dns_source(db, evidence_dir: Path, evidence_id: str) -> tuple[list[dict], dict]:
     """Verify one original DNS source and return its exact answer records."""
     if not re.fullmatch(r'[a-f0-9]{32}', evidence_id):
@@ -439,13 +492,7 @@ def read_scoped_dns_source(db, evidence_dir: Path, evidence_id: str) -> tuple[li
         if parsed['records'] != manifest['records'] or parsed['session_id'] != arkime['session_id'] or parsed['sensor'] != arkime['sensor']:
             raise ValueError('The source no longer matches the retained DNS answers')
         session = json.loads(raw.decode('utf-8-sig'))
-        last_packet = session.get("lastPacket")
-        observation_end = None
-        if type(last_packet) is int and last_packet > 0:
-            try:
-                observation_end = datetime.fromtimestamp(last_packet / 1000, timezone.utc).isoformat()
-            except (ValueError, OverflowError, OSError):
-                pass
+        observation_end, invalid_end = _detail_end(session)
         participants = {}
         for direction in ('source', 'destination'):
             endpoint = session.get(direction)
@@ -464,7 +511,36 @@ def read_scoped_dns_source(db, evidence_dir: Path, evidence_id: str) -> tuple[li
         'parent_session_url': arkime_parent_url(parent) if parent else None,
         'sensor': parsed['sensor'], 'link_participant_macs': participants,
         'observation_end': observation_end,
+        'invalid_observation_end': invalid_end,
     }
+
+
+def dns_observation_window(db, answer: dict) -> tuple[datetime, datetime] | None:
+    """A selected detail can extend the parent capture, but cannot shorten it."""
+    from app.evidence_time import time_key
+
+    first = answer.get("observed_at")
+    last = answer.get("observation_end")
+    if not time_key(first) or answer.get("invalid_observation_end"):
+        return None
+    start = datetime.fromisoformat(first)
+    ends = []
+    if last:
+        if not time_key(last):
+            return None
+        ends.append(datetime.fromisoformat(last))
+    parent = answer.get("parent")
+    if parent:
+        row = db.execute("""SELECT first_packet, last_packet, source_node, session_id
+            FROM arkime_session_receipts WHERE import_id=? AND receipt_id=?""",
+            (parent["import_id"], parent["receipt_id"])).fetchone()
+        if (not row or row[2] != answer["sensor"] or row[3] != parent["session_id"]
+                or not time_key(row[0]) or not time_key(row[1]) or datetime.fromisoformat(row[0]) != start):
+            return None
+        ends.append(datetime.fromisoformat(row[1]))
+    if not ends or min(ends) < start:
+        return None
+    return start, max(ends)
 
 
 def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int) -> dict:
@@ -518,6 +594,8 @@ def list_hostname_evidence(
                 continue
             if connection is not None and not active_arkime_dns_parent(connection, arkime):
                 continue
+            if arkime_scope_id is not None:
+                end = _inventory_dns_end(connection, manifest_path.parent, manifest, arkime)
             for index, record in enumerate(manifest.get("records") or []):
                 if record.get("source") not in _SOURCES:
                     continue
@@ -535,7 +613,7 @@ def list_hostname_evidence(
                 if arkime_scope_id is not None:
                     imported[-1].update(
                         observed_at=record.get("observed_at"),
-                        answer_index=index,
+                        answer_index=index, verified_observation_end=end,
                         evidence_label="Arkime session detail",
                         scope_label=arkime.get("scope_label"),
                         scope_version=arkime.get("scope_version"),

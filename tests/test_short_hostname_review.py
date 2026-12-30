@@ -195,7 +195,8 @@ def test_index_ignores_unrelated_uploads_and_detects_omitted_competing_manifest_
     assert "original could not be verified" in result["issue"]
 
 
-def test_later_nmap_conflict_stays_suspended_when_nmap_evidence_is_retired(short_lease):
+@pytest.mark.parametrize("unnamed", [False, True])
+def test_later_nmap_conflict_stays_suspended_when_nmap_evidence_is_retired(short_lease, unnamed):
     db, dns, _, dev, _, time, lease, _ = short_lease
     scope = dev["network_scope_association"]["scope"]
     named_observation(db, scope, "build.dev.test", time)
@@ -204,7 +205,13 @@ def test_later_nmap_conflict_stays_suspended_when_nmap_evidence_is_retired(short
     path = f"/api/hostnames/scoped-review/{dns}/0"
     saved = browser.post(path, json=decision_form(initial, lease, 3))
     assert saved.status_code == 200, saved.text
-    named_observation(db, scope, "build.other.test", time)
+    if unnamed:
+        from test_foundation_evidence import mac_lifecycle_xml
+
+        xml = mac_lifecycle_xml(address=ADDRESS, start=int(time.timestamp()) - 3, mac="00:12:22:33:44:bb")
+        process(db, assign(db, observation(db, "upload:unnamed", content=xml), scope))
+    else:
+        named_observation(db, scope, "build.other.test", time)
     assert not approved_scoped_names(db)
     history = scoped_hostname_history(db, decision_id=saved.json()["decision_id"])["items"][0]
     assert "later scoped Nmap" in history["network_suspension"]["reason"]

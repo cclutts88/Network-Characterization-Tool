@@ -36,7 +36,7 @@ from test_scoped_hostnames import ADDRESS, decide
 
 
 @pytest.fixture
-def review_fixture(selected, monkeypatch):
+def review_fixture(selected, monkeypatch, request):
     db, evidence, data, parent_id, receipt, original_scope, first = selected
     init_entity_storage(db)
     with connect_database(db) as connection:
@@ -59,6 +59,10 @@ def review_fixture(selected, monkeypatch):
             for name in names
         ]}],
     }
+    if getattr(request, "param", None) == 30000:
+        payload["dns"][0]["answers"] = payload["dns"][0]["answers"][:1]
+    if hasattr(request, "param"):
+        payload["lastPacket"] = first + request.param if isinstance(request.param, int) else request.param
     monkeypatch.setattr(arkime_dns, "_fetch_sessions", lambda *args, **kwargs: json.dumps(payload).encode())
     saved = arkime_dns.pull_session_dns(db, evidence, data, parent_id, receipt, actor="analyst")
     first_time = datetime.fromisoformat(review_scoped_hostname(db, saved["evidence_id"], 0)["answer"]["observed_at"])
@@ -85,6 +89,189 @@ def retain(db, network, content, **changes):
         "expected_association_id": network["network_scope_association"]["association_id"],
         "expected_cidr": network["cidr"], "actor": "admin",
     } | changes))
+
+
+@pytest.mark.parametrize("review_fixture", [20000, -1, "invalid"], indirect=True)
+def test_dns_window_must_fit_lease_and_scan(review_fixture):
+    from test_short_hostname_review import named_observation
+
+    db, _, evidence_id, _, (dev, _), time = review_fixture
+    scope = dev["network_scope_association"]["scope_id"]
+    retain(db, dev, csv_export(time, valid_until=(time + timedelta(seconds=2)).isoformat()))
+    named_observation(db, {"scope_id": scope}, "build.dev.test", time)
+    review = review_scoped_hostname(db, evidence_id, 0)
+    assert not review["approve_ready"]
+    assert not review["network_evidence"]["supporting"] and not review["supporting"]
+    assert review["network_evidence"]["uncertain"]
+    assert review["answer"]["parent_session_url"] and review["answer"]["evidence_url"]
+    with pytest.raises(ScopedHostnameConflict):
+        decide(db, evidence_id, 0, review)
+
+
+def test_dns_window_excludes_partial_scan_and_honors_session_end(review_fixture):
+    from test_short_hostname_review import named_observation
+
+    db, _, evidence_id, _, (dev, _), time = review_fixture
+    scope = dev["network_scope_association"]["scope_id"]
+    named_observation(db, {"scope_id": scope}, "build.dev.test", time, host_end=int(time.timestamp()))
+    review = review_scoped_hostname(db, evidence_id, 0)
+    assert not review["approve_ready"]
+    assert datetime.fromisoformat(review["answer"]["verified_observation_end"]) == time + timedelta(milliseconds=500)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("scan_support", [False, True])
+def test_dns_lease_mac_anchors_later_observations(review_fixture, changed, scan_support):
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, _, evidence_id, _, (dev, _), time = review_fixture
+    scope = dev["network_scope_association"]["scope_id"]
+    retain(db, dev, csv_export(time))
+    if scan_support:
+        from test_short_hostname_review import named_observation
+        named_observation(db, {"scope_id": scope}, "build.dev.test", time)
+    decision = decide(db, evidence_id, 0, review_scoped_hostname(db, evidence_id, 0))
+    assert approved_scoped_names(db)
+    mac = "00:12:22:33:44:bb" if changed else "00:12:22:33:44:aa"
+    xml = mac_lifecycle_xml(address=ADDRESS, start=int(time.timestamp()) + 10, mac=mac)
+    process(db, assign(db, observation(db, "upload:later", content=xml), {"scope_id": scope}))
+    approved = approved_scoped_names(db, for_scans=True)
+    history = scoped_hostname_history(db, decision_id=decision["decision_id"])["items"][0]
+    if changed:
+        assert not approved and history["status"] == "needs_review"
+    else:
+        assert approved[scope, ADDRESS]["reviewed_macs"] == [mac.upper()]
+        assert history["status"] == "approved"
+
+
+@pytest.mark.parametrize("review_fixture", [30000], indirect=True)
+def test_manual_dns_name_does_not_project_inside_capture(review_fixture):
+    from app.scoped_hostnames import review_manual_hostname
+    from test_scoped_hostname_inventory import add_name
+
+    db, _, _, capture, _, time = review_fixture
+    scope_id = capture["scope_id"]
+    from app.device_observations import init_device_observation_storage
+    from app.device_collection_authority import init_device_collection_authority_storage
+    from app.evidence_scope_assignments import init_evidence_scope_assignment_storage
+    init_evidence_scope_assignment_storage(db)
+    init_device_collection_authority_storage(db)
+    init_device_observation_storage(db)
+    before = review_manual_hostname(db, scope_id, ADDRESS)
+    assert before["anchor"]["kind"] == "dns"
+    assert datetime.fromisoformat(before["sources"][0]["observed_at"]) == time + timedelta(seconds=30)
+    add_name(db, scope_id, before["review_token"], hostname="alias.test")
+    for seconds in (6, 45):
+        start = int(time.timestamp()) + seconds
+        xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ADDRESS, start=start)
+        xml = xml.replace(b"</ports>", b'</ports><hostnames><hostname name="build.dev.test" type="PTR"/></hostnames>')
+        process(db, assign(db, observation(db, f"upload:{seconds}", content=xml), capture))
+        result = approved_scoped_names(db, scope_id, for_scans=True)[scope_id, ADDRESS]
+        assert len(result["_scan_sources"]) == int(seconds == 45)
+
+
+@pytest.mark.parametrize("lease_first", [False, True])
+def test_dns_scan_and_lease_mac_conflict_blocks_review_and_reuse(review_fixture, lease_first):
+    from app.evidence_retirement_sources import NMAP_IMPORT
+    from app.short_hostname_review import create_short_hostname_review_schema
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, _, evidence_id, _, (dev, _), time = review_fixture
+    with connect_database(db) as connection:
+        create_short_hostname_review_schema(connection, db)
+    scope_id = dev["network_scope_association"]["scope_id"]
+    xml = mac_lifecycle_xml(address=ADDRESS, start=int(time.timestamp()) - 3, mac="00:12:22:33:44:bb")
+    xml = xml.replace(b"</ports>", b'</ports><hostnames><hostname name="build.dev.test" type="PTR"/></hostnames>')
+    for step in range(2):
+        if lease_first == (step == 0):
+            lease = retain(db, dev, csv_export(time))
+        else:
+            scan = observation(db, "upload:scan", content=xml)
+            process(db, assign(db, scan, {"scope_id": scope_id}))
+        review = review_scoped_hostname(db, evidence_id, 0)
+        if step == 0:
+            assert review["approve_ready"]
+            decide(db, evidence_id, 0, review)
+            assert approved_scoped_names(db)
+    assert not review["approve_ready"] and review["network_evidence"]["conflicting"]
+    assert not approved_scoped_names(db)
+    history = scoped_hostname_history(db)["items"][0]
+    assert history["status"] == "suspended"
+    family, encounter = ((NMAP_IMPORT, scan["observation_id"]) if lease_first
+                         else (HOSTNAME_EVIDENCE_UPLOAD, lease["evidence_id"]))
+    retire_evidence(db, source_family=family, encounter_id=encounter, actor="admin", reason="Fixture retirement",
+                    adapter=adapter_for_source(family, hostname_evidence_dir=db.parent / "hostname-evidence"))
+    assert review_scoped_hostname(db, evidence_id, 0)["approve_ready"]
+    assert not approved_scoped_names(db)
+    saved = scoped_hostname_history(db)["items"][0]
+    assert saved["status"] == "suspended" and saved["decision_id"] == history["decision_id"]
+    assert encounter in history["network_suspension"]["source_url"]
+    assert saved["network_suspension"]["source_url"] is None
+    replacement = decide(db, evidence_id, 0, review_scoped_hostname(db, evidence_id, 0))
+    assert approved_scoped_names(db)[scope_id, ADDRESS]["decision_id"] == replacement["decision_id"]
+    old = scoped_hostname_history(db, decision_id=history["decision_id"])["items"][0]
+    assert old["status"] == "superseded" and old["network_suspension"] == saved["network_suspension"]
+
+
+def test_unnamed_hardware_checks_the_lease_without_proving_a_name(review_fixture):
+    from app.evidence_retirement_sources import NMAP_IMPORT
+    from app.short_hostname_review import create_short_hostname_review_schema
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, _, evidence_id, _, (dev, users), time = review_fixture
+    with connect_database(db) as connection:
+        create_short_hostname_review_schema(connection, db)
+
+    def scan(network, last):
+        xml = mac_lifecycle_xml(address=ADDRESS, start=int(time.timestamp()) - 3, mac=f"00:12:22:33:44:{last}")
+        item = observation(db, "upload:" + uuid4().hex, content=xml)
+        process(db, assign(db, item, network["network_scope_association"]))
+        return item["observation_id"]
+
+    scan(dev, "aa")
+    scan(users, "cc")
+    assert not review_scoped_hostname(db, evidence_id, 0)["approve_ready"]
+    retain(db, dev, csv_export(time))
+    initial = review_scoped_hostname(db, evidence_id, 0)
+    assert initial["approve_ready"] and not initial["supporting"] and initial["required_lease"]
+    decide(db, evidence_id, 0, initial)
+    conflict = scan(dev, "bb")
+    review = review_scoped_hostname(db, evidence_id, 0)
+    assert not review["approve_ready"] and not approved_scoped_names(db)
+    assert [item["source"]["observation_id"] for item in review["conflicting"]] == [conflict]
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=conflict, actor="admin",
+                    reason="Fixture retirement", adapter=adapter_for_source(NMAP_IMPORT))
+    assert review_scoped_hostname(db, evidence_id, 0)["approve_ready"]
+    assert not approved_scoped_names(db)
+
+
+@pytest.mark.parametrize("hardware_first", [True, False])
+def test_separate_scan_hardware_prevents_revival_after_lease_retirement(review_fixture, hardware_first):
+    from app.short_hostname_review import create_short_hostname_review_schema
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, _, evidence_id, _, (dev, _), time = review_fixture
+    with connect_database(db) as connection:
+        create_short_hostname_review_schema(connection, db)
+    start = int(time.timestamp()) - 3
+    xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ADDRESS, start=start)
+    xml = xml.replace(b"</ports>", b'</ports><hostnames><hostname name="build.dev.test" type="PTR"/></hostnames>')
+    process(db, assign(db, observation(db, "upload:named", content=xml), dev["network_scope_association"]))
+    for step in range(2):
+        if hardware_first == (step == 0):
+            xml = mac_lifecycle_xml(address=ADDRESS, start=start, mac="00:12:22:33:44:bb")
+            process(db, assign(db, observation(db, "upload:hardware", content=xml), dev["network_scope_association"]))
+        else:
+            decide(db, evidence_id, 0, review_scoped_hostname(db, evidence_id, 0))
+    assert approved_scoped_names(db)
+    lease = retain(db, dev, csv_export(time))
+    assert not approved_scoped_names(db)
+    retire_evidence(db, source_family=HOSTNAME_EVIDENCE_UPLOAD, encounter_id=lease["evidence_id"], actor="admin",
+                    reason="Fixture retirement", adapter=adapter_for_source(
+                        HOSTNAME_EVIDENCE_UPLOAD, hostname_evidence_dir=db.parent / "hostname-evidence"))
+    assert review_scoped_hostname(db, evidence_id, 0)["approve_ready"]
+    assert not approved_scoped_names(db)
+    assert scoped_hostname_history(db)["items"][0]["network_suspension"]["source_url"] is None
 
 
 def test_shared_ip_can_receive_separate_dhcp_approvals(review_fixture, monkeypatch):
@@ -165,6 +352,13 @@ def test_later_arp_conflict_suspends_and_retiring_optional_arp_restores(review_f
     retire(dhcp)
     assert not approved_scoped_names(db)
     assert hostname_evidence_file(evidence, dhcp["evidence_id"], db_path=db) is None
+    history = scoped_hostname_history(db, decision_id=decisions[0]["decision_id"])["items"][0]
+    assert history["network_evidence"]["supporting"][0]["source_url"] is None
+    assert history["network_evidence"]["corroborating"][0]["source_url"] is None
+    unavailable = review_scoped_hostname(db, evidence_id, 0)["network_evidence"]["uncertain"]
+    for export in (dhcp, agreeing, conflicting):
+        row = next(item for item in unavailable if item["evidence_id"] == export["evidence_id"])
+        assert not row["source_url"] and not row.get("source_line_url")
 
 
 def test_sequential_reuse_is_visible_and_overlapping_lease_holds_review(review_fixture):
