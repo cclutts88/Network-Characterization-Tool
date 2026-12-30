@@ -29,16 +29,16 @@ TOOLS = ("nct-upgrade-recovery.py", "nct_phase1_migration.py", "build_nct_range_
 SOURCE = ("0.16.0-local-r9-review-45ee6c6", "45ee6c61a05a4f3cbde6a35988087200f29f1b18")
 APP = "sha256:8285383742d55bd139829cb2c988a7ac54e36a29b224eded48f9f1f347481a32"
 CONSOLE = "sha256:ff5baea514c19f6d076387ca5c952e3a83a5394b3a77d4140987c267fae08f8e"
-TARGET = "39e4f8a908f4addd12c64f1ea6490af647bdf447"
-BUILD = "0.16.0-local-r9-offline-39e4f8a"
-IMAGE = "sha256:e2278a1abc6376ce1d14d5d78c354493c0a0dcd924d13c09a0c7f43294c1c1e0"
+TARGET = "7766eb7d3b18b9b7bb0ceaad36e1dadcbf8b778d"
+BUILD = "0.16.0-local-r9-offline-7766eb7"
+IMAGE = "sha256:826bfc9d4a77b64c614eb448eb784b82ba0d541a9ed0d8b6fb3476c86d5d1b6c"
 TAG = "nct-recovery-console:" + BUILD
 ORIGINAL = {
     "nct_update_host.py": "d38eb79b4ea782b3d490701e5447a510b21462684a2282a486c21750238d1f86",
     "nct_update_work.py": "c89c7b61d547d7a643d11af26bf4163ea55a014a9fc377ee3a1c85c113481135",
     "nct-range-data-check.py": "4af4c4d7e67c73e12ebd2eab3ae583d0a09adc3086e7895b0dbea746654b7bf7",
 }
-CANDIDATE = {**ORIGINAL, "nct_update_host.py": "b37502e8d7435ac7de76a27cdc6a38ce67dd060bf249922e1492680fdd7e1a5f"}
+CANDIDATE = {**ORIGINAL, "nct_update_host.py": "fb4e76ba616dc096567df3eb503f0f94c0746f129b915416fabc80502bab2966"}
 CONTRACT = "nct-phase1-recovery-only-v1"
 
 
@@ -168,6 +168,9 @@ class Migration(transaction["Upgrade"]):
         if not state["managed_bindings"]:
             raise ValueError("Vault access must already be configured")
         host.bind_managed_files(state, {**app["Config"], "HostConfig": dict(app["HostConfig"])})
+        # Do not infer a new authority, create storage or rewrite the old receipt.
+        if host.verify_guard_source(app) is None:
+            raise ValueError("The existing application must have verified retirement history")
         folder = protected(Path(self.config["managed_vault_dir"]), True)
         escrow = protected(Path("/opt/nct-access-escrow"), True)
         key = folder / "vault.key"

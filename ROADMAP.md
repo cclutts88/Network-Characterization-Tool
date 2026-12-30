@@ -1,7 +1,9 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 evidence protection · Started 30 December 2026 at 05:09 Chicago. The interim Linux rehearsal restored the original application with both retirement records, including one made after backup. At 05:24, 316 focused checks passed. Independent recheck pending. **ToDo** · Rebuild, repeat both installation paths in Linux and disposable Proxmox, verify the matching Recovery migration and inspect VM 301 read-only. No live migration, vault transfer or restart.
+**Current** · Phase 1 replacement qualification · Started 30 December 2026 at 05:26 Chicago. Development reviews cleared 7766eb7. All 3,636 Linux regression tests and 452 packaged checks passed. The default fresh boot verified the original retirement location. **ToDo** · Complete fresh and populated testing, the separate Recovery migration, a combined rollback with real retirement decisions in the disposable fixture and local Proxmox. Live work remains on hold.
+
+**Development checks** · 05:09–05:26 Chicago. The interim Linux rehearsal restored the original application and preserved both retirement records. The final development run passed 316 focused checks including repeat refusals, a stopped restore and canceling a retry. The migration tooling passed 110 checks. These counts overlap the larger regression run.
 
 **Rehearsal finding** · 04:59–05:09 Chicago. The native 39e4f8a application update and cold boot passed with sample accounts and matching downloads, but restore required compatible Recovery. The original had a guard in another location. Compatible Recovery restored the selected records and kept later work separately. This does not prove the full retirement history is safe. Prior isolated results remain limited to their stated checks.
 

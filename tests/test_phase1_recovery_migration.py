@@ -116,6 +116,24 @@ def test_migration_access_check_cannot_initialize_state(tmp_path):
     assert not obj.state.exists()
 
 
+@pytest.mark.parametrize("guard", ["legacy", "conflict"])
+def test_migration_refuses_unverified_retirement_history_before_transfer(tmp_path, monkeypatch, guard):
+    obj = migration.Migration.__new__(migration.Migration)
+    obj.config = {"state_dir": str(tmp_path / "state"), "data_dir": str(tmp_path / "data"),
+                  "container": "nct", "managed_vault_dir": "/etc/nct-managed"}
+    obj.engine = object()
+    host = migration.transaction["Host"]
+    monkeypatch.setattr(host, "managed_bindings", lambda self, state: ["fixture"])
+    monkeypatch.setattr(host, "bind_managed_files", lambda *args: None)
+    app = {"Image": "fixture", "Config": {}, "HostConfig": {}, "Mounts": []}
+    if guard == "conflict":
+        app["Mounts"].append({"Destination": "/run/nct-retirement-guard", "Source": "/different"})
+    before = dict(obj.config)
+    with pytest.raises(ValueError, match="verified retirement history"):
+        obj.check_access(app)
+    assert obj.config == before and not list(tmp_path.iterdir())
+
+
 def test_generic_rollback_cannot_recover_a_separate_migration():
     generic = migration.transaction["Upgrade"].__new__(migration.transaction["Upgrade"])
     for field in ("migration_manifest", "prior_receipts"):
