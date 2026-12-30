@@ -1,6 +1,8 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Phase 1 remains open** · [Remaining stabilization checks](#phase-1-stabilization-checklist)
+
 **Installed and verified on local VM 301** · Phase 1 · 30 December 2026 · Qualification 01:26:19–01:53:35 Chicago. Live installation and verification 01:56:13–02:10:07. Update and Recovery installed 45ee6c6 from 846240a. Both comparisons matched 96,064 files, existing permissions and vault access. Live guidance and reviewer controls checked. No batch awaited approval on 301. The two-person Chrome rehearsal on the same build verified both confirmations and all 12 downloads in isolation. Independent review CLEAR. Local Range only. [Verification](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026)
 
 **Verified in isolation** · Phase 1 · 30 December 2026 · 00:38:55–01:04:00 Chicago. Named batch approvals and independent reviewer handoff passed Linux, Chrome and disposable local Proxmox. Both Chrome trials matched 12 of 12 downloads. Independent review CLEAR. VM 301 was on 846240a during this check. See the installation record above. [Verification](docs/PHASE1_WORKSTATIONS.md#independent-batch-review-on-30-december-2026)
@@ -15,7 +17,7 @@ Foundational Redesign and Governing Roadmap
 
 **Installed on VM 301** · 29 December 2026 · Started 18:35:33 Chicago · Live verification finished 19:52:07 Chicago. Local Range only. Update and Recovery installed 1ae2654 from d106929 after a successful isolated upgrade and restore. Both live comparisons matched all 96,064 retained files, 193 registered artifacts, permissions and vault access. The collection pause cleared.
 
-**ToDo** · Keep the Guide on the focused topic after a shortcut scrolls the page under a stationary pointer. Add a keyboard and pointer regression check. Investigate the roughly 44 seconds without a checkpoint during the initial stopped-work check. It continued automatically.
+**Observations on 1ae2654** · The Guide changed topics after a shortcut jump. Recovery continued automatically after a long first check. Both are tracked in the [stabilization checklist](#phase-1-stabilization-checklist).
 
 **Verified in isolation** · 29 December 2026 · 17:09:36 to 18:08:24 Chicago · Phase 1 R3 · `1ae2654` passed fresh offline installation, populated upgrade from `d106929`, rollback and both user types on isolated Linux and disposable local Proxmox. No live update. [Test record](#one-build-for-first-use-and-recovery)
 
@@ -25,9 +27,7 @@ Foundational Redesign and Governing Roadmap
 
 **Verified in isolation** · 29 December 2026 · 14:49:20 to 15:06:51 Chicago. [SSH instructions and Help](#ssh-instructions-and-help) passed Linux and disposable Proxmox checks. VM 301 remains on d106929.
 
-**29 December 2026 · Stabilization remains active.** The last verified
-local installation is d106929. Foundation through ace27e2 includes the
-deployment record. Neither fact establishes mission acceptance or a main release.
+**30 December 2026 · Stabilization remains active.** Local VM 301 runs 45ee6c6. The installation record is 91fcc1f. Mission acceptance and release on main remain separate.
 
 **Start with the [delivery plan and dependency diagram](docs/DELIVERY_PLAN.md).**
 It separates working capabilities, gaps, decisions and acceptance checks.
@@ -53,13 +53,25 @@ dependencies, unfinished work and acceptance checks.
 **Earlier result** · Phase 1, R2 · 2026-12-29 14:00:57 to 14:18:26 Chicago.
 The [interrupted-work rehearsal](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result)
 and [storage completion checks](#storage-completion-and-concurrent-decisions)
-passed on disposable Proxmox data. The storage fix is pending installation.
+passed on disposable Proxmox data. The storage fix shipped with the subsequent updates.
 
 **Earlier result** · Phase 1 · 2026-12-29 14:21 to 14:33:24 Chicago.
 [Recovery saved result](#recovery-saved-result) passed isolated display tests.
 See the [package rehearsal](#ssh-package-rehearsal) for subsequent checks.
 
-**ToDo** · Keep monitoring simultaneous inventory decisions. At the next planned VM 301 boot verify Recovery starts automatically. Qualify the final demonstration candidate with clean and populated installs, restricted and administrator workflows and independent review. Explicit demonstration approval remains open.
+### Phase 1 stabilization checklist
+
+30 December 2026 · Review started 02:13:29 Chicago. Local VM 301 runs [45ee6c6](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026). Phase 1 remains open.
+
+| Area | Verified | What remains |
+|---|---|---|
+| R1 · Recovery | [Interrupted work](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result) blocked replacement and preserved the queue. The latest update and restore rehearsal passed. | Time the first check for stopped work and investigate the 44-second gap observed on 1ae2654. Repeat failed upload and missing receipt cases on the final package. Verify Recovery starts automatically at the next planned VM 301 boot. |
+| R2 · Concurrent work | The [storage repair and paired decisions](#storage-completion-and-concurrent-decisions) passed on disposable data. The installed build includes the repair. | Repeat simultaneous reviews on the final package. Require one decision, a clear response to the other operator and no duplicate work. Capture diagnostics if the earlier unavailable response or lost worker returns. Their original causes remain open. |
+| R3 · First use | [Separate collector and reviewer](docs/PHASE1_WORKSTATIONS.md#batch-approval-update-qualification-on-30-december-2026) verified both device confirmations and all 12 downloads in isolated Chrome. | Fix Guide topic changes after keyboard navigation scrolls content under a stationary pointer. Test both input methods. Repeat the [uncoached walkthrough](docs/FIRST_USE_PILOT.md) with fresh participants. Check Guided Setup, finding pending reports, partial-result reasons, broad Hunt matches, forwarded traffic and administrator handoffs without widening access. |
+| R3 · Demonstration | [1ae2654](#one-build-for-first-use-and-recovery) passed both installation paths. 45ee6c6 passed populated upgrade and rollback. | Use one final build for clean offline installation, populated upgrade and restore on isolated Linux and disposable Proxmox. Recheck both account types, saved layouts, older Docker limits and health, disk and queue visibility. Obtain independent clearance and explicit demonstration approval. |
+
+Keep the original approval records and results. The next feature work stays on hold until demonstration approval.
+
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
 
 Functionality-first stabilization freeze started (2026-11-05): pause new feature
