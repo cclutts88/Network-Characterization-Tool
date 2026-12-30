@@ -3,7 +3,7 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
-**Current** · 29 December 2026 · 17:09:36 Chicago · Phase 1 R3 · Audit contextual guidance and How NCT Works, then qualify one build on isolated Linux and local Proxmox for clean offline installation, populated upgrade, rollback and both user roles. No live changes.
+**Verified in isolation** · 29 December 2026 · 17:09:36 to 18:08:24 Chicago · Phase 1 R3 · `1ae2654` passed fresh offline installation, populated upgrade from `d106929`, rollback and both user types on isolated Linux and disposable local Proxmox. No live update. [Test record](#one-build-for-first-use-and-recovery)
 
 **Verified in isolation** · 29 December 2026 · 16:27:29 to 17:02:34 Chicago · Phase 1 R3 · Fresh-only 100e56a passed on isolated Linux and local Proxmox. VM 301 remains on d106929. No live installation. [Offline checks and limits](#full-offline-installation)
 
@@ -11645,6 +11645,88 @@ from analysts. Existing tutorial groups, progress and permissions remain.
   identities, start times, configuration and last operation matched.
 - See the [package rehearsal](#ssh-package-rehearsal) for the later update,
   rollback and remaining acceptance checks.
+
+#### One build for first use and recovery
+
+29 December 2026 · Phase 1 R3 · Candidate `1ae2654` on the foundation branch.
+Both isolated Linux and local Proxmox passed the two routes. The connected build host prepared the images. Installation used an empty
+Docker cache on pre-provisioned Debian 12 with Docker 27.5.1 and no network
+adapter. The populated route used a separate data directory with synthetic
+evidence and the `d106929` application and corresponding Recovery source.
+The two paths do not share data.
+
+| Item | SHA-256 |
+| --- | --- |
+| Fresh-only QA ZIP | `0c869eb3535dd64aadc9c2010d44f7716190892913772dcfe0c5afb678fe834d` |
+| Sealed ZIP manifest | `c9d5a448a5657db4acacef91bd829bb42144c98ddb5cad380c5981c7c8def25b` |
+| Tested pre-seal manifest | `eaed368cf0e89e7908f6ef6c949cfa09bfed62e3c4982f3b248af876fac877b0` |
+| Update from d106929 | `754edd42ad46d1f1476341174db404da8b9c10636b20aaa7c9bfdcfebc46871f` |
+| Shared application configuration | `171c1a23c324082e131b2ba571ced5a86bf82fdfed611866ca19ea079407adca` |
+
+The fresh package and update have identical application configuration and
+17 matching ordered layers. The two transfer pieces were rejoined offline
+and compared byte for byte with the sealed ZIP. Do not use the fresh package
+for updates. Earlier candidates `2acc763` and `872140b` were superseded.
+
+**Operator guidance**. How NCT Works opens with shortcuts and 25 expandable
+topics. The restricted edition starts in My workspace. The Guide distinguishes
+viewing from contact, requesting data from reading saved sessions, and opening
+Recovery from applying an update. Parent headings explain the overall task.
+Tests cover keyboard navigation, deep links, Back, tutorial resumption and
+withdrawal of access while progress is saving.
+
+The repeatable browser check in `tests/novice_review_browser.cjs` checks the
+structure of 433 static messages and compares pointer and keyboard events
+on rendered controls. The repeatable run exercised 244 pairs. A separate 13-page audit exercised 266 visible pairs.
+Counts depend on viewport and data. The tests check consistency and selected
+expected meanings. They cannot establish comprehension of every possible
+contextual message. The novice review found and corrected misleading Map,
+Reach, Help and Recovery explanations.
+
+**Test record**. The disconnected installer refused occupied paths, existing
+state, conflicting containers and symlinks. It resumed after an interrupted
+password prompt. First sign-in started Recovery and returned to the app.
+The test compared the original XML and device report before and after a
+full shutdown and cold start. The Windows host had failed an in-place
+virtual machine reboot in an earlier trial. Every counted run used two
+different boot IDs and the same persistent disk. The Windows virtualization
+driver logged a virtual CPU warning after power-down. Both cold starts
+passed. The disposable Proxmox guest and uploads were removed.
+
+The populated rehearsal cycled the Recovery helper through interruption,
+failure, reversal and success before applying the update over HTTPS. It
+used 48,000 small test files plus sample records, 48,025 files in total. Recovery verified the
+backup and installation. The checks compared users, grants, approval rules,
+vault state, original files, scan and artifact records including stored
+dates, and network scopes. All passwords and evidence were synthetic.
+The same IP stayed separate in two scopes. The test checked the original
+installation after rollback and checked separately preserved changes,
+including new role history and a file created after the backup.
+
+Both installs exercised administrator and restricted sign-ins through
+authenticated HTTPS. New users started without access. Tests granted Map
+access, compared inheritance against opting out of new scopes, revoked
+sessions, signed in again and verified Library access without Map access.
+The populated path also checked wrong-scope denial and blocked repeat work.
+One approved request
+entered a simulated queue with device contact disabled.
+
+Linux browser tests used isolated, simulated data. They covered accounts
+at six widths, tutorials at 900, 1024 and 1366 pixels, and a broader
+walkthrough with the Guide open and closed. The installed Proxmox checks
+used real sign-ins and HTTP requests inside a disconnected guest. Visual
+browser checks ran separately. The Linux suite passed 3,500 tests. One
+historical package check skipped in the general run passed in the separate
+11-test run with the original verified package. This gives 3,501 distinct
+passing tests. The compatibility matrix also passed.
+
+**Limits**. The application and Recovery ran locally with preinstalled
+prerequisites and separate test state. No target was contacted. These are
+local Range results only. Existing VM 301, main and mission installations
+were untouched. The custom role topic still shares the broader access
+warning. Its expanded steps explain preview and confirmation. Keep R3
+open for a first-use group exercise, older Docker limits, health, disk and
+queue review and explicit demonstration sign-off.
 
 #### Full offline installation
 
