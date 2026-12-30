@@ -1,7 +1,7 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 stabilization · 30 December 2026 · Started 02:48:03 Chicago. R1 Recovery progress and R3 Guide focus first. Then exercise failure handling, concurrent reviews and first use, qualify one candidate and present the results for demonstration approval. Preserve VM 301 and main.
+**Current** · Phase 1 stabilization · 30 December 2026 · Started 02:48:03 Chicago. At 03:14 the 0f598e8 rehearsal passed both Linux installation paths, restart and recovery. The first-use trials found additional navigation and guidance gaps. Repeat qualification with the corrections. **ToDo** · Repeat the affected first-use exercises, both installation paths, local Proxmox and independent review. Record the next planned 301 boot and request demonstration approval. VM 301 remains on 45ee6c6.
 
 **Verified on disposable local Proxmox** · Phase 1 R2 · 30 December 2026 · 02:18:42–02:37:43 Chicago. [59cf167](https://github.com/cclutts88/Network-Characterization-Tool/commit/59cf1678252672537794f0a91bce034fba4cfc42) prevents duplicate work for identical saved views. All 100 pairs and the six-reader Map exercise passed. Source changes triggered a refresh. Live VM 301 stayed on 45ee6c6. [Failure, correction and verification](docs/PHASE1_WORKSTATIONS.md#concurrent-network-views-on-30-december-2026)
 

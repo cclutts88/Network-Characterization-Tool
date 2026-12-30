@@ -3542,6 +3542,22 @@ if(guide){
    await auditGuide(page,go,pages,root);
  }
  await go('/help/how-nct-works');
+ if(width===1920){
+   const auth='**/api/auth/me';
+   for(const role of ['analyst','viewer','admin']){
+     await page.route(auth,route=>route.fulfill({json:{authentication_enabled:true,analyst:{username:'role-check',role}}}));
+     await go('/hunting');
+     await page.waitForFunction(role=>document.querySelector('#nct-account-status')?.textContent.endsWith(' · '+role),role);
+     const links=page.locator('a[href="/hunting/offline-references"]');
+     if(role==='admin')assert.ok(await links.count()>=2);
+     else{
+       assert.equal(await links.count(),0);
+       assert.match(await page.locator('main').textContent(),/Offline exploit references \(administrator only\)/i);
+     }
+     await page.unroute(auth);
+   }
+   await go('/help/how-nct-works');
+ }
  const topics=page.locator('details.help-topic');
  assert.equal(await topics.count(),25);
  assert.equal(await page.locator('main > p.callout').count(),0);

@@ -131,7 +131,12 @@ function leavePage(destination=tab){
 }
 function changeScope(previous){
  const next=$('scope').value;$('scope').value=previous;
- confirmDiscard(()=>{sourceScope=next;tab='';return load()})
+ confirmDiscard(()=>{
+  sourceScope=next;
+  // Keep read-only views only if the new workspace still grants them.
+  if(ctx.admin||!['inventory','map','names','library','arkime'].includes(tab))tab='';
+  return load()
+ })
 }
 async function load(message=''){
  const v=++version;
@@ -146,6 +151,7 @@ async function load(message=''){
  if(!Object.hasOwn(pages,tab))tab=Object.keys(pages)[0];
  for(const [key,text] of Object.entries(pages)){
   const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-current',key===tab);
+  if(!ctx.admin)b.dataset.assignedView=key;
   if(key==='roles')b.id='customRoles';
   b.onclick=()=>leavePage(key);$('tabs').append(b)
  }

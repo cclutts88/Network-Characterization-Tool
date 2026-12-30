@@ -451,6 +451,9 @@ def test_first_reader_topics_and_accurate_boundaries():
     assert "Historical device records without verified analysis require conversion" in full
     assert "earlier on-demand behavior" not in full
     assert "Ask an administrator to manage uploads" in full
+    assert "Firewall only keeps the existing route" in full
+    assert "If Hunt, Reach or Collection History is missing" in full
+    assert "Evidence Library or Arkime stays open if available" in restricted
     assert "only Pull now or an enabled schedule" not in full
     assert "Build details" not in restricted and "Manage custom roles" not in restricted
     assert set(re.findall(r'<a href="([^"]+)"', restricted)) == {"/access"}

@@ -630,6 +630,38 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('#nct-sidebar a[href="/network-map"]').count(),0);
   assert.deepEqual(restrictedRequests.filter(path=>!path.startsWith('/api/access/')&&
     !['/access','/help/how-nct-works','/api/auth/me','/assets/nct-session.js'].includes(path)),[]);
+  // Compare the same restricted view in two scopes, then lose that view in a third.
+  await page.route('**/api/access/context?*',r=>r.fulfill({json:{admin:false,preferred:'a',
+    scopes:['a','b','c'].map(scope_id=>({scope_id,label:'Scope '+scope_id}))}}));
+  await page.route('**/api/access/workspace?*',r=>{
+    const id=new URL(r.request().url()).searchParams.get('scope');
+    return r.fulfill({json:{rights:id==='c'?['inventory']:['inventory','map','library']}});
+  });
+  await page.route('**/api/access/hosts?*',r=>r.fulfill({json:{items:[]}}));
+  const libraries=[];
+  await page.route('**/api/access/library?*',r=>{
+    const id=new URL(r.request().url()).searchParams.get('scope');libraries.push(id);
+    return r.fulfill({json:{items:[{kind:'import',saved_at:'date-'+id}]}});
+  });
+  await page.goto(origin+'/access');
+  await page.locator('#tabs [aria-current=true]').waitFor();
+  await page.evaluate(()=>{window.NCTGuide.setGuideEnabled(true);window.NCTGuide.setGuidePinned(false)});
+  const mapLink=page.locator('#nct-sidebar a').filter({hasText:'Map Overview'});
+  await mapLink.hover();
+  assert.match(await page.innerText('#nct-guide-description'),/saved network/);
+  assert.equal(await scope.inputValue(),'a');
+  await click('Evidence Library');
+  await page.getByText('import · date-a').waitFor();
+  await page.locator('#tabs [aria-current=true]').focus();
+  assert.match(await page.innerText('#nct-guide-description'),/evidence types/);
+  await choose('Scope b');
+  await page.getByText('import · date-b').waitFor();
+  assert.equal(await page.getByText('import · date-a').count(),0);
+  await choose('Scope c');
+  await page.getByText('Scope c · Host Inventory',{exact:true}).waitFor();
+  assert.equal(await page.getByText('import · date-b').count(),0);
+  assert.deepEqual(libraries,['a','b']);
+  assert.equal(await page.locator('#nct-sidebar a[href="/hunting/offline-references"]').count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS: saved account, section toggles, review, assigned scope, locked plan and cancellation, six layouts');
  }finally{server.close();try{await browser.close()}finally{proc.stdin.end()}}

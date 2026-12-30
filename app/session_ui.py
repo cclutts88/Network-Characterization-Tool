@@ -157,7 +157,14 @@ SESSION_SCRIPT = r"""
     document.addEventListener('visibilitychange', refresh);
     document.addEventListener('nct:pause-refresh', refresh);
     function showAccount(data) {
-      if (health) health.hidden = data.authentication_enabled !== false && data.analyst?.role !== 'admin';
+      const restricted=data.authentication_enabled !== false && data.analyst?.role !== 'admin';
+      if (health) health.hidden = restricted;
+      if (restricted) {
+        for (const link of document.querySelectorAll('a[href="/hunting/offline-references"]')) {
+          if (link.closest('#nct-sidebar') || link.id==='manageExploitReferences') link.remove();
+          else link.replaceWith(link.textContent+' (administrator only)');
+        }
+      }
       if (!data.authentication_enabled) {
         status.textContent = 'Local operator mode · accounts are disabled';
         if (scopes) scopes.hidden = false;
