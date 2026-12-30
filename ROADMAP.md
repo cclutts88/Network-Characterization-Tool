@@ -1,6 +1,20 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Current** · Phase 2 E2 · Started 30 December 2026 at 12:42 Chicago. Check address reuse over time, separation between scopes, and how Compare distinguishes lost coverage from a lost host. Use isolated examples and preserve original times and analyst history.
+
+**E2 baseline** · 134 isolated Linux checks passed. A separate two-day example kept the same IP separate across scopes. Within one scope, the second report supplied a different MAC and hostname. NCT flagged a conflict and preserved the observed name, yet the earlier approved name still led the display. A comparison against a different target also counted the earlier address as removed. Scan Compare says “confirmed only earlier” while Analysis History uses “removed.” Five original files retained their contents and modification times.
+
+**ToDo** · Separate missing coverage from host changes across summaries, detail views and saved history. For possible address reuse, show the dated observations and their sources together for review. Avoid carrying a prior identity into a disputed interval or deciding a device changed from its MAC or name alone. No automatic changes to analyst decisions.
+
+**Phase 2 E1 · Combined validation** · 30 December 2026, 12:19–12:41 Chicago. The tutorial now highlights the control without placing a label over its text. At 900 and 1024 pixels the inventory and tutorial fit together. Short screens can scroll the instructions independently.
+
+**Additional fixes found in validation** · Reach and Compare could mistake incomplete coverage for a closed or removed port. Missing, failed, timed-out or unverified phases and missing host coverage now withhold those conclusions. Positive observations remain available. A changed phase file forces Reach to recheck coverage. Saved reports stay intact. Older scan analyses may need a one-time local refresh to include host timeouts. Their originals and previous results stay intact.
+
+**Checks** · 3,783 isolated Linux tests, 27 JavaScript suites and the Chromium walkthrough passed. Both diskless Linux runs, including local Proxmox, passed 364 checks, four browser cases and separate restart and retirement exercises with synthetic evidence. All 304 Map receipts and links survived, and the contents and modification times matched on all 610 paths. Reopening 4,000 hosts required no further parsing. Independent novice checks covered 30 layouts and two additional short-screen transitions.
+
+**Limits** · Applies to the tested paths and sources. Older unregistered files still need explicit registration for reuse. No live upgrade, scan, verification of live file contents or change to the stable demonstration build on VM 301.
+
 **Phase 2 E1 · Saved Reach reports** · 30 December 2026, 11:55–12:14 Chicago. Reach now checks the evidence behind each saved assessment. Retiring a verified unrelated source leaves the report, date and original links available. When a required source retires, Reach withholds the result and offers **Generate report**. The Guide and How NCT Works explain when to reassess.
 
 **Checks** · 3,762 isolated Linux tests, 27 JavaScript suites, the Chromium walkthrough, 42 novice checks and 151 disposable local Proxmox checks passed. Across an application restart, the unrelated assessment remained available and the dependent one stayed hidden. Both stored reports were unchanged. All six files, including the originals and registered copies, kept their contents and modification times. Synthetic data only. VM 301 remains on the accepted demonstration build 6f5a3f1.
@@ -19,7 +33,7 @@ Foundational Redesign and Governing Roadmap
 
 **Earlier experiment** · Before this fix one busy device occupied all 300 places in a 304-collection Map test. A trial grouped the 304 receipts into four versions across three scoped identities. The first change only corrected observation order. The Map history work above supersedes that limit.
 
-**Follow-up** · At 900 pixels the tutorial badge can obscure part of the refresh interval. Refresh and tutorial controls remain usable.
+**Resolved in combined E1 validation** · The 900-pixel tutorial overlap reported here is fixed. See the combined checks above.
 
 **Verified** · 30 December 2026, 10:30–10:44 Chicago. Withdrawing a superseded collection no longer rebuilds or interrupts the current device view. NCT checks the selected records again after verifying files. A selected retirement during verification can stop that read. Reopening shows the eligible fallback or removes the device if none remains. The Guide, tutorial, Map help and preview explain retirement more accurately.
 

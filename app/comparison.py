@@ -318,6 +318,14 @@ def merge_scan_group(analyses: Iterable[dict], manifests: list[dict]) -> dict:
         str(m.get("execution_note") or "A scan phase did not complete.")
         for m in manifests if m.get("partial_results")
     ]
+    # Carry missing phase hosts separately from observed ports. A merged
+    # host can have been up for only one of the selected protocols.
+    gaps = {}
+    for manifest in manifests:
+        for ip, protocols in manifest.get("phase_host_gaps", {}).items():
+            gaps.setdefault(ip, []).extend(protocols)
+    if gaps:
+        merged = {**merged, "phase_host_gaps": gaps}
     if not notes:
         return merged
     coverage = {**(merged.get("coverage") or {}), "partial_results": True}
@@ -548,7 +556,12 @@ def _analysis_protocols(analysis: dict) -> set[str]:
     }
 
 
-def _explicit_port_assessed(analysis: dict, protocol: str, port: int) -> tuple[bool, str]:
+def _explicit_port_assessed(analysis: dict, protocol: str, port: int, host: dict | None = None) -> tuple[bool, str]:
+    if host:
+        if any(item.get("host_timed_out") for item in host.get("scan_coverages") or []):
+            return False, "The host timed out before assessment finished"
+        if protocol.upper() in (analysis.get("phase_host_gaps") or {}).get(host.get("ip"), []):
+            return False, f"The {protocol.upper()} phase did not verify this host"
     coverage = analysis.get("coverage") or {}
     if protocol.upper() in coverage.get("incomplete_protocols", []):
         return False, _phase_limit_reason(coverage, protocol.upper())
@@ -746,7 +759,9 @@ def compare_analyses(
                 if max_port_details is not None and port_detail_count > max_port_details:
                     raise ComparisonLimitExceeded("The comparison contains too many port details")
                 missing_analysis = before_analysis if old_port is None else after_analysis
-                assessed, reason = _explicit_port_assessed(missing_analysis, protocol, port)
+                assessed, reason = _explicit_port_assessed(
+                    missing_analysis, protocol, port, old_host if old_port is None else new_host
+                )
                 # A missing explicit row cannot establish the omitted state because
                 # the reusable base result deliberately does not invent extraport
                 # attribution. Preserve the port as Not assessed even if the scan
@@ -773,12 +788,12 @@ def compare_analyses(
                 reason = "Both saved results explicitly reported the same state and fingerprint"
                 unchanged_port_count += 1
             elif old_evidence.get("state") == "open" and new_evidence.get("state") in {"closed", "filtered"}:
-                assessed, reason = _explicit_port_assessed(after_analysis, protocol, port)
+                assessed, reason = _explicit_port_assessed(after_analysis, protocol, port, new_host)
                 classification = "no_longer_observed" if assessed else "not_assessed"
                 if classification == "no_longer_observed":
                     removed_ports.append(old_evidence)
             elif old_evidence.get("state") in {"closed", "filtered"} and new_evidence.get("state") == "open":
-                assessed, reason = _explicit_port_assessed(before_analysis, protocol, port)
+                assessed, reason = _explicit_port_assessed(before_analysis, protocol, port, old_host)
                 classification = "newly_observed" if assessed else "not_assessed"
                 if classification == "newly_observed":
                     added_ports.append(new_evidence)

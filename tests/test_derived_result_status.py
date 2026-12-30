@@ -177,7 +177,7 @@ def test_rollback_contract_restores_matching_status_without_changing_result(tmp_
     current = SUPPORTED_DERIVED_RESULT_CONTRACTS[NMAP_BASE_ANALYSIS_FAMILY]
     upgraded = {
         **SUPPORTED_DERIVED_RESULT_CONTRACTS,
-        NMAP_BASE_ANALYSIS_FAMILY: replace(current, analysis_version="nmap-base-analysis:2"),
+        NMAP_BASE_ANALYSIS_FAMILY: replace(current, analysis_version="nmap-base-analysis:3"),
     }
 
     assert list_derived_result_status(db_path, contracts=upgraded)["items"][0]["state"] == "STALE"

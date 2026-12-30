@@ -30,6 +30,14 @@ def historical(db, data, key, case, *, scope=None, completed_at=None, **group):
     if case in ("timeout", "numeric"):
         flag = b"true" if case == "timeout" else b"1"
         udp = udp.replace(b"<host ", b'<host timedout="' + flag + b'" ').replace(b'"open"', b'"closed"')
+    if case == "other_host":
+        udp = udp.replace(b'192.0.2.10', b'192.0.2.11')
+    if case == "down":
+        udp = udp.replace(b'state="up"', b'state="down"').replace(b'"open"', b'"closed"')
+    if case == "wrong_count":
+        udp = udp.replace(b'numservices="2"', b'numservices="1"')
+    if case == "wrong_prefix":
+        udp = udp.replace(b'services="443-444"', b'services="T:443-444"')
     if case == "error":
         udp = udp.replace(b'exit="success"', b'exit="error"')
     files = {"TCP": XML, "UDP": udp}
@@ -274,11 +282,118 @@ def test_history_checks_only_on_demand_and_rechecks_local_copy(tmp_path, monkeyp
     assert not view["coverage"]["phase_sources"]
 
 
+@pytest.mark.parametrize("case", ["timeout", "missing", "failed", "clean", "other_host", "down", "wrong_count", "wrong_prefix", "orphan_merge"])
+def test_reach_requires_verified_phase_for_absence(tmp_path, monkeypatch, case):
+    from app import main, network_map
+    from test_network_evidence_cache import _init_descriptor_database
+
+    db = tmp_path / "analyzer.db"
+    _init_descriptor_database(db)
+    for module in (main, network_map, poc):
+        monkeypatch.setattr(module, "DB_PATH", db)
+        monkeypatch.setattr(module, "DATA_DIR", tmp_path)
+    for module in (main, network_map):
+        monkeypatch.setattr(module, "CONFIG_DIR", tmp_path / "device-configs")
+    monkeypatch.setattr(main, "run_directory", lambda run: tmp_path / "scan-runs" / run)
+    monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: [])
+    # Port 443 has direct evidence. The scan list alone mentions port 444.
+    monkeypatch.setattr(f"{__name__}.XML", XML.replace(
+        b'numservices="1" services="443"', b'numservices="2" services="443-444"'))
+    if case == "orphan_merge":
+        phase = tmp_path / "tcp.xml"
+        phase.write_bytes(XML.replace(b"<host ", b'<host timedout="true" '))
+        poc.merge_nmap_xml([phase], tmp_path / "aggregate.xml")
+        _, path = make_run(db, tmp_path, "a" * 32, (tmp_path / "aggregate.xml").read_bytes())
+    else:
+        _, path = historical(db, tmp_path, "a", case)
+    before = originals(db, tmp_path)
+    client = TestClient(app, base_url="https://testserver")
+
+    def assess(protocol, port):
+        response = client.post("/api/reachability/evaluate", json={
+            "source": "Internet", "destination": "192.0.2.10", "protocol": protocol, "port": port,
+        })
+        assert response.status_code == 200
+        result = response.json()
+        if result["service_observation"] == "not_observed":
+            assert result["counts"]["coverage_proofs"] == 0 and result["outcome"] != "Not Exposed"
+        return result["service_observation"]
+
+    assert assess("tcp", 443) == "observed_exposed"
+    assert assess("tcp", 444) == ("not_observed" if case in {"missing", "orphan_merge"} else "not_exposed")
+    if case in {"clean", "missing", "wrong_count", "wrong_prefix"}:
+        assert assess("udp", 443) == "observed_exposed"
+    else:
+        assert assess("udp", 443) == "not_observed"
+    assert assess("udp", 444) == ("not_exposed" if case == "clean" else "not_observed")
+    # First use may prepare derived results. Only the three original storage
+    # tables and files must already be identical on that first read.
+    rows, files = originals(db, tmp_path)
+    assert rows[:3] == before[0][:3] and files == before[1]
+
+    if case == "clean":
+        # Replace a disposable run-local copy while keeping size and timestamp.
+        phase = path.with_name("udp-scan.xml")
+        saved = phase.stat()
+        replacement = phase.with_suffix(".other")
+        replacement.write_bytes(phase.read_bytes().replace(b"nginx", b"other"))
+        os.utime(replacement, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        replacement.replace(phase)
+        changed = originals(db, tmp_path)
+        assert changed != before
+        assert assess("udp", 444) == "not_observed"
+        assert any("unverified" in warning for warning in main._latest_network_evidence()["warnings"])
+        assert originals(db, tmp_path) == changed
+
+
+@pytest.mark.parametrize("old,new", [
+    (b"<host ", b'<host timedout="true" '),
+    (b"<host ", b'<host timedout="1" '),
+    (b'exit="success"', b'exit="error"'),
+    (b'<finished time="110" exit="success"/>', b''),
+    (b'numservices="2"', b'numservices="1"'),
+    (b'<host ', b'<scaninfo type="syn" protocol="tcp" numservices="1" services="443"/><host '),
+])
+def test_reach_cannot_prove_absence_from_incomplete_native_xml(old, new):
+    from app.main import parse_xml
+    from app.hunting import build_hunting_analysis
+    from app.reachability import _service_observation, parse_endpoint
+
+    xml = XML.replace(b'numservices="1" services="443"', b'numservices="2" services="443-444"')
+    target = parse_endpoint("192.0.2.10")
+    valid = build_hunting_analysis(parse_xml(xml))
+    assert _service_observation(target, "tcp", 444, valid)["state"] == "not_exposed"
+    partial = build_hunting_analysis(parse_xml(xml.replace(old, new)))
+    assert _service_observation(target, "tcp", 443, partial)["state"] == "observed_exposed"
+    assert _service_observation(target, "tcp", 444, partial)["state"] == "not_observed"
+
+
+@pytest.mark.parametrize("state", [b"filtered", b"closed"])
+@pytest.mark.parametrize("limit", ["timeout", "host_gap", "other_protocol"])
+def test_compare_requires_host_coverage_for_a_negative_state(state, limit):
+    from app.comparison import compare_analyses
+    from app.main import parse_xml
+
+    observed = parse_xml(XML)
+    raw = XML.replace(b'"open"', b'"' + state + b'"')
+    if limit == "timeout":
+        raw = raw.replace(b"<host ", b'<host timedout="true" ')
+    negative = parse_xml(raw)
+    if limit != "timeout":
+        negative["phase_host_gaps"] = {"192.0.2.10": ["TCP" if limit == "host_gap" else "UDP"]}
+    valid = limit == "other_protocol"
+    for first, second, change in ((observed, negative, "ports_removed"), (negative, observed, "ports_added")):
+        result = compare_analyses(first, second)["summary"]
+        assert result[change] == int(valid)
+        assert result["ports_not_assessed"] == int(not valid)
+
+
 def test_historical_guide_explains_the_on_demand_check():
     from app import how_nct_works_ui
     text = how_nct_works_ui.how_nct_works_page().body.decode()
     assert "Completed · coverage unchecked" in text
     assert "Analyze and Compare check them again" in text
+    assert "cannot use an incomplete phase to conclude Not Exposed" in text
 
 
 

@@ -138,7 +138,11 @@ def reviewed_scan(db, db_path, manifest, budget, receipt=None, *, data_dir=None,
     observed = _protocols(child)
     observed.update(str(item.get("protocol", "")).upper() for item in child.get("scan_types") or []
                     if str(item.get("protocol", "")).lower() in PROTOCOLS)
-    if len(observed) < 2 and not phase_review_needed(manifest):
+    # A legacy manifest can omit the original phase inventory entirely.
+    composition = child.get("source_composition") or {}
+    native = (composition.get("kind", "native_or_unmarked") == "native_or_unmarked"
+              and composition.get("provenance_valid", True))
+    if native and len(observed) < 2 and not phase_review_needed(manifest):
         return manifest
     coverage = dict(manifest["coverage"]) if isinstance(manifest.get("coverage"), dict) else {}
     for field in ("unverified_protocols", "failed_protocols", "incomplete_protocols"):
@@ -167,12 +171,24 @@ def reviewed_scan(db, db_path, manifest, budget, receipt=None, *, data_dir=None,
                 RecursionError, sqlite3.OperationalError):
             # A missing legacy registry, damaged file or unsafe XML cannot prove coverage.
             pass
+    gaps = {}
     if result and (not receipt or result[1]["scan.xml"]["observation_id"] == receipt["observation_id"]):
         roots, files = result
         for protocol, root in roots.items():
             name = protocol.upper()
             row = files[protocol + "-scan.xml"]
             sources[name] = {k: row[k] for k in ("observation_id", "sha256", "original_filename")}
+            if analysis and len(roots) > 1:
+                try:
+                    hosts = _phase_hosts(root)
+                except ValueError:
+                    hosts = {}  # An invalid address cannot prove host coverage.
+                for item in analysis.get("hosts") or []:
+                    address = item.get("ip")
+                    host = hosts.get(address)
+                    if address and (host is None or len(host.findall("status")) != 1
+                                    or host.find("status").get("state") != "up"):
+                        gaps.setdefault(address, []).append(name)
             count = sum(host.get("timedout", "").lower() in {"true", "1"} for host in root.iterfind("host"))
             if count:
                 timeouts[name] = count
@@ -194,6 +210,8 @@ def reviewed_scan(db, db_path, manifest, budget, receipt=None, *, data_dir=None,
         coverage["unverified_protocols"] = unknown
         notes.append(f"{' and '.join(unknown)} coverage unverified. Original phases could not be verified.")
     view = dict(manifest, coverage=coverage, execution_phases=planned)
+    if gaps:
+        view["phase_host_gaps"] = gaps
     if timeouts or failed or unknown or manifest.get("partial_results") or coverage.get("partial_results"):
         coverage["partial_results"] = view["partial_results"] = True
         if "Missing results are unknown." not in notes[0]:
@@ -209,7 +227,7 @@ def review_scan_group(db, db_path, manifests, receipts=None, *, data_dir=None, a
             for i, item in enumerate(manifests)]
 
 
-def _phase_index(root):
+def _phase_hosts(root):
     """Index one verified phase once. A second host with the same IP is ambiguous."""
     hosts = {}
     for host in root.findall("host"):
@@ -217,6 +235,11 @@ def _phase_index(root):
                      for a in host.findall("address") if a.get("addrtype") in ("ipv4", "ipv6")}
         for address in addresses:
             hosts[address] = None if address in hosts else host
+    return hosts
+
+
+def _phase_index(root):
+    hosts = _phase_hosts(root)
     start, end = _time_window(root.get("start"), root.find("./runstats/finished").get("time"))
     return hosts, nmap_xml_coverage(root), start, end
 

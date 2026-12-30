@@ -38,7 +38,7 @@ from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_s
 from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 5
+NETWORK_MODEL_CONTRACT_VERSION = 6
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",
@@ -503,12 +503,15 @@ def _scan_artifact_rows(db: sqlite3.Connection, run_ids: set[str]) -> list[list]
             for row in db.execute(
                 f"""SELECT observation.observation_id, observation.sha256,
                            observation.source_ref, observation.original_filename,
-                           artifact.size_bytes, artifact.canonical_path
+                           artifact.size_bytes, artifact.canonical_path,
+                           context.scope_id, context.run_id
                     FROM artifact_observations observation
                     JOIN artifact_registry artifact
                       ON artifact.sha256 = observation.sha256
+                    LEFT JOIN artifact_observation_scope_contexts context
+                      ON context.observation_id = observation.observation_id
                     WHERE observation.source_kind = 'nmap_scan'
-                      AND observation.original_filename = 'scan.xml'
+                      AND observation.original_filename IN ('scan.xml','tcp-scan.xml','udp-scan.xml')
                       AND observation.source_ref IN ({placeholders})
                     ORDER BY observation.source_ref, observation.observation_id""",
                 chunk,
@@ -882,8 +885,28 @@ def capture_network_evidence_snapshot(
 
     artifact_by_run: dict[str, list[list]] = {}
     canonical_by_digest: dict[str, dict] = {}
+    # The aggregate XML can omit phase timeouts. Reuse a network view only
+    # while both the registered proof and the operator's copy still match.
+    phase_inputs = []
     for row in artifact_rows:
-        artifact_by_run.setdefault(str(row[2]), []).append(row)
+        run_id, filename = str(row[2]), row[3]
+        if filename == "scan.xml":
+            artifact_by_run.setdefault(run_id, []).append(row)
+        elif run_id in selected_ids:
+            try:
+                folder = run_directory(run_id)
+                if folder.is_symlink():
+                    raise OSError("Unavailable phase directory")
+                local = stable_file_identity(folder / filename)
+            except OSError as exc:
+                return _uncacheable_snapshot(groups, str(exc), retirement_token=retirement_token)
+            if (local["sha256"], local["size"]) != (row[1], row[4]):
+                return _uncacheable_snapshot(
+                    groups, "Phase XML differs from registry", retirement_token=retirement_token,
+                )
+            phase_inputs.append((row, local))
+        else:
+            continue
         digest, size_bytes, canonical_path = str(row[1]), int(row[4]), Path(row[5])
         if digest in canonical_by_digest:
             continue
@@ -990,6 +1013,7 @@ def capture_network_evidence_snapshot(
         ],
         "topology_scan_rows": topology_scan_rows,
         "nmap_inputs": nmap_inputs,
+        "phase_inputs": phase_inputs,
         "imports": {
             "columns": imports["columns"],
             "rows": [

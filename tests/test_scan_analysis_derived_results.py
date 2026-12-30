@@ -633,7 +633,7 @@ def test_runtime_parser_version_change_creates_a_new_verified_result(
 
     monkeypatch.setattr(nmap_base, "_parse_nmap_xml", parser)
     main._run_group_analysis([manifest])
-    monkeypatch.setattr(nmap_base, "NMAP_BASE_ANALYSIS_VERSION", "nmap-base-analysis:2")
+    monkeypatch.setattr(nmap_base, "NMAP_BASE_ANALYSIS_VERSION", "nmap-base-analysis:3")
     main._run_group_analysis([manifest])
     assert len(calls) == 2
     with connect_database(db, read_only=True) as connection:

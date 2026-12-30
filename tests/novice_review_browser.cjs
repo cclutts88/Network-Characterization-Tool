@@ -3669,6 +3669,35 @@ await page.locator('[data-inventory-source]').first().click();
 await page.locator('#backToInventory').click();
 await page.locator('.network-host-row').first().waitFor();
 assert.equal(await page.inputValue('#networkSearch'),'=192.0.2.1');
+// A floating step badge used to cover the neighbouring refresh interval.
+if(width===1024){
+ const viewport=page.viewportSize();
+ await page.setViewportSize({width:900,height:768});
+ await button('Account and settings').click();
+ await button('Guided Setup & Tutorials').click();
+ const track=tracks.locator('[data-track="inventory_handoff"]');
+ await tracks.locator('.nct-tutorial-topic').filter({has:page.locator('[data-track="inventory_handoff"]')}).locator('summary').click();
+ await track.getByText('Start tutorial').click();
+ await page.locator('#networkScopeFilter.nct-tutorial-target').waitFor();
+ await page.click('#nct-tutorial-next');
+ const refresh=page.locator('#inventoryReload.nct-tutorial-target');
+ await refresh.waitFor();
+ await page.waitForFunction(()=>{
+   const main=document.querySelector('body>main').getBoundingClientRect();
+   const panel=document.querySelector('#nct-tutorial-panel').getBoundingClientRect();
+   const row=document.querySelector('.inventory-live').getBoundingClientRect();
+   const progress=document.querySelector('#nct-tutorial-progress').getBoundingClientRect();
+   const head=document.querySelector('.nct-tutorial-head').getBoundingClientRect();
+   return main.bottom<=panel.top && row.top>=main.top && row.bottom<=main.bottom && progress.top>=head.bottom;
+ });
+ assert.match(await page.innerText('.inventory-live label'),/every 30 seconds/);
+ assert.equal(await page.locator('.nct-tutorial-target-label').count(),0);
+ assert.match(await page.innerText('#nct-tutorial-progress'),/Step 2 of 6/i);
+ await refresh.click({trial:true});
+ await page.click('#nct-tutorial-exit');
+ await page.setViewportSize(viewport);
+ console.log('Inventory interval and tutorial highlight passed at 900');
+}
 await go('/analysis#networkChangesPanel');
 await page.waitForFunction(()=>document.querySelector('#comparisonBaseline')?.value==='same');
 const checkPair=async()=>{

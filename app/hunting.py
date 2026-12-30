@@ -522,9 +522,14 @@ def build_hunting_analysis(
         raw_coverages = list(host.get("scan_coverages") or [])
         if not raw_coverages and analysis.get("coverage"):
             raw_coverages = [analysis["coverage"]]
+        # Keep run-level coverage limits off the reusable XML result. Apply
+        # them to this host before combining it with other evidence groups.
+        incomplete = set((analysis.get("coverage") or {}).get("incomplete_protocols") or [])
+        incomplete.update((analysis.get("phase_host_gaps") or {}).get(host.get("ip"), []))
         scan_coverages = [
             {
                 **coverage,
+                **({"incomplete_protocols": sorted(incomplete)} if incomplete else {}),
                 "source_refs": source_refs,
                 "observed_at": observed_at,
             }

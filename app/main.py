@@ -1733,7 +1733,11 @@ def parse_xml(content: bytes) -> dict:
             "observed_ports": observed_ports,
             # Retain coverage beside the host that was actually present in this
             # XML so grouped scans cannot borrow proof from another file.
-            "scan_coverages": [coverage],
+            "scan_coverages": [
+                {**coverage, "host_timed_out": True}
+                if (root.get("nct_source") != "protocol-phase-merge"
+                    and host.get("timedout", "").lower() in {"true", "1"}) else coverage
+            ],
             "trace": trace,
         }
         host_record["os_inference"] = infer_os_identity(host_record)

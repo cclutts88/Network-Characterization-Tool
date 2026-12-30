@@ -17,6 +17,7 @@ def test_help_starts_with_available_actions():
     assert "one-time password" not in username.lower()
     assert "My workspace help" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
+    assert "Follow the outlined control. Minimize the tutorial panel" in full
     assert full.index("Find a walkthrough") < full.index("Manage custom roles")
     for text in (assigned, full):
         assert text.count("Scoped Nmap · Review one Saved Network") == 1

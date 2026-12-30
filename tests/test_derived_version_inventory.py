@@ -187,7 +187,7 @@ def test_rollback_contract_changes_classification_without_rewriting_groups(tmp_p
     current = SUPPORTED_DERIVED_RESULT_CONTRACTS[NMAP_BASE_ANALYSIS_FAMILY]
     upgraded = {
         **SUPPORTED_DERIVED_RESULT_CONTRACTS,
-        NMAP_BASE_ANALYSIS_FAMILY: replace(current, analysis_version="nmap-base-analysis:2"),
+        NMAP_BASE_ANALYSIS_FAMILY: replace(current, analysis_version="nmap-base-analysis:3"),
     }
 
     stale = list_version_groups(db_path, contracts=upgraded)["items"][0]

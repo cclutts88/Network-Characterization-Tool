@@ -415,11 +415,11 @@ def test_contract_change_before_execution_fails_instead_of_retargeting(tmp_path,
     db, data = tmp_path / "nct.db", tmp_path / "data"
     make_run(db, data, "6" * 32)
     queued = enqueue_nmap_base_job(db, "6" * 32, request_token="frozen", requested_by="alice")
-    monkeypatch.setattr(jobs, "NMAP_BASE_ANALYSIS_VERSION", "nmap-base-analysis:2")
+    monkeypatch.setattr(jobs, "NMAP_BASE_ANALYSIS_VERSION", "nmap-base-analysis:3")
     assert run_next_derived_job(db, data)
     retained = list_derived_jobs(db)["items"][0]
     assert retained["job_id"] == queued["job_id"]
-    assert retained["target_analysis_version"] == "nmap-base-analysis:1"
+    assert retained["target_analysis_version"] == "nmap-base-analysis:2"
     assert retained["latest_attempt"]["state"] == "failed"
     assert "calculation rules changed" in retained["latest_attempt"]["error"]
     with connect_database(db, read_only=True) as connection:

@@ -40,7 +40,7 @@ INTERFACE_RECHECK = DerivedResultContract(
 
 
 NMAP_BASE_ANALYSIS_FAMILY = "nmap_base_analysis"
-NMAP_BASE_ANALYSIS_VERSION = "nmap-base-analysis:1"
+NMAP_BASE_ANALYSIS_VERSION = "nmap-base-analysis:2"
 NMAP_BASE_PAYLOAD_SCHEMA_VERSION = 1
 NMAP_BASE_PARAMETERS = MappingProxyType({
     "parser": "nct.parse_xml",

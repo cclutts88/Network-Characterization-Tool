@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
+from app.comparison import _explicit_port_assessed
 from app.iptables_policy import (
     evaluate_iptables_flow,
     evaluate_iptables_nat,
@@ -800,6 +801,12 @@ def _scan_coverage_proof(host: dict, protocol: str, port: int) -> dict | None:
     if str(host.get("state") or "up").casefold() not in {"", "up"}:
         return None
     for coverage in host.get("scan_coverages") or []:
+        if coverage.get("host_timed_out") or protocol.upper() in (coverage.get("incomplete_protocols") or []):
+            continue
+        if coverage.get("coverage_contract"):
+            assessed, _ = _explicit_port_assessed({"coverage": coverage}, protocol, port)
+            if not assessed:
+                continue
         for scan_type in coverage.get("scan_types") or []:
             if str(scan_type.get("protocol") or "").casefold() != protocol:
                 continue
