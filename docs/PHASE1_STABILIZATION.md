@@ -1,6 +1,6 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-See [revised build 39e4f8a](#revised-build-39e4f8a) for the latest results. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
+See [revised build 39e4f8a](#revised-build-39e4f8a) and the separate [Recovery migration](#native-recovery-migration-rehearsal) for the latest results. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
 
 ## What changed
 
@@ -103,3 +103,73 @@ The backend reviewer matched 843 source files, all 17 application layers and the
 | Disposable Proxmox combined run | `4b06b081e2747f66d059b1b05274a33c910b73e2b59fae053fdb5566b6cb7aca` |
 
 Before scheduling a live change, independently verify the installed release, enabled services, protected vault access, disposable rollback and retained-data baseline. Require a planned maintenance window for the helper change and reboot. Verify a new boot identity, automatic startup, signed-in Recovery and return, saved rights and unchanged evidence. Preserve startup diagnostics before manual intervention. The original container runtime failure remains unexplained. Phase 2 and the stable demonstration still require the live gate and explicit operator sign-off.
+
+## Native Recovery migration rehearsal
+
+30 December 2026 · 04:25–04:56 Chicago. [Administrator procedure](NCT_UPDATES_AND_RECOVERY.md#phase-1-administrator-rehearsal-for-45ee6c6).
+Migration tooling `1af7c47c12b08aa03ce494b763d8329f9e1706e1` is separate from 39e4f8a.
+It changes the host service and console only. No change to the sealed offline installer, application,
+Recovery host payload or web update. The helper archive needs the exact 39e4f8a console image separately.
+
+A read-only inspection found an older completed journal and two later, separate receipts on 301.
+All three referenced backup sets and console identities were present. Only the latest receipt
+matched the current console and settings. Host-only replacements occurred between recorded
+upgrades. The migration checks the chain in order, keeps previous files and receipts and
+rejects a missing link. Only a verified previous rollback permits a retry.
+
+The first review stopped packaging. The access preview could initialize Recovery storage,
+and the generic rollback route could skip the dedicated checks. Both were corrected.
+Review also added pause, signed-in receipt, schema and mount checks. The admin instructions
+now distinguish interrupted recovery from reversing a finished migration. Both platforms returned the same migration report and booted
+the migrated service on f42906b. A read-only follow-up on 301 identified an earlier Docker
+format difference that the first fixture did not model. The oldest receipt saved three
+unused DNS fields as null. The retained console now reports three empty lists.
+The original fingerprints matched exactly when those three fields were represented
+as recorded. The revised tooling compares those values in memory only for the two
+oldest records. It never rewrites a receipt. A changed DNS server still blocked the trial.
+The targeted Linux rerun passed 102 checks. One old console test requires its original sealed package and was skipped.
+
+The final trial used isolated sample accounts, two evidence downloads and a protected test vault
+key and separate recovery copy. The guest had no network interface to the Range. It used native
+systemd and Docker, the original application and console images, three exact source files and
+three simulated prior journal entries with separate backup directories. The simulated histories
+model the observed relationships. They are not copies of live data. The helper transaction left the existing application running. This tests vault key access and preservation of role assignments.
+It does not prove a real device password or grant new trust.
+
+- Refused mixed helper versions, unfinished or missing journal entries, generic recovery,
+  rollback of a completed migration and reversal during a maintenance pause.
+- Interrupted the migration after container creation and again at service startup. Recovered
+  the original installation after each interruption, completed the migration, reversed it
+  and reapplied it. Compared the original application, access records, key, trust, operation
+  and selected evidence after each transition. Checked earlier journals and backups during
+  migration and recovery.
+- Both platforms started the migrated service on a second boot, kept the console closed until
+  requested and passed signed-in Recovery and both downloads. Both migration reports matched
+  byte for byte, as did both restart reports. An early Windows virtualization
+  run lost an interrupt during shutdown. The final run also logged an interrupt delivery warning
+  but reached guest power-off with a successful retained result. The independent Proxmox guest powered
+  down successfully on both boots. The temporary disks and test media were removed after the
+  reports were verified.
+
+| Record | SHA-256 |
+|---|---|
+| Migration transfer | `f2cd0b9f224bb6d0b754a5d079bbaa8e5c62039c1ad3010468955a482803e8d9` |
+| Reproduced migration manifest | `0f38464ea279e069e05e93c6ee5dc3f150f737b3f266622685c30823ae9d6739` |
+| Revised Proxmox rehearsal media | `875815d2776800151ff9328a6d2c39c4e9ed049c45fe4d1ee432d452b0d538f6` |
+| Linux and Proxmox migration | `4f0cc0a6683bcf60b8c17525884673a8aed08088005d9a50bdce1fa1a85d3e4b` |
+| Linux and Proxmox next boot | `c6d505cc2f9d329d130dc87de5ee795a6b82321c0c2310acdd5c9a4d19c9f001` |
+
+The second boot kept NCT on 45ee6c6 with Recovery on 39e4f8a. It did not install the application
+update. Backend verification matched all six archived files to source and checked the saved guest
+disks. Independent review cleared the isolated results with the Windows warnings documented.
+The reviewers relied on the primary operator’s direct observation for the Proxmox reports.
+Keep the reviewed archive. Staging from a later revision changes the manifest.
+
+**Live boundary** · Do not deploy the superseded f42906b package. The migration archive
+does not include the console image or authorize a live change. Confirm the scheduled window,
+current 301 state, exact console image, stopped background work, no open drafts or pauses,
+protected access and sufficient space. Establish a complete saved-data baseline and run the
+revised package's checks on that host before applying. After migration, verify the original
+NCT installation, rights, vault access and all evidence before a separately authorized vault
+transfer and web update. Verify a new boot identity, automatic service startup, signed-in return
+and a complete data comparison. The explicit operator demonstration decision remains open.
