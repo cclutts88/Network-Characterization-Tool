@@ -83,6 +83,17 @@ def _fingerprint(path: Path) -> list[int]:
     return [value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns]
 
 
+def _registry_files(manifest):
+    registry = manifest.get("artifact_registry", {})
+    files = registry.get("files", []) if isinstance(registry, dict) else None
+    if not isinstance(files, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("filename"), str)
+        or not isinstance(item.get("sha256"), str) for item in files
+    ):
+        raise ValueError("Invalid registry claims")
+    return files
+
+
 def evidence_references(db_path: Path, *, data_root: Path | None = None) -> tuple[list[dict], list[str], int]:
     # Import lazily to avoid changing the existing collection module dependency graph.
     from app.poc import ARTIFACT_FILES
@@ -152,8 +163,11 @@ def evidence_references(db_path: Path, *, data_root: Path | None = None) -> tupl
                 names.update(p.name for p in directory.iterdir()
                              if UPLOADED_ARTIFACT_RE.fullmatch(p.name) or COLLECTION_ARTIFACT_RE.fullmatch(p.name))
                 expected = {manifest.get("local_output_name")} - {None, ""}
-            registered = {item["filename"]: item["sha256"]
-                          for item in manifest.get("artifact_registry", {}).get("files", [])}
+            try:
+                registered = {item["filename"]: item["sha256"] for item in _registry_files(manifest)}
+            except ValueError:
+                issues.append(f"Invalid registration records: {folder}/{run_id}")
+                continue
             manual = kind == "device_collection" and manifest.get("operation") == "manual_upload"
             upload_name = None
             if manual:
@@ -197,6 +211,8 @@ def evidence_references(db_path: Path, *, data_root: Path | None = None) -> tupl
                 references.append({"path": path, "kind": "device_config_upload" if manual and filename == upload_name else kind, "ref": run_id,
                                    "filename": manifest.get("source_filename", filename) if manual and filename == upload_name else filename,
                                    "existing_observation": existing_observations.get(filename),
+                                   **({"scan_manifest": manifest, "stored_scan": stored}
+                                      if kind == "nmap_scan" else {}),
                                    "actor": manifest.get("owner") or manifest.get("operator"),
                                    "observed_at": manifest.get("completed_at") or manifest.get("created_at"),
                                    **({"expected_hash": registered[filename]} if filename in registered else {})})
@@ -959,6 +975,102 @@ def compact_storage(
         )
 
 
+class _RegistrationConflict(ValueError):
+    """Safe, file-specific reason for refusing registration."""
+
+
+def _scan_backfill_authority(db, ref, digest, size, canonical):
+    """Validate the exact scan in the publication transaction, including on resume."""
+    from app.evidence_retirement import require_active_encounter
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+    from app.saved_network_scope_associations import run_scope_on_connection
+
+    run, path = ref["ref"], ref["path"]
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    manifest_path = path.parent / "manifest.json"
+    if not _safe_file(manifest_path, path.parent.parent.parent):
+        raise _RegistrationConflict("Unsafe scan manifest")
+    local = json.loads(manifest_path.read_bytes())
+    if local != ref["scan_manifest"]:
+        raise _RegistrationConflict("Scan manifest changed")
+    context = None
+    stored = local
+    # Very early offline archives have only directories, with no scan history table.
+    if "scan_runs" in tables:
+        row = db.execute("SELECT status, manifest_json, operator_name, created_at FROM scan_runs WHERE run_id=?", (run,)).fetchone()
+        if not row or row[0] != local.get("status"):
+            raise _RegistrationConflict("Missing or conflicting scan history")
+        require_active_encounter(db, source_family=NMAP_SCAN_RUN, encounter_id=run)
+        stored = json.loads(row[1])
+        if local.get("operator", row[2]) != row[2] or local.get("created_at", row[3]) != row[3]:
+            raise _RegistrationConflict("Scan attribution conflict")
+        if "scan_run_scope_contexts" in tables:
+            context = run_scope_on_connection(db, run)
+    if stored != ref["stored_scan"] or stored.get("status") != local.get("status"):
+        raise _RegistrationConflict("Scan history changed")
+    for field in ("operator", "owner", "created_at", "completed_at"):
+        if local.get(field) != stored.get(field):
+            raise _RegistrationConflict("Scan attribution conflict")
+    for manifest in (local, stored):
+        if manifest.get("run_id") != run:
+            raise _RegistrationConflict("Scan identity conflict")
+        snapshot = manifest.get("network_scope_context")
+        if snapshot is not None:
+            if not isinstance(snapshot, dict):
+                raise _RegistrationConflict("Unreadable scan scope")
+            # Only immutable fields are normalized. Leave provenance markers in the manifests.
+            snapshot = dict(snapshot)
+            snapshot.pop("context_source", None)
+            try:
+                snapshot["sources"] = sorted(snapshot["sources"], key=lambda item: item["saved_network_id"])
+            except (KeyError, TypeError):
+                raise _RegistrationConflict("Invalid scope sources") from None
+        if snapshot != context:
+            raise _RegistrationConflict("Scan scope conflict")
+        claims = [item for item in _registry_files(manifest) if item["filename"] == path.name]
+        if claims and not ref.get("existing_observation"):
+            raise _RegistrationConflict("A claimed registration is missing")
+        if len(claims) > 1 or any(
+            item["sha256"] != digest or item.get("size_bytes", size) != size
+            or item.get("observation_id", ref["existing_observation"]) != ref["existing_observation"]
+            for item in claims
+        ):
+            raise _RegistrationConflict("Conflicting file identity")
+    registered = db.execute(
+        "SELECT size_bytes, canonical_path FROM artifact_registry WHERE sha256=?", (digest,)
+    ).fetchone()
+    if registered and tuple(registered) != (size, str(canonical)):
+        raise _RegistrationConflict("Conflicting stored file size or location")
+    rows = db.execute(
+        """SELECT o.observation_id, o.sha256, a.size_bytes, a.canonical_path, o.metadata_json
+           FROM artifact_observations o LEFT JOIN artifact_registry a USING (sha256)
+           WHERE o.source_kind='nmap_scan' AND o.source_ref=? AND o.original_filename=?""",
+        (run, path.name),
+    ).fetchall()
+    if not ref.get("existing_observation") and not rows:
+        return context
+    if len(rows) != 1 or tuple(rows[0][:4]) != (ref.get("existing_observation"), digest, size, str(canonical)):
+        raise _RegistrationConflict("Conflicting observation")
+    metadata = json.loads(rows[0][4])
+    if not isinstance(metadata, dict):
+        raise _RegistrationConflict("Unreadable observation metadata")
+    relative = metadata.get("relative_path")
+    if relative and Path(relative) != Path("scan-runs", run, path.name):
+        raise _RegistrationConflict("Conflicting observation path")
+    scope = None
+    if "artifact_observation_scope_contexts" in tables:
+        scope = db.execute(
+            """SELECT run_id, scope_id, scope_label, scope_version, recorded_at
+               FROM artifact_observation_scope_contexts WHERE observation_id=?""", (rows[0][0],)
+        ).fetchone()
+        if scope and (not context or tuple(scope) != (run, context["scope_id"], context["scope_label"],
+                                                       context["scope_version"], context["recorded_at"])):
+            raise _RegistrationConflict("Observation scope conflict")
+    if context and not scope:
+        raise _RegistrationConflict("Missing observation scope")
+    return context
+
+
 @guarded_evidence_mutation(lambda db_path, *args, **kwargs: db_path)
 def backfill_storage(
     db_path: Path,
@@ -973,6 +1085,7 @@ def backfill_storage(
     @contextmanager
     def local_publication_fence():
         with connect_database(db_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
             if transaction_guard is not None:
                 transaction_guard(connection)
             yield connection
@@ -983,6 +1096,7 @@ def backfill_storage(
             transaction_guard(db)
         db.execute(_ARTIFACT_BACKFILL_SCHEMA)
     completed = skipped = 0
+    registered_files = []
     for ref in references:
         if ownership_guard is not None:
             ownership_guard()
@@ -990,51 +1104,54 @@ def backfill_storage(
         key = f"{ref['kind']}:{ref['ref']}:{path.name}"
         try:
             fingerprint = json.dumps(_fingerprint(path))
-            with connect_database(db_path) as db:
-                checkpoint = db.execute("SELECT fingerprint, sha256 FROM artifact_backfill WHERE source_key=?", (key,)).fetchone()
-            canonical = canonical_artifact_path(artifact_root_for(db_path), checkpoint[1]) if checkpoint else None
-            if (checkpoint and ref.get("existing_observation") and checkpoint[0] == fingerprint
-                    and ref.get("expected_hash") == checkpoint[1]
-                    and _safe_file(canonical, db_path.parent) and sha256_file(canonical)[0] == checkpoint[1]):
-                skipped += 1
-                continue
-            if ref.get("expected_hash") and sha256_file(path)[0] != ref["expected_hash"]:
-                raise ValueError("Import content does not match its retained hash")
+            if not _safe_file(path, db_path.parent):
+                raise ValueError("Unsafe evidence path")
+            digest, size_bytes = sha256_file(path)
+            if ref.get("expected_hash", digest) != digest:
+                raise _RegistrationConflict("Contents differ from the recorded file")
+            canonical = canonical_artifact_path(artifact_root, digest)
             if ref.get("existing_observation"):
-                digest = ref["expected_hash"]
-                canonical = canonical_artifact_path(artifact_root_for(db_path), digest)
-                if not _safe_file(canonical, db_path.parent) or sha256_file(canonical)[0] != digest:
+                if not _safe_file(canonical, db_path.parent) or sha256_file(canonical) != (digest, size_bytes):
                     raise ValueError("Existing observation has no verified canonical content")
-                if json.dumps(_fingerprint(path)) != fingerprint:
-                    raise ValueError("Evidence changed during backfill")
                 with publication() as db:
                     if transaction_guard is not None:
                         transaction_guard(db)
-                    db.execute("INSERT OR REPLACE INTO artifact_backfill VALUES (?, ?, ?)", (key, fingerprint, digest))
+                    if ref["kind"] == "nmap_scan":
+                        _scan_backfill_authority(db, ref, digest, size_bytes, canonical)
+                    if json.dumps(_fingerprint(path)) != fingerprint:
+                        raise ValueError("Evidence changed during backfill")
+                    checkpoint = db.execute(
+                        "SELECT fingerprint, sha256 FROM artifact_backfill WHERE source_key=?", (key,)
+                    ).fetchone()
+                    if not checkpoint or tuple(checkpoint) != (fingerprint, digest):
+                        db.execute("INSERT OR REPLACE INTO artifact_backfill VALUES (?, ?, ?)", (key, fingerprint, digest))
                 skipped += 1
                 continue
-            digest, size_bytes = sha256_file(path)
-            if ref.get("expected_hash", digest) != digest:
-                raise ValueError("Import content does not match its retained hash")
+            if any(part.is_symlink() for part in (db_path.parent, artifact_root.parent,
+                                                  artifact_root, canonical.parent, canonical)):
+                raise _RegistrationConflict("Unsafe evidence storage path")
             init_artifact_storage(db_path, artifact_root)
-            canonical = canonical_artifact_path(artifact_root, digest)
             canonical.parent.mkdir(parents=True, exist_ok=True)
             staged = canonical.with_name(f".{digest}.{uuid.uuid4().hex}.backfill")
             physical_created = False
             try:
-                with path.open("rb") as source, staged.open("wb") as target:
-                    shutil.copyfileobj(source, target, 1024 * 1024)
-                if sha256_file(staged) != (digest, size_bytes):
-                    raise ValueError("Evidence changed while being staged for backfill")
+                if not canonical.exists():
+                    with path.open("rb") as source, staged.open("xb") as target:
+                        shutil.copyfileobj(source, target, 1024 * 1024)
+                    if sha256_file(staged) != (digest, size_bytes):
+                        raise ValueError("Evidence changed while being staged for backfill")
 
                 with publication() as db:
                     if transaction_guard is not None:
                         transaction_guard(db)
                     try:
-                        if not canonical.exists():
+                        scope = None
+                        if ref["kind"] == "nmap_scan":
+                            scope = _scan_backfill_authority(db, ref, digest, size_bytes, canonical)
+                        if not canonical.exists() and not canonical.is_symlink():
                             os.replace(staged, canonical)
                             physical_created = True
-                        if sha256_file(canonical) != (digest, size_bytes):
+                        if not _safe_file(canonical, db_path.parent) or sha256_file(canonical) != (digest, size_bytes):
                             raise ValueError("Canonical artifact failed content verification")
                         if json.dumps(_fingerprint(path)) != fingerprint:
                             raise ValueError("Evidence changed during backfill")
@@ -1054,6 +1171,7 @@ def backfill_storage(
                             },
                             observed_at=ref.get("observed_at"),
                             observation_key=key,
+                            run_id=ref["ref"] if scope else None, scope_context=scope,
                         )
                         db.execute(
                             "INSERT OR REPLACE INTO artifact_backfill VALUES (?, ?, ?)",
@@ -1078,9 +1196,14 @@ def backfill_storage(
             finally:
                 staged.unlink(missing_ok=True)
             completed += 1
+            if len(registered_files) < 100:
+                registered_files.append(str(path.relative_to(db_path.parent)))
+        except _RegistrationConflict as exc:
+            issues.append(f"{exc} · {path.relative_to(db_path.parent)}")
         except (OSError, ValueError, sqlite3.Error):
-            issues.append(f"Backfill failed: {ref['kind']}/{ref['ref']}/{ref['filename']}")
-    return {"completed": completed, "resumed_unchanged": skipped, "issues": issues[:100],
+            issues.append(f"Could not verify · {path.relative_to(db_path.parent)}")
+    return {"completed": completed, "registered_files": registered_files,
+            "resumed_unchanged": skipped, "issues": issues[:100],
             "issue_count": len(issues), "active_collections_skipped": active,
             "evidence_removed": 0}
 

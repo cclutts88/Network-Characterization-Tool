@@ -234,13 +234,62 @@ def _scan_xml_rows(db: sqlite3.Connection, run_id: str) -> list[tuple]:
     return db.execute(
         """SELECT observation.observation_id, observation.sha256, artifact.size_bytes
            FROM artifact_observations observation
-           JOIN artifact_registry artifact ON artifact.sha256 = observation.sha256
+           LEFT JOIN artifact_registry artifact ON artifact.sha256 = observation.sha256
            WHERE observation.source_kind = 'nmap_scan'
              AND observation.source_ref = ?
              AND observation.original_filename = 'scan.xml'
            ORDER BY observation.observation_id""",
         (run_id,),
     ).fetchall()
+
+
+def _scan_claim_agrees(manifest, run_id, status, rows):
+    if manifest.get("run_id", run_id) != run_id or manifest.get("status", status) != status:
+        return False
+    files = manifest.get("artifact_registry", {}).get("files", [])
+    if not isinstance(files, list):
+        return False
+    claims = [item for item in files if item["filename"] == "scan.xml"]
+    if not claims:
+        return True
+    if len(claims) != 1 or len(rows) != 1:
+        return False
+    observation, digest, size = rows[0][:3]
+    claim = claims[0]
+    return (claim["sha256"] == digest and claim.get("size_bytes", size) == size
+            and claim.get("observation_id", observation) == observation)
+
+
+def require_local_scan_claim(path: Path, run_id: str, status: str, rows: list) -> None:
+    manifest = path.with_name("manifest.json")
+    if not manifest.exists() and not manifest.is_symlink():
+        return  # Older registered runs can have only the stored manifest.
+    try:
+        local = json.loads(_stable_file_bytes(manifest, "Scan manifest"))
+        if _scan_claim_agrees(local, run_id, status, rows):
+            return
+    except (OSError, TypeError, ValueError, AttributeError, KeyError):
+        pass
+    raise ValueError("Registration conflict. Verify the local scan record against the original evidence.")
+
+
+def scan_registration_problem(db: sqlite3.Connection, run_id: str, rows: list) -> tuple[str, str] | None:
+    """Distinguish genuine legacy inputs from missing, broken or conflicting claims."""
+    row = db.execute("SELECT manifest_json, status FROM scan_runs WHERE run_id=?", (run_id,)).fetchone()
+    try:
+        if _scan_claim_agrees(json.loads(row[0]), run_id, row[1], rows):
+            if not rows:
+                return ("conversion_required",
+                        "Registration needed. Ask an administrator to run Backfill existing evidence "
+                        "in System Health & Storage, then check this scan in Scan History. "
+                        "This local backfill does not rescan the network.")
+            if len(rows) == 1 and rows[0][2] is not None:
+                return None
+    except (TypeError, ValueError, AttributeError, KeyError):
+        pass
+    return ("analysis_conflict",
+            "Registration conflict. Ask an administrator to verify the original scan.xml and "
+            "its saved records before preparing analysis.")
 
 
 def scan_run_has_registered_nmap_xml(db_path: Path, run_id: str) -> bool:
@@ -264,14 +313,15 @@ def _require_scan_run(
     return status
 
 
-def _scan_authority_guard(run_id: str, observation_id: str):
+def _scan_authority_guard(run_id: str, observation_id: str, expected_status: str):
     def require_authority(db: sqlite3.Connection) -> None:
         require_active_encounter(
             db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
         )
-        _require_scan_run(db, run_id, finalized=True)
+        if _require_scan_run(db, run_id, finalized=True) != expected_status:
+            raise ValueError("The scan outcome changed during analysis")
         rows = _scan_xml_rows(db, run_id)
-        if len(rows) != 1:
+        if scan_registration_problem(db, run_id, rows):
             raise ValueError("Scan run does not have one authoritative registered scan.xml")
         if rows[0][0] != observation_id:
             raise ValueError("Registered scan.xml authority changed during analysis")
@@ -334,8 +384,11 @@ def analyze_scan_run_nmap_result(
         }
 
     observation_id, digest, size_bytes = rows[0]
+    if size_bytes is None:
+        raise ValueError("The registered scan.xml artifact is missing")
+    require_local_scan_claim(run_local_path, run_id, status, rows)
     _verify_run_local_artifact(run_local_path, digest, int(size_bytes))
-    guard = _scan_authority_guard(run_id, observation_id)
+    guard = _scan_authority_guard(run_id, observation_id, status)
     result = analyze_registered_nmap_result(
         db_path,
         observation_id,

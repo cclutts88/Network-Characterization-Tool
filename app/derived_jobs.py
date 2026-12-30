@@ -45,6 +45,8 @@ from app.nmap_base_analysis import (
     _parse_nmap_xml,
     _scan_authority_guard,
     _scan_xml_rows,
+    scan_registration_problem,
+    require_local_scan_claim,
     _verify_run_local_artifact,
     analyze_registered_nmap_result,
 )
@@ -495,7 +497,7 @@ def _migrate_legacy_derived_jobs(db: sqlite3.Connection) -> None:
     )
 
 
-def _source_snapshot(db: sqlite3.Connection, run_id: str) -> dict:
+def _source_snapshot(db: sqlite3.Connection, run_id: str, local: Path | None = None) -> dict:
     require_active_encounter(
         db, source_family=NMAP_SCAN_RUN, encounter_id=run_id,
     )
@@ -506,10 +508,11 @@ def _source_snapshot(db: sqlite3.Connection, run_id: str) -> dict:
     if status not in NMAP_ANALYSIS_TERMINAL_STATES:
         raise DerivedJobConflict("Only a finalized scan can prepare saved analysis")
     rows = _scan_xml_rows(db, run_id)
-    if len(rows) != 1:
-        raise DerivedJobConflict(
-            "The scan must have one authoritative registered scan.xml before analysis can be prepared"
-        )
+    if local is not None:
+        require_local_scan_claim(local, run_id, status, rows)
+    problem = scan_registration_problem(db, run_id, rows)
+    if problem:
+        raise DerivedJobConflict(problem[1])
     observation_id, digest, size_bytes = rows[0]
     parameters = dict(NMAP_BASE_PARAMETERS)
     identity = derived_result_identity(
@@ -1688,8 +1691,12 @@ def execute_claimed_derived_job(db_path: Path, claim: dict, run_local_path: Path
     )
     if expected.computation_key != row[10] or expected.result_id != row[11]:
         raise DerivedJobConflict("The saved-analysis job identity is inconsistent")
-    _verify_run_local_artifact(run_local_path, row[4], int(row[5]))
-    source_guard = _scan_authority_guard(row[1], row[2])
+    def verify_local():
+        require_local_scan_claim(run_local_path, row[1], row[3], [(row[2], row[4], row[5])])
+        _verify_run_local_artifact(run_local_path, row[4], int(row[5]))
+
+    verify_local()
+    source_guard = _scan_authority_guard(row[1], row[2], row[3])
 
     def guard(db: sqlite3.Connection) -> None:
         _assert_claim_on_connection(
@@ -1723,9 +1730,7 @@ def execute_claimed_derived_job(db_path: Path, claim: dict, run_local_path: Path
         db_path, row[2], family=row[6], analysis_version=row[7],
         payload_schema_version=int(row[8]), parameters=json.loads(row[9]),
         parser=_parse_nmap_xml, authority_guard=guard,
-        before_publish=lambda: _verify_run_local_artifact(
-            run_local_path, row[4], int(row[5])
-        ),
+        before_publish=verify_local,
         transaction_finalize=finalize,
     )
     return result
@@ -2967,19 +2972,17 @@ def scan_run_job_statuses(db_path: Path, run_ids: list[str], data_dir: Path) -> 
         ).fetchone() is not None
         for run_id in run_ids:
             try:
-                frozen = _source_snapshot(db, run_id)
                 local = _run_local_path(data_dir, run_id)
+                frozen = _source_snapshot(db, run_id, local)
                 eligible = local.is_file() and not local.is_symlink()
                 reason = "" if eligible else "The retained run-local scan.xml is unavailable."
             except (KeyError, DerivedJobConflict, ValueError) as exc:
                 eligible, reason, frozen = False, str(exc), None
             row = None
-            if jobs_available:
+            if jobs_available and frozen is not None:
                 row = db.execute(
-                    f"""SELECT {_JOB_COLUMNS} FROM pipeline_jobs
-                        WHERE job_type = ? AND source_run_id = ?
-                        ORDER BY requested_at DESC, job_id DESC LIMIT 1""",
-                    (JOB_TYPE, run_id),
+                    f"SELECT {_JOB_COLUMNS} FROM pipeline_jobs WHERE job_key=? AND job_type=? AND source_run_id=?",
+                    (frozen["job_key"], JOB_TYPE, run_id),
                 ).fetchone()
             result[run_id] = {
                 "eligible": eligible, "eligibility_reason": reason,

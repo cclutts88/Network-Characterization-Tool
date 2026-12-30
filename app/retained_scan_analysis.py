@@ -9,6 +9,7 @@ import sqlite3
 
 from app.comparison import describe_run_group, group_run_manifests, merge_scan_group
 from app.database import connect_database
+from app.nmap_base_analysis import _scan_xml_rows, require_local_scan_claim, scan_registration_problem
 from app.nmap_phase_evidence import review_scan_group
 from app.derived_contracts import (
     NMAP_BASE_ANALYSIS_FAMILY,
@@ -157,23 +158,10 @@ def _unavailable_job_state(
     job_storage = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pipeline_jobs'",
     ).fetchone()
-    authority = db.execute(
-        """SELECT observation.observation_id, observation.sha256, artifact.size_bytes
-           FROM artifact_observations observation
-           JOIN artifact_registry artifact ON artifact.sha256 = observation.sha256
-           WHERE observation.source_kind = 'nmap_scan' AND observation.source_ref = ?
-             AND observation.original_filename = 'scan.xml'""",
-        (run_id,),
-    ).fetchall()
-    if not authority:
-        return RetainedScanAnalysisUnavailable(
-            "conversion_required",
-            "This historical scan must be registered by the storage backfill before saved analysis can be prepared",
-        )
-    if len(authority) != 1:
-        return RetainedScanAnalysisUnavailable(
-            "analysis_conflict", "The saved scan does not have exactly one authoritative scan.xml observation",
-        )
+    authority = _scan_xml_rows(db, run_id)
+    problem = scan_registration_problem(db, run_id, authority)
+    if problem:
+        return RetainedScanAnalysisUnavailable(*problem)
     if job_storage is None:
         return RetainedScanAnalysisUnavailable(
             "prepare_required", "Saved analysis is not prepared. Use Prepare from saved scan in Scan History",
@@ -252,17 +240,15 @@ def _prepared_child(db: sqlite3.Connection, manifest: dict) -> tuple[dict, dict]
         """SELECT observation.observation_id, observation.sha256,
                   artifact.size_bytes, artifact.canonical_path
            FROM artifact_observations observation
-           JOIN artifact_registry artifact ON artifact.sha256 = observation.sha256
+           LEFT JOIN artifact_registry artifact ON artifact.sha256 = observation.sha256
            WHERE observation.source_kind = 'nmap_scan'
              AND observation.source_ref = ?
              AND observation.original_filename = 'scan.xml'""",
         (run_id,),
     ).fetchall()
-    if len(authority) != 1:
-        raise RetainedScanAnalysisUnavailable(
-            "analysis_conflict",
-            "The saved scan does not have exactly one authoritative registered scan.xml observation",
-        )
+    problem = scan_registration_problem(db, run_id, authority)
+    if problem:
+        raise RetainedScanAnalysisUnavailable(*problem)
     observation_id, digest, size_bytes, canonical_path = authority[0]
     expected_parameters = _canonical_json(dict(NMAP_BASE_PARAMETERS))
     identity = derived_result_identity(
@@ -356,6 +342,11 @@ def load_prepared_scan_group(db_path: Path, data_dir: Path, run_id: str) -> dict
         children = [_prepared_child(db, item) for item in manifests]
         for manifest, (_, receipt) in zip(manifests, children):
             local_path = Path(data_dir) / "scan-runs" / manifest["run_id"] / "scan.xml"
+            try:
+                require_local_scan_claim(local_path, manifest["run_id"], manifest["status"],
+                                         [(receipt["observation_id"], receipt["sha256"], receipt["size_bytes"])])
+            except ValueError as exc:
+                raise RetainedScanAnalysisUnavailable("analysis_conflict", str(exc)) from exc
             _stable_verified_bytes(local_path, receipt["sha256"], receipt["size_bytes"], "Run-local Nmap evidence")
             _stable_verified_bytes(Path(receipt["canonical_path"]), receipt["sha256"], receipt["size_bytes"], "Canonical Nmap evidence")
         description = describe_run_group(manifests)

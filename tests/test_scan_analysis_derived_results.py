@@ -225,6 +225,241 @@ def test_unregistered_legacy_scan_parses_each_time_and_never_creates_evidence(
         assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 1
 
 
+def test_scoped_registration_survives_restart_and_prepares_once(tmp_path, monkeypatch):
+    from app import derived_jobs as jobs
+    from app.retained_scan_analysis import load_prepared_scan_group, RetainedScanAnalysisUnavailable
+    from app.network_scopes import create_network_scope
+    from app.saved_network_scope_associations import insert_run_scope_context
+
+    db, runs = tmp_path / "nct.db", tmp_path / "scan-runs"
+    run = "9" * 32
+    manifest, _ = create_run(db, runs, run, registered=False)
+    scope = create_network_scope(db, label="Original lab", created_by="admin")
+    context = dict(scope_id=scope["scope_id"], scope_version=scope["version"],
+                   scope_label=scope["label"], recorded_at=manifest["created_at"], sources=[],
+                   context_source="collection_safety_setup")
+    manifest["network_scope_context"] = context
+    folder = runs / run
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "tcp-scan.xml").write_bytes(XML_A)
+    (folder / "udp-scan.xml").write_bytes(XML_A.replace(b'"tcp"', b'"udp"'))
+    with connect_database(db) as connection:
+        connection.execute("UPDATE scan_runs SET manifest_json=?", (json.dumps(manifest),))
+        insert_run_scope_context(connection, run, context)
+    monkeypatch.setattr(jobs, "start_derived_job_worker", lambda *args, **kwargs: None)
+    jobs.init_derived_job_storage(db)
+    with pytest.raises(RetainedScanAnalysisUnavailable) as error:
+        load_prepared_scan_group(db, tmp_path, run)
+    assert error.value.code == "conversion_required"
+    assert "Backfill existing evidence" in jobs.scan_run_job_statuses(db, [run], tmp_path)[run]["eligibility_reason"]
+
+    def originals():
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
+
+    before = originals()
+    waits = iter([None])
+    with pytest.raises(StopIteration):
+        backfill_storage(db, ownership_guard=lambda: next(waits))
+    resumed = backfill_storage(db)
+    assert resumed["completed"] == len(resumed["registered_files"]) == 2
+    assert resumed["resumed_unchanged"] == 1
+    assert backfill_storage(db)["resumed_unchanged"] == 3
+    with connect_database(db, read_only=True) as connection:
+        links = connection.execute(
+            """SELECT original_filename, actor, observed_at, scope_id
+               FROM artifact_observations JOIN artifact_observation_scope_contexts USING (observation_id)
+               WHERE run_id=? AND source_ref=?""", (run, run)
+        ).fetchall()
+        assert sorted(links) == [(name, "analyst", manifest["created_at"], scope["scope_id"])
+                                 for name in sorted(before) if name.endswith(".xml")]
+        assert connection.execute("SELECT COUNT(*) FROM pipeline_jobs").fetchone()[0] == 0
+    calls = []
+
+    def parse(content):
+        calls.append(content)
+        return main.parse_xml(content)
+
+    monkeypatch.setattr(jobs, "_parse_nmap_xml", parse)
+    monkeypatch.setattr(nmap_base, "_parse_nmap_xml", parse)
+    queued = jobs.enqueue_nmap_base_job(db, run, request_token="first-prepare", requested_by="analyst")
+    assert jobs.run_next_derived_job(db, tmp_path)
+    again = jobs.enqueue_nmap_base_job(db, run, request_token="second-prepare", requested_by="analyst")
+    assert again["job_id"] == queued["job_id"] and again["latest_attempt"]["state"] == "completed"
+    assert not jobs.run_next_derived_job(db, tmp_path)
+    saved = load_prepared_scan_group(db, tmp_path, run)
+    assert backfill_storage(db)["resumed_unchanged"] == 3
+    assert load_prepared_scan_group(db, tmp_path, run) == saved
+    assert calls == [XML_A] and originals() == before
+
+
+@pytest.mark.parametrize("damage", [
+    "run", "status", "hash", "scope", "duplicate", "missing", "malformed", "owner", "registry_size",
+])
+def test_backfill_rejects_conflicting_scan_authority(tmp_path, damage):
+    db, runs = tmp_path / "nct.db", tmp_path / "scan-runs"
+    run = "a" * 32
+    manifest, _ = create_run(db, runs, run, registered=damage == "duplicate")
+    with connect_database(db) as connection:
+        if damage == "run":
+            manifest["run_id"] = "b" * 32
+        elif damage == "status":
+            connection.execute("UPDATE scan_runs SET status='failed'")
+        elif damage == "hash":
+            manifest["artifact_registry"] = {"files": [{"filename": "scan.xml", "sha256": "0" * 64}]}
+        elif damage == "scope":
+            manifest["network_scope_context"] = {"scope_id": "another-scope"}
+        elif damage == "missing":
+            connection.execute("DELETE FROM scan_runs")
+        elif damage == "owner":
+            (runs / run / "manifest.json").write_text(json.dumps(dict(manifest, owner="other")))
+        elif damage == "registry_size":
+            register_artifact_file(db_path=db, source_path=runs / run / "scan.xml",
+                                   source_kind="nmap_scan", source_ref=run,
+                                   original_filename="scan.xml", actor="analyst")
+            connection.execute("UPDATE artifact_registry SET size_bytes=size_bytes+1")
+            connection.execute("DELETE FROM artifact_observations")
+        elif damage == "malformed":
+            manifest["artifact_registry"] = {"files": [None]}
+        else:
+            connection.execute("""INSERT INTO artifact_observations
+                SELECT 'second',sha256,source_kind,source_ref,observed_at,original_filename,actor,metadata_json
+                FROM artifact_observations""")
+        connection.execute("UPDATE scan_runs SET manifest_json=?", (json.dumps(manifest),))
+    files = {p: p.read_bytes() for p in (runs / run).iterdir()}
+    result = backfill_storage(db)
+    assert not result["completed"] and not result["resumed_unchanged"]
+    assert result["issue_count"] and any(run in issue for issue in result["issues"])
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM artifact_backfill").fetchone()[0] == 0
+        if damage == "duplicate":
+            assert connection.execute("SELECT COUNT(*) FROM artifact_observations").fetchone()[0] == 2
+    assert all(path.read_bytes() == content for path, content in files.items())
+
+
+def test_backfill_preserves_owner_separately_from_operator(tmp_path):
+    db, runs = tmp_path / "nct.db", tmp_path / "scan-runs"
+    for key, operator, owner in (("a", "analyst", "owner"), ("b", "other", "analyst")):
+        run = key * 32
+        manifest, _ = create_run(db, runs, run, registered=False)
+        manifest.update(operator=operator, owner=owner)
+        text = json.dumps(manifest)
+        (runs / run / "manifest.json").write_text(text)
+        with connect_database(db) as connection:
+            connection.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id=?", (text, run))
+    result = backfill_storage(db)
+    assert result["completed"] == result["issue_count"] == 1
+    assert "b" * 32 in result["issues"][0]
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT source_ref, actor FROM artifact_observations").fetchall() == [
+            ("a" * 32, "owner")
+        ]
+
+
+def test_registration_rechecks_resume_and_does_not_stage_shared_content(tmp_path, monkeypatch):
+    from app import storage_health, derived_jobs
+    from app.retained_scan_analysis import load_prepared_scan_group, RetainedScanAnalysisUnavailable
+
+    db, runs = tmp_path / "nct.db", tmp_path / "scan-runs"
+    old, _ = create_run(db, runs, "a" * 32)
+    run = "b" * 32
+    create_run(db, runs, run, registered=False)
+
+    def no_staging(*args, **kwargs):
+        pytest.fail("Existing exact content must not be copied into another staging file")
+
+    monkeypatch.setattr(storage_health.shutil, "copyfileobj", no_staging)
+    first = backfill_storage(db)
+    assert first["completed"] == 1 and first["resumed_unchanged"] == 1
+    source = old["run_id"]
+    old["artifact_registry"]["files"][0]["sha256"] = "0" * 64
+    with connect_database(db) as connection:
+        connection.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id=?", (json.dumps(old), source))
+    repeat = backfill_storage(db)
+    assert repeat["resumed_unchanged"] == 1 and repeat["issue_count"] == 1
+    assert source in repeat["issues"][0]
+    status = derived_jobs.scan_run_job_statuses(db, [source], tmp_path)[source]
+    assert not status["eligible"] and "Registration conflict" in status["eligibility_reason"]
+    with pytest.raises(derived_jobs.DerivedJobConflict, match="Registration conflict"):
+        derived_jobs.enqueue_nmap_base_job(db, source, request_token="invalid-file", requested_by="analyst")
+    with pytest.raises(RetainedScanAnalysisUnavailable) as error:
+        load_prepared_scan_group(db, tmp_path, source)
+    assert error.value.code == "analysis_conflict"
+
+
+def test_scan_registration_serializes_authority_and_checkpoint(tmp_path, monkeypatch):
+    import sqlite3
+    from app import storage_health
+
+    db = tmp_path / "nct.db"
+    create_run(db, tmp_path / "scan-runs", "c" * 32, registered=False)
+    verify = storage_health._scan_backfill_authority
+    checked = []
+
+    def race(connection, *args):
+        context = verify(connection, *args)
+        with connect_database(db, busy_timeout_ms=0) as competitor:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                competitor.execute("UPDATE scan_runs SET status='running'")
+        checked.append(connection.in_transaction)
+        return context
+
+    monkeypatch.setattr(storage_health, "_scan_backfill_authority", race)
+    assert backfill_storage(db)["completed"] == 1
+    assert backfill_storage(db)["resumed_unchanged"] == 1
+    assert checked == [True, True]
+
+
+@pytest.mark.parametrize("location", ["stored", "local", "status", "local_status"])
+def test_existing_claim_must_match_before_reuse(tmp_path, monkeypatch, location):
+    from app import derived_jobs as jobs
+    from app.retained_scan_analysis import load_prepared_scan_group, RetainedScanAnalysisUnavailable
+
+    db = tmp_path / "nct.db"
+    run = "f" * 32
+    manifest, _ = create_run(db, tmp_path / "scan-runs", run)
+    monkeypatch.setattr(jobs, "start_derived_job_worker", lambda *args, **kwargs: None)
+    jobs.enqueue_nmap_base_job(db, run, request_token="original", requested_by="analyst")
+    assert jobs.run_next_derived_job(db, tmp_path)
+    assert backfill_storage(db)["resumed_unchanged"] == 1
+    if location in ("status", "local_status"):
+        manifest["status"] = "running"
+    else:
+        manifest["artifact_registry"]["files"][0]["observation_id"] = "wrong-source"
+    if location in ("local", "local_status"):
+        (tmp_path / "scan-runs" / run / "manifest.json").write_text(json.dumps(manifest))
+    else:
+        with connect_database(db) as connection:
+            connection.execute("UPDATE scan_runs SET manifest_json=?", (json.dumps(manifest),))
+    status = jobs.scan_run_job_statuses(db, [run], tmp_path)[run]
+    assert not status["eligible"] and status["current_job"] is None
+    assert "Registration conflict" in status["eligibility_reason"]
+    with pytest.raises(RetainedScanAnalysisUnavailable):
+        load_prepared_scan_group(db, tmp_path, run)
+    result = backfill_storage(db)
+    assert not result["completed"] and not result["resumed_unchanged"]
+    assert result["issue_count"] or result["active_collections_skipped"]
+
+
+@pytest.mark.parametrize("bucket", [False, True])
+def test_backfill_will_not_stage_through_symlink(tmp_path, monkeypatch, bucket):
+    from app import storage_health
+    db = tmp_path / "nct.db"
+    create_run(db, tmp_path / "scan-runs", "a" * 32, registered=False)
+    outside = tmp_path / "unrelated"
+    outside.mkdir()
+    root = tmp_path / "artifacts" / "sha256"
+    link = root / hashlib.sha256(XML_A).hexdigest()[:2] if bucket else root
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if link.exists():
+        link.rmdir()
+    link.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(storage_health.shutil, "copyfileobj",
+                        lambda *args: pytest.fail("Unsafe destination used for staging"))
+    result = backfill_storage(db)
+    assert result["issue_count"] == 1 and not result["completed"]
+    assert list(outside.iterdir()) == []
+
+
 def test_historical_segments_reuse_only_matching_evidence(tmp_path, monkeypatch):
     """Measure parses, not wall time, across the four 1,000-host benchmark segments."""
     corpus = tmp_path / "corpus"
@@ -401,6 +636,7 @@ def test_registered_terminal_partial_run_can_use_verified_reuse(
     runs = tmp_path / f"{status}-scan-runs"
     manifest, _ = create_run(db, runs, status[0] * 32)
     set_run_status(db, manifest, status)
+    (runs / manifest["run_id"] / "manifest.json").write_text(json.dumps(manifest))
     configure_main(monkeypatch, db, runs)
     calls = []
 

@@ -708,16 +708,20 @@ def _context_from_rows(parent, sources) -> dict | None:
 def get_run_scope_context(db_path: Path, run_id: str) -> dict | None:
     init_scan_scope_context_storage(db_path)
     with connect_database(db_path, read_only=True) as db:
-        parent = db.execute(
-            "SELECT scope_id, scope_label, scope_version, recorded_at "
-            "FROM scan_run_scope_contexts WHERE run_id = ?",
-            (run_id,),
-        ).fetchone()
-        sources = db.execute(
-            "SELECT saved_network_id, association_id, association_revision "
-            "FROM scan_run_scope_sources WHERE run_id = ? ORDER BY saved_network_id",
-            (run_id,),
-        ).fetchall()
+        return run_scope_on_connection(db, run_id)
+
+
+def run_scope_on_connection(db: sqlite3.Connection, run_id: str) -> dict | None:
+    parent = db.execute(
+        "SELECT scope_id, scope_label, scope_version, recorded_at "
+        "FROM scan_run_scope_contexts WHERE run_id = ?",
+        (run_id,),
+    ).fetchone()
+    sources = db.execute(
+        "SELECT saved_network_id, association_id, association_revision "
+        "FROM scan_run_scope_sources WHERE run_id = ? ORDER BY saved_network_id",
+        (run_id,),
+    ).fetchall()
     return _context_from_rows(parent, sources)
 
 

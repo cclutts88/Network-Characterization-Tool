@@ -149,7 +149,8 @@ def test_saved_analysis_unusable_xml_never_publishes_a_result(tmp_path, queue_on
     eligibility = scan_run_job_statuses(db, [run_id], data)[run_id]
     if problem == "unregistered":
         assert eligibility["eligible"] is False
-        with pytest.raises(DerivedJobConflict, match="one authoritative"):
+        assert "Backfill existing evidence" in eligibility["eligibility_reason"]
+        with pytest.raises(DerivedJobConflict, match="Registration needed"):
             enqueue_nmap_base_job(db, run_id, request_token="unregistered", requested_by="alice")
     else:
         assert eligibility["eligible"] is (problem == "malformed")
@@ -157,6 +158,19 @@ def test_saved_analysis_unusable_xml_never_publishes_a_result(tmp_path, queue_on
         assert run_next_derived_job(db, data)
         job = list_derived_jobs(db)["items"][0]
         assert job["latest_attempt"]["state"] == "failed"
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 0
+
+
+def test_changed_terminal_status_cannot_publish_old_job(tmp_path, queue_only):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    run = "b" * 32
+    make_run(db, data, run)
+    enqueue_nmap_base_job(db, run, request_token="before-change", requested_by="alice")
+    with connect_database(db) as connection:
+        connection.execute("UPDATE scan_runs SET status='failed'")
+    assert run_next_derived_job(db, data)
+    assert list_derived_jobs(db)["items"][0]["latest_attempt"]["state"] == "failed"
     with connect_database(db, read_only=True) as connection:
         assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 0
 
