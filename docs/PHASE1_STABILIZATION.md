@@ -1,6 +1,106 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-**Deployment held.** The [revised build 39e4f8a](#revised-build-39e4f8a) and separate [Recovery migration](#native-recovery-migration-rehearsal) passed narrower tests before the combined restore exposed a storage mismatch. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
+**Live deployment held.** VM 301 is running `45ee6c6`. The last recorded Recovery host is
+`88a8273`. The database agrees with both retirement locations. The second location still
+blocks migration. The live checks used read-only access. All changes and recovery exercises
+used disposable data. No live update, vault transfer, network collection or change to main.
+
+## VM 301 retirement check
+
+30 December 2026 · 07:31–07:43 Chicago, image check extended to 07:48 · **History verified. Migration blocked.**
+
+The initial safety check stopped because two real directories exist. The running application
+mounts `/var/lib/nct/deployment/retirement-guard`, also the default for the installed
+Recovery state directory. The other directory is `/var/lib/nct/retirement-guard`.
+Neither directory is empty. The read-only comparison used the validation routines from
+`45ee6c6`, a read-only database transaction and a check that the application identity,
+start time, configuration and protected record metadata remained stable during observation.
+
+- The database had zero retirements, revision zero and zero indexed retirement identities.
+  Both locations matched its installation, data identity, lineage, latest revision and event
+  set. Neither held an unresolved restore. Zero retirements says nothing about how many
+  original evidence files are stored.
+- Five shared receipts passed integrity checks. Their differing fields were the recorded
+  times and corresponding checksums. Only the mounted location had the two audit records.
+  They showed a hold and a successful reconciliation for the same operation. The resolution
+  matched the current database history and its separate reconciliation receipt.
+- The health response and completed installation receipt identified `45ee6c6`.
+  The [archived package](PHASE1_WORKSTATIONS.md#batch-approval-update-qualification-on-30-december-2026)
+  matched the recorded package checksum. The archive configuration identifier (`82853837…`)
+  matched the saved manifest. The running identifier (`bb472bb3…`) matched the recorded
+  candidate and verified runtime. All 17 ordered filesystem layers, the image creation time
+  and five nonempty image settings matched. Independent reconstruction from the archived
+  package produced the exact running manifest digest. Streaming the pinned image inside
+  301 confirmed that the configuration bytes matched the archived digest. Comparing the
+  two different kinds of identifiers directly would incorrectly reject this installation.
+- These checks verified retirement records and release identity only. The previous install's
+  file verification was not repeated on the live system.
+
+**Leave both folders in place.** Migration remains blocked until the host administrator
+approves a storage plan and the safety checks pass. Only the administrator should carry
+out an approved plan. Preserve the mounted directory and its restore audit.
+
+**Proposed plan for review.** In a maintenance window, first confirm exclusive access, no pending
+work and no other users of either location. Take a protected, verified copy of both histories
+and the configuration outside both recognized paths. Repeat the comparison. If anything
+differs, stop. The proposed action is to set the unmounted copy aside intact, verify the
+mounted history alone with the matching Recovery checks and confirm startup and access.
+If verification fails, restore the original layout before resuming work. Do not merge,
+overwrite or discard either history. No such action was taken on 301.
+
+In isolated Linux a new synthetic exercise recreated both initialized directories, revision
+zero and the additional restore audit on the mounted side. Preflight refused that layout.
+Moving only the simulated alternate directory aside allowed verification of the same mounted
+directory. Returning it restored the refusal. Both sets of file hashes and inode numbers,
+the database bytes and the configuration matched throughout. All 22 focused tests passed
+with one dependency deprecation warning. This was an offline verification of the storage
+check. It did not test moving a live folder or a production restart.
+
+| Supplemental trial | SHA-256 |
+|---|---|
+| Two-location comparison | `610ec41af2ebe4d6ced2c1e38eaac559f44b666f2e37d2e2d599faa52fcb6a83` |
+| Synthetic Linux exercise | `80bf666ea5be56a6207d380ba54dbff1c64435f0544653dbe36f2645640b704d` |
+
+## Disposable Range verification
+
+The first two attempts stopped after fresh setup. The serial stream lost the completion
+message when the login prompt appeared. Both disk records showed success. Masking the
+console service alone did not fix the output. Matching the boot IDs to the disk records
+allowed an exploratory continuation. That run restored both sample retirement decisions
+and matched the Linux acceptance receipt. The final run used fresh disks with separate
+login and test output and required both serial and disk results.
+
+**Final repeat · 07:43:48–07:49:04 Chicago.** On Rachael, both read-only test images
+matched the checksums below and each converted disk compared equal before use. No virtual
+network interfaces were attached. The two-boot installation and four-boot retirement tests
+each required a clean power-down and the expected milestone in both serial and saved
+output on every boot. All six passed. No interrupt delivery or unchecked MSR warning
+appeared in those serial logs.
+
+- The fresh installation receipt matched Linux byte for byte. Fresh and upgraded instances
+  checked administrator and restricted access, including denied access across scopes.
+  All ten paired submissions produced one accepted decision and one conflict. The separate
+  storage test completed 120 concurrent reads.
+- The populated rehearsal checked 48,025 backup files, verified sign-in, restored original
+  permissions, settings, vault access and evidence, and preserved later work separately.
+  The restored Map kept overlapping addresses separate. The longest observed extraction
+  and comparison gap was 1.97 seconds. The longest installed check interval was 2.53 seconds.
+- The four-boot trial refused competing histories without stopping the test application.
+  Migration, update and restore each returned success. Two sample retirement decisions,
+  one before migration and one after update, remained verified on the original application
+  after rollback. Both downloads, access and later work were checked. This exercises
+  a single verified location after the simulated conflict was removed. It does not clear
+  the two-location condition on VM 301.
+
+| Disposable check | SHA-256 of saved output at verification |
+|---|---|
+| Two-boot run | `7e67ee84ed7da1b6999fab683d723c9edcdfcb2829cba5963149894a15b037a5` |
+| Four-boot migration, update and restore | `bb81c3b8b8180337d880b46eebda36c1a4b38d0e1a1c37c70a53fdf97e335994` |
+
+**Independent review · CLEAR — DOCUMENTED DEVIATION.** This covers the isolated results
+and read-only findings. The initial console capture issue is documented above. Both
+rehearsals were repeated in full. The host was cleared of the temporary disks and four
+uploaded test images. VM 301 remained running on its original build.
 
 ## Reviewed recovery 6f5a3f1
 
@@ -98,10 +198,9 @@ sign-in. The test wrapper must stay isolated. No live check or migration is impl
 - Observer SHA-256 `a4b494197b9738cfde77ecba70fed1741817feb32ae194f3d17bb7a7264513fb`
 - Trial record SHA-256 `814f7e2fe6d7c1bc7e50f1c23768789fda510ee4262ce5c80682af5fcc2edf48`
 
-**Remaining checks.** Repeat the two independent exercises on disposable local Proxmox.
-Before considering a live change, confirm there is one verified retirement history on VM 301.
-Compare both possible locations with the configured path and the running application's
-records without moving files. Stop on disagreement. Preserve existing work, accounts,
+**Remaining checks.** Resolve the [two protected locations](#vm-301-retirement-check)
+before considering a live migration. Repeat the read-only verification at maintenance time.
+Stop on disagreement. Preserve existing work, accounts,
 permissions, vault access, trust and evidence. Review the baseline and transfer independently.
 A live restart needs an approved window. Record the new boot identity and automatic service
 startup before manual intervention, including logs if startup fails. Verify signed-in return,

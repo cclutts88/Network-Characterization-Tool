@@ -332,12 +332,15 @@ protected directory. Fresh setup records the verified application location. An e
 installation may have a different location recorded. Preserve it if the application and
 Recovery agree and the records verify.
 
-If the check fails, stop before applying. Keep the original application and both locations
-intact. Compare the application's mounted directory, the Recovery configuration, installation
-identity, database history and protected receipts without writing to either location. A
-missing or conflicting history needs separate administrator review. Do not create an empty
-replacement, copy records between folders or change an existing installation receipt.
-A compatible recovery option after a restore does not resolve conflicting histories.
+If the check fails, stop before applying the update. Leave the original application and
+both folders intact. Ask the host administrator to compare them. Wait for confirmation
+that the check passes before retrying. Do not create a replacement, copy records between
+folders or change an installation receipt.
+
+The administrator should compare the application's mounted directory, Recovery configuration,
+installation identity, database history and protected receipts without writing to either
+location. An equal retirement count alone cannot establish which folder preserves the
+restore audit. A successful restore does not resolve competing locations.
 
 ### Check Recovery after a planned boot
 
