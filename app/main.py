@@ -982,6 +982,7 @@ class ArkimePullEnabledRequest(BaseModel):
 
 
 class NmapScopeAssignmentRequest(BaseModel):
+    expected_scope_version: int = Field(ge=1, strict=True)
     model_config = ConfigDict(extra="forbid")
 
     scope_id: str = Field(min_length=1, max_length=200)
@@ -990,6 +991,7 @@ class NmapScopeAssignmentRequest(BaseModel):
 
 
 class NmapScopeCorrectionRequest(BaseModel):
+    expected_scope_version: int = Field(ge=1, strict=True)
     model_config = ConfigDict(extra="forbid")
 
     destination_scope_id: str = Field(min_length=1, max_length=200)
@@ -3909,6 +3911,7 @@ def nmap_observation_scope_assign(
             actor=actor,
             reason=payload.reason,
             whole_artifact_confirmed=payload.whole_artifact_confirmed,
+            expected_scope_version=payload.expected_scope_version,
         )
         response = get_manual_nmap_assignment_status(DB_PATH, observation_id)
         start_derived_job_worker(DB_PATH, DATA_DIR)
@@ -3931,6 +3934,7 @@ def nmap_observation_scope_correct(
             actor=actor,
             reason=payload.reason,
             whole_artifact_confirmed=payload.whole_artifact_confirmed,
+            expected_scope_version=payload.expected_scope_version,
         )
         response = get_manual_nmap_assignment_status(
             DB_PATH, eligible["artifact_observation_id"],

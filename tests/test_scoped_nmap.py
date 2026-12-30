@@ -362,3 +362,26 @@ def test_role_preserves_personal_limit(ready):
     with connect_database(f.path) as db:
         db.execute("UPDATE individual_grants SET network_limits='invalid' WHERE username='alex'")
     assert not c.get(f.listing).json()["networks"]
+
+
+def test_views_cannot_extend_individual_collection_authority(ready):
+    f = ready
+    before = f.admin.get("/api/collection-safety-setup")
+    assert before.status_code == 200
+    original = f.c.get("/api/access/context").json()["scopes"]
+    assert len(original) == 1
+    reviewed = review(f)
+    for label in (f.other, "", "all", "unresolved"):
+        for route, key in (("analysis", "inventoryScope"), ("network-map", "mapScope"),
+                           ("hunting", "huntScope"), ("arkime", "filterScope")):
+            url = "/" + route
+            assert f.admin.get(url, params={key: label}).status_code == 200
+            assert f.c.get(url, params={key: label}).status_code == 403
+        assert f.c.get(f.listing + "&mapScope=" + label).json()["networks"] == [
+            dict(name="Local", cidr="192.0.2.0/28", network=f.local)]
+        assert f.c.post(f.preview + "&inventoryScope=" + label, json={"network": f.foreign}).status_code == 403
+        assert f.c.post(f.start + "&mapScope=" + label, json=dict(reviewed, network=f.foreign)).status_code == 403
+        assert f.c.get("/api/access/context").json()["scopes"] == original
+        assert f.admin.get("/api/collection-safety-setup").json() == before.json()
+    poc.dispatch_next_queued_run.assert_not_called()
+    assert review(f)["network"] == f.local

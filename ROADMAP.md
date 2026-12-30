@@ -43,7 +43,17 @@ Isolated Linux passed 3,901 tests, 27 interface suites and the browser walkthrou
 
 Isolated Linux passed 3,914 tests, 27 interface suites and the browser walkthrough. Independent checks covered rejection of altered evidence, conflicting assignments and stale changes. The novice verified downloads, keyboard recovery, both themes and the Guide. A diskless Proxmox guest passed 281 checks, eight browser runs and three interface suites. Five files, timestamps and two approvals matched before and after. No live installation, main change or mission acceptance.
 
-**ToDo** · Confirm whether independent decisions on shared hardware should coexist or block the second save. The isolated candidate keeps separate scoped addresses. Recheck the upload summary and status contrast in E3.
+**ToDo** · Confirm whether independent decisions on shared hardware should coexist or block the second save. The isolated candidate keeps separate scoped addresses.
+
+**Decision** · 30 December 2026 at 16:54 Chicago. Show all devices the analyst is allowed to see, including management addresses outside scan ranges. Let the analyst choose whether to attempt a login or skip a configuration pull. An evidence or viewing scope alone must neither exclude a device nor authorize contact. Keep device permissions, account assignments, trust, Global No-Strike and explicit contact approval. Do not merge overlapping addresses. Current device controls still require review before implementation.
+
+**Decision** · 30 December 2026 at 16:55 Chicago. Before upgrading, let administrators compare proposed limits with queued and scheduled work. Retain the existing state of work that still qualifies. Hold work outside the reviewed limits or without verifiable approval until it qualifies and an administrator explicitly resumes it. Keep independent pauses in place. No live changes.
+
+**Verified** · E3 upload scope and viewing safeguards · 30 December 2026, 16:40–16:58 Chicago. An analyst could save an old choice after a scope changed and reverted. NCT now checks the reviewed version at save time. An edit to an active scope preserves the draft and requires fresh confirmation. A competing assignment reloads the saved history and brings the warning into view. The Guide and How NCT Works distinguish assigning evidence from authorizing collection. Reload older open pages. Clients assigning or correcting uploaded Nmap evidence must supply the selected version from `/api/nmap-assignment-scopes` as `expected_scope_version`.
+
+Isolated Linux passed 3,916 tests, 27 interface suites and the browser walkthrough. Two offline boots including disposable Proxmox each passed 142 checks, four browser layouts and three interface suites. Five original files and their times and two exact approvals matched before and after. The first rehearsal image lacked the SSH client for an offline configuration check. The corrected image passed. No live deployment.
+
+**ToDo** · E3 remains open. Verify routing and NAT against collection limits. Separate device choices from scan ranges and preview queued work against new limits before upgrading. Keep upload controls in place when background processing completes so a stationary pointer stays over the same Guide topic.
 
 **Preview** · E2 identity design · Started 13:01 Chicago. Six synthetic cases confirmed that a changed name can leave the older approved name first even with a conflict. A changed MAC alone can leave no conflict flag. Preview separate observations by source time and scope, keep earlier approvals in history and hold disputed periods for review. All 18 preview cases and 33 sample source checks passed. No change to identity approvals or automatic matching.
 

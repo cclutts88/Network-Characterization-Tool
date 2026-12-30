@@ -104,6 +104,80 @@ async function auditGuide(page,go,pages,root){
   }finally{await page.unroute(asset,probe);}
 }
 
+async function checkUploadScope(page,go,width){
+  let version=1,assigned=false,racing=false;
+  const writes=[],routes=[];
+  const mock=async (url,handler)=>{await page.route(url,handler);routes.push([url,handler])};
+  const decision={scope_id:'lab',scope_label:'Lab',scope_active:true,assignment_id:'first',
+    revision:1,assigned_at:'2026-12-01T00:00:00Z',actor:'Analyst',reason:'Lab receipt',processing_complete:true};
+  const item={observation_id:'one',observed_at:decision.assigned_at,original_filename:'training-'+('a'.repeat(100))+'.xml',
+    sha256:'b'.repeat(64),actor:'Analyst',assignments:[]};
+  const save=route=>{
+    writes.push(route.request().postDataJSON());
+    if(version===1){version=2;return route.fulfill({status:409,json:{detail:'The selected scope changed. Refresh observations and confirm the scope again.'}})}
+    assigned=true;
+    if(racing)return route.fulfill({status:409,json:{detail:'Updated in a different session'}});
+    return route.fulfill({status:201,json:{}});
+  };
+  try{
+    await mock('**/api/nmap-assignment-scopes',r=>r.fulfill({json:[{scope_id:'lab',label:'Lab',version},{scope_id:'other',label:'Other',version:4}]}));
+    await mock('**/api/nmap-observations/assignments**',r=>r.fulfill({json:[assigned?
+      {...item,assignments:[decision],current_assignment:decision,assignment_state:'foundation_complete'}:item]}));
+    await mock('**/api/nmap-observations/one/scope-assignment',save);
+    await mock('**/api/nmap-scope-assignments/first/corrections',save);
+    await go('/analysis#xmlImport');
+    const card=page.locator('[data-observation-card="one"]');
+    const reason=card.locator('[name=reason]'),choice=card.locator('select'),confirm=card.locator('[type=checkbox]');
+    await choice.selectOption('lab');
+    await reason.fill('Lab receipt');
+    await confirm.check();
+    await card.getByRole('button',{name:'Record scope assignment'}).click();
+    await card.locator('.assignment-card-status.bad').filter({hasText:/Review the updated choices/}).waitFor();
+    assert.equal(await confirm.isChecked(),false);
+    assert.equal(await reason.inputValue(),'Lab receipt');
+    await page.click('#refreshNmapAssignments');
+    await card.locator('option[value=lab][data-version="2"]').waitFor({state:'attached'});
+    assert.equal(await choice.inputValue(),'lab');
+    assert.equal(await reason.inputValue(),'Lab receipt');
+    assert.equal(await confirm.isChecked(),false);
+    assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await confirm.check();
+    await card.getByRole('button',{name:'Record scope assignment'}).click();
+    await card.getByText('Correct the Network Scope',{exact:true}).click();
+    await choice.selectOption('other');
+    await reason.fill('Reviewed location');
+    await confirm.check();
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/first/corrections')),
+      card.getByRole('button',{name:'Append scope correction'}).click()]);
+    assert.deepEqual(writes,[1,2].map(expected_scope_version=>({scope_id:'lab',expected_scope_version,reason:'Lab receipt',whole_artifact_confirmed:true}))
+      .concat({destination_scope_id:'other',expected_scope_version:4,reason:'Reviewed location',whole_artifact_confirmed:true}));
+    await card.locator('.correction-assignment').waitFor({state:'attached'});
+    for(const correction of [false,true]){
+      await page.goto('about:blank');
+      racing=true;
+      assigned=correction;
+      await go('/analysis#xmlImport');
+      if(correction)await card.getByText('Correct the Network Scope',{exact:true}).click();
+      await choice.selectOption(correction?'other':'lab');
+      await reason.fill('My draft');
+      await confirm.check();
+      if(correction)Object.assign(decision,{assignment_id:'second',scope_label:'Other',scope_id:'other',revision:2});
+      await card.locator('button[type=submit]').click();
+      const notice=card.locator('.assignment-conflict');
+      await notice.waitFor();
+      assert.ok(await notice.evaluate(el=>{
+        const {left,top,width,height,bottom}=el.getBoundingClientRect();
+        return top>=0&&bottom<=innerHeight&&[1,height-1].every(y=>el.contains(document.elementFromPoint(left+width/2,top+y)));
+      }),'The conflict warning should be visible without scrolling');
+      assert.match(await card.innerText(),correction?/Current scope: Other/:/Current scope: Lab/);
+      assert.doesNotMatch(await card.innerText(),/No scope assignment has been recorded/);
+      assert.equal(await reason.inputValue(),'');
+      assert.equal(await confirm.isChecked(),false);
+    }
+    assert.equal(writes.length,5);
+    console.log('Scope changes need fresh confirmation and retain the draft. Competing saves show the latest decision',width);
+  }finally{for(const pair of routes)await page.unroute(...pair)}
+}
 async function checkAssignmentLinks(page,width){
  const visit=path=>page.goto('https://nct.invalid'+path);
  const writes=[],watch=r=>{if(r.method()!=='GET')writes.push(r.method()+' '+r.url())};
@@ -4559,6 +4633,7 @@ if(guide){
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
 await checkOsExport(page,go,width);
+await checkUploadScope(page,go,width);
 await checkMapModes(page,width,guide);
 await checkMapPresets(page,width,guide);
 await checkLegacyLineRules(page,width,guide);

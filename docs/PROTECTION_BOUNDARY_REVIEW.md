@@ -2,10 +2,10 @@
 
 22 December 2026 · Design under review · Local baseline `169d20c`
 
-## Decisions for the operator
+## Operator decisions
 
-1. **How should the two address limits relate?** Recommend one administrator-approved area per Network Scope and a narrower device list inside it. Approving a scan subnet cannot expand device access. If VyOS or pfSense falls outside the area, preserve its profile and block contact pending review. Independent lists would accommodate a separate management network, but an operator could no longer rely on a single outer limit.
-2. **What should an upgrade do with existing work?** Recommend keeping existing evidence readable, holding new contacts and showing the administrator which queued or scheduled items need review. Pre-staging a proposed boundary before an upgrade can shorten that interruption. Neither option should infer permission from prior success or restart old jobs automatically.
+1. **Which devices should be available?** On 30 December 2026 Chris chose analyst selection independent of the scan ranges. Show all devices the analyst may see. A management interface can be outside the scan subnet. Allow a deliberate login attempt or skip the pull. Identifying a device, viewing a scope or finding a route must never initiate contact. Keep overlapping addresses distinct, retain the evidence context and check permissions, account assignment, device trust and Global No-Strike independently. The earlier proposal to nest device targets inside scan ranges is superseded. The existing scope-bound device policy remains in force pending separate implementation and validation. Preserve explicit administrator limits and existing approvals during that transition.
+2. **What should an upgrade do with existing work?** On 30 December 2026 Chris chose administrator review before upgrade. Preview the proposed limits against each queued job and schedule. Recheck at upgrade and dispatch. Matching work keeps its existing state, including independent holds. Require explicit resume for work that no longer qualifies. Missing proof cannot qualify. Keep historical evidence readable and preserve existing permissions. This transition is planned. It has not been applied to any running installation.
 
 ## Existing controls and gaps
 
@@ -47,7 +47,7 @@ The isolated VM tests used a synthetic evidence model, source adapter and sessio
 
 ## Proposed workflow and acceptance
 
-Show the maximum area, narrower limits, exclusions, reviewer and current revision in Mission Environment. A crew lead can narrow or suspend within the delegated scope. Approval remains valid until revoked or invalidated. A reminder never renews approval or resumes paused work. Record actor, reason, time and old and new revisions. Warn about affected work before saving. On restart, retain restrictions and require explicit confirmation before resuming.
+For scans, show the maximum area, narrower limits, exclusions, reviewer and current revision in Mission Environment. A crew lead can narrow or suspend within the delegated scope. Approval remains valid until revoked or invalidated. A reminder never renews approval or resumes paused work. Record actor, reason, time and old and new revisions. Warn about affected work before saving. On restart, retain restrictions and preserve existing holds. Apply the upgrade decision above to existing work.
 
 Use isolated fixtures with a recorded contact count. Require **zero contacts** for missing approval, disabled restrictions, stale versions, cross-scope plans, ambiguous targets, a partially outside subnet, exclusions, revocation and suspended or unconfirmed restart. Cover concurrent edits between preview and dispatch. Check that cancellation belongs to the same run and that earlier evidence remains readable. A positive control should admit only the approved fixture.
 

@@ -52,5 +52,6 @@ def test_overlapping_inventory_and_unassigned():
 def test_viewing_scope_guide():
     html = how_nct_works_page().body.decode()
     for phrase in ("Viewing scope selector", "Separate tabs", "Unassigned",
-                   "Global No-Strike", "repeated IP", "Full Hunt JSON"):
+                   "Global No-Strike", "repeated IP", "Full Hunt JSON",
+                   "Upload scope.", "grants no collection rights"):
         assert phrase in html

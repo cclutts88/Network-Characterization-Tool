@@ -174,15 +174,16 @@ def init_evidence_scope_assignment_storage(db_path: Path) -> None:
         """)
 
 
-def _scope_is_active(db: sqlite3.Connection, scope_id: str) -> bool:
+def _require_active_scope(db: sqlite3.Connection, scope_id: str, expected_version: int | None) -> None:
     row = db.execute(
-        "SELECT active FROM network_scopes WHERE scope_id = ?", (scope_id,)
+        "SELECT active, version FROM network_scopes WHERE scope_id = ?", (scope_id,)
     ).fetchone()
     if row is None:
         raise ValueError("Network scope does not exist")
     if not bool(row[0]):
         raise ValueError("Network scope is archived")
-    return True
+    if expected_version is not None and row[1] != expected_version:
+        raise EvidenceScopeConflict("The selected scope changed. Refresh observations and confirm the scope again.")
 
 
 def _require_assignable_observation(db: sqlite3.Connection, observation_id: str) -> None:
@@ -199,6 +200,7 @@ def _require_assignable_observation(db: sqlite3.Connection, observation_id: str)
 def assign_artifact_scope(
     db_path: Path, *, artifact_observation_id: str, scope_id: str,
     actor: str, reason: str, whole_artifact_confirmed: bool,
+    expected_scope_version: int | None = None,
 ) -> dict:
     """Append the root assignment without ingesting or changing evidence."""
     observation_id = _text(artifact_observation_id, "artifact_observation_id", 200)
@@ -212,7 +214,7 @@ def assign_artifact_scope(
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
         _require_assignable_observation(db, observation_id)
-        _scope_is_active(db, scope_id)
+        _require_active_scope(db, scope_id, expected_scope_version)
         if db.execute(
             "SELECT 1 FROM artifact_scope_assignments WHERE artifact_observation_id = ?",
             (observation_id,),
@@ -245,6 +247,7 @@ def assign_artifact_scope(
 def correct_artifact_scope(
     db_path: Path, *, expected_assignment_id: str, destination_scope_id: str,
     actor: str, reason: str, whole_artifact_confirmed: bool,
+    expected_scope_version: int | None = None,
 ) -> dict:
     """Append one correction to the current leaf; prior assignments remain intact."""
     expected_id = _text(expected_assignment_id, "expected_assignment_id", 200)
@@ -272,7 +275,7 @@ def correct_artifact_scope(
             raise EvidenceScopeConflict("Artifact scope assignment changed in another session")
         if previous["scope_id"] == destination_scope_id:
             raise ValueError("Correction must select a different network scope")
-        _scope_is_active(db, destination_scope_id)
+        _require_active_scope(db, destination_scope_id, expected_scope_version)
         assignment_id = f"assignment_{uuid.uuid4().hex}"
         try:
             db.execute(

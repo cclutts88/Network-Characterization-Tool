@@ -574,6 +574,9 @@ def test_active_theme_controls_legacy_inner_surfaces_across_workspaces():
         ".finding-summary-row td",
         ".finding-summary-continuation td",
         ".service-exposure-group",
+        ".assignment-card>summary",
+        ".assignment-form",
+        ".assignment-chip",
         ".lfa-threshold-control",
         ".progress-track",
         ".os-review-state",
@@ -2465,8 +2468,8 @@ def test_manual_nmap_scope_assignment_ui_is_explicit_accessible_and_recoverable(
     assert '<section id="xmlImport" class="panel">' in html
     assert '<div id="nmapScopeAssignments" class="assignment-workspace">' in html
     assert "Next: optionally assign network context" in html
-    assert "NCT never selects one from a Saved Network, CIDR, scan target, filename, hash, or previous upload" in html
-    assert "If the file combines different isolated network contexts, do not assign it" in html
+    assert "Leave mixed or uncertain uploads unassigned." in html
+    assert "A matching subnet or filename alone is insufficient." in SHELL_SCRIPT
     assert '<option value="">Choose an active Network Scope</option>' in html
     assert 'label for="${scopeId}"' in html
     assert 'label for="${reasonId}"' in html
@@ -2479,8 +2482,11 @@ def test_manual_nmap_scope_assignment_ui_is_explicit_accessible_and_recoverable(
     assert "The scope decision is retained, but processing could not be queued" in html
     assert "Queued and safe to leave" in html
     assert "Retry scoped processing" in html
-    assert "it does not change current analysis views" in html.lower()
-    assert "does not change the current Analyze, Hunt, Reach, or Map results" in html
+    assert "This choice applies only to this upload. Collection permissions stay the same." in html
+    assert "It never authorizes collection." in html
+    assert "expected_scope_version:version" in html
+    assert "Choose the evidence scope" in SHELL_SCRIPT
+    assert "Confirm every address" in SHELL_SCRIPT
     assert "does not grant scan authority, require analysts to be tasked" in SHELL_SCRIPT
 
 

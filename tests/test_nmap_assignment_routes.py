@@ -50,6 +50,7 @@ def make_scope(db, label="Lab"):
 def assignment_payload(destination, reason="Confirmed whole-file context"):
     return {
         "scope_id": destination["scope_id"],
+        "expected_scope_version": destination["version"],
         "reason": reason,
         "whole_artifact_confirmed": True,
     }
@@ -372,6 +373,7 @@ def test_correction_is_append_only_and_requires_separate_processing(tmp_path, mo
             f"/api/nmap-scope-assignments/{first_id}/corrections",
             json={
                 "destination_scope_id": second_scope["scope_id"],
+                "expected_scope_version": second_scope["version"],
                 "reason": "Confirmed production context",
                 "whole_artifact_confirmed": True,
             },
@@ -411,6 +413,7 @@ def test_competing_route_corrections_leave_one_current_history_entry(
                 f"/api/nmap-scope-assignments/{root}/corrections",
                 json={
                     "destination_scope_id": destination["scope_id"],
+                    "expected_scope_version": destination["version"],
                     "reason": "Concurrent reviewed correction",
                     "whole_artifact_confirmed": True,
                 },
@@ -473,3 +476,39 @@ def test_assignment_routes_and_analysis_page_require_authentication(
     assert api_response.json()["detail"] == "Authentication required"
     assert page_response.status_code == 303
     assert page_response.headers["location"] == "/login?next=/analysis"
+
+
+def test_upload_and_correction_recheck_reviewed_scope(tmp_path, monkeypatch):
+    from app.network_scopes import update_network_scope
+    from app.artifacts import artifact_root_for, canonical_artifact_path
+
+    main, db = configure(monkeypatch, tmp_path)
+    left, right = make_scope(db), make_scope(db, "Training")
+    monkeypatch.setattr(main, "start_derived_job_worker", lambda *_: None)
+    with TestClient(main.app) as client:
+        item = upload(client)
+        path = canonical_artifact_path(artifact_root_for(db), item["sha256"])
+        stamp = path.stat().st_mtime_ns
+        status = f"/api/nmap-observations/{item['artifact_observation_id']}/scope-assignment"
+        original_setup = client.get("/api/collection-safety-setup").json()
+        for index, target in enumerate((left, right)):
+            before = client.get(status).json()
+            route = status if not index else f"/api/nmap-scope-assignments/{before['current_assignment_id']}/corrections"
+            decision = assignment_payload(target)
+            if index:
+                decision["destination_scope_id"] = decision.pop("scope_id")
+            version = target["version"]
+            for note in ("Updated area", target["description"]):
+                updated = update_network_scope(db, target["scope_id"], expected_version=version,
+                                               updated_by="second", description=note, reason="Revised coverage")
+                version = updated["version"]
+            for invalid in (None, True, "1", 0):
+                assert client.post(route, json=decision | {"expected_scope_version": invalid}).status_code == 422
+            assert client.post(route, json={k: v for k, v in decision.items() if k != "expected_scope_version"}).status_code == 422
+            stale = client.post(route, json=decision)
+            assert stale.status_code == 409, stale.status_code
+            assert client.get(status).json()["assignments"] == before["assignments"]
+            assert client.post(route, json=decision | {"expected_scope_version": version}).status_code == 201
+            assert len(client.get(status).json()["assignments"]) == index + 1
+            assert path.read_bytes() == XML and path.stat().st_mtime_ns == stamp
+            assert client.get("/api/collection-safety-setup").json() == original_setup
