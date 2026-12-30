@@ -225,7 +225,7 @@ def main():
     request("/api/exchange", {"code": rollback_handoff["url"].split("#handoff=")[1]}, console=True)
     later = data / "later-evidence.txt"
     later.write_bytes(b"preserve after protected restore")
-    request("/api/rollback", {"confirm": "RESTORE"}, console=True)
+    request("/api/rollback", {"confirm": "RECOVER REVIEWED", "recovery_revision": request("/api/status", console=True)["operation"]["recovery_revision"]}, console=True)
     compatible_restore = False
     for _ in range(180):
         restore_operation = request("/api/status", console=True)["operation"]

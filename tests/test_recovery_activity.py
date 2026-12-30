@@ -10,6 +10,57 @@ import pytest
 from test_update_recovery_console import planned_host, host_module
 
 
+def test_reviewed_restore_fences_two_tabs_and_retries(tmp_path, monkeypatch):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    host.phase(state, "interrupted", candidate_may_have_written=True, backup_at=12)
+    handler = object.__new__(host_module.Handler)
+    handler.server = SimpleNamespace(host=host, launch_only=False)
+    handler.headers = {"Authorization": "Bearer " + host.token("analyst", "session", 60)}
+    handler.path = "/rollback"
+    handler.command = "POST"
+    body = {"confirm": "RESTORE"}
+    handler.json_body = lambda: body
+    deferred, starts = [], []
+    monkeypatch.setattr(host_module.threading, "Thread", lambda target, daemon: SimpleNamespace(start=lambda: deferred.append(target)))
+
+    def restore(plan, actor):
+        assert host.mutex.locked() and host.worker_guard.locked()
+        starts.append(plan["id"])
+        host.phase(plan, "awaiting_restore_sign_in")
+
+    monkeypatch.setattr(host, "restore", restore)
+    assert host.public()["recovery_action"] == "restore"
+    with pytest.raises(ValueError, match="Recovery changed"):
+        handler.handle_request()
+    body["confirm"] = "RECOVER REVIEWED"
+    with pytest.raises(ValueError, match="Recovery changed"):
+        handler.handle_request()
+    for change in ({"backup_at": 15}, {"id": "replacement"}, {"phase": "failed"}):
+        body["recovery_revision"] = host.public()["recovery_revision"]
+        state.update(change)
+        host_module.save(host.current, state)
+        before = host.current.read_bytes()
+        with pytest.raises(ValueError, match="Recovery changed"):
+            handler.handle_request()
+        assert before == host.current.read_bytes() and not deferred
+    body["recovery_revision"] = host.public()["recovery_revision"]
+    assert handler.handle_request() == {"accepted": True}
+    with pytest.raises(ValueError, match=host_module.RECOVERY_BUSY):
+        handler.handle_request()
+    assert len(deferred) == 1
+    deferred.pop()()
+    assert not host.mutex.locked() and not host.worker_guard.locked()
+    with pytest.raises(ValueError, match="Recovery changed"):
+        handler.handle_request()
+    assert starts == ["replacement"] and not deferred
+    body["recovery_revision"] = host.public()["recovery_revision"]
+    monkeypatch.setattr(host_module.threading, "Thread", lambda **kw: None)
+    with pytest.raises(AttributeError):
+        handler.handle_request()
+    assert not host.mutex.locked() and not host.worker_guard.locked()
+
+
 def test_accepted_apply_reports_preflight_refusal_without_changing_plan(tmp_path, monkeypatch):
     host, _ = planned_host(tmp_path)
     state = host.read()

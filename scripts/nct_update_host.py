@@ -1206,6 +1206,9 @@ class Host:
         value["recovery_guidance"] = "backup_restore" if marker is True else "original_reconciliation" if marker is False else "unknown"
         if state.get("guard_review"):
             value["recovery_guidance"] = "guard_review"
+        if self.recoverable(state):
+            value["recovery_revision"] = self.recovery_revision(state)
+            value["recovery_action"] = "restore" if marker else "resume"
         value["installed_build_id"] = state.get("original_build", {}).get("build_id")
         return value
 
@@ -2536,16 +2539,61 @@ class Host:
         # Reuse the same shared-writer checks after rename without guessing a new ID.
         return self.target(expected_id=state["original"]["Id"], name=state["original"]["Id"])
 
+    @staticmethod
+    def recoverable(state):
+        return state["phase"] in {
+            "awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in",
+            "complete", "interrupted", "failed", "repair_review",
+        } and "original" in state
+
+    @staticmethod
+    def recovery_revision(state):
+        # Bind even a same-phase retry to the full saved plan, backup and history.
+        return hashlib.sha256(canonical(state)).hexdigest()
+
+    def recovery_plan(self):
+        state = self.read()
+        if not self.recoverable(state):
+            raise ValueError("There is no retained update plan to restore")
+        return state
+
     def rollback(self, actor):
         with self.exclusive():
-            state = self.read()
-            if state["phase"] not in {"awaiting_sign_in", "awaiting_restore_sign_in", "awaiting_repair_sign_in", "complete", "interrupted", "failed", "repair_review"} or "original" not in state:
-                raise ValueError("There is no retained update plan to restore")
-            try:
-                self.restore(state, actor)
-            except Exception as exc:
-                self.phase(state, "interrupted", detail="Restore halted: " + str(exc)[:350])
-                raise
+            self.recover_locked(self.recovery_plan(), actor)
+
+    def recover_locked(self, state, actor):
+        try:
+            self.restore(state, actor)
+        except Exception as exc:
+            self.phase(state, "interrupted", detail="Restore halted: " + str(exc)[:350])
+            raise
+
+    def start_reviewed_recovery(self, body, actor):
+        # Refuse stale tabs synchronously. Transfer both locks to the worker without
+        # reopening a gap between the comparison and the first container action.
+        with contextlib.ExitStack() as locks:
+            locks.enter_context(self.sign_in_worker())
+            locks.enter_context(self.exclusive())
+            state = self.recovery_plan()
+            if (body.get("confirm") != "RECOVER REVIEWED"
+                    or body.get("recovery_revision") != self.recovery_revision(state)):
+                raise ValueError("Recovery changed. Refresh status and review the current operation before continuing.")
+            held = locks.pop_all()
+
+        def run():
+            with held:
+                try:
+                    self.recover_locked(state, actor)
+                except Exception as exc:
+                    save(self.root / ("rejected-" + secrets.token_hex(12) + ".json"),
+                         {"actor": actor, "detail": str(exc)[:400], "at": time.time()})
+
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except BaseException:
+            held.close()
+            raise
+        return {"accepted": True}
 
     @contextlib.contextmanager
     def sign_in_worker(self):
@@ -2966,9 +3014,7 @@ class Handler(BaseHTTPRequestHandler):
                 apply_state = state
                 work = lambda: host.apply(body["plan_digest"], actor)
             elif self.path == "/rollback":
-                if body.get("confirm") != "RESTORE":
-                    raise ValueError("Confirm restore to the saved backup time")
-                work = lambda: host.rollback(actor)
+                return host.start_reviewed_recovery(body, actor)
             elif self.path == "/resume-compatible":
                 if body.get("confirm") != "START COMPATIBLE RECOVERY":
                     raise ValueError("Confirm the checked compatible recovery runtime")

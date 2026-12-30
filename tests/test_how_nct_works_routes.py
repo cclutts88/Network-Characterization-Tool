@@ -177,6 +177,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Current means only that the saved calculation rules match this build" in html
     assert "A Saved interface recheck also needs correctly formatted" in html
     assert "This retry cannot apply an update or restore a backup" in html
+    assert "Review backup restore shows the backup time" in html
+    assert "Review original restart resumes the original installation without a backup swap" in html
+    assert "Cancel is selected first" in html
     assert "<strong>Saved calculation versions</strong> groups exact retained families" in html
     assert "version inventory counts, not counts of scans, evidence encounters, jobs" in html
     assert "These labels and views do not delete evidence or automatically rerun analysis" in html

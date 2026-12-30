@@ -178,7 +178,7 @@ def main():
     assert workers["passive_worker_alive"] and workers["storage_enabled"] and not workers["update_pause_present"], workers
     print("Real queued local analysis completed after release; passive worker and storage processing are active.", flush=True)
     print("Exact new build, real sign-in, readiness and retained evidence passed.", flush=True)
-    request("/api/rollback", {"confirm": "RESTORE"}, config["console_url"])
+    request("/api/rollback", {"confirm": "RECOVER REVIEWED", "recovery_revision": request("/api/status", base=config["console_url"])["operation"]["recovery_revision"]}, config["console_url"])
     wait_phase("awaiting_restore_sign_in")
     assert host.read()["phase"] == "awaiting_restore_sign_in", host.public()
     assert host.read()["controller_sign_in_verified"] is False

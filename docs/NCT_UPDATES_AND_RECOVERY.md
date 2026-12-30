@@ -183,6 +183,14 @@ wording for both paths, so an administrator must review the saved operation befo
 choosing recovery. Updated prompts must use verified host facts to distinguish
 these paths; absence of a backup alone is not proof that recovery is safe.
 
+**Retry connection** only checks status. **Go to diagnostics** opens the recovery controls.
+Check the operation, original release and backup time in the confirmation. Cancel is selected
+first. Escape leaves NCT unchanged. For unknown writes, export diagnostics and request
+administrator review. For a retirement warning, keep both folders and have the administrator
+verify the original history. Only then acknowledge review and choose **Restore backup** or
+**Restart original NCT** as shown. If another tab changed the operation, review it again.
+A mismatched console and helper cannot authorize recovery with the new confirmation.
+
 **Investigate NCT** reads the exact configured container, state, image, capacity
 and current recovery result. **Verify saved backup** extracts a fresh copy and
 checks its inventory. Start, stop and restart address only that configured NCT

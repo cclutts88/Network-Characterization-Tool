@@ -1,7 +1,9 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Protect Recovery confirmations · Started 30 December 2026 at 05:43 Chicago. The novice dismissed the recovery prompt without sending a request. Enter could have confirmed by default. Independent review also found that a second tab could change the selected operation. Hold 7766eb7 and f013c18 for replacement. **ToDo** · Require a deliberate choice tied to the reviewed operation, clarify the Guide, repeat Linux and disposable Proxmox checks, then check VM 301 read-only. No live migration, vault transfer, update or reboot.
+**Current** · Repeat Phase 1 qualification · Started 30 December 2026 at 05:49 Chicago. Test one replacement build on isolated Linux and disposable Proxmox. **ToDo** · Check VM 301 read-only after sign-in. No live migration, vault transfer, update or reboot.
+
+**Development reviewed** · 05:43–05:49 Chicago. A novice identified an unsafe confirmation default. Review also found stale tabs could affect a different operation. Recovery now defaults to Cancel and checks the reviewed operation under lock. Diagnostics opens directly. All 351 focused Linux checks passed. Do not use 7766eb7 or f013c18 for deployment.
 
 **Linux verified** · 05:26–05:40 Chicago. Build 7766eb7 and migration f013c18 passed offline setup, populated update and restore, and the four-boot combined test. Two retirement receipts survived rollback on the original application. The conflicting folder stopped migration without stopping NCT. All 3,636 regression tests and 452 overlapping packaged checks passed.
 
