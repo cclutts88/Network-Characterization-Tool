@@ -29,16 +29,16 @@ TOOLS = ("nct-upgrade-recovery.py", "nct_phase1_migration.py", "build_nct_range_
 SOURCE = ("0.16.0-local-r9-review-45ee6c6", "45ee6c61a05a4f3cbde6a35988087200f29f1b18")
 APP = "sha256:8285383742d55bd139829cb2c988a7ac54e36a29b224eded48f9f1f347481a32"
 CONSOLE = "sha256:ff5baea514c19f6d076387ca5c952e3a83a5394b3a77d4140987c267fae08f8e"
-TARGET = "7766eb7d3b18b9b7bb0ceaad36e1dadcbf8b778d"
-BUILD = "0.16.0-local-r9-offline-7766eb7"
-IMAGE = "sha256:826bfc9d4a77b64c614eb448eb784b82ba0d541a9ed0d8b6fb3476c86d5d1b6c"
+TARGET = "6f5a3f1fdf0ae40f7a8934a78f845092c0fa4f0e"
+BUILD = "0.16.0-local-r9-offline-6f5a3f1"
+IMAGE = "sha256:dd38080173b8528ae7eda35701eb28a84c5ee87a2fd72285fad290baed2f1538"
 TAG = "nct-recovery-console:" + BUILD
 ORIGINAL = {
     "nct_update_host.py": "d38eb79b4ea782b3d490701e5447a510b21462684a2282a486c21750238d1f86",
     "nct_update_work.py": "c89c7b61d547d7a643d11af26bf4163ea55a014a9fc377ee3a1c85c113481135",
     "nct-range-data-check.py": "4af4c4d7e67c73e12ebd2eab3ae583d0a09adc3086e7895b0dbea746654b7bf7",
 }
-CANDIDATE = {**ORIGINAL, "nct_update_host.py": "fb4e76ba616dc096567df3eb503f0f94c0746f129b915416fabc80502bab2966"}
+CANDIDATE = {**ORIGINAL, "nct_update_host.py": "c90701550e822790af40105f5b4c343b960ca317ca43a79b53e9ad92fc87b6aa"}
 CONTRACT = "nct-phase1-recovery-only-v1"
 
 

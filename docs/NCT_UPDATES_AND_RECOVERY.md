@@ -303,7 +303,7 @@ The offline installer remains fresh-only. Never upload the helper package to the
 
 1. From the reviewed Linux Git checkout, run `python3 -B scripts/nct_phase1_migration.py --stage NEW_FOLDER`.
    This writes a new folder and prints its manifest checksum. Record the approved checksum independently.
-   Keep the exact 7766eb7 console image with the package. It comes from the separately verified offline media.
+   Keep the exact 6f5a3f1 console image with the package. It comes from the separately verified offline media.
 2. Use a protected host directory. Verify the entire transfer, including the scripts, **before** executing
    anything as administrator. Check that the approved console image is loaded. Leave NCT running and
    close Recovery. Check for background work, active sessions and drafts before scheduling maintenance.
