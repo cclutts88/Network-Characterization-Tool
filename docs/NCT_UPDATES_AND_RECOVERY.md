@@ -283,6 +283,36 @@ checks mount evidence read-only. Repair previews instead query a verified
 disposable copy. These distinctions avoid treating a read-only mount failure as
 proof that no unfinished work exists.
 
+### Check Recovery after a planned boot
+
+Before a planned restart, confirm the maintenance window and check for queued
+work, drafts, open reviews, running collections, upgrades and restores. Preserve
+the access and evidence comparison from before the restart. On the Linux host
+record the boot identity and service state before and after the window.
+
+```sh
+cat /proc/sys/kernel/random/boot_id
+systemctl is-enabled nct-recovery-host.service
+systemctl is-active docker.service
+systemctl is-active nct-recovery-host.service
+systemctl show nct-recovery-host.service -p ActiveEnterTimestamp -p NRestarts
+journalctl -b -u containerd.service -u docker.service -u nct-recovery-host.service --no-pager
+```
+
+The boot identity must change. Verify that Recovery started on its own after
+Docker. From the signed-in application, use **Open update and recovery workspace**
+and check status, then return without applying anything. Confirm normal readiness,
+the expected pause state, accounts, vault access, queue and saved evidence.
+
+If Docker recovered but Recovery did not, retain the service history before
+intervention. Check for a deliberate stop or unfinished maintenance with the
+administrator. Keep any hold in place. Do not restart Docker as a test or add
+a rule that starts Recovery on every Docker restart. A manual repair can restore
+availability but cannot count as a successful automatic boot. See the
+[isolated reproduction](PHASE1_STABILIZATION.md#startup-exception-and-remaining-decisions).
+
+### Installed service and access policy
+
 The installed host code is under `/opt/nct-recovery`; its private configuration
 is `config.json`. Durable console state is separate from evidence, under
 `/var/lib/nct/deployment/recovery-console` by default. The host service is
