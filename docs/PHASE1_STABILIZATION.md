@@ -1,8 +1,70 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-**Live deployment held for the matching console.** VM 301 is running `45ee6c6` with Recovery
+**Matching console qualified in isolation. Live deployment pending.** VM 301 is running `45ee6c6` with Recovery
 host `88a8273`. The archive passed. The console on 301 is `4530211`. Do not apply the
 earlier `1ae2654` rehearsal package. No live update, vault transfer or restart has taken place.
+
+## Matching the Recovery console on VM 301
+
+30 December 2026, Chicago. The application and paired Recovery release remain
+`6f5a3f1`. Staging tool `261d063` accepts exactly one starting console per package.
+The first live check of the 4530211 package passed at 08:48 without applying changes.
+The dated installation receipts link the observed starting console to the installed host.
+Keep earlier receipts in order. The generic receipt alone does not identify the latest upgrade.
+
+| Starting console | Sealed manifest SHA-256 | Package SHA-256 |
+|---|---|---|
+| 4530211 on 301 | `3605065402cadaf5d496f199e89f346c3a3d97ee5c6dc32ac262fd37c8b566e1` | `29b66eae83be4f0d16b69a83d275ca90ac14a23c85a5d348e6459c1b4bc9ba26` |
+| 1ae2654 in Linux | `ebfdf2e8fd37a8809fa25a1cfc609a8b7c70b55badc1fd9fe948577cf26beab4` | `0fcf12906faf36fd5ba59e6ca94199fb6e263e12339040538edee9e2af0ce6cb` |
+
+**Offline Linux, 08:43–08:49.** Both packages reproduced. The 114 focused checks
+and four boots passed. The first serial capture missed the final marker. The on-disk
+record matched that boot and the serial log showed a clean shutdown. The next three
+boots had both records. The wrong source package was refused. Interrupted migration,
+reversal, reinstallation, sign-in, downloads and rollback with both retirements passed.
+Final Linux log SHA-256 `9e5f2bcae67c28689b3f860f1193ad6f051e7d72be6f93c05342ee955a46cb96`.
+
+**Vault transfer rehearsal, 08:52–08:55.** Both reviewers cleared the revised
+one-time transfer tool `96d44ef185a92ace51f57b2a2702982ef076f0bf2cfdfe9de0e5abfeb71aeff5`.
+It rejects inconsistent verified outcomes, active work and unknown write status.
+Reordered mounts compare equal. Changes or duplicates still stop the transfer.
+All 56 receipt cases passed. Four private file trials reversed approval after no
+change, validation, failure before writes and verified restore. These used synthetic
+key material and simulated service checks. Returning approval does not reset the operation
+or permit another attempt. Recheck the receipt and runtime before proceeding.
+
+**Matching console trial on local Proxmox.** Only the verified release software
+was exported from 301. The first transfer lost contact with the guest. A smaller
+block size worked and all 68,771,840 bytes matched before boot. The temporary
+export on 301 was removed after verification. The 301 preflight passed again.
+The disposable trial used synthetic data with networking disabled. The first boot
+showed the same serial recording gap as Linux. The log on disk included the
+successful restart marker, exact XML and device downloads and boot ID
+`880b2e69-5f00-442e-afc4-b808884a8112`. The console matched the ID and clean
+shutdown. The remaining boots continued on that disk.
+
+**Proxmox result, 08:46–09:04.** All four boots passed. The three later boots
+matched both disk and serial markers with clean shutdowns. The trial refused the
+other package, recovered two injected interruptions, reversed and repeated the
+migration, verified sign-in and both downloads, updated NCT and restored the original
+application. Both retirement receipts survived and later work stayed separate.
+Final log SHA-256 `7070ed98a6d77848c94f818dceb63848dc935b941352b5a1120d4071577ab224`.
+Both scratch disks and all three test uploads were cleared. Only the small protected
+test logs were kept on the host.
+
+**301 before installation.** At 09:00 all 17 application layers and configuration
+matched the staged package. The untagged software was loaded only. The live runtime
+was 45ee6c6, idle with three unexpired administrator sessions. At 09:02 the repeat
+archive check matched the protected copies, active history, all files and the
+configuration. Its strict no-change check stopped at the sessions table. A separate
+read-only check established both removed sessions had expired and the new one was
+an administrator sign-in. All 140 other tables and vault records matched.
+
+**Deployment review, 09:04 Chicago.** CLEAR — DOCUMENTED DEVIATION for controlled
+deployment after maintenance approval. The first boot record gap is documented above.
+Recheck for unfinished work and compare preservation before transferring approval.
+Verify the live upgrade and signed-in return after a planned boot. Demonstration
+approval is a separate decision.
 
 ## VM 301 archive and console identity
 

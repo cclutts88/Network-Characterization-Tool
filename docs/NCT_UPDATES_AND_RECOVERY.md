@@ -293,9 +293,10 @@ proof that no unfinished work exists.
 
 ### Phase 1 administrator rehearsal for 45ee6c6
 
-**On hold for qualification.** VM 301 retained the 4530211 console. The rehearsal used
-1ae2654. The retirement archive is verified. The separate console package still needs
-rehearsal and independent review. Do not apply it to VM 301 yet.
+**Live installation pending.** VM 301 retained the 4530211 console. Its
+[separate package](PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301)
+passed isolated upgrade and rollback. The 1ae2654 package is for the Linux test system.
+Independent review cleared the procedure. Wait for maintenance approval before applying changes.
 
 This separate package changes Recovery and its startup service. It leaves NCT running.
 Use only on the reviewed 45ee6c6 installation with the exact console named by the package,
@@ -308,15 +309,18 @@ The offline installer remains fresh-only. Never upload the helper package to the
    This writes a new folder and prints its manifest checksum. Record the approved checksum independently.
    Keep the exact 6f5a3f1 console image alongside the staged folder, outside it. It comes from the separately verified offline media.
 2. Use a protected host directory. Verify the entire transfer, including the scripts, **before** executing
-   anything as administrator. Check that the approved console image is loaded. Leave NCT running and
-   close Recovery. Check for background work, active sessions and drafts before scheduling maintenance.
+   anything as administrator. Check that the approved console image is loaded. If Recovery is open,
+   choose **Return to NCT and close recovery workspace**. Leave NCT and the host service running.
+   Check for background work, active sessions and drafts before scheduling maintenance.
 3. From the staged directory, run `python3 -B scripts/nct_phase1_migration.py --manifest SHA256`
    as administrator with the independently verified checksum. This checks the installation without
    replacing anything. If any check fails, stop and keep the message and original files.
 4. Only in an approved window, repeat that command with `--apply`. It repeats the checks, saves
-   the old setup and tests the replacement. Wait for `complete`. Confirm both services and signed-in
-   access through Update and Recovery, close the console and compare permissions, vault access and
-   evidence. The application update and its vault approval are separate steps.
+   the old setup and tests the replacement. Wait for `complete`. Confirm NCT and the Recovery host
+   service are running. After migration or a planned reboot the console normally stays stopped until
+   you open it from **Updates and Recovery** while signed in. Confirm access, then choose
+   **Return to NCT and close recovery workspace**. Compare permissions, vault access and evidence.
+   The application update and its vault approval are separate steps.
 
 If interrupted, check only the phase in `/opt/nct-recovery/helper-upgrade.json`. Keep the entire
 protected record, earlier receipts, containers and backups private. Use the same staged command and checksum.
