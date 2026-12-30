@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from app.evidence_time import time_key
 from app.database import connect_database
 from app.evidence_retirement import (
     EvidenceRetirementError,
@@ -421,7 +422,7 @@ def select_active_scan_rows(db: sqlite3.Connection, limit: int) -> dict:
             "WHERE retired.source_family='nmap_scan_run' "
             "AND retired.encounter_id=scan_runs.run_id AND retired.sealed=1)"
         ),
-        order_by="created_at DESC, rowid DESC",
+        order_by="nct_time_key(created_at) DESC, rowid DESC",
         limit=limit,
     )
 
@@ -466,7 +467,7 @@ def select_map_import_rows(db: sqlite3.Connection, limit: int = 200) -> dict:
                 SELECT registered.*,
                        row_number() OVER (
                            PARTITION BY registered.sha256
-                           ORDER BY registered.observed_at DESC,
+                           ORDER BY nct_time_key(registered.observed_at) DESC,
                                     registered.observation_id
                        ) active_rank
                   FROM registered WHERE retired=0
@@ -482,7 +483,7 @@ def select_map_import_rows(db: sqlite3.Connection, limit: int = 200) -> dict:
                 ON registered_content.sha256=i.sha256
              WHERE registered_content.sha256 IS NULL
                 OR active.observation_id IS NOT NULL
-             ORDER BY COALESCE(active.observed_at,i.imported_at) DESC,i.rowid DESC
+             ORDER BY nct_time_key(COALESCE(active.observed_at,i.imported_at)) DESC,i.rowid DESC
              LIMIT ?""",
         (NMAP_IMPORT, NMAP_IMPORT, int(limit)),
     ).fetchall()
@@ -570,7 +571,7 @@ def select_map_configuration_records(
         records.append((path, value))
     records.sort(
         key=lambda item: (
-            str(item[1].get("completed_at") or item[1].get("created_at") or ""),
+            time_key(item[1].get("completed_at") or item[1].get("created_at")),
             str(item[1].get("run_id") or item[0].parent.name),
             item[0].parent.name.casefold(),
         ),

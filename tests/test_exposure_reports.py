@@ -219,3 +219,42 @@ def test_saved_report_publication_fails_when_authority_changed_during_build(tmp_
             authority_token=stale,
         )
     assert get_exposure_report(db_path, "network-a") is None
+
+
+@pytest.mark.parametrize("action", ["retire", "replace", "unchanged"])
+def test_report_readback_only_returns_the_active_matching_result(tmp_path, monkeypatch, action):
+    from types import SimpleNamespace
+    from app import main
+    from test_network_evidence_cache import _init_descriptor_database, _simple_retire
+
+    db = tmp_path / "nct.db"
+    _init_descriptor_database(db)
+    init_exposure_report_storage(db)
+    target = dict(saved_network_id="target", name="Target", cidr="192.0.2.0/24", scope_id="lab")
+    finding = dict(scope_id="lab", ip="192.0.2.10", protocol="tcp", state="open", port=22)
+    run = "a" * 32
+    hunting = {"findings": [finding], "source": {"scope_summaries": [{"run_ids": [run]}]}}
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "_saved_network_for_report", lambda _: (target, [target]))
+    monkeypatch.setattr(main, "_latest_network_evidence", lambda: hunting)
+    monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: [])
+    monkeypatch.setattr(main, "enrich_hunting_with_searchsploit", lambda _: {})
+
+    def after_save(*args, **kwargs):
+        save_exposure_report(*args, **kwargs)
+        if action == "retire":
+            _simple_retire(db, NMAP_SCAN_RUN, run)
+        if action == "replace":
+            save_exposure_report(*args, **{**kwargs, "generated_by": "other"})
+
+    monkeypatch.setattr(main, "save_exposure_report", after_save)
+    request = SimpleNamespace(state=SimpleNamespace(analyst=None))
+    if action == "unchanged":
+        result = main.generate_retained_exposure_report("target", request)
+        assert result["summary"]["freshness"] == "current"
+        assert result["report"] == get_exposure_report(db, "target", active_only=True)["report"]
+    else:
+        with pytest.raises(main.HTTPException) as error:
+            main.generate_retained_exposure_report("target", request)
+        assert error.value.status_code == 409
+        assert get_exposure_report(db, "target") is not None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 
+from app.evidence_time import scan_time
 from app.database import configure_database, connect_database
 from app.artifacts import (
     get_artifact,
@@ -5575,11 +5576,11 @@ def _latest_hunting_groups(
         group for group in group_run_manifests(manifests)
         if group_is_comparable(group) and _hunting_group_is_complete(group)
     ]
-    groups.sort(
-        key=lambda group: describe_run_group(group).get("completed_at")
-        or describe_run_group(group).get("created_at") or "",
-        reverse=True,
-    )
+    def source_order(group):
+        description = describe_run_group(group)
+        return scan_time(description), description["group_id"]
+
+    groups.sort(key=source_order, reverse=True)
     selected, covered = [], set()
     scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for group in groups for item in group])
     for group in groups:
@@ -6849,8 +6850,7 @@ def analyze_current_network_changes(
     ordered_scopes = sorted(
         by_scope.items(),
         key=lambda entry: (
-            entry[1][0]["group"].get("completed_at")
-            or entry[1][0]["group"].get("created_at") or "",
+            scan_time(entry[1][0]["group"]),
             entry[0],
         ),
         reverse=True,
@@ -6917,11 +6917,15 @@ def analyze_current_network_changes(
                 "comparison_name": _comparison_name(after_group, after_description),
             },
         }
-        if len(scope_groups) < 2:
+        if len(scope_groups) < 2 or not (
+            "" < scan_time(scope_groups[1]["group"]) < scan_time(after_description)
+        ):
             scopes.append({
                 **scope_item,
                 "status": "no_baseline",
-                "message": "Only one complete observation is retained for this scope.",
+                "message": ("Only one complete observation is retained for this scope."
+                            if len(scope_groups) < 2 else
+                            "The two saved observations lack distinct, known dates. Check the original evidence."),
                 "baseline": None,
             })
             continue
@@ -7601,29 +7605,30 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
         raise HTTPException(status_code=422, detail=str(exc)) from None
     analyst = request.state.analyst
     generated_by = analyst["username"] if analyst else "local operator"
+    snapshot = exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id"))
+    dependencies = _exposure_report_dependencies(hunting, device_analyses)
     try:
         save_exposure_report(
             DB_PATH,
             saved_network=target,
             generated_by=generated_by,
-            port_snapshot=exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id")),
+            port_snapshot=snapshot,
             report=report,
-            source_dependencies=_exposure_report_dependencies(
-                hunting, device_analyses,
-            ),
+            source_dependencies=dependencies,
             authority_token=report_authority_token,
         )
+        saved = get_exposure_report(DB_PATH, saved_network_id, active_only=True)
     except (EvidenceRetirementError, RetiredEvidenceDependency) as exc:
         raise HTTPException(
             status_code=409,
             detail="Retained evidence changed while this report was built. Retry the request.",
         ) from exc
+    if (not saved or saved["report"] != report or saved["generated_by"] != generated_by
+            or saved["port_snapshot"] != snapshot or saved["source_dependencies"] != dependencies):
+        raise HTTPException(status_code=409, detail="Saved report changed. Refresh and check the latest report.")
     return {
         "status": "retained_exposure_report_generated",
-        "summary": exposure_report_status(
-            get_exposure_report(DB_PATH, saved_network_id, active_only=True),
-            exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id")),
-        ),
+        "summary": exposure_report_status(saved, snapshot),
         "report": report,
     }
 
@@ -7972,10 +7977,13 @@ def compare_selected_scan_groups(first: str, second: str) -> dict:
         _completed_prepared_scan_group_or_http(first, capability="Scan comparison"),
         _completed_prepared_scan_group_or_http(second, capability="Scan comparison"),
     ]
-    selected_groups = [item["manifests"] for item in selected]
     if selected[0]["group"]["group_id"] == selected[1]["group"]["group_id"]:
         raise HTTPException(status_code=422, detail="Choose two different scans")
-    selected.sort(key=lambda item: item["group"].get("completed_at") or item["group"].get("created_at") or "")
+    times = [scan_time(item["group"]) for item in selected]
+    if not all(times) or times[0] == times[1]:
+        raise HTTPException(status_code=422, detail="Choose two scans with distinct, known dates and time zones.")
+    if times[0] > times[1]:
+        selected.reverse()
     selected_groups = [item["manifests"] for item in selected]
     before_group, after_group = selected_groups
     _require_matching_comparison_scope(before_group, after_group)
@@ -8009,7 +8017,7 @@ def compare_selected_scan_groups(first: str, second: str) -> dict:
 def compare_scan_run_to_previous_scope(run_id: str) -> dict:
     current = _completed_prepared_scan_group_or_http(run_id, capability="Scan comparison")
     current_description = current["group"]
-    current_time = current_description.get("completed_at") or current_description.get("created_at") or ""
+    current_time = scan_time(current_description)
     fingerprint = (current_description.get("scope") or {}).get("fingerprint")
     try:
         metadata = list_prepared_scan_group_metadata(DB_PATH)
@@ -8026,7 +8034,7 @@ def compare_scan_run_to_previous_scope(run_id: str) -> dict:
         if item["group"].get("group_id") != current_description.get("group_id")
         and (item["group"].get("scope") or {}).get("fingerprint") == fingerprint
         and _hunting_scope_tokens(item["manifests"], current_scopes) == scope_key
-        and (item["group"].get("completed_at") or item["group"].get("created_at") or "") < current_time
+        and "" < scan_time(item["group"]) < current_time
     ), None)
     if baseline_metadata is None:
         return {

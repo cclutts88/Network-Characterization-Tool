@@ -104,7 +104,8 @@ _PAGE = """
     SELECT ip, count(*) AS name_count, max(instr(name,:search)>0) AS matches
     FROM observed_names WHERE name<>'' GROUP BY ip
 ), endpoints AS (
-    SELECT ip, max(observed_at) AS last_observed FROM observations GROUP BY ip
+    SELECT ip, CASE WHEN max(nct_time_key(observed_at)) <> '' THEN observed_at END AS last_observed
+    FROM observations GROUP BY ip
 ), latest AS (
     SELECT decision.* FROM scoped_hostname_decisions decision
     WHERE scope_id=:scope AND action='approved'
@@ -251,7 +252,7 @@ def address_sources(
                          AND receipt IS :receipt AND answer_index IS :answer_index"""
     rows = db.execute(_SOURCES + "SELECT * FROM observations " + exact + """
         ORDER BY CASE kind WHEN 'nmap' THEN 0 WHEN 'dns' THEN 1 WHEN 'device' THEN 2 ELSE 3 END,
-                 observed_at DESC, source_id, receipt, answer_index
+                 nct_time_key(observed_at) DESC, source_id, receipt, answer_index
         LIMIT :limit OFFSET :offset
     """, params).fetchall()
     items = []

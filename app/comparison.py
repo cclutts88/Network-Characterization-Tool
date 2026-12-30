@@ -6,9 +6,9 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 from typing import Iterable
 
+from app.evidence_time import time_key
 from app.ip_sort import ip_sort_key
 
 
@@ -79,7 +79,7 @@ def group_run_manifests(manifests: Iterable[dict]) -> list[list[dict]]:
         if manifest.get("run_id"):
             groups[run_group_key(manifest)].append(manifest)
     return [
-        sorted(group, key=lambda item: (item.get("chunk_number") or 0, item.get("created_at") or ""))
+        sorted(group, key=lambda item: (item.get("chunk_number") or 0, time_key(item.get("created_at"))))
         for group in groups.values()
     ]
 
@@ -107,20 +107,13 @@ def effective_scope(manifests: Iterable[dict]) -> dict:
     }
 
 
-def _timestamp(manifests: Iterable[dict]) -> datetime:
-    values = []
-    for manifest in manifests:
-        raw = manifest.get("completed_at") or manifest.get("created_at")
-        if not raw:
-            continue
-        try:
-            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        values.append(parsed.astimezone(timezone.utc))
-    return max(values, default=datetime.min.replace(tzinfo=timezone.utc))
+def _timestamp(manifests: Iterable[dict]) -> str:
+    return max((time_key(m.get("completed_at") or m.get("created_at")) for m in manifests), default="")
+
+
+def _group_date(manifests: list[dict], field: str, bound) -> str:
+    values = [m[field] for m in manifests if m.get(field)]
+    return bound((v for v in values if time_key(v)), key=time_key, default=values[0] if values else "")
 
 
 def describe_run_group(manifests: list[dict]) -> dict:
@@ -163,8 +156,8 @@ def describe_run_group(manifests: list[dict]) -> dict:
         "schedule_batch_id": first.get("schedule_batch_id"),
         "saved_networks": saved_networks,
         "manual_targets": manual_targets,
-        "created_at": min((item.get("created_at") or "" for item in manifests), default=""),
-        "completed_at": max((item.get("completed_at") or "" for item in manifests), default=""),
+        "created_at": _group_date(manifests, "created_at", min),
+        "completed_at": _group_date(manifests, "completed_at", max),
         "chunk_count": len(manifests),
         "scope": effective_scope(manifests),
     }
@@ -203,7 +196,7 @@ def select_same_scope_baseline(current_run_id: str, manifests: list[dict]) -> di
         if group is current_group or not group_is_comparable(group):
             continue
         group_time = _timestamp(group)
-        if group_time >= current_time:
+        if not group_time or group_time >= current_time:
             continue
         description = describe_run_group(group)
         if description["scope"]["fingerprint"] == current_fingerprint:

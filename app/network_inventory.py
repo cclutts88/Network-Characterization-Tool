@@ -6,6 +6,8 @@ from copy import deepcopy
 from collections import defaultdict
 from typing import Any
 
+from app.evidence_time import time_key
+
 
 NETWORK_INVENTORY_SORTS = {
     "ip", "port", "service", "mac", "hostname", "os", "last",
@@ -127,7 +129,7 @@ def _filtered_hosts(
             _natural_key(host.get("host_key")),
         ))
         hosts.sort(
-            key=lambda host: str(host.get("last_observed") or ""), reverse=True
+            key=lambda host: time_key(host.get("last_observed")), reverse=True
         )
     else:
         hosts.sort(key=lambda host: _host_sort_key(host, sort))

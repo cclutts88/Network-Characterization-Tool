@@ -5,6 +5,7 @@ import ipaddress
 import json
 
 from app.comparison import canonical_host_key
+from app.evidence_time import time_key
 from app.host_identities import scoped_address
 from app.ip_sort import ip_sort_key
 from app.identity_overrides import inference_signature
@@ -719,7 +720,7 @@ def correlate_hunting_identity(
                 item.get("source_kind") in {
                     "device_configuration", "configuration_output", "lldp_cdp_neighbor",
                 },
-                item.get("last_observed") or "",
+                time_key(item.get("last_observed")),
             ),
             reverse=True,
         )
@@ -776,8 +777,8 @@ def correlate_hunting_identity(
                          if (key := scoped_address(node, value)) in hosts_by_ip), None)
             role = str(node.get("role") or "network_device").strip()
             timestamp = max(
-                (str(item.get("timestamp") or "") for item in configuration_sources),
-                default="",
+                (item.get("timestamp") for item in configuration_sources if time_key(item.get("timestamp"))),
+                key=time_key, default="",
             ) or None
             if host is None:
                 host_key = f"configuration:{node.get('id') or node.get('ip') or node.get('hostname')}"
@@ -823,7 +824,7 @@ def correlate_hunting_identity(
                 host.setdefault("source_refs", []).extend(
                     item for item in configuration_sources if item.get("url") not in known_urls
                 )
-                if timestamp and timestamp > str(host.get("last_observed") or ""):
+                if time_key(timestamp) > time_key(host.get("last_observed")):
                     host["last_observed"] = timestamp
 
             if any(scoped_address(node, value) in conflicting_addresses for value in addresses):

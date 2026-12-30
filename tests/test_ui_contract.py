@@ -2205,6 +2205,7 @@ def test_reachability_view_has_grouped_source_exposure_reports():
     assert "clearExposureWorkspace" in html
     assert 'id="exportReport"' in html
     assert "/api/reachability/exposure-reports" in html
+    assert "Ports unchanged" in html
     assert "No report yet" in html
     assert "out of date" in html
     assert "Retained route, policy, and NAT objects" in html

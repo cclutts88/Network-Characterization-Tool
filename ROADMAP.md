@@ -1,7 +1,13 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 2 E1 · Next, check freshness, first and last observations, coverage gaps and scale by source. VM 301 stays on 6f5a3f1.
+**Phase 2 E1** · 30 December 2026, 10:57–11:22 Chicago. Evidence dates now respect time zones and keep the original text. Scan comparisons require a known order. A gap cannot establish that a host or port disappeared. Reach distinguishes unchanged ports from a fresh assessment. The Guide, tutorial and How NCT Works explain those limits.
+
+**Checks** · 3,695 isolated Linux tests across six groups, 27 browser script suites, a Chromium walkthrough, 32 novice checks and 39 disposable Proxmox checks passed. One historical timeout test originally gave both samples the same time. Only the test data changed before repeating its group. The test library still warns about an older interface. Proxmox reopened 4,000 saved hosts in 104 ms (median) with no repeat parsing. A separate process verified all 610 files in the duplicate test had unchanged contents and modification times. These measurements use synthetic data. No live change to demonstration VM 301 (6f5a3f1).
+
+**ToDo** · Map currently selects up to 300 device collections. One busy device occupied all 300 in a 304-collection test. Try the latest eligible record per verified device and scope first, page across devices, then group older versions by hashes of the relevant files. Preserve each observation, scope, approval, time, retirement and source link. The experiment retained 304 receipts across four versions in three scoped identities. Map now orders by observation time before applying the 300-record limit. Grouping and automatic deletion remain outside this change.
+
+**Follow-up** · Reach can still withhold a saved report after an unrelated retirement. Check dependencies before narrowing that protection. At 900 pixels the tutorial badge can obscure part of the refresh interval. Refresh and tutorial controls remain usable.
 
 **Verified** · 30 December 2026, 10:30–10:44 Chicago. Withdrawing a superseded collection no longer rebuilds or interrupts the current device view. NCT checks the selected records again after verifying files. A selected retirement during verification can stop that read. Reopening shows the eligible fallback or removes the device if none remains. The Guide, tutorial, Map help and preview explain retirement more accurately.
 

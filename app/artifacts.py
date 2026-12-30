@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from itertools import chain
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import threading
 import uuid
 from collections.abc import Callable
 
+from app.evidence_time import observation_bounds, time_key
 from app.database import configure_database, connect_database
 from app.evidence_maintenance import guarded_evidence_mutation
 from app.saved_network_scope_associations import (
@@ -102,6 +104,14 @@ def init_artifact_storage(db_path: Path, artifact_root: Path | None = None) -> N
         _ARTIFACT_STORAGE_READY.add(storage_key())
 
 
+def _retained_dates(db, digest):
+    # A legacy text minimum/maximum may have missed an offset date in the middle.
+    # Use the covering index for this digest only, without loading receipt bodies.
+    return (row[0] for row in db.execute(
+        "SELECT DISTINCT observed_at FROM artifact_observations WHERE sha256 = ?", (digest,)
+    ))
+
+
 def _register_record_on_connection(
     *,
     db: sqlite3.Connection,
@@ -120,7 +130,8 @@ def _register_record_on_connection(
     scope_context: dict | None = None,
     pipeline_policy_version: int | None = None,
 ) -> dict:
-    observed_at = observed_at or utc_now()
+    if observed_at is None:
+        observed_at = utc_now()
     canonical_path = canonical_artifact_path(artifact_root, digest)
     observation_id = hashlib.sha256(f"{observation_key}:{digest}".encode()).hexdigest() if observation_key else uuid.uuid4().hex
     inserted = db.execute(
@@ -140,16 +151,18 @@ def _register_record_on_connection(
             ),
     ).rowcount
     duplicate = not bool(inserted)
+    dates = _retained_dates(db, digest) if duplicate else ()
+    first_seen_at, last_seen_at = observation_bounds(chain((observed_at,), dates))
     db.execute(
             """
             UPDATE artifact_registry
-            SET first_seen_at = MIN(first_seen_at, ?), last_seen_at = MAX(last_seen_at, ?),
+            SET first_seen_at = ?, last_seen_at = ?,
                 media_type = CASE
                     WHEN media_type = 'application/octet-stream' AND ? != ''
                     THEN ? ELSE media_type END
             WHERE sha256 = ?
             """,
-            (observed_at, observed_at, media_type or "", media_type or "", digest),
+            (first_seen_at or "", last_seen_at or "", media_type or "", media_type or "", digest),
         )
     observation_values = (
             observation_id,
@@ -203,9 +216,6 @@ def _register_record_on_connection(
             marked_at=observed_at,
             policy_version=pipeline_policy_version,
         )
-    first_seen_at, last_seen_at = db.execute(
-        "SELECT first_seen_at, last_seen_at FROM artifact_registry WHERE sha256 = ?", (digest,)
-    ).fetchone()
     return {
         "sha256": digest,
         "size_bytes": int(size_bytes),
@@ -486,10 +496,10 @@ def register_finalized_files(db_path: Path, run_dir: Path, manifest: dict,
 def get_artifact(db_path: Path, digest: str) -> dict | None:
     init_artifact_storage(db_path)
     with connect_database(db_path) as db:
+        db.execute("BEGIN")
         row = db.execute(
             """
-            SELECT sha256, size_bytes, media_type, canonical_path,
-                   first_seen_at, last_seen_at
+            SELECT sha256, size_bytes, media_type, canonical_path
             FROM artifact_registry WHERE sha256 = ?
             """,
             (digest,),
@@ -502,17 +512,19 @@ def get_artifact(db_path: Path, digest: str) -> dict | None:
                    original_filename, actor, metadata_json
             FROM artifact_observations
             WHERE sha256 = ?
-            ORDER BY observed_at, observation_id
             """,
             (digest,),
         ).fetchall()
+    # Legacy summary columns used text comparisons. Never repair records on read.
+    observations.sort(key=lambda item: (time_key(item[3]), item[0]))
+    first, last = observation_bounds(item[3] for item in observations)
     return {
         "sha256": row[0],
         "size_bytes": int(row[1]),
         "media_type": row[2],
         "canonical_path": row[3],
-        "first_seen_at": row[4],
-        "last_seen_at": row[5],
+        "first_seen_at": first,
+        "last_seen_at": last,
         "observations": [
             {
                 "observation_id": item[0],
@@ -532,26 +544,27 @@ def get_artifact_observation(db_path: Path, observation_id: str) -> dict | None:
     """Return one source encounter together with its canonical artifact record."""
     init_artifact_storage(db_path)
     with connect_database(db_path) as db:
+        db.execute("BEGIN")
         row = db.execute(
             """
             SELECT o.observation_id, o.sha256, o.source_kind, o.source_ref,
                    o.observed_at, o.original_filename, o.actor, o.metadata_json,
-                   a.size_bytes, a.media_type, a.canonical_path,
-                   a.first_seen_at, a.last_seen_at
+                   a.size_bytes, a.media_type, a.canonical_path
             FROM artifact_observations o
             JOIN artifact_registry a ON a.sha256 = o.sha256
             WHERE o.observation_id = ?
             """,
             (observation_id,),
         ).fetchone()
-    if row is None:
-        return None
+        if row is None:
+            return None
+        first, last = observation_bounds(_retained_dates(db, row[1]))
     return {
         "observation_id": row[0], "sha256": row[1], "source_kind": row[2],
         "source_ref": row[3], "observed_at": row[4], "original_filename": row[5],
         "actor": row[6], "metadata": json.loads(row[7] or "{}"),
         "size_bytes": int(row[8]), "media_type": row[9], "canonical_path": row[10],
-        "first_seen_at": row[11], "last_seen_at": row[12],
+        "first_seen_at": first, "last_seen_at": last,
     }
 
 

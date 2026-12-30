@@ -5028,7 +5028,7 @@ def list_scan_run_plans(db_path: Path = DB_PATH, limit: int = 50, *, offset: int
                        AND retired.encounter_id=scan_runs.run_id
                        AND retired.sealed=1
                 )
-                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?""",
+                ORDER BY nct_time_key(created_at) DESC, rowid DESC LIMIT ? OFFSET ?""",
             (NMAP_SCAN_RUN, limit, offset),
         ).fetchall()
     if metadata_only:
@@ -5071,7 +5071,7 @@ def list_all_scan_history_metadata(db_path: Path = DB_PATH) -> list[dict]:
                 "WHERE NOT EXISTS (SELECT 1 FROM evidence_retirement_events retired "
                 "WHERE retired.source_family=? AND retired.encounter_id=scan_runs.run_id "
                 "AND retired.sealed=1) "
-                "ORDER BY created_at DESC, rowid DESC"
+                "ORDER BY nct_time_key(created_at) DESC, rowid DESC"
             , (NMAP_SCAN_RUN,)).fetchall()
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc).lower():
@@ -8845,7 +8845,7 @@ def _import_content_rows(
                 SELECT registered.*,
                        row_number() OVER (
                            PARTITION BY registered.sha256
-                           ORDER BY registered.observed_at DESC,
+                           ORDER BY nct_time_key(registered.observed_at) DESC,
                                     registered.observation_id
                        ) active_rank
                   FROM registered WHERE retired=0
@@ -8866,7 +8866,7 @@ def _import_content_rows(
               LEFT JOIN registered_content
                 ON registered_content.sha256=i.sha256
               {conditions}
-             ORDER BY COALESCE(active.observed_at,i.imported_at) DESC,i.sha256
+             ORDER BY nct_time_key(COALESCE(active.observed_at,i.imported_at)) DESC,i.sha256
              {tail}""",
         tuple(values),
     ).fetchall()

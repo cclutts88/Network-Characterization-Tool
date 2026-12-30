@@ -100,7 +100,11 @@ def test_stream_change_and_retirement_leave_other_scope_unchanged(configured, tm
     blue, green = [_pull(db, profile, [_row("shared")]) for profile in profiles]
 
     def build(run):
-        return build_arkime_history(db, run["run_id"], actor="analyst")
+        result = build_arkime_history(db, run["run_id"], actor="analyst")
+        # A new request can occur in a later second while reusing identical saved history.
+        attempt = result["latest_build_attempt"]
+        assert attempt["status"] == "complete" and attempt["requested_at"]
+        return {**result, "latest_build_attempt": {k: v for k, v in attempt.items() if k != "requested_at"}}
 
     original = build(blue)
     control = build(green)
@@ -477,3 +481,22 @@ def test_history_detail_route_filters_all_retained_paths(configured, monkeypatch
     assert response.json()["pagination"]["total"] == 1
     assert response.json()["unfiltered_path_total"] == 2
     assert response.json()["paths"][0]["destination_port"] == 8443
+
+
+def test_latest_attempt_within_one_second_uses_record_order(configured, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    db = tmp_path / "attempt.db"
+    scope = create_network_scope(db, label="Lab", created_by="admin")
+    profile = _profile(db, scope["scope_id"])["profile_id"]
+    run = _pull(db, profile, [_row("same-record")])
+    monkeypatch.setattr(history_module, "_now", lambda: "2030-01-01T02:00:00+00:00")
+    ids = iter(["f" * 32, "0" * 32])
+    monkeypatch.setattr(history_module, "uuid", SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=next(ids))))
+    saved = build_arkime_history(db, run["run_id"], actor="analyst")
+    _pull(db, profile, [_row("same-record", packets=11)])
+    with pytest.raises(ArkimeHistoryConflict):
+        build_arkime_history(db, run["run_id"], actor="analyst")
+    reopened = get_arkime_history(db, saved["result_id"])
+    assert reopened["latest_build_attempt"]["status"] == "failed"
+    assert reopened["paths"] == saved["paths"]

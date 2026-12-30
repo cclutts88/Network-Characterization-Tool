@@ -24,7 +24,7 @@ from app.retained_scan_analysis import load_prepared_scan_group
 from test_retained_scan_analysis import XML, make_run, prepare, queue_only
 
 
-def historical(db, data, key, case, *, scope=None, **group):
+def historical(db, data, key, case, *, scope=None, completed_at=None, **group):
     run = key * 32
     udp = XML.replace(b'"tcp"', b'"udp"').replace(b'"syn"', b'"udp"')
     if case in ("timeout", "numeric"):
@@ -48,6 +48,8 @@ def historical(db, data, key, case, *, scope=None, **group):
             paths.append(path)
     poc.merge_nmap_xml(paths, source / "scan.xml")
     saved, path = make_run(db, data, run, (source / "scan.xml").read_bytes(), **group)
+    if completed_at is not None:
+        saved["completed_at"] = completed_at
     saved.update(execution_phases=phases, host_count=1, nmap_reported_host_count=1,
                  nmap_assumed_host_count=0, execution_note="Original note.")
     saved["coverage"].update(protocols=list(files), actual_protocols=list(files), partial_results=False)
@@ -216,7 +218,8 @@ def test_historical_reopen_and_compare(tmp_path, monkeypatch):
     monkeypatch.setattr("app.main.DB_PATH", db)
     monkeypatch.setattr("app.main.DATA_DIR", data)
     for key, case in (("1", "clean"), ("2", "timeout")):
-        saved, path = historical(db, data, key, case)
+        # The timeout follows the clean scan. Equal times cannot establish an order.
+        saved, path = historical(db, data, key, case, completed_at=f"2030-01-01T00:01:0{key}+00:00")
         prepare(db, saved["run_id"], path, "prepare-" + key)
     before = originals(db, data)
     item = load_prepared_scan_group(db, data, "2" * 32)

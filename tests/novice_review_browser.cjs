@@ -3779,7 +3779,8 @@ const row=id=>page.locator('.exposure-network[data-network-id="'+id+'"] > summar
 const waitText=async(selector,text)=>page.locator(selector).filter({hasText:text}).first().waitFor();
 await row('empty').waitFor();
 assert.match(await row('empty').innerText(),/No paths evaluated/);
-assert.match(await row('empty').innerText(),/Current/);
+assert.match(await row('empty').innerText(),/Ports unchanged/);
+assert.match(await row('stale').innerText(),/Out of date/);
 assert.doesNotMatch(await row('missing').innerText(),/No paths evaluated/);
 assert.doesNotMatch(await row('ordinary').innerText(),/No paths evaluated/);
 await row('empty').click();

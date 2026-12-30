@@ -923,8 +923,9 @@ def get_arkime_history(
             LIMIT ? OFFSET ?""", (*parameters, limit, offset)).fetchall()
         sources = db.execute("""SELECT * FROM arkime_history_sources WHERE result_id=?
             ORDER BY query_start,query_end,run_id""", (result_id,)).fetchall()
+        # Attempt IDs are random. Use insertion order within one clock second.
         attempt = db.execute("""SELECT status,detail,requested_at FROM arkime_history_build_attempts
-            WHERE stream_identity=? ORDER BY requested_at DESC,attempt_id DESC LIMIT 1""",
+            WHERE stream_identity=? ORDER BY requested_at DESC,rowid DESC LIMIT 1""",
             (row["stream_identity"],)).fetchone()
     included_windows = sorted(
         (item for item in sources if item["disposition"] == "included"),

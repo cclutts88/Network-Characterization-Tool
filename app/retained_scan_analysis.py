@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from app.comparison import describe_run_group, group_run_manifests, merge_scan_group
+from app.evidence_time import scan_time
 from app.database import connect_database
 from app.nmap_base_analysis import _scan_xml_rows, require_local_scan_claim, scan_registration_problem
 from app.nmap_phase_evidence import review_scan_group
@@ -491,7 +492,7 @@ def list_prepared_scan_group_metadata(db_path: Path) -> list[dict]:
             })
     prepared.sort(
         key=lambda item: (
-            item["group"].get("completed_at") or item["group"].get("created_at") or "",
+            scan_time(item["group"]),
             item["group"].get("group_id") or "",
         ),
         reverse=True,
@@ -580,7 +581,8 @@ def list_prepared_scan_groups(
                   AND attempt.output_kind = 'derived_result'
                   AND attempt.output_id = job.target_result_id
             ), grouped AS (
-                SELECT scan.run_id, scan.created_at,
+                SELECT scan.run_id, COALESCE(NULLIF(json_extract(scan.manifest_json, '$.completed_at'), ''),
+                                              scan.created_at) AS source_time,
                        CASE
                          WHEN COALESCE(json_extract(scan.manifest_json, '$.schedule_batch_id'), '') <> ''
                          THEN 'schedule-batch:' || json_extract(scan.manifest_json, '$.schedule_batch_id')
@@ -590,7 +592,7 @@ def list_prepared_scan_groups(
                 JOIN prepared_runs prepared ON prepared.run_id = scan.run_id
                 WHERE json_extract(scan.manifest_json, '$.status') = 'completed'
             ), leaders AS (
-                SELECT group_key, MAX(created_at) AS sort_time, MIN(run_id) AS representative_run_id
+                SELECT group_key, MAX(nct_time_key(source_time)) AS sort_time, MIN(run_id) AS representative_run_id
                 FROM grouped GROUP BY group_key
             )
         """

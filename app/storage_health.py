@@ -1169,7 +1169,7 @@ def backfill_storage(
                                 "relative_path": str(path.relative_to(db_path.parent)),
                                 "backfill": True,
                             },
-                            observed_at=ref.get("observed_at"),
+                            observed_at=ref.get("observed_at") or "",
                             observation_key=key,
                             run_id=ref["ref"] if scope else None, scope_context=scope,
                         )

@@ -470,9 +470,9 @@ def select_latest_device_evidence(
                           results.result_sha256, results.generated_at,
                           ROW_NUMBER() OVER (
                               PARTITION BY catalog.device_key
-                              ORDER BY COALESCE(
+                              ORDER BY nct_time_key(COALESCE(
                                   catalog.completed_at, catalog.created_at, ''
-                              ) DESC, catalog.run_id DESC
+                              )) DESC, catalog.run_id DESC
                           ) AS device_rank,
                           COUNT(*) OVER () AS eligible_count
                    FROM device_evidence_catalog catalog
@@ -509,7 +509,7 @@ def select_latest_device_evidence(
                      AND {active_clause}
                )
                SELECT * FROM eligible WHERE device_rank = 1
-               ORDER BY COALESCE(completed_at, created_at, '') DESC, run_id DESC""",
+               ORDER BY nct_time_key(COALESCE(completed_at, created_at, '')) DESC, run_id DESC""",
             (
                 DEVICE_SUMMARY_JOB_TYPE,
                 DEVICE_SUMMARY_FAMILY, str(DEVICE_SUMMARY_VERSION),

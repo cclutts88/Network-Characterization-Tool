@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.evidence_time import time_key
 from app.host_identities import scoped_address
 
 TOPOLOGY_SOURCE_RANK = {
@@ -28,7 +29,7 @@ def _best_mac_observation(node: dict) -> dict | None:
     values.sort(
         key=lambda item: (
             TOPOLOGY_SOURCE_RANK.get(str(item.get("source_kind") or ""), 1),
-            str(item.get("last_observed") or ""),
+            time_key(item.get("last_observed")),
         ),
         reverse=True,
     )

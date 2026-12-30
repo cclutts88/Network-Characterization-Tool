@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
+from app.evidence_time import time_key
+
 
 SQLITE_BUSY_TIMEOUT_MS = 30_000
 
@@ -83,6 +85,7 @@ def connect_database(
         _is_canonical_utc,
         deterministic=True,
     )
+    connection.create_function('nct_time_key', 1, time_key, deterministic=True)
     return connection
 
 

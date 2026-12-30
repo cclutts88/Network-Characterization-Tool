@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
 
+from app.evidence_time import time_key
 from app.database import connect_database
 from app.map_interface_scopes import report_proof, annotate_interfaces
 from app.device_configs import CONFIG_DIR, _labeled_command_sections, active_configuration_text
@@ -128,9 +129,9 @@ def source_record(kind: str, label: str, timestamp: str | None, url: str | None 
 
 
 def add_source(node: dict, source: dict) -> None:
-    signature = (source.get("kind"), source.get("label"), source.get("timestamp"))
+    signature = (source.get("kind"), source.get("label"), source.get("timestamp"), source.get("url"))
     existing = {
-        (item.get("kind"), item.get("label"), item.get("timestamp"))
+        (item.get("kind"), item.get("label"), item.get("timestamp"), item.get("url"))
         for item in node["sources"]
     }
     if signature not in existing:
@@ -268,29 +269,22 @@ def add_mac_observation(node: dict, observation: dict, source: dict) -> bool:
     }
     signature = (
         item["mac"], item["protocol"], item["interface"],
-        item["source_kind"], item["source_label"],
+        item["source_kind"], item["source_label"], item["source_url"], item["ip"],
     )
     existing = next(
         (
             value for value in node.setdefault("mac_observations", [])
             if (
                 value.get("mac"), value.get("protocol"), value.get("interface"),
-                value.get("source_kind"), value.get("source_label"),
+                value.get("source_kind"), value.get("source_label"), value.get("source_url"), value.get("ip"),
             ) == signature
         ),
         None,
     )
     if existing:
-        if item["first_observed"]:
-            existing["first_observed"] = min(
-                value for value in (existing.get("first_observed"), item["first_observed"])
-                if value
-            )
-        if item["last_observed"]:
-            existing["last_observed"] = max(
-                value for value in (existing.get("last_observed"), item["last_observed"])
-                if value
-            )
+        for field, bound in (("first_observed", min), ("last_observed", max)):
+            known = (value for value in (existing.get(field), item[field]) if time_key(value))
+            existing[field] = bound(known, key=time_key, default=None)
         existing["packet_count"] = int(existing.get("packet_count") or 0) + item["packet_count"]
     else:
         node["mac_observations"].append(item)
@@ -1777,7 +1771,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         source = source_record(
             "device_configuration",
             f"{manifest.get('vendor', 'device')} {manifest.get('device_type', '')} configuration",
-            manifest.get("completed_at") or None,
+            manifest.get("completed_at") or manifest.get("created_at"),
             f"/api/device-configs/{run_id}/files/manifest.json",
         )
         setup = manifest.get("collection_safety_setup")
@@ -2613,9 +2607,9 @@ def _build_topology_uncached() -> dict:
         ),
     )
     for node in node_list:
-        node["sources"].sort(key=lambda item: item.get("timestamp") or "", reverse=True)
+        node["sources"].sort(key=lambda item: time_key(item.get("timestamp")), reverse=True)
         node["mac_observations"].sort(
-            key=lambda item: item.get("last_observed") or "", reverse=True
+            key=lambda item: time_key(item.get("last_observed")), reverse=True
         ) if node.get("mac_observations") else None
         node["services"].sort(key=lambda item: (item.get("port") or 0, item.get("protocol") or "")) if node.get("services") else None
     summary = {
