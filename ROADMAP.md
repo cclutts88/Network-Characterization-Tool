@@ -1,6 +1,12 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Current** · Phase 2 goal · Started 30 December 2026 at 13:42 Chicago. Finish [E1 through E5](docs/DELIVERY_PLAN.md#2-make-evidence-reliable-across-views) under the Phase 1 working agreement. Continue safe work without routine prompts. Resolve findings and retest. Bring material design choices, risks to existing behavior and actions needing further authority to Chris. Preserve originals, approvals, permissions and the demonstration installation. A phase is complete only when its exit checks pass and the independent reviewer clears it.
+
+**Current** · E2 · Trace a reused address across views after an approval changes or its source is retired. Check separate scopes, missing coverage, time uncertainty, retained history and original links. Baseline a01748436 passed disposable Range checks for dated identity review. Graphify matched at start.
+
+**ToDo** · Recheck E1 processing as affected paths change. Finish E3 mission boundaries, E4 access and vault recovery, then E5 retention. Keep guides, tests, roadmap and project notes current. Require novice, backend, stability, isolated Linux and local Proxmox checks for the affected workflows. Track live and mission acceptance separately.
+
 **Range verified** · E2 host coverage · 30 December 2026, 12:45–13:05 Chicago. The same image passed isolated Linux and local Proxmox. VM 301 was running before and after. No live deployment or evidence changes.
 
 An address confirmed in only one report now appears under Hosts not assessed with its observed side and original source. Saved positive observations cannot establish absence. Verified changes on shared hosts remain visible. Hunt keeps a partially tested category out of category change totals. Comparisons reject conflicting active scopes and recheck selected sources.
