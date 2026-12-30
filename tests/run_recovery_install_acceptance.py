@@ -72,7 +72,7 @@ def main():
         if command[0] == "systemctl":
             if "enable" in command:
                 service = subprocess.Popen(service_command, stdout=log, stderr=log)
-            return subprocess.CompletedProcess(command, 0)
+            return subprocess.CompletedProcess(command, 0, stdout=b"252" if "Version" in command else b"enabled")
         return real_run(command, *arguments, **keywords)
     installer.subprocess.run = system_service
     console_image = args.console_image or image

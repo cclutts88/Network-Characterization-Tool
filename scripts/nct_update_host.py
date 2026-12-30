@@ -28,6 +28,7 @@ import socketserver
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import tarfile
 import threading
@@ -2836,12 +2837,150 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = dispatch
 
 
+BOOT_MARKER = Path("/run/nct-recovery-boot-attempt")
+BOOT_HOLD = Path("/etc/nct-recovery.hold")
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def recovery_unit(command, *, legacy=False):
+    """Both versions preserve the pinned interpreter and original ExecStart."""
+    lines = ["[Unit]", "Description=NCT on-demand update and recovery host helper"]
+    if legacy:
+        lines += ["After=docker.service", "Requires=docker.service"]
+    else:
+        # Explicit ordering lets multi-user finish even while Docker recovers.
+        # PartOf propagates an intentional stop without starting Docker ourselves.
+        lines += ["After=docker.service multi-user.target", "PartOf=docker.service"]
+    lines += ["[Service]", "Type=simple"]
+    if not legacy:
+        lines += ["TimeoutStartSec=16min", "ExecCondition=" + command.split("=", 1)[1] + " --check-start"]
+    return "\n".join(lines + [command, "Restart=on-failure", "UMask=0077", "NoNewPrivileges=true",
+                              "ProtectHome=true", "[Install]", "WantedBy=multi-user.target", ""])
+
+
+def check_service_manager(*, require_enabled=True):
+    if os.path.lexists(BOOT_HOLD):
+        raise ValueError("Recovery is on a maintenance hold")
+    subprocess.run(["systemctl", "is-active", "--quiet", "docker.service"], timeout=5, check=True)
+    if require_enabled and subprocess.check_output(
+            ["systemctl", "is-enabled", "docker.service"], timeout=5).strip() != b"enabled":
+        raise ValueError("Docker must be enabled persistently for host startup")
+    version = subprocess.check_output(["systemctl", "show", "--value", "-p", "Version"], timeout=5).decode()
+    match = re.match(r"(\d+)", version)
+    if not match or int(match[1]) < 243:
+        raise ValueError("Recovery needs systemd 243 or newer for safe startup checks")
+
+
+def _service_property(unit, field):
+    return subprocess.check_output(["systemctl", "show", "-p", field, "--value", unit], timeout=5).decode().strip()
+
+
+def _upgrade_start_owner(journal, path, lock):
+    """A journal alone cannot authorize a restart after a crash."""
+    owner = journal.get("start_owner", {})
+    pid, fd = int(owner["pid"]), int(owner["fd"])
+    if (pid <= 0 or fd < 0 or owner["boot"] != BOOT_ID.read_text().strip()
+            or journal.get("config_path") != str(path)):
+        return False
+    proc = Path("/proc") / str(pid)
+    if not (proc / "fd" / str(fd)).samefile(lock):
+        return False
+    # Verify the named process still holds the exclusive flock on this file.
+    for line in (proc / "fdinfo" / str(fd)).read_text().splitlines():
+        fields = line.split()
+        if fields[:1] == ["lock:"] and fields[2:6] == ["FLOCK", "ADVISORY", "WRITE", str(pid)]:
+            return True
+    return False
+
+
+def _startup_allowed(path, delayed):
+    cfg = json.loads(path.read_bytes())
+    journal_path = path.parent / "helper-upgrade.json"
+    journal = None
+    if os.path.lexists(journal_path):
+        if journal_path.is_symlink() or not journal_path.is_file():
+            return False
+        journal = json.loads(journal_path.read_bytes())
+        if journal.get("contract") != "nct-helper-upgrade-v1" or journal.get("config_path") != str(path):
+            return False
+    phase = journal["phase"] if journal is not None else "complete"
+    if phase not in {"complete", "rolled_back"}:
+        if delayed or phase not in {"start_intent", "rollback_start_intent"}:
+            return False
+        key = "new_config_sha256" if phase == "start_intent" else "config_sha256"
+        return (journal.get(key) == digest_file(path)
+                and _upgrade_start_owner(journal, path, cfg["maintenance_lock"]))
+    if not delayed:
+        return True  # Preserve normal boot reconciliation of interrupted operations.
+    state = Path(cfg["state_dir"])
+    with os.fdopen(os.open(cfg["maintenance_lock"], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not state.is_dir() or state.is_symlink() or os.path.lexists(BOOT_HOLD):
+            return False
+        if os.path.lexists(journal_path) != (journal is not None):
+            return False
+        if journal is not None and json.loads(journal_path.read_bytes()) != journal:
+            return False
+        current = state / "operation.json"
+        if os.path.lexists(current):
+            if current.is_symlink() or not current.is_file():
+                return False
+            saved = json.loads(current.read_bytes())
+            if (saved["phase"] not in {"idle", "complete", "restored"} or saved.get("activity", {}).get("active")
+                    or (saved["phase"] != "idle" and saved.get("controller_sign_in_verified") is not True)):
+                return False
+        return all(not receipt.is_symlink() and receipt.is_file()
+                   and json.loads(receipt.read_bytes())["phase"] == "stopped"
+                   for receipt in state.glob("nct-maintenance-helper-*.json"))
+
+
+def check_start(path):
+    """ExecCondition only. Never activate Docker, start another job or touch evidence."""
+    try:
+        try:
+            BOOT_MARKER.mkdir(mode=0o700)
+            first = True
+        except FileExistsError:
+            first = False
+        if os.path.lexists(BOOT_HOLD):
+            return False
+        status = _service_property("docker.service", "ActiveState")
+        if status == "active":
+            return _startup_allowed(path, False)
+        if not first:
+            return False
+        # During RestartSec a failed Docker start is still "activating".
+        retry = status == "activating" and _service_property("docker.service", "SubState") == "auto-restart"
+        if not retry and status != "failed":
+            return False
+        entered = int(_service_property("multi-user.target", "ActiveEnterTimestampMonotonic")) / 1_000_000
+        if entered <= 0 or not 0 <= time.monotonic() - entered <= 30 or not _startup_allowed(path, True):
+            return False
+        print("Waiting for Docker after a boot failure. Stop Recovery to cancel.", flush=True)
+        while time.monotonic() < entered + 900 and not os.path.lexists(BOOT_HOLD):
+            status = _service_property("docker.service", "ActiveState")
+            if status == "active":
+                return time.monotonic() < entered + 900 and _startup_allowed(path, True)
+            if status not in {"activating", "failed", "inactive"}:
+                return False
+            time.sleep(3)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--access-code", action="store_true", help="Print a short-lived, one-use host recovery code")
+    parser.add_argument("--check-start", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     os.umask(0o077)
+    if args.check_start:
+        if not check_start(args.config):
+            print("Recovery start held. Check Docker, maintenance and upgrade state.", file=sys.stderr)
+            raise SystemExit(1)
+        return
     config = json.loads(args.config.read_text())
     service_lock = None
     if not args.access_code:

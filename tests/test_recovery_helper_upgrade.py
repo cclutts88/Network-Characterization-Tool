@@ -75,7 +75,8 @@ def fixture(tmp_path, monkeypatch):
     hashes={name:{host_module.digest_file(installed/name)} for name in upgrade_module.FILES}
     monkeypatch.setattr(upgrade_module,'BASE_HASHES',hashes)
     monkeypatch.setattr(upgrade_module,'protected',lambda path,directory=False:Path(path))
-    unit = tmp_path/'unit';unit.write_text('unchanged service unit')
+    unit = tmp_path/'unit'
+    unit.write_text(host_module.recovery_unit('ExecStart=/usr/bin/python3 /opt/nct-recovery/nct_update_host.py --config /opt/nct-recovery/config.json', legacy=True))
     image = {'Id':'sha256:'+'b'*64,'Config':{'Env':['NCT_BUILD_COMMIT='+'c'*40,'NCT_BUILD_ID=new-release']}}
     old_key=(upgrade_module.FRESH_R2,upgrade_module.FRESH_R2_COMMIT)
     monkeypatch.setattr(upgrade_module,'BASELINES',{old_key:{
@@ -154,10 +155,11 @@ def test_prior_upgrade_journal_is_preserved_before_replacing_current(tmp_path, m
         assert prior.read_bytes() == payload
 
 
-@pytest.mark.parametrize('phase',['prepared','stop_intent','files_intent','config_intent','console_intent','create_intent','rename_intent','start_intent'])
+@pytest.mark.parametrize('phase',['prepared','stop_intent','unit_intent','files_intent','config_intent','console_intent','create_intent','rename_intent','start_intent'])
 def test_crash_boundaries_restore_original_helper_console_without_app_changes(tmp_path,monkeypatch,phase):
     upgrade,engine,_ = fixture(tmp_path,monkeypatch)
     app = copy.deepcopy(engine.items['nct'])
+    original_unit = upgrade.unit.read_bytes()
     original = {n:(upgrade.path.parent/n).read_bytes() for n in ('config.json',*upgrade_module.FILES)}
     real_phase = upgrade.phase
     def crash(journal,value):
@@ -173,6 +175,7 @@ def test_crash_boundaries_restore_original_helper_console_without_app_changes(tm
     assert engine.items['console']['Id'] == 'old-console'
     assert not engine.items['console']['State']['Running']
     assert {n:(upgrade.path.parent/n).read_bytes() for n in original} == original
+    assert upgrade.unit.read_bytes() == original_unit
     assert json.loads(upgrade.journal_path.read_text())['phase'] == 'rolled_back'
 
 
@@ -285,3 +288,101 @@ def test_service_check_proves_actual_process_command_and_rejects_wrong_owner(tmp
             upgrade_module.Upgrade.check_service(upgrade)
     finally:
         process.terminate();process.wait(timeout=5)
+
+
+@pytest.mark.parametrize("step", ["reload", "rollback_start", "external_change", "unit_backup"])
+def test_service_migration_interruption(tmp_path, monkeypatch, step):
+    upgrade, engine, calls = fixture(tmp_path, monkeypatch)
+    old, new = upgrade.planned_unit()
+    reload_unit = upgrade.reload_unit
+    phase = upgrade.phase
+
+    def cut_power():
+        assert upgrade.unit.read_bytes() == new
+        raise PowerLoss()
+
+    def interrupt(journal, value):
+        phase(journal, value)
+        if value == "rollback_start_intent":
+            raise PowerLoss()
+
+    monkeypatch.setattr(upgrade, "reload_unit", cut_power)
+    with pytest.raises(PowerLoss):
+        upgrade.apply()
+    monkeypatch.setattr(upgrade, "reload_unit", reload_unit)
+    if step == "rollback_start":
+        monkeypatch.setattr(upgrade, "phase", interrupt)
+        with pytest.raises(PowerLoss):
+            upgrade.rollback()
+        monkeypatch.setattr(upgrade, "phase", phase)
+    elif step in {"external_change", "unit_backup"}:
+        journal = json.loads(upgrade.journal_path.read_text())
+        path = upgrade.unit if step == "external_change" else Path(journal["backup"]) / upgrade_module.SERVICE
+        path.write_bytes(b"operator change")
+        before = calls.copy()
+        with pytest.raises(ValueError):
+            upgrade.rollback()
+        assert path.read_bytes() == b"operator change" and calls == before
+        return
+    upgrade.rollback()
+    assert upgrade.unit.read_bytes() == old
+    assert engine.items["console"]["Id"] == "old-console"
+    assert json.loads(upgrade.journal_path.read_text())["phase"] == "rolled_back"
+
+
+def test_unchanged_unit_preserves_previous_journal_format(tmp_path, monkeypatch):
+    upgrade, engine, _ = fixture(tmp_path, monkeypatch)
+    _, new = upgrade.planned_unit()
+    upgrade.unit.write_bytes(new)
+    monkeypatch.setattr(upgrade, "reload_unit", lambda: pytest.fail("unexpected unit rewrite"))
+    upgrade.apply()
+    journal = json.loads(upgrade.journal_path.read_text())
+    assert "original_unit_sha256" not in journal and "start_owner" not in journal
+    assert upgrade_module.SERVICE not in journal["backup_hashes"]
+    upgrade.archive_finished_upgrade({"console": engine.inspect("console"),
+                                      "config_sha256": host_module.digest_file(upgrade.path)})
+    assert not upgrade.journal_path.exists()
+
+
+def test_custom_service_preserved_before_stop(tmp_path, monkeypatch):
+    upgrade, _, calls = fixture(tmp_path, monkeypatch)
+    custom = upgrade.unit.read_bytes() + b"# local override\n"
+    upgrade.unit.write_bytes(custom)
+    with pytest.raises(ValueError, match="Custom Recovery"):
+        upgrade.apply()
+    assert not calls and upgrade.unit.read_bytes() == custom and not upgrade.journal_path.exists()
+
+
+@pytest.mark.parametrize("problem", ["hold", "drop_in", "wrong_path", "unknown_reload"])
+@pytest.mark.parametrize("migrate", [True, False])
+def test_rollback_admission_precedes_changes(tmp_path, monkeypatch, problem, migrate):
+    upgrade, engine, calls = fixture(tmp_path, monkeypatch)
+    if not migrate:
+        upgrade.unit.write_bytes(upgrade.planned_unit()[1])
+    phase = upgrade.phase
+
+    def interrupt(journal, value):
+        phase(journal, value)
+        if value == "start_intent":
+            raise PowerLoss()
+
+    monkeypatch.setattr(upgrade, "phase", interrupt)
+    with pytest.raises(PowerLoss):
+        upgrade.apply()
+    before = copy.deepcopy((engine.items, calls, upgrade.unit.read_bytes(), upgrade.journal_path.read_bytes(),
+                            upgrade.path.read_bytes()))
+    upgrade.native = True
+    hold = tmp_path / "hold"
+    monkeypatch.setattr(host_module, "BOOT_HOLD", hold)
+    if problem == "hold":
+        hold.touch()
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: b"252")
+    monkeypatch.setattr(upgrade_module, "_service_property", lambda unit, key: {
+        "FragmentPath": "other" if problem == "wrong_path" else str(upgrade.unit),
+        "DropInPaths": "custom.conf" if problem == "drop_in" else "",
+        "NeedDaemonReload": "" if problem == "unknown_reload" else "no"}[key])
+    with pytest.raises(ValueError):
+        upgrade.rollback()
+    assert (engine.items, calls, upgrade.unit.read_bytes(), upgrade.journal_path.read_bytes(),
+            upgrade.path.read_bytes()) == before

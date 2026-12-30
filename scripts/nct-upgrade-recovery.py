@@ -28,7 +28,8 @@ import tarfile
 import tempfile
 import time
 
-from nct_update_host import Docker, Host, canonical, digest_file, save, sync_directory
+from nct_update_host import (BOOT_ID, Docker, Host, canonical, check_service_manager,
+                             digest_file, recovery_unit, save, sync_directory, _service_property)
 from build_nct_range_package import LOCAL_R9_SOURCES, verify_manifest
 
 FILES = ("nct_update_host.py", "nct_update_work.py", "nct-range-data-check.py")
@@ -112,6 +113,7 @@ class Upgrade:
     def __init__(self, config_path, source, image, *, engine=None, service=None, unit=None):
         self.path, self.source = Path(config_path), Path(source)
         self.engine = engine or Docker()
+        self.native = service is None
         self.service = service or (lambda verb: subprocess.run(["systemctl", verb, SERVICE], check=True, timeout=60))
         self.unit = Path(unit or "/etc/systemd/system/" + SERVICE)
         self.image = image
@@ -136,6 +138,41 @@ class Upgrade:
             if json.loads(receipt.read_text()).get("phase") != "stopped":
                 raise ValueError("A saved maintenance worker needs review")
         return hashlib.sha256(raw).hexdigest()
+
+    def planned_unit(self):
+        current = protected(self.unit).read_bytes()
+        commands = [line for line in current.decode().splitlines() if line.startswith("ExecStart=")]
+        if len(commands) != 1:
+            raise ValueError("Expected one protected helper service command")
+        planned = recovery_unit(commands[0]).encode()
+        if current not in {planned, recovery_unit(commands[0], legacy=True).encode()}:
+            raise ValueError("Custom Recovery service definition needs review")
+        return current, planned
+
+    def check_manager(self, *, restoring_unit=False, require_enabled=False):
+        if self.native:
+            check_service_manager(require_enabled=require_enabled)
+            reload = _service_property(SERVICE, "NeedDaemonReload")
+            if (_service_property(SERVICE, "FragmentPath") != str(self.unit)
+                    or _service_property(SERVICE, "DropInPaths")
+                    or reload not in {"yes", "no"} or (reload == "yes" and not restoring_unit)):
+                raise ValueError("Review the Recovery service overrides or pending changes")
+            if reload == "yes":
+                self.reload_unit()
+
+    def reload_unit(self):
+        if self.native:
+            subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=60)
+            self.check_manager()
+
+    def start_helper(self, journal, lock, phase):
+        # A power failure leaves no live lock owner. A stale intent is not permission.
+        journal["start_owner"] = {"pid": os.getpid(), "fd": lock, "boot": BOOT_ID.read_text().strip()}
+        self.check_manager()
+        self.phase(journal, phase)
+        self.service("start")
+        self.service("is-active")
+        journal.pop("start_owner")
 
     def check_service(self):
         lines = [line.split("=", 1)[1] for line in self.unit.read_text().splitlines() if line.startswith("ExecStart=")]
@@ -182,6 +219,8 @@ class Upgrade:
             raise ValueError("Installed helper configuration changed")
         protected(Path(self.config["maintenance_lock"]).parent, True)
         self.check_service()
+        self.check_manager(require_enabled=True)
+        old_unit, new_unit = self.planned_unit()
         app = self.engine.inspect(self.config["container"])
         env = dict(v.split("=", 1) for v in app["Config"].get("Env", []) if "=" in v)
         baseline_key = (env.get("NCT_BUILD_ID"), env.get("NCT_BUILD_COMMIT"))
@@ -247,7 +286,8 @@ class Upgrade:
             if not match or mount["Type"] != "bind" or mount["Source"] != str(match[0]) or mount["RW"] != match[1]:
                 raise ValueError("Console mount source or access changed")
         self.service("is-active")
-        return {"app": app, "console": console, "image": image["Id"], "release_env":{
+        return {"unit_change": old_unit != new_unit, "unit_before": hashlib.sha256(old_unit).hexdigest(),
+                "app": app, "console": console, "image": image["Id"], "release_env":{
                     k:v for k,v in dict(v.split("=",1) for v in image["Config"].get("Env",[]) if "=" in v).items() if k in {"NCT_BUILD_ID","NCT_BUILD_COMMIT"}},
                 "operation": self.operation(), "config_sha256":digest_file(self.path),
                 "baseline": {"build_id": baseline_key[0], "build_commit": baseline_key[1],
@@ -286,7 +326,12 @@ class Upgrade:
         backup = protected(Path(journal["backup"]), True)
         if backup.parent != self.path.parent or not backup.name.startswith("helper-before-"):
             raise ValueError("Unexpected helper backup location")
-        if set(journal.get("backup_hashes", {})) != {self.path.name, *FILES}:
+        expected_names = {self.path.name, *FILES}
+        if "original_unit_sha256" in journal:
+            expected_names.add(SERVICE)
+            if journal["backup_hashes"].get(SERVICE) != journal["original_unit_sha256"]:
+                raise ValueError("Saved Recovery service hash changed")
+        if set(journal.get("backup_hashes", {})) != expected_names:
             raise ValueError("Saved helper file hashes are incomplete; recovery halted")
         for name, expected in journal["backup_hashes"].items():
             if digest_file(protected(backup / name)) != expected:
@@ -327,6 +372,9 @@ class Upgrade:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             plan = self.preflight()
+            old_unit, new_unit = self.planned_unit()
+            if hashlib.sha256(old_unit).hexdigest() != plan["unit_before"]:
+                raise ValueError("Recovery service changed during preflight")
             self.archive_finished_upgrade(plan)
             backup = self.path.parent / ("helper-before-" + secrets.token_hex(8))
             backup.mkdir(mode=0o700)
@@ -338,6 +386,13 @@ class Upgrade:
                 "retained_name":self.config["console_container"]+"-before-"+secrets.token_hex(6),
                 "candidate_name":self.config["console_container"]+"-upgrade-"+secrets.token_hex(12)}
             journal["backup_hashes"] = {}
+            if old_unit != new_unit:
+                replace_bytes(backup / SERVICE, old_unit)
+                journal["original_unit_sha256"] = plan["unit_before"]
+                journal["backup_hashes"][SERVICE] = digest_file(backup / SERVICE)
+                if journal["backup_hashes"][SERVICE] != plan["unit_before"]:
+                    raise ValueError("Recovery service backup failed")
+                journal["unit_sha256"] = hashlib.sha256(new_unit).hexdigest()
             for path in (self.path, *(self.path.parent / n for n in FILES)):
                 replace_bytes(backup / path.name, path.read_bytes())
                 journal["backup_hashes"][path.name] = digest_file(backup / path.name)
@@ -349,8 +404,14 @@ class Upgrade:
                 self.unchanged_app(journal)
                 if digest_file(self.path) != journal["config_sha256"] or fingerprint(self.engine.inspect(plan["console"]["Id"])) != fingerprint(plan["console"]):
                     raise ValueError("Installed helper or console configuration changed")
-                if digest_file(self.unit) != journal["unit_sha256"]:
+                if protected(self.unit).read_bytes() != old_unit:
                     raise ValueError("The helper service configuration changed")
+                if old_unit != new_unit:
+                    self.phase(journal, "unit_intent")
+                    replace_bytes(self.unit, new_unit)
+                    self.reload_unit()
+                    if digest_file(self.unit) != journal["unit_sha256"]:
+                        raise ValueError("Installed service definition changed")
                 self.phase(journal, "files_intent")
                 for name, expected in journal["source_hashes"].items():
                     payload = (self.source / name).read_bytes()
@@ -380,8 +441,7 @@ class Upgrade:
                 journal["new_console_fingerprint"] = fingerprint(created)
                 self.phase(journal, "rename_intent")
                 self.engine.command("rename", created["Id"], self.config["console_container"])
-                self.phase(journal, "start_intent")
-                self.service("start")
+                self.start_helper(journal, lock, "start_intent")
                 self.engine.command("start", created["Id"])
                 self.ready(config)
                 self.unchanged_app(journal)
@@ -389,20 +449,21 @@ class Upgrade:
                 self.phase(journal, "complete")
                 print("Helper and console upgraded. NCT application and evidence were not replaced.", flush=True)
             except Exception:
-                self.restore(journal)
+                self.restore(journal, lock)
                 raise
         finally:
             os.close(lock)
 
-    def restore(self, journal):
+    def restore(self, journal, lock):
         self.unchanged_app(journal)
         protected(self.path)
         protected(self.journal_path)
         if digest_file(self.path) not in {journal["config_sha256"], journal.get("new_config_sha256")}:
             raise ValueError("Helper configuration changed; recovery halted")
-        if digest_file(self.unit) != journal["unit_sha256"]:
+        if digest_file(protected(self.unit)) not in {journal["unit_sha256"], journal.get("original_unit_sha256")}:
             raise ValueError("Helper service configuration changed; preserve the upgrade journal")
         backup = self.verified_backup(journal)
+        self.check_manager(restoring_unit="original_unit_sha256" in journal)
         self.phase(journal, "rollback_intent")
         self.service("stop")
         name = self.config["console_container"]
@@ -433,7 +494,12 @@ class Upgrade:
             self.engine.command("rename", original["Id"], name)
         for path in (self.path, *(self.path.parent / n for n in FILES)):
             replace_bytes(path, (backup / path.name).read_bytes())
-        self.service("start")
+        if "original_unit_sha256" in journal:
+            if digest_file(protected(self.unit)) not in {journal["unit_sha256"], journal["original_unit_sha256"]}:
+                raise ValueError("Recovery service changed during rollback")
+            replace_bytes(self.unit, (backup / SERVICE).read_bytes())
+            self.reload_unit()
+        self.start_helper(journal, lock, "rollback_start_intent")
         self.engine.command("start", original["Id"])
         self.ready(json.loads(self.path.read_text()))
         if not original["State"]["Running"]:
@@ -453,7 +519,7 @@ class Upgrade:
                 raise ValueError("Upgrade journal identity is invalid")
             if journal["phase"] in {"complete", "rolled_back"}:
                 raise ValueError("This upgrade is already finished; do not replay recovery")
-            self.restore(journal)
+            self.restore(journal, lock)
         finally:
             os.close(lock)
 

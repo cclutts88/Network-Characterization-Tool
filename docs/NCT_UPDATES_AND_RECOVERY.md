@@ -234,7 +234,7 @@ from that reviewed source release. Do not install host code from a GUI upload.
 The full package's `nct-install-range.sh` launcher already performs this host setup;
 do not run the manual example again after successful bootstrap. The example below
 is only for an administrator completing a separately reviewed manual installation.
-The host needs Python 3.9 or newer, a Docker CLI supporting `--pull=never`, systemd,
+The host needs Python 3.9 or newer, a Docker CLI supporting `--pull=never`, systemd 243 or newer,
 and working local POSIX file locks. Helpers use only locally retained images.
 The system's default Python may stay at an older version. Bootstrap searches for
 versioned Python 3.13 through 3.9, then `python3`, and validates the required host
@@ -457,3 +457,11 @@ Failure uses a verified pre-update restore before an older image can start.
 Interrupted Jobs remain fenced until their exact receipts and actual pod state are
 reconciled. This is the required design contract; it is not a claim that the
 Kubernetes controller is implemented or accepted on a cluster.
+
+### Recovery after host startup
+
+The helper starts with the host. Docker must already be enabled. If Docker fails at boot or enters an automatic retry, Recovery can wait until 15 minutes after the host reaches multi-user operation. Waiting does not start Docker or open the console. It ends early for unfinished maintenance, unverified sign-in, an interrupted helper upgrade or an operator hold. Normal startup with Docker already running retains the existing interrupted-work checks.
+
+Check `systemctl status docker.service nct-recovery-host.service` and the Recovery service journal. Use `systemctl stop nct-recovery-host.service` to cancel a wait. Linux can report the canceled condition as failed even when the stop worked. Verify the helper has no running process. For a persistent hold, place a root-owned marker at `/etc/nct-recovery.hold` and explicitly stop the helper. The marker alone does not stop an active process. Review the hold with its owner before removing it.
+
+If the wait expired, resolve the Docker failure and confirm no upgrade or maintenance is pending before starting the helper explicitly. Preserve unfinished journals and use the reviewed rollback procedure. Never clear operation records to make a service start. Verify both service status and the signed-in handoff. A helper upgrade is required for this behavior on older installations.

@@ -71,7 +71,7 @@ docker info >/dev/null 2>&1 || die "Docker is unavailable."
 systemctl show-environment >/dev/null 2>&1 || die "A working systemd host service is required."
 (cd "$NCT_PACKAGE_ROOT" && sha256sum -c PACKAGE-MANIFEST.sha256) || die "Package integrity check failed; preserve the installed NCT."
 if [ "$NCT_SETUP_MODE" = fresh ] || [ "$NCT_SETUP_MODE" = check-fresh ]; then
-    progress "2/6" "Package and host prerequisites passed."
+    progress "2/6" "Package verified. Checking Recovery prerequisites."
 fi
 case "$NCT_PERSIST_ROOT" in /*) ;; *) die "NCT_PERSIST_ROOT must be an absolute dedicated NCT directory." ;; esac
 case "$NCT_PERSIST_ROOT" in /|/var|/var/lib|/etc|/root) die "Choose a dedicated NCT persistent directory." ;; esac
@@ -108,6 +108,12 @@ if ! docker inspect "$NCT_TARGET_CONTAINER" >/dev/null 2>&1; then
         die "Retained evidence exists without its exact source container. Use recovery/migration; fresh installation will not adopt or reset it."
     fi
 fi
+"$NCT_RECOVERY_PYTHON" -c '
+import sys
+sys.path.insert(0, sys.argv[1] + "/scripts")
+from nct_update_host import check_service_manager
+check_service_manager()
+' "$NCT_PACKAGE_ROOT" || die "Recovery needs systemd 243 or newer, Docker running and enabled at boot, and no maintenance hold."
 if ss -ltn | awk -v p="$NCT_CONSOLE_PORT" 'NR>1 && $4 ~ (":" p "$") {f=1} END {exit(f?0:1)}'; then
     die "Recovery port is already in use; inspect the existing console or choose NCT_RECOVERY_PORT."
 fi

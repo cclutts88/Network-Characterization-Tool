@@ -159,7 +159,7 @@ def main():
         verify_xml()
         service_command('start')
         unit=root/'service.unit'
-        unit.write_text('ExecStart='+ ' '.join(command)+'\n')
+        unit.write_text(host_module.recovery_unit('ExecStart='+' '.join(command), legacy=True))
         upgrade=module.Upgrade(installed/'config.json',args.package/'scripts',release['console_image'],engine=engine,service=service_command,unit=unit)
         # The fixture owns a real helper process; only systemd's PID lookup is substituted.
         upgrade.check_service=lambda: service_command('is-active')

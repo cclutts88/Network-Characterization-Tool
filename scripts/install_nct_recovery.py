@@ -17,7 +17,7 @@ import sys
 import time
 import urllib.parse
 
-from nct_update_host import Docker, Host, canonical, restart_policy, save
+from nct_update_host import Docker, Host, canonical, check_service_manager, recovery_unit, restart_policy, save
 from nct_fresh_handoff import verify_empty
 
 
@@ -348,6 +348,7 @@ def install(args):
         if not source.is_file():
             raise ValueError("Recovery HTTPS certificate or key is missing")
         tls.append(f"{source.resolve()}:{destination}:ro")
+    check_service_manager()
     preflight = state.with_name(state.name + ".preflight")
     state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -398,13 +399,13 @@ def install(args):
             "Tmpfs": {"/tmp": "rw,noexec,nosuid,size=16m"},
             "PortBindings": {"8446/tcp": [{"HostIp": args.bind_address, "HostPort": str(console.port)}]}}}
     engine.create(args.console_container, console_config)
-    unit = "\n".join(["[Unit]", "Description=NCT on-demand update and recovery host helper", "After=docker.service", "Requires=docker.service", "[Service]", "Type=simple",
-        service_exec, "Restart=on-failure", "UMask=0077", "NoNewPrivileges=true", "ProtectHome=true", "[Install]", "WantedBy=multi-user.target", ""])
+    unit = recovery_unit(service_exec)
     unit_path = Path("/etc/systemd/system/nct-recovery-host.service")
     unit_path.parent.mkdir(parents=True, exist_ok=True)
     unit_path.write_text(unit)
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "enable", "--now", "nct-recovery-host.service"], check=True)
+    subprocess.run(["systemctl", "is-active", "--quiet", "nct-recovery-host.service"], check=True)
     host.launch("host-installer")  # Prove the independent GUI and broker before stopping NCT.
     retained = enable_console(
         host, original, args.container,

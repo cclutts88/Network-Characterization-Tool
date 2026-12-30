@@ -597,3 +597,42 @@ def test_full_upgrade_extracts_backup_before_candidate_can_start(tmp_path, corru
     assert ("CANDIDATE_WOULD_START" in result.stdout) is not corrupt
     assert (result.returncode == 0) is not corrupt
     assert (data / "evidence").read_text() == "original evidence"
+
+
+@pytest.mark.parametrize("problem", ["old", "hold", "docker_inactive", "docker_disabled"])
+@pytest.mark.parametrize("mode", ["check-fresh", "fresh"])
+def test_no_package_mutation_before_service_admission(tmp_path, problem, mode):
+    if os.name != "posix":
+        pytest.skip("POSIX installer")
+    tools = tmp_path / "bin"
+    scripts = tmp_path / "scripts"
+    tools.mkdir()
+    scripts.mkdir()
+    for name in ("nct-install-range.sh", "nct-recovery-python.sh", "nct_update_work.py"):
+        shutil.copyfile(SCRIPTS / name, scripts / name)
+    hold = tmp_path / "hold"
+    if problem == "hold":
+        hold.touch()
+    source = (SCRIPTS / "nct_update_host.py").read_text()
+    (scripts / "nct_update_host.py").write_text(source.replace("/etc/nct-recovery.hold", str(hold)))
+    for name, script in {
+        "id": "echo 0", "ss": "exit 0", "curl": "exit 0", "openssl": "exit 0",
+        "docker": 'echo "$1" >> "$TRACE"\n[ "$1" = info ]',
+        "systemctl": ('case "$*" in *LoadState*) echo not-found;; *Version*) echo '
+                      + ("242" if problem == "old" else "252")
+                      + ';; is-enabled*) echo ' + ("disabled" if problem == "docker_disabled" else "enabled")
+                      + ';; is-active*) exit ' + ("1" if problem == "docker_inactive" else "0") + ';; esac')
+    }.items():
+        p = tools / name
+        p.write_text("#!/bin/sh\n" + script + "\n")
+        p.chmod(0o700)
+    trace = tmp_path / "trace"
+    package.write_manifest(tmp_path)
+    paths = {key: str(tmp_path / key) for key in
+             ("NCT_PERSIST_ROOT", "NCT_RECOVERY_STATE_DIR", "NCT_RECOVERY_INSTALL_DIR")}
+    result = subprocess.run(["sh", str(scripts / "nct-install-range.sh"), "127.0.0.1", mode],
+                            env={**os.environ, **paths, "TRACE": str(trace),
+                                 "PATH": str(tools) + ":" + os.environ["PATH"]}, capture_output=True, text=True)
+    assert result.returncode and "Recovery needs systemd 243" in result.stderr, result.stderr
+    assert not any(Path(p).exists() for p in paths.values())
+    assert set(trace.read_text().splitlines()) == {"info", "inspect"}
