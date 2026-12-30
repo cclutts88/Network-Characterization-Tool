@@ -42,7 +42,7 @@ host_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_module)
 
 
-@pytest.mark.parametrize(("target", "missing"), [(11, 10), (12, 10), (12, 11), (15, 14), (16, 15), (17, 16), (18, 17)])
+@pytest.mark.parametrize(("target", "missing"), [(11, 10), (12, 10), (12, 11), (15, 14), (16, 15), (17, 16), (18, 17), (19, 18)])
 def test_recovery_requires_supported_prior_schemas(monkeypatch, target, missing):
     host = object.__new__(host_module.Host)
     runtime = {"build_id": "candidate", "build_commit": "a" * 40,
@@ -56,14 +56,15 @@ def test_recovery_requires_supported_prior_schemas(monkeypatch, target, missing)
         host.candidate_runtime_contract(state)
 
 
-def test_recovery_rejects_an_unqualified_future_schema(monkeypatch):
+def test_recovery_accepts_current_contract_and_rejects_an_unqualified_future_schema(monkeypatch):
     host = object.__new__(host_module.Host)
     runtime = {"build_id": "candidate", "build_commit": "a" * 40,
                "guard_contract": "nct-retirement-guard-v1", "schema": schema.image_schema_contract()}
-    runtime["schema"]["writable_schema_version"] = 19
-    runtime["schema"]["readable_schema_versions"].append(19)
     state = {"candidate_image_id": "candidate-image", "manifest": {"build_id": "candidate", "build_commit": "a" * 40}}
     monkeypatch.setattr(host, "runtime_recovery_contract", lambda _: runtime)
+    assert host.candidate_runtime_contract(state) == runtime
+    runtime["schema"]["writable_schema_version"] = 20
+    runtime["schema"]["readable_schema_versions"].append(20)
     with pytest.raises(ValueError, match="protected recovery runtime"):
         host.candidate_runtime_contract(state)
 
