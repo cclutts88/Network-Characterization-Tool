@@ -1976,8 +1976,9 @@ class Host:
             try:
                 self.stop_exact(state["original"])
                 lock = self.writer_lock()
-                self.activity(state, "saved_data", "Checking saved data and unfinished work — NCT is stopped", force=True)
+                self.activity(state, "saved_data", "NCT stopped — preparing the database for backup", force=True)
                 self.checkpoint(state["original"]["Image"])
+                self.activity(state, "saved_data", "Database ready — starting the unfinished-work check", force=True)
                 self.helper(state["original"]["Image"], "active",
                             progress=self.check_progress(state, "saved_data", "Checking unfinished work"))
                 self.activity(state, "saved_data", "Checking compatibility with the update", force=True)

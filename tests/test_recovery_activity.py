@@ -336,6 +336,52 @@ def test_candidate_start_reports_each_boundary_before_evidence(tmp_path, monkeyp
     assert not host.public()['activity']['active']
 
 
+@pytest.mark.parametrize("fail_checkpoint", [False, True])
+def test_stopped_work_progress_tracks_preparation(tmp_path, monkeypatch, fail_checkpoint):
+    host, _ = planned_host(tmp_path)
+    seen = []
+    now = host_module.time.time()
+    monkeypatch.setattr(host_module.time, "time", lambda: now)
+    checkpoint, helper = host.checkpoint, host.helper
+
+    def observe():
+        item = host.public()["activity"]
+        assert item["active"] and item["step"] == "saved_data" and "total" not in item
+        seen.append((item["updated_at"] - item["started_at"], item["label"]))
+
+    def prepare(image):
+        nonlocal now
+        if host.read()["phase"] == "fence_intent":
+            observe()
+            now += 22
+            if fail_checkpoint:
+                raise ValueError("database still busy")
+        checkpoint(image)
+
+    def check(image, mode, **kwargs):
+        nonlocal now
+        if mode == "active" and host.read()["phase"] == "fence_intent":
+            observe()
+            now += 22
+            kwargs["progress"](b"NCT-CHECK folders 1 0")
+            observe()
+        return helper(image, mode, **kwargs)
+
+    monkeypatch.setattr(host, "checkpoint", prepare)
+    monkeypatch.setattr(host, "helper", check)
+    host.apply("d" * 64, "fixture")
+    expected = [(0, "NCT stopped — preparing the database for backup")]
+    if fail_checkpoint:
+        assert "database still busy" in host.read()["apply_failure"]["detail"]
+    else:
+        assert host.read()["phase"] == "awaiting_sign_in"
+        expected.extend([
+            (22, "Database ready — starting the unfinished-work check"),
+            (44, "Checking unfinished work — folders visited · 1"),
+        ])
+    assert seen == expected
+
+
 def test_installed_evidence_reports_real_boundaries_during_slow_preparation(tmp_path, monkeypatch):
     host, engine = planned_host(tmp_path)
     seen = []

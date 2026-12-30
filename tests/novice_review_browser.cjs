@@ -40,7 +40,7 @@ async function auditGuide(page,go,pages,root){
         let total=0;
         for(const el of document.querySelectorAll('main :is(button,input,select,textarea,a,summary)')){
           if(!el.getClientRects().length)continue;
-          el.dispatchEvent(new PointerEvent(document.body.dataset.accessMode?'pointermove':'pointerover',{bubbles:true}));
+          el.dispatchEvent(new PointerEvent((document.body.dataset.accessMode||location.pathname==='/help/how-nct-works')?'pointermove':'pointerover',{bubbles:true}));
           const [title,text]=read();
           if(el.id==='openPresets'&&!text.includes('Choose Close'))throw Error('Check the Map presets button label');
           if(el.matches('#terms > summary')&&!text.includes('an observation and an assessment'))throw Error('Check parent topic text');
@@ -3546,6 +3546,24 @@ if(guide){
  assert.equal(await topics.count(),25);
  assert.equal(await page.locator('main > p.callout').count(),0);
  assert.equal(await page.locator('.help-topic[open]').count(),0);
+ // A keyboard jump can scroll another topic beneath the stationary pointer.
+ await page.evaluate(()=>{window.NCTGuide.setGuideEnabled(true);window.NCTGuide.setGuidePinned(false);});
+ await page.locator('.quick-links a[href="#review"]').focus();
+ await page.keyboard.press('Enter');
+ const review=page.locator('#review > summary');
+ await page.locator('#review[open] > summary:focus').waitFor();
+ const guideTitle=()=>page.locator('#nct-guide-title').innerText();
+ const focusedTitle=await guideTitle();
+ const other=page.locator('#individual-access > summary');
+ await other.scrollIntoViewIfNeeded();
+ await other.dispatchEvent('pointerover',{pointerType:'mouse'});
+ assert.equal(await guideTitle(),focusedTitle);
+ await other.hover();
+ assert.notEqual(await guideTitle(),focusedTitle);
+ await other.focus();
+ await review.focus();
+ assert.equal(await guideTitle(),focusedTitle);
+ await go('/help/how-nct-works');
  const first=page.locator('.quick-links a[href="#arkime-setup"]');
  await first.focus();await page.keyboard.press('Enter');
  await page.locator('#arkime-setup[open]').waitFor();

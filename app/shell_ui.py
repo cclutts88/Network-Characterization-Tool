@@ -1881,8 +1881,8 @@ SHELL_SCRIPT = r"""
         limit||'Check the affected scope and resulting status. A click alone does not establish success.',stage);
       showGuideShortcut(control);
     }
-    // A focus-induced scroll can fire pointerover under a stationary mouse.
-    if(document.body.dataset.accessMode){
+    // Account edits and Help jumps can scroll a new target under a stationary pointer.
+    if(document.body.dataset.accessMode||location.pathname==='/help/how-nct-works'){
       main?.addEventListener('pointermove',event=>{
         if(event.target!==guideContextTarget)contextualGuide(event);
       });

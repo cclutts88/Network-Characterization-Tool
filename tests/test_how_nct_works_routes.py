@@ -108,6 +108,7 @@ def test_update_sign_in_guide_explains_wait_and_uncertain_result():
     assert "checks the saved result without repeating sign-in or Apply" in html
     assert "Only enter the password again if Recovery still requests sign-in" in html
     assert "reopen NCT rather than applying the update again" in html
+    assert "Recovery prepares the database, then checks for unfinished work" in html
     assert "These messages require the separately installed console update" in html
 
 
