@@ -304,14 +304,14 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
         <div class="actions"><button type="submit" value="approved">Approve scoped name</button><button type="submit" class="secondary" value="declined">Decline suggestion</button><button type="button" id="scopedHostnameReload" class="secondary">Reload review</button></div>
       </form>
       <details id="scopedHostnameHistory" class="collector">
-        <summary>Scoped decision history</summary>
+        <summary data-guide-key="scopedHostnameHistory">Scoped decision history</summary>
         <div class="collector-body">
           <form id="scopedHistoryFilter" class="actions">
             <label>Filter by IP address <input id="scopedHistoryAddress" maxlength="64" placeholder="Any address"></label>
             <button type="submit" class="secondary">Find decisions</button>
           </form>
-          <div id="scopedHistoryRows"></div>
           <div id="scopedHistoryStatus" class="status" role="status"></div>
+          <div id="scopedHistoryRows"></div>
           <button type="button" id="scopedHistoryMore" class="secondary" hidden>Load more decisions</button>
         </div>
       </details>
@@ -449,7 +449,7 @@ $('arkimeDnsForm').onsubmit=async event=>{
 function scopedHostnameLink(scope,record){return '/hostnames?'+new URLSearchParams({scope,evidence:record.evidence_id,answer:record.answer_index})+'#scopedHostnameReview';}
 const scopedParams=new URLSearchParams(location.search);
 let scopedReview=null,scopedRole='',scopedDecisionAttempt=null,editingRule=null;
-let scopedHistoryOffset=null,scopedHistoryRequest=0,scopedHistoryDecision='';
+let scopedHistoryOffset=null,scopedHistoryRequest=0,scopedHistoryDecision='',historyRevision='',historyIP='';
 const scopedReviewPath=(id,index)=>`/api/hostnames/scoped-review/${encodeURIComponent(id)}/${encodeURIComponent(index)}`;
 async function hostnameReviewRequest(url,options){
   const response=await fetch(url,options),data=await response.json();
@@ -743,7 +743,7 @@ function inventoryRow(item,scope){
     '<small>Latest evidence<br>'+esc(inventoryTime(item.last_observed)).replace('T','<wbr>T')+'</small></td>'+
     '<td><div class="actions">'+details+manual+'</div></td></tr>';
 }
-async function loadHostnameInventory(offset=0){
+async function loadHostnameInventory(offset=0,refreshed=false){
   const request=++inventoryRequest,scope=inventoryScope(),previous=$('hostnameInventoryPrevious'),next=$('hostnameInventoryNext');
   const root=$('hostnameInventoryRows');
   if(!offset)inventoryRevision='';
@@ -759,10 +759,10 @@ async function loadHostnameInventory(offset=0){
     inventoryOffset=offset;inventoryRevision=data.revision;
     root.innerHTML=data.items.map(item=>inventoryRow(item,data.scope)).join('');
     previous.disabled=!offset;next.disabled=!data.has_more;
-    setStatus('hostnameInventoryStatus',data.total?'Showing '+(offset+1)+'–'+(offset+data.items.length)+' of '+data.total+' IPs in '+data.scope.label+'.':'No retained IPs match these filters.');
+    setStatus('hostnameInventoryStatus',(refreshed?'Evidence changed. Back on page one. ':'')+(data.total?'Showing '+(offset+1)+'–'+(offset+data.items.length)+' of '+data.total+' IPs in '+data.scope.label+'.':'No retained IPs match these filters.'));
   }catch(error){
     if(request!==inventoryRequest)return;
-    if(offset&&error.status===409){await loadHostnameInventory();return;}
+    if(offset&&error.status===409){await loadHostnameInventory(0,true);return;}
     setStatus('hostnameInventoryStatus',error.message,'bad');
   }
 }
@@ -923,15 +923,24 @@ function renderNetworkHostnameEvidence(evidence,unavailableSource=''){
   return entries+optional+(evidence.context_more?'<p class="hint">Additional historical rows remain in the original exports.</p>':'')
     +(evidence.overflow?'<p class="hint">Needs review · this address has more overlapping source records than can be verified together.</p>':'');
 }
-async function loadScopedHistory(offset=0,decision=''){
+function historyLink(url,label,unavailable){
+  return url?`<a href="${esc(url)}">${esc(label)}</a>`:esc(unavailable);
+}
+async function loadScopedHistory(offset=0,decision='',refreshed=false){
   const request=++scopedHistoryRequest,ip=$('scopedHistoryAddress').value.trim();
-  const params=new URLSearchParams({ip,decision,offset:String(offset)});
-  if(!offset){scopedHistoryDecision=decision;$('scopedHistoryRows').replaceChildren();}
+  if(offset&&ip!==historyIP)offset=0;
+  if(!offset){
+    historyIP=ip;historyRevision='';scopedHistoryDecision=decision;
+    $('scopedHistoryRows').replaceChildren();
+  }
+  const params=new URLSearchParams({ip,decision:scopedHistoryDecision,offset:String(offset)});
+  if(historyRevision)params.set('revision',historyRevision);
   $('scopedHistoryMore').hidden=true;
   setStatus('scopedHistoryStatus','Loading saved decisions…');
   try{
     const page=await hostnameReviewRequest('/api/hostnames/scoped-decisions?'+params);
     if(request!==scopedHistoryRequest)return;
+    historyRevision=page.revision;
     const statusLabels={needs_review:'Approved earlier · Needs review',approved:'Approved',declined:'Declined',superseded:'Replaced',suspended:'Suspended · review again'};
     $('scopedHistoryRows').insertAdjacentHTML('beforeend',page.items.map(item=>`
       <article class="review-card">
@@ -941,19 +950,24 @@ async function loadScopedHistory(offset=0,decision=''){
         ${item.suspension_detail?`<p class="hint">${esc(item.suspension_detail)}</p>`:''}
         ${item.network_suspension?`<p class="hint">${esc(item.network_suspension.reason)} An analyst must review the name again.
           ${item.network_suspension.source_url?`<a href="${esc(item.network_suspension.source_url)}">Open conflicting source</a>${item.network_suspension.ordinal?' · row '+esc(item.network_suspension.ordinal):''}`:'The conflicting source is unavailable.'}</p>`:''}
-        ${item.source==='manual'?`<p class="hint">Operator entry · scope version ${esc(item.scope_version)}</p><a href="${esc(item.anchor.source_url)}">Open source for this IP</a>`:item.answer?
+        ${item.source==='manual'?`<p class="hint">Operator entry · scope version ${esc(item.scope_version)}</p>${historyLink(item.anchor.source_url,'Open source for this IP','Original source unavailable')}`:item.answer?
           `<p class="hint">Scope version ${esc(item.scope_version)} · rule .${esc(item.suffix)} version ${esc(item.rule_version)} · captured in ${esc(item.answer.capture_scope.label)}</p>
-          ${!item.vyos_lease||item.vyos_lease.source_line_url?`<a href="${esc(item.review_url)}">Open answer review</a>`:''}
-          ${item.vyos_lease?` ${item.vyos_lease.source_line_url?`· <a target="_blank" rel="noopener" href="${esc(item.vyos_lease.source_line_url)}">Original lease line ${esc(item.vyos_lease.ordinal)}</a>`:''}
-            · <a href="${esc(item.answer.evidence_url)}">Original DNS answer</a>
-            · <a href="${esc(item.answer.parent_session_url)}">Parent Sessions record</a>`:''}
+          ${historyLink(item.review_url,'Open answer review','Answer review unavailable')}
+          ${item.vyos_lease?` · ${item.vyos_lease.source_line_url?`<a target="_blank" rel="noopener" href="${esc(item.vyos_lease.source_line_url)}">Original lease line ${esc(item.vyos_lease.ordinal)}</a>`:'Lease line unavailable'}`:''}
+          · ${historyLink(item.answer.evidence_url,'Original DNS answer','DNS answer unavailable')}
+          ${item.answer.parent?' · '+historyLink(item.answer.parent_session_url,'Parent Sessions record','Parent session unavailable'):''}
           ${renderNetworkHostnameEvidence(item.network_evidence,item.vyos_lease&&!item.vyos_lease.source_line_url?
             '/api/hostnames/evidence/'+encodeURIComponent(item.vyos_lease.evidence_id)+'/file':'')}
-          <ul>${item.supporting.map(source=>`<li><a href="${esc(source.source.source_url)}">${esc(source.source.label)}</a></li>`).join('')}</ul>`:''}
+          <ul>${item.supporting.map(source=>`<li>${historyLink(source.source.source_url,source.source.label,source.source.label+' · unavailable')}</li>`).join('')}</ul>`:''}
       </article>`).join(''));
     scopedHistoryOffset=page.next_offset;$('scopedHistoryMore').hidden=scopedHistoryOffset===null;
-    setStatus('scopedHistoryStatus',page.items.length?'':'No matching decisions.');
-  }catch(error){if(request===scopedHistoryRequest)setStatus('scopedHistoryStatus',error.message,'bad');}
+    setStatus('scopedHistoryStatus',page.items.length?(refreshed?'Evidence changed. Back on page one.':''):'No matching decisions.');
+    if(refreshed)$('scopedHistoryStatus').scrollIntoView({block:'center'});
+  }catch(error){
+    if(request!==scopedHistoryRequest)return;
+    if(offset&&error.status===409){await loadScopedHistory(0,scopedHistoryDecision,true);return;}
+    setStatus('scopedHistoryStatus',error.message,'bad');
+  }
 }
 let scopedReviewRequest=0, scopedInitInProgress=false, shortHostnameSelection=null;
 async function loadScopedHostnameReview({focus=false}={}){

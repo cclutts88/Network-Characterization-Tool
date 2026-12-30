@@ -6651,11 +6651,12 @@ def get_scoped_hostname_decisions(
     ip: str = Query(default='', max_length=64),
     decision: str = Query(default='', max_length=32),
     offset: int = Query(default=0, ge=0),
+    revision: str | None = Query(default=None, pattern=r"^[a-f0-9]{64}$"),
 ) -> dict:
     from app.scoped_hostnames import scoped_hostname_history
 
     try:
-        return scoped_hostname_history(DB_PATH, ip=ip, decision_id=decision, offset=offset)
+        return scoped_hostname_history(DB_PATH, ip=ip, decision_id=decision, offset=offset, expected_revision=revision)
     except (ValueError, EvidenceRetirementError, sqlite3.Error) as exc:
         raise _scoped_hostname_error(exc) from exc
 

@@ -20,7 +20,7 @@ from app.evidence_maintenance import evidence_mutation
 from app.evidence_retirement import (
     RetiredEvidenceDependency, require_artifact_observation_authority, require_retirement_authority, retired_dependency,
 )
-from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, artifact_observation_dependency
+from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, NMAP_SCAN_RUN, artifact_observation_dependency
 from app.foundation_evidence import FoundationEvidenceConflict, scoped_hostname_support
 from app.hostname_imports import (
     _active_hostname_upload, _file_stamp, active_arkime_dns_parent, dns_observation_window,
@@ -28,7 +28,7 @@ from app.hostname_imports import (
 )
 from app.hostname_network_evidence import network_hostname_support
 from app.scoped_hostname_inventory import (
-    address_sources, identity_assessment, identity_observations, inventory_params, normalized_endpoint, read_scope, review_reference,
+    address_sources, hostname_page_revision, identity_assessment, identity_observations, inventory_params, normalized_endpoint, read_scope, review_reference,
 )
 
 
@@ -496,6 +496,17 @@ def _network_suspension(db: sqlite3.Connection, decision_id: str) -> dict | None
     )}
 
 
+def _answer_available(db, db_path, answer) -> bool:
+    folder = db_path.parent / 'hostname-evidence' / answer['evidence_id']
+    source = folder / answer['stored_name']
+    if (not _matches_file(source, answer['source_sha256'])
+            or not _matches_file(folder / 'manifest.json', answer['manifest_sha256'])):
+        return False
+    if not _active_hostname_upload(db, answer['evidence_id']):
+        return False
+    return _verified_parent(db, db_path, answer.get('parent'))
+
+
 def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bool:
     if context.get("kind") == _MANUAL_CONTEXT:
         scope = context["scope"]["scope_id"]
@@ -505,14 +516,7 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
     if "kind" in context:
         return False
     answer = context['answer']
-    folder = db_path.parent / 'hostname-evidence' / answer['evidence_id']
-    source = folder / answer['stored_name']
-    if (not _matches_file(source, answer['source_sha256'])
-            or not _matches_file(folder / 'manifest.json', answer['manifest_sha256'])):
-        return False
-    if not _active_hostname_upload(db, answer['evidence_id']):
-        return False
-    if not _verified_parent(db, db_path, answer.get('parent')):
+    if not _answer_available(db, db_path, answer):
         return False
     # The original rule and approval are immutable. Re-evaluate the destination by ID.
     rules = _current_rules(db)
@@ -523,7 +527,7 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
         # Older reviews did not distinguish absent from malformed detail times.
         try:
             answer["observation_end"], answer["invalid_observation_end"] = saved_detail_end(
-                folder, answer["stored_name"], answer["source_sha256"],
+                db_path.parent / "hostname-evidence" / answer["evidence_id"], answer["stored_name"], answer["source_sha256"],
             )
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             return False
@@ -699,21 +703,52 @@ def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row, *, si
 
 def _decision_suspension(db: sqlite3.Connection, decision_id: str, context: dict) -> dict | None:
     if context.get("answer"):
-        from app.short_hostname_review import short_hostname_suspension
+        from app.short_hostname_review import retained_dns_conflict, short_hostname_suspension
 
         conflict = short_hostname_suspension(db, decision_id)
         if conflict:
             family, evidence_id, reason, url = conflict
             if family == HOSTNAME_EVIDENCE_UPLOAD:
-                source_active = _active_hostname_upload(db, evidence_id)
+                source_active = retained_dns_conflict(db, evidence_id)
             else:
                 source_active = not retired_dependency(db, artifact_observation_dependency(family, evidence_id))
             return {"reason": reason, "source_url": url if source_active else None}
     return _network_suspension(db, decision_id)
 
 
+def _history_links(db, db_path, context, fields, status, suspension):
+    """Keep the decision as recorded. Only offer links whose own sources remain available."""
+    if fields["source"] == "manual":
+        if not _active_decision(db, db_path, context):
+            fields["anchor"]["source_url"] = None
+        return
+    if fields["source"] != "evidence":
+        return
+    answer = fields["answer"]
+    if not _answer_available(db, db_path, answer):
+        answer["evidence_url"] = None
+        fields["review_url"] = None
+        if not _verified_parent(db, db_path, answer.get("parent")):
+            answer["parent_session_url"] = None
+    lease = fields["vyos_lease"]
+    if lease:
+        if not _active_hostname_upload(db, lease["evidence_id"]):
+            fields["suspension_detail"] = "The required original lease was retired."
+            lease["source_line_url"] = None
+            fields["review_url"] = None
+        elif status == "suspended" and not suspension and fields["review_url"]:
+            fields["suspension_detail"] = "Required evidence or its reviewed scope changed. Reopen the review."
+    for item in fields["supporting"]:
+        source = item["source"]
+        family = NMAP_IMPORT if source["source_kind"] == "nmap_import" else NMAP_SCAN_RUN
+        if (retired_dependency(db, artifact_observation_dependency(family, source["observation_id"]))
+                or not _verified_canonical_artifact(db_path, source["sha256"])):
+            source["source_url"] = None
+
+
 def scoped_hostname_history(
     db_path: Path, *, ip: str = '', decision_id: str = '', offset: int = 0,
+    expected_revision: str | None = None,
 ) -> dict:
     if ip:
         ip = str(ipaddress.ip_address(ip.strip()))
@@ -729,8 +764,12 @@ def scoped_hostname_history(
             WHERE (?='' OR decision.ip=?) AND (?='' OR decision.decision_id=?)
             ORDER BY decision.recorded_at DESC, decision.decision_id DESC LIMIT 26 OFFSET ?
         ''', (ip, ip, decision_id, decision_id, offset)).fetchall()
-        if rows:
-            require_retirement_authority(db)
+        # Standalone DNS uploads publish immutable manifests without advancing a database row.
+        uploads = sorted(path.parent.name for path in (db_path.parent / "hostname-evidence").glob("*/manifest.json")
+                         if re.fullmatch(r"[a-f0-9]{32}", path.parent.name))
+        revision = hostname_page_revision(db, dns=json.dumps(uploads))
+        if expected_revision is not None and expected_revision != revision:
+            raise ScopedHostnameConflict("Saved decisions changed. Open the first page again.")
         retired_exports = {
             f"/api/hostnames/evidence/{item[0]}/file"
             for item in db.execute("""SELECT encounter_id FROM evidence_retirement_events
@@ -768,17 +807,11 @@ def scoped_hostname_history(
             } if "kind" not in context else {
                 "source": "unknown", "scope_label": row["scope_id"], "review_url": _decision_url(row["decision_id"]),
             }
-            if status == "suspended" and context.get("vyos_lease"):
-                lease = context["vyos_lease"]
-                if not _active_hostname_upload(db, lease["evidence_id"]):
-                    label_fields["suspension_detail"] = "The required original lease was retired."
-                    label_fields["vyos_lease"] = lease | {"source_line_url": None}
-                elif not suspension:
-                    label_fields["suspension_detail"] = "Required evidence or its reviewed scope changed. Reopen the review."
+            _history_links(db, db_path, context, label_fields, status, suspension)
             items.append({
                 **{field: row[field] for field in (
                     'decision_id', 'scope_id', 'ip', 'hostname', 'revision', 'actor', 'reason', 'recorded_at',
                 )},
                 **label_fields, 'status': status, 'network_suspension': suspension,
             })
-    return {'items': items, 'next_offset': offset + 25 if len(rows) > 25 else None}
+    return {'items': items, 'revision': revision, 'next_offset': offset + 25 if len(rows) > 25 else None}

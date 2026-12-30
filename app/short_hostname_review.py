@@ -91,19 +91,26 @@ def _index_dns_source(db: sqlite3.Connection, records: list[dict], source: dict)
     db.executemany("INSERT INTO short_hostname_dns_answers VALUES (?,?,?,?,?,?)", rows)
 
 
+_RETAINED_DNS = """NOT EXISTS (SELECT 1 FROM evidence_retirement_events e WHERE e.sealed=1 AND
+    ((e.source_family=? AND e.encounter_id=s.evidence_id) OR (e.source_family=? AND e.encounter_id=s.parent_id)))"""
+_DNS_FAMILIES = (HOSTNAME_EVIDENCE_UPLOAD, ARKIME_SESSIONS_IMPORT)
+
+
+def retained_dns_conflict(db: sqlite3.Connection, evidence_id: str) -> bool:
+    return db.execute("SELECT 1 FROM short_hostname_dns_sources s WHERE s.evidence_id=? AND " + _RETAINED_DNS,
+                      (evidence_id, *_DNS_FAMILIES)).fetchone() is not None
+
+
 def _candidate_locators(db: sqlite3.Connection, lease: dict) -> tuple[list[sqlite3.Row], str | None]:
-    retained = """NOT EXISTS (SELECT 1 FROM evidence_retirement_events e WHERE e.sealed=1 AND
-        ((e.source_family=? AND e.encounter_id=s.evidence_id) OR (e.source_family=? AND e.encounter_id=s.parent_id)))"""
-    families = (HOSTNAME_EVIDENCE_UPLOAD, ARKIME_SESSIONS_IMPORT)
-    incomplete = db.execute("SELECT evidence_id FROM short_hostname_dns_sources s WHERE source_sha256 IS NULL AND " + retained,
-                            families).fetchone()
+    incomplete = db.execute("SELECT evidence_id FROM short_hostname_dns_sources s WHERE source_sha256 IS NULL AND " + _RETAINED_DNS,
+                            _DNS_FAMILIES).fetchone()
     if incomplete:
         return [], f"Saved DNS source {incomplete[0]} could not be verified. Check it in Evidence Library."
     locators = db.execute("""SELECT a.evidence_id,a.answer_index,s.source_sha256,s.manifest_sha256,a.hostname
         FROM short_hostname_dns_answers a JOIN short_hostname_dns_sources s USING(evidence_id)
-        WHERE a.ip=? AND a.short_name=? AND ?<=a.observed_at AND a.observed_at<? AND """ + retained + """
+        WHERE a.ip=? AND a.short_name=? AND ?<=a.observed_at AND a.observed_at<? AND """ + _RETAINED_DNS + """
         ORDER BY a.observed_at,a.evidence_id,a.answer_index LIMIT 25""",
-        (lease["ip"], lease["hostname"], lease["valid_from"], lease["valid_until"], *families)).fetchall()
+        (lease["ip"], lease["hostname"], lease["valid_from"], lease["valid_until"], *_DNS_FAMILIES)).fetchall()
     if len(locators) > 24:
         return [], "More than 24 saved DNS answers match this lease window. The lease stays in Needs review."
     return locators, None

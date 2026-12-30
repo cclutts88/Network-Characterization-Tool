@@ -334,27 +334,39 @@ def read_scope(db: sqlite3.Connection, scope_id: str) -> dict:
     return dict(row)
 
 
-def _revision(db: sqlite3.Connection, scope: dict, dns: str) -> str:
-    # These diagnostic records are append-only. Retirement and reassignments
-    # also invalidate pages. The witness only applies to the current read.
-    tails = [
-        db.execute(f"SELECT COALESCE(MAX(rowid),0) FROM {table}").fetchone()[0]
+def hostname_page_revision(db: sqlite3.Connection, scope: dict | None = None, dns: str = "") -> str:
+    """Witness shared decision inputs in the same read transaction as the requested page."""
+    # Older installations can lack optional sources. A new table also changes this witness.
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    tails = {
+        table: db.execute(f"SELECT COALESCE(MAX(rowid),0) FROM {table}").fetchone()[0]
         for table in (
             "artifact_scope_assignments", "assessment_scope_assignment_links",
             "arkime_session_receipts", "device_interface_receipts", "device_scope_assignments",
-            "scoped_hostname_decisions",
-        )
-    ]
+            "scoped_hostname_decisions", "hostname_scope_rules", "saved_network_scope_associations",
+            "hostname_network_exports", "hostname_network_suspensions", "hostname_vyos_bindings",
+            "short_hostname_dns_sources", "short_hostname_suspensions",
+        ) if table in tables
+    }
+    # A competing claim in another scope can suspend the same name or address.
+    scopes = [tuple(row) for row in db.execute(
+        "SELECT scope_id,version,active FROM network_scopes ORDER BY scope_id"
+    )]
+    networks = [tuple(row) for row in db.execute(
+        "SELECT saved_network_id,cidr,active FROM saved_networks ORDER BY saved_network_id"
+    )] if "saved_networks" in tables and "hostname_network_exports" in tables else []
     device_authority = [tuple(row) for row in db.execute("""
         SELECT authority.run_id, authority.state, authority.revision,
                authority.artifact_observation_id, authority.artifact_sha256
         FROM device_collection_authority authority
         WHERE authority.run_id IN (
-            SELECT run_id FROM device_scope_assignments WHERE scope_id=?
+            SELECT run_id FROM device_scope_assignments WHERE :scope IS NULL OR scope_id=:scope
         )
         ORDER BY authority.run_id
-    """, (scope["scope_id"],))]
-    value = [scope, tails, device_authority, retirement_authority_token(db), dns]
+    """, {"scope": scope["scope_id"] if scope else None})] if {
+        "device_collection_authority", "device_scope_assignments"
+    } <= tables else []
+    value = [scope, tails, scopes, networks, device_authority, retirement_authority_token(db), dns]
     return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -371,7 +383,7 @@ def page_scoped_hostnames(
         db.execute("BEGIN")
         scope = read_scope(db, scope_id)
         params = inventory_params(db, db_path, scope_id)
-        revision = _revision(db, scope, params["dns"])
+        revision = hostname_page_revision(db, scope, params["dns"])
         if expected_revision is not None and revision != expected_revision:
             raise FoundationEvidenceConflict("Saved hostname evidence changed. Open the first page again.")
         selections = {}

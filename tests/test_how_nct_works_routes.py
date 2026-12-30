@@ -137,6 +137,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "<strong>Review a saved VyOS table</strong>" in html
     assert "Saving an export or lease table leaves the approval decision with the analyst." in html
     assert "When required evidence is retired, the affected name is suspended" in html
+    assert "restart on page one" in html and "Decision history keeps the original decision" in html
+    assert "returns to page one with your filters" in SHELL_SCRIPT and "Retired sources lose their links" in SHELL_SCRIPT
+    assert "Filter by IP, then check the scope, date and reason" in SHELL_SCRIPT
     assert "cover the full DNS window" in html and "uses the later end" in html
     assert "covers the full DNS window" in SHELL_SCRIPT and "Same-segment ARP" in SHELL_SCRIPT
     assert "The ingestion pipeline" in html

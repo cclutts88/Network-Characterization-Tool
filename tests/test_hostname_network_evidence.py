@@ -169,6 +169,18 @@ def test_manual_dns_name_does_not_project_inside_capture(review_fixture):
         result = approved_scoped_names(db, scope_id, for_scans=True)[scope_id, ADDRESS]
         assert len(result["_scan_sources"]) == int(seconds == 45)
 
+    from app.scoped_hostnames import ScopedHostnameConflict
+    previous = scoped_hostname_history(db)
+    assert previous["items"][0]["status"] == "approved"
+    raw = json.dumps({"id": SESSION, "node": NODE, "firstPacket": int(time.timestamp() + 90) * 1000,
+                      "dns": [{"answers": [{"type": "A", "class": "IN", "name": "other.dev.test",
+                                             "ip": ADDRESS, "ttl": 300}]}]}).encode()
+    store_hostname_evidence(db.parent / "hostname-evidence", raw, filename="standalone.json",
+                            imported_by="tester", arkime_scope=capture)
+    with pytest.raises(ScopedHostnameConflict):
+        scoped_hostname_history(db, offset=25, expected_revision=previous["revision"])
+    assert scoped_hostname_history(db)["items"][0]["status"] == "needs_review"
+
 
 @pytest.mark.parametrize("lease_first", [False, True])
 def test_dns_scan_and_lease_mac_conflict_blocks_review_and_reuse(review_fixture, lease_first):
@@ -211,6 +223,57 @@ def test_dns_scan_and_lease_mac_conflict_blocks_review_and_reuse(review_fixture,
     assert approved_scoped_names(db)[scope_id, ADDRESS]["decision_id"] == replacement["decision_id"]
     old = scoped_hostname_history(db, decision_id=history["decision_id"])["items"][0]
     assert old["status"] == "superseded" and old["network_suspension"] == saved["network_suspension"]
+
+
+@pytest.mark.parametrize("cause", ["lease", "rule", "association", "archive"])
+def test_filtered_inventory_and_decision_pages_restart_on_change(review_fixture, cause, monkeypatch):
+    from app.device_collection_authority import init_device_collection_authority_storage
+    from app.device_observations import init_device_observation_storage
+    from app.evidence_scope_assignments import init_evidence_scope_assignment_storage
+    from app.foundation_evidence import FoundationEvidenceConflict
+    from test_scoped_hostname_inventory import page
+
+    db, _, evidence, capture, (dev, users), time = review_fixture
+    init_evidence_scope_assignment_storage(db)
+    init_device_collection_authority_storage(db)
+    init_device_observation_storage(db)
+    monkeypatch.setattr(main, "DB_PATH", db)
+    browser = TestClient(main.app)
+    path = "/api/hostnames/scoped-decisions"
+    binding = dev["network_scope_association"]
+    sid = binding["scope_id"]
+    xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ADDRESS, start=int(time.timestamp()) - 3)
+    if cause in ("lease", "rule"):
+        xml = xml.replace(b"</ports>", b'</ports><hostnames><hostname name="build.dev.test" type="PTR"/></hostnames>')
+    else:
+        retain(db, dev, csv_export(time))
+    process(db, assign(db, observation(db, "upload:saved", content=xml), binding))
+    decide(db, evidence, 0, review_scoped_hostname(db, evidence, 0))
+    before = page(db, sid, filter="conflict", limit=1)
+    assert not before["items"]
+    history = browser.get(path).json()
+    assert history["items"][0]["status"] == "approved"
+    more = {"offset": 25, "revision": history["revision"]}
+    assert browser.get(path, params=more).status_code == 200
+    if cause == "lease":
+        retain(db, dev, csv_export(time, hostname="other.dev.test"))
+    elif cause == "rule":
+        save_scope_rule(db, suffix="test", scope_id=users["network_scope_association"]["scope_id"],
+                        expected_revision=1, actor="admin")
+    elif cause == "association":
+        change_saved_network_scope_association(
+            db, saved_network_id=dev["saved_network_id"], scope_id=capture["scope_id"], actor="admin",
+            reason="Change the reviewed network", expected_revision=binding["revision"],
+            expected_association_id=binding["association_id"],
+        )
+    else:
+        with connect_database(db) as connection:
+            connection.execute("UPDATE saved_networks SET active=0 WHERE saved_network_id=?", (dev["saved_network_id"],))
+    with pytest.raises(FoundationEvidenceConflict, match="changed"):
+        page(db, sid, filter="conflict", limit=1, offset=1, expected_revision=before["revision"])
+    assert page(db, sid, filter="conflict")["items"][0]["selection"]["status"] == "suspended"
+    assert browser.get(path, params=more).status_code == 409
+    assert browser.get(path).json()["items"][0]["status"] == "suspended"
 
 
 def test_unnamed_hardware_checks_the_lease_without_proving_a_name(review_fixture):

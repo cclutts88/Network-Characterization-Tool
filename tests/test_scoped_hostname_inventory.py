@@ -111,6 +111,20 @@ def test_manual_names_are_scope_bound_and_retries_preserve_history(saved_scans):
     assert hosts[0]["analyst_hostname"]["source"] == "manual"
 
 
+def test_manual_decision_history_hides_retired_original_only(saved_scans):
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, nmap_import_adapter
+
+    db, left, _, source, _ = saved_scans
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"])
+    assert scoped_hostname_history(db)["items"][0]["anchor"]["source_url"]
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=source["observation_id"],
+                    actor="admin", reason="Fixture retirement", adapter=nmap_import_adapter())
+    saved = scoped_hostname_history(db)["items"][0]
+    assert saved["status"] == "suspended" and saved["anchor"]["source_url"] is None
+    assert saved["anchor"]["source_id"] == source["observation_id"] and saved["review_url"]
+
+
 def test_reassignment_suspends_manual_selection_without_reusing_other_scope(saved_scans):
     db, left, right, _, assignment = saved_scans
     original = review_manual_hostname(db, left, IP)

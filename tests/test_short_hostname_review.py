@@ -136,6 +136,42 @@ def test_short_matches_use_distinct_scopes_and_keep_original_source_links(short_
     assert not approved_scoped_names(db)
 
 
+@pytest.mark.parametrize("retired", ["lease", "dns", "parent", "scan"])
+def test_history_links_follow_their_own_sources_across_all_decisions(short_lease, retired):
+    db, dns, _, dev, _, time, lease, _ = short_lease
+    named_observation(db, dev["network_scope_association"]["scope"], "build.dev.test", time)
+    browser = TestClient(main.app)
+    for action in ("declined", "approved", "approved"):
+        review = review_short_hostname(db, lease, 3)["review"]
+        saved = browser.post(f"/api/hostnames/scoped-review/{dns}/0",
+                             json=decision_form(review, lease, 3) | {"action": action})
+        assert saved.status_code == 200, saved.text
+
+    def decisions():
+        with connect_database(db, read_only=True) as connection:
+            return connection.execute("SELECT * FROM scoped_hostname_decisions ORDER BY revision").fetchall()
+
+    original = decisions()
+    old = scoped_hostname_history(db)["items"]
+    assert {row["status"] for row in old} == {"approved", "superseded", "declined"}
+    scan = review["supporting"][0]["source"]
+    source, family = {
+        "lease": (lease, HOSTNAME_EVIDENCE_UPLOAD), "dns": (dns, HOSTNAME_EVIDENCE_UPLOAD),
+        "parent": (review["answer"]["parent"]["import_id"], ARKIME_SESSIONS_IMPORT),
+        "scan": (scan["observation_id"], NMAP_IMPORT),
+    }[retired]
+    retire(db, source, family)
+    after = scoped_hostname_history(db)["items"]
+    assert {row["status"] for row in after} == {"suspended", "superseded", "declined"}
+    for row in after:
+        assert bool(row["vyos_lease"]["source_line_url"]) == (retired != "lease")
+        assert bool(row["answer"]["parent_session_url"]) == (retired != "parent")
+        assert bool(row["answer"]["evidence_url"]) == (retired not in ("parent", "dns"))
+        assert bool(row["supporting"][0]["source"]["source_url"]) == (retired != "scan")
+        assert bool(row["review_url"]) == (retired == "scan")
+    assert decisions() == original
+
+
 def test_partial_window_and_same_scope_name_conflict_keep_lease_in_review(short_lease):
     db, _, _, dev, _, time, lease, _ = short_lease
     scope = dev["network_scope_association"]["scope"]
@@ -221,7 +257,8 @@ def test_later_nmap_conflict_stays_suspended_when_nmap_evidence_is_retired(short
     assert review_short_hostname(db, lease, 3)["review"]
 
 
-def test_later_nmap_corroborates_competing_dns_in_a_different_window(short_lease):
+@pytest.mark.parametrize("retire_parent", [False, True])
+def test_later_nmap_corroborates_competing_dns_in_a_different_window(short_lease, retire_parent):
     db, dns, _, dev, _, time, lease, _ = short_lease
     scope = dev["network_scope_association"]["scope"]
     later = time + timedelta(seconds=30)
@@ -236,8 +273,16 @@ def test_later_nmap_corroborates_competing_dns_in_a_different_window(short_lease
     assert not approved_scoped_names(db)
     history = scoped_hostname_history(db, decision_id=saved.json()["decision_id"])["items"][0]
     assert history["network_suspension"]["source_url"].endswith(f"/{competing_dns}/file")
-    retire(db, competing_dns)
+    if retire_parent:
+        with connect_database(db, read_only=True) as conn:
+            parent = conn.execute("SELECT parent_id FROM short_hostname_dns_sources WHERE evidence_id=?",
+                                  (competing_dns,)).fetchone()[0]
+        retire(db, parent, ARKIME_SESSIONS_IMPORT)
+    else:
+        retire(db, competing_dns)
     assert not approved_scoped_names(db)
+    after = scoped_hostname_history(db, decision_id=saved.json()["decision_id"])["items"][0]
+    assert after == history | {"network_suspension": history["network_suspension"] | {"source_url": None}}
 
 
 def test_interrupted_dns_publication_reuses_verified_staged_original(selected, monkeypatch):
