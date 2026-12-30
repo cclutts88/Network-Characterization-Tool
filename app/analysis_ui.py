@@ -254,7 +254,7 @@ const passiveView=(()=>{
   const state=scan?.reported||(scan?.status==='unresolved'?'Unresolved':scan?.status==='not_assessed'?'Not assessed':'No conclusive result');
   const link=item.import_id?'/arkime?sessions='+encodeURIComponent(item.import_id)+'&amp;receipt='+encodeURIComponent(item.receipt_id)+'#arkimeConnector':'';
   const last=item.records?'Last '+utc(item.last_packet):'';
-  return '<tr><td><strong>'+portLabel(item)+'</strong></td><td>'+esc(labels[item.comparison])+'</td><td>'+
+  return '<tr><td><strong>'+portLabel(item)+'</strong></td><td>'+esc(labels[item.comparison])+(item.comparison==='unconfirmed'?'<small>No conclusive timed scan assessment for this destination and service in the same scope. Check the source and capture window.</small>':'')+'</td><td>'+
    (item.records?esc(item.records)+' record'+(item.records===1?'':'s')+(link?'<a href="'+link+'">'+last+'</a>':'<small>'+last+'</small>'):'No destination records')+
    '</td><td>'+scanReport(scan,state)+'</td></tr>';
  }

@@ -32,6 +32,8 @@ def lab(monkeypatch, tmp_path):
     with connect_database(path) as connection:
         initialize(connection)
         initialize_roles(connection)
+        from app.individual_access import initialize_network_limits
+        initialize_network_limits(connection)
     init_device_contact_work_storage(path)
     monkeypatch.setenv("NCT_AUTH_MODE", "local")
     key = tmp_path / "key"
@@ -187,10 +189,17 @@ def test_policy(lab):
                                       session_token=c.cookies[auth.SESSION_COOKIE])
         assert err.value.status_code == 403
         # A different reviewer can publish this same attempt, without vault use.
-        permissions=dict(lab.body,revision=1,policy_revision=1,independent=True,rights=["devices","publish"])
+        permissions=dict(lab.body,revision=1,policy_revision=1,independent=True,rights=["devices","publish","files"])
         assert lab.admin.post(lab.edit,json=permissions).status_code==200
         second=lab.client()
         fresh=second.get(target).json()
+        assert "router-config.txt" in fresh["files"]
+        source = root / run / "router-config.txt"
+        original = source.read_bytes()
+        download = second.get(target+"&filename=router-config.txt")
+        assert download.status_code == 200
+        assert download.headers["content-disposition"].startswith("attachment;")
+        assert download.content == original == source.read_bytes()
         with patch("app.derived_jobs.start_derived_job_worker"):
             approved=second.post(lab.url("publish")+"&run="+run,json=dict(change,token=fresh["token"]))
         assert approved.status_code==200, approved.text
@@ -224,7 +233,46 @@ def test_access_migration(tmp_path, monkeypatch):
     roles = schema.begin_schema_migration(db)
     assert roles.target_schema_version == 18
     schema.complete_schema_migration(db, roles)
+    before_limits = tmp_path / "v18.db"
+    with connect_database(db) as src:
+        src.execute("INSERT INTO analyst_users VALUES ('legacy18','Test','individual','test','test',1,'t','admin')")
+        src.execute("INSERT INTO network_scopes VALUES ('old','Old','old','',1,1,'t','a','t','a',NULL,NULL,0)")
+        src.execute("INSERT INTO custom_roles VALUES (100,'Team','team','',2,?)", ('["nmap"]',))
+        src.execute("INSERT INTO role_links VALUES ('legacy18','old',100,'[]','[]')")
+        src.execute("INSERT INTO individual_grants VALUES ('legacy18','old',8,?,?)", ('["nmap"]', '{"saved":"v1"}'))
+    with connect_database(db) as src, connect_database(before_limits) as dest:
+        src.backup(dest)
+    limits = schema.begin_schema_migration(db)
+    assert limits.target_schema_version == 19
+    init = individual_access.initialize_network_limits
+    with monkeypatch.context() as p:
+        p.setattr(individual_access, "initialize_network_limits", interrupt)
+        with pytest.raises(RuntimeError) as exc:
+            schema.complete_schema_migration(db, limits)
+    schema.fail_schema_migration(db, limits, exc.value)
+    with connect_database(db) as src:
+        assert "network_limits" not in [r[1] for r in src.execute("PRAGMA table_info(individual_grants)")]
+    schema.complete_schema_migration(db, schema.begin_schema_migration(db))
     assert schema.begin_schema_migration(db) is None
+    with connect_database(db) as src, connect_database(before_limits) as saved:
+        assert individual_access.grant(src, "legacy18", "old") == dict(
+            revision=8, networks=None, rights=["nmap"], profiles={"saved":"v1"})
+        for table in ("role_links", "custom_roles", "analyst_users", "managed_accounts"):
+            assert list(src.execute("SELECT * FROM "+table)) == list(saved.execute("SELECT * FROM "+table))
+    with monkeypatch.context() as p:
+        p.setattr(schema, "MIGRATION_PLAN", schema.MIGRATION_PLAN[:18])
+        p.setattr(schema, "MIGRATION_ID", schema.CUSTOM_ROLES_MIGRATION_ID)
+        p.setattr(schema, "WRITABLE_SCHEMA_VERSION", 18)
+        p.setattr(schema, "SCHEMA_CONTRACT_VERSION", 18)
+        p.setattr(schema, "READABLE_SCHEMA_VERSIONS", tuple(range(1,19)))
+        with pytest.raises(schema.SchemaCompatibilityError):
+            schema.begin_schema_migration(db)
+        restored = tmp_path / "restored.db"
+        with connect_database(before_limits) as saved, connect_database(restored) as dest:
+            saved.backup(dest)
+        assert schema.begin_schema_migration(restored) is None
+        with connect_database(restored) as dest:
+            assert dest.execute("SELECT revision FROM individual_grants WHERE username='legacy18'").fetchone()[0] == 8
     with monkeypatch.context() as p:
         p.setattr(schema,"MIGRATION_PLAN",schema.MIGRATION_PLAN[:16])
         p.setattr(schema,"MIGRATION_ID",schema.VYOS_ARP_MIGRATION_ID)
@@ -537,3 +585,29 @@ def test_access_guide_and_restricted_navigation(lab):
     assert 'data-access-mode="individual"' not in lab.admin.get("/help/how-nct-works").text
     assert lab.admin.get("/api/access/context").json()["preferred"] == lab.scope
     assert lab.client().get("/api/access/context").json()["preferred"] is None
+
+
+@pytest.mark.parametrize("mode", ["unrelated", "repeated", "revoked", "ordinary"])
+def test_result_read_retry(lab, mode):
+    from app import device_publication
+    from app.database import connect_database
+    from mass_result_asgi import seed
+    from fastapi import HTTPException
+    run = seed(lab, lab.path.parent / "device-configs")
+    assert lab.admin.post(lab.edit.replace("alex", "fixture"), json=lab.body).status_code == 200
+    c = lab.client("fixture")
+    def observe(*args, **kwargs):
+        if mode == "ordinary":
+            raise HTTPException(409, "Source unavailable")
+        if mode != "unrelated" or mocked.call_count == 1:
+            with connect_database(lab.path) as db:
+                if mode == "revoked":
+                    db.execute("DELETE FROM analyst_sessions WHERE username='fixture'")
+                else:
+                    db.execute("UPDATE analyst_users SET display_name=display_name||'x' WHERE username='legacy'")
+        return dict(eligible=False, detail="Verified read")
+    with patch.object(device_publication, "review", side_effect=observe) as mocked:
+        r = c.get(lab.url("result")+"&run="+run)
+        assert mocked.call_count == (2 if mode in ("unrelated", "repeated") else 1)
+        assert r.status_code == (200 if mode == "unrelated" else 409)
+        assert ("Verified read" in r.text) == (mode == "unrelated")

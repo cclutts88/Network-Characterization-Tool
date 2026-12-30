@@ -35,7 +35,7 @@ await eval(`(async () => {
   let currentPolicyContext=null,policyRuleDirty=false,policyContextRequestRevision=0,policyTemplateRequestRevision=0;
   let latestScenario=null,scenarioRequestRevision=0;
   const controls=new Map();
-  for(const id of ['simulationDevice','simulationInterface','simulationLocalAddress','simulationTemplate','simulationPosition','simulationExistingRules','simulationRule','simulationRuleHint','generatePolicyRule','scenarioStatus','scenarioSource','scenarioDestination','scenarioTrafficTarget','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','scenarioResult','exportScenario','showScenarioOnMap','simulateScenario'])controls.set(id,node());
+  for(const id of ['simulationDevice','simulationInterface','simulationLocalAddress','simulationTemplate','simulationPosition','simulationExistingRules','simulationRule','simulationRuleHint','generatePolicyRule','scenarioStatus','scenarioSource','scenarioDestination','scenarioTrafficTarget','scenarioMode','scenarioModeControl','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','scenarioResult','exportScenario','showScenarioOnMap','simulateScenario'])controls.set(id,node());
   const $=id=>{assert.ok(controls.has(id),'unknown DOM id: '+id);return controls.get(id)};
   $('scenarioSource').value='10.0.0.2';$('scenarioDestination').value='10.20.0.10';$('scenarioTrafficTarget').value='forwarded';$('scenarioProtocol').value='tcp';$('scenarioPort').value='443';$('scenarioFlowState').value='new';$('scenarioSourceExternal').checked=false;$('simulationAction').value='deny';$('simulationTemplate').value='exact-service';$('simulationPosition').value='0';
   const reachDevices=[
@@ -118,7 +118,7 @@ await eval(`(() => {
 await eval(`(async () => {
   let latestScenario=null,scenarioRequestRevision=0;
   const controls=new Map();
-  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','simulationDevice','simulationInterface','simulationPosition','simulationTemplate','simulationRule','routeSimulationAction','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','routeSimulationPriorityKind','routeSimulationPriorityValue','scenarioStatus','simulateScenario','scenarioResult','scenarioBefore','scenarioAfterRoute','scenarioAfterPolicy','scenarioValidation','scenarioExplanation','scenarioPlacement','scenarioValidatedRule','scenarioScope','scenarioPath','scenarioImpact','scenarioEvidence','scenarioCaveats','scenarioRouteArrow','scenarioRouteResult','exportScenario','showScenarioOnMap'])controls.set(id,node());
+  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','scenarioMode','scenarioModeControl','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','simulationDevice','simulationInterface','simulationPosition','simulationTemplate','simulationRule','routeSimulationAction','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','routeSimulationPriorityKind','routeSimulationPriorityValue','scenarioStatus','simulateScenario','scenarioResult','scenarioBefore','scenarioAfterRoute','scenarioAfterPolicy','scenarioValidation','scenarioExplanation','scenarioPlacement','scenarioValidatedRule','scenarioScope','scenarioPath','scenarioImpact','scenarioEvidence','scenarioCaveats','scenarioRouteArrow','scenarioRouteResult','exportScenario','showScenarioOnMap'])controls.set(id,node());
   const $=id=>{assert.ok(controls.has(id),'unknown DOM id: '+id);return controls.get(id)};
   Object.assign($('scenarioSource'),{value:'10.0.0.2'});Object.assign($('scenarioDestination'),{value:'10.20.0.10'});Object.assign($('scenarioTrafficTarget'),{value:'forwarded'});Object.assign($('scenarioProtocol'),{value:'tcp'});Object.assign($('scenarioPort'),{value:'443'});Object.assign($('scenarioFlowState'),{value:'new'});$('scenarioSourceExternal').checked=false;Object.assign($('simulationAction'),{value:'deny'});Object.assign($('simulationDevice'),{value:'edge'});Object.assign($('simulationInterface'),{value:'inside'});Object.assign($('simulationPosition'),{value:'0'});Object.assign($('simulationTemplate'),{value:'exact-service'});Object.assign($('simulationRule'),{value:'CUSTOM RULE'});Object.assign($('routeSimulationAction'),{value:'add'});Object.assign($('routeSimulationDevice'),{value:'edge'});Object.assign($('routeSimulationNetwork'),{value:'10.20.0.10/32'});Object.assign($('routeSimulationInterface'),{value:'outside'});Object.assign($('routeSimulationNextHop'),{value:''});Object.assign($('routeSimulationPriorityKind'),{value:'metric'});Object.assign($('routeSimulationPriorityValue'),{value:'100'});
   const requests=[];
@@ -139,6 +139,22 @@ await eval(`(async () => {
   requests[0].resolve({ok:true,data:{comparison:{after:'Expected Blocked'},projected:{},policy_proposal:{},validation:[],disclaimer:'OLD RESULT'}});
   await pending;
   assert.equal(latestScenario,null,'a delayed scenario response must not return after its rule changes');
+  assert.ok(JSON.parse(requests[0].options.body).route);
+  $('scenarioMode').value='policy';
+  $('routeSimulationDevice').value='';
+  const policy=simulateScenario();
+  const input=JSON.parse(requests[1].options.body);
+  assert.equal(input.route,null);
+  assert.equal(input.policy_only,true);
+  requests[1].resolve({ok:true,data:{comparison:{after:'Expected Blocked'},projected:{},policy_proposal:{},validation:[]}});
+  await policy;
+  assert.equal($('scenarioAfterPolicy').textContent,'Expected Blocked');
+  assert.equal($('scenarioRouteResult').classList.contains('hidden'),true);
+  assert.match($('scenarioExplanation').textContent,/Missing hops/);
+  assert.equal($('showScenarioOnMap').disabled,true);
+  $('scenarioMode').value='combined';
+  invalidateScenarioResult();
+  assert.equal(latestScenario,null);
   assert.equal($('scenarioResult').classList.contains('hidden'),true);
   assert.equal($('exportScenario').disabled,true);
   assert.match($('scenarioStatus').textContent,/inputs changed/i);
@@ -147,7 +163,7 @@ await eval(`(async () => {
 await eval(`(async () => {
   let latestScenario=null,scenarioRequestRevision=0;
   const controls=new Map();
-  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','simulationDevice','simulationInterface','simulationPosition','simulationTemplate','simulationRule','routeSimulationAction','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','routeSimulationPriorityKind','routeSimulationPriorityValue','scenarioStatus','simulateScenario','scenarioResult','scenarioBefore','scenarioAfterRoute','scenarioAfterPolicy','scenarioValidation','scenarioExplanation','scenarioPlacement','scenarioValidatedRule','scenarioScope','scenarioPath','scenarioImpact','scenarioEvidence','scenarioCaveats','scenarioRouteArrow','scenarioRouteResult','exportScenario','showScenarioOnMap'])controls.set(id,node());
+  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','scenarioMode','scenarioModeControl','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','simulationAction','simulationDevice','simulationInterface','simulationPosition','simulationTemplate','simulationRule','routeSimulationAction','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','routeSimulationPriorityKind','routeSimulationPriorityValue','scenarioStatus','simulateScenario','scenarioResult','scenarioBefore','scenarioAfterRoute','scenarioAfterPolicy','scenarioValidation','scenarioExplanation','scenarioPlacement','scenarioValidatedRule','scenarioScope','scenarioPath','scenarioImpact','scenarioEvidence','scenarioCaveats','scenarioRouteArrow','scenarioRouteResult','exportScenario','showScenarioOnMap'])controls.set(id,node());
   const $=id=>{assert.ok(controls.has(id),'unknown DOM id: '+id);return controls.get(id)};
   Object.assign($('scenarioSource'),{value:'Internet'});Object.assign($('scenarioDestination'),{value:'198.51.100.1'});Object.assign($('scenarioTrafficTarget'),{value:'router_local'});Object.assign($('simulationLocalAddress'),{value:'198.51.100.1'});Object.assign($('scenarioProtocol'),{value:'tcp'});Object.assign($('scenarioPort'),{value:'22'});Object.assign($('scenarioFlowState'),{value:'new'});$('scenarioSourceExternal').checked=true;Object.assign($('simulationAction'),{value:'deny'});Object.assign($('simulationDevice'),{value:'edge'});Object.assign($('simulationInterface'),{value:'outside'});Object.assign($('simulationPosition'),{value:'0'});Object.assign($('simulationTemplate'),{value:'exact-service'});Object.assign($('simulationRule'),{value:'LOCAL ACL'});
   const fetch=async (url,options={})=>{
@@ -178,7 +194,7 @@ await eval(`(async () => {
 await eval(`(() => {
   let latestScenario={status:'complete'},scenarioRequestRevision=0;
   const controls=new Map();
-  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','scenarioFlowContext','scenarioRouteStage','scenarioDestinationControl','simulationLocalAddressControl','policyStepNumber','policyStepHelp','scenarioRouteArrow','scenarioRouteResult','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','scenarioResult','scenarioStatus','exportScenario','showScenarioOnMap','simulateScenario'])controls.set(id,node());
+  for(const id of ['scenarioSource','scenarioDestination','scenarioTrafficTarget','scenarioMode','scenarioModeControl','simulationLocalAddress','scenarioProtocol','scenarioPort','scenarioFlowState','scenarioSourceExternal','scenarioFlowContext','scenarioRouteStage','scenarioDestinationControl','simulationLocalAddressControl','policyStepNumber','policyStepHelp','scenarioRouteArrow','scenarioRouteResult','routeSimulationDevice','routeSimulationNetwork','routeSimulationInterface','routeSimulationNextHop','scenarioResult','scenarioStatus','exportScenario','showScenarioOnMap','simulateScenario'])controls.set(id,node());
   const $=id=>{assert.ok(controls.has(id),'unknown DOM id: '+id);return controls.get(id)};
   Object.assign($('scenarioSource'),{value:'Internet'});Object.assign($('scenarioDestination'),{value:'198.51.100.1'});Object.assign($('scenarioTrafficTarget'),{value:'forwarded'});Object.assign($('simulationLocalAddress'),{value:'198.51.100.1'});Object.assign($('scenarioProtocol'),{value:'tcp'});Object.assign($('scenarioPort'),{value:'22'});Object.assign($('scenarioFlowState'),{value:'new'});$('scenarioSourceExternal').checked=true;Object.assign($('routeSimulationDevice'),{value:'edge'});Object.assign($('routeSimulationNetwork'),{value:'198.51.100.1/32'});Object.assign($('routeSimulationInterface'),{value:'outside'});Object.assign($('routeSimulationNextHop'),{value:'198.51.100.254'});
   const esc=value=>String(value??'');

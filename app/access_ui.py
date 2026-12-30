@@ -84,7 +84,7 @@ function ask(heading,html,label,fn,area=scopeName(),cancelLabel='Cancel'){
  $('dialog').showModal()
 }
 // A close event from password verification may arrive after preview opens.
-$('dialog').onclose=()=>{if(!$('dialog').open)$('question').replaceChildren()};
+$('dialog').onclose=()=>{if(!$('dialog').open){const plan=$('question').querySelector('[data-target]');$('question').replaceChildren();if(plan)$('plan')?.focus()}};
 $('cancel').onclick=()=>$('dialog').close();
 window.onpageshow=e=>{if(e.persisted)location.reload()};
 function describe(a){return a.name+' · '+a.username+' @ '+a.address+':'+a.port+' · v'+a.version}
@@ -204,8 +204,13 @@ function editor(data){
  <div class="row"><button id="saveRole">Save as role</button><button id="manageRoles">Manage roles</button></div>
  ${data.linked?`<p id="linkedRole">Linked role · ${esc(data.linked.name)} · v${data.linked.revision}<br>
  Personal additions · ${data.linked.added.map(k=>esc(labels[k])).join(', ')||'None'}<br>
- Personal blocks · ${data.linked.blocked.map(k=>esc(labels[k])).join(', ')||'None'}</p>`:''}
+ Personal blocks · ${data.linked.blocked.map(k=>esc(labels[k])).join(', ')||'None'}</p>`:'<p id="linkedRole">Direct permissions · No role linked. Use Manage roles → Assign role to link this person.</p>'}
  ${Object.entries(groups).map(permissionSection(initial)).join('')}
+ <section id="networkLimits" hidden><h3>Scan access for this person</h3>
+ ${picker('networkMode','Saved Networks',option('some','Selected networks only')+option('all','All current and future eligible networks'))}
+ <div id="chooseNetworks"><p>Changing a selected network requires a new review.</p>
+ ${data.networks.map(n=>`<label class="line"><input type="checkbox" data-network="${esc(n.key)}" ${checked(old.networks?.includes(n.key))}>${esc(n.name)} · ${esc(n.cidr)}</label>`).join('')||'<p>No eligible network. An administrator must first use Nmap Scans → Scan Details → Saved Networks.</p>'}
+ ${old.networks?.some(k=>!data.networks.some(n=>n.key===k))?'<p class="warn">A previous selection is unavailable or changed. Review the list again.</p>':''}</div></section>
  <section id="reviewRule"><h3>Review rule for everyone in ${esc(scopeName())}</h3>
  <label data-guide-context><input type="checkbox" id="independent" ${checked(rule.required)}>Require a different person to publish batch results</label>
  <small>This overrides self-approval for every account, including administrators.</small></section>
@@ -222,6 +227,13 @@ function editor(data){
  every.dataset.allScopes='';
  scope.append(every);
  const bulk=()=>scope.selectedOptions[0]===every;
+ const mode=$('networkMode');
+ mode.value=old.networks===null&&initial.includes('nmap')?'all':'some';
+ const networkBoxes=all('#chooseNetworks input');
+ const chosen=()=>data.networks.filter((n,i)=>networkBoxes[i].checked);
+ const changedNetworks=()=>mode.value==='all'?old.networks!==null:
+    JSON.stringify(chosen().map(n=>n.key).sort())!==JSON.stringify(old.networks||[]);
+ $('networkLimits').onchange=render;
  function compare(ids){
   let changed=0,cleared=0;
   const summary=rows.map(({label,grant,rule,linked})=>{
@@ -230,6 +242,7 @@ function editor(data){
    if(add.length||remove.length||drop||legacy)changed++;
    if(drop)cleared+=count;
    return `<div class="line"><strong>${esc(label)}</strong>
+    ${ids.includes('nmap')?`<p>Scan access · ${grant.networks===null?'All current and future eligible networks':'Keep personal network limits'}</p>`:''}
     ${linked?`<p>Permission changes become personal exceptions to ${esc(linked.name)}.</p>`:''}
     <p>Add · ${list(add)}<br>Remove · ${list(remove)}</p>
     ${count?`<p class="${drop?'warn':''}">${drop?'Remove':'Keep'} ${count} existing account assignment${count===1?'':'s'}</p>`:''}
@@ -249,20 +262,26 @@ function editor(data){
   const dependencies=Object.entries(ctx.needs).filter(([k,v])=>has(k)&&!has(v)).map(([k,v])=>labels[k]+' requires '+labels[v]);
   if(ids.some(k=>allowed[k])&&!has('use'))dependencies.push('Selected accounts require Use assigned accounts');
   if(ids.some(k=>['single','batch'].includes(k))&&(!has('use')||(!across&&!ids.some(isAccount))))dependencies.push(across?'Collection requires Use assigned accounts':'Starting a collection requires Use assigned accounts and at least one account');
+  const scanning=!across&&has('nmap'),restricted=mode.value==='some';
+  $('networkLimits').hidden=!scanning;
+  $('chooseNetworks').hidden=!restricted;
+  const networkEdit=scanning&&changedNetworks();
+  if(scanning&&restricted&&!chosen().length)dependencies.push('Select at least one Saved Network or remove scan access.');
+  const limitText=scanning?`<p>Scan access · ${restricted?'Only '+(chosen().map(n=>esc(n.name)+' · '+esc(n.cidr)).join(', ')||'No selection'):'All current and future eligible networks'}</p>`:'';
   const diff=across?compare(ids):null;
-  const changes=across?`<p>Replace permissions in ${diff.changed} of ${rows.length} active scopes.${diff.cleared?` Remove ${diff.cleared} account assignment${diff.cleared===1?'':'s'}.`:''} Review each scope before applying.</p>`:`<p class="ok">Add · ${list(added)}</p><p>Remove · ${list(removed)}</p>${ind!==rule.required?`<p class="warn">${ind?'Require':'Stop requiring'} independent review for everyone in ${esc(scopeName())}.</p>`:''}`;
-  dirty=Boolean(across||added.length||removed.length||ind!==rule.required||$('reason').value);
+  const changes=limitText+(across?`<p>Replace permissions in ${diff.changed} of ${rows.length} active scopes.${diff.cleared?` Remove ${diff.cleared} account assignment${diff.cleared===1?'':'s'}.`:''} Review each scope before applying.</p>`:`<p class="ok">Add · ${list(added)}</p><p>Remove · ${list(removed)}</p>${ind!==rule.required?`<p class="warn">${ind?'Require':'Stop requiring'} independent review for everyone in ${esc(scopeName())}.</p>`:''}`);
+  dirty=Boolean(networkEdit||across||added.length||removed.length||ind!==rule.required||$('reason').value);
   $('preview').innerHTML=`<p>${list(ids.filter(k=>!(k==='self'&&ind)))}</p>${ind&&has('self')?'<p class="warn">Self-approval is overridden here.</p>':''}<div class="line">${changes}</div>${dependencies.map(s=>`<p class="warn">${esc(s)}</p>`).join('')}`;
-  $('review').disabled=!!dependencies.length||!$('reason').value.trim()||!(across?diff.changed:legacy||added.length||removed.length||ind!==rule.required);
+  $('review').disabled=!!dependencies.length||!$('reason').value.trim()||!(across?diff.changed:networkEdit||legacy||added.length||removed.length||ind!==rule.required);
   for(const part of all('#content [data-part]'))part.querySelector('.count').textContent=part.querySelectorAll('input:checked').length+' / '+part.querySelectorAll('input').length;
   return changes+(ind&&has('self')?'<p class="warn">Self-approval is saved but inactive. It takes effect if independent review is lifted.</p>':'')
  }
  let previous=sourceScope;
  scope.onchange=()=>{
   if(!bulk()&&scope.value!==sourceScope)return changeScope(previous);
-  if(bulk()&&($('independent').checked!==rule.required||boxes.some(b=>isAccount(b.dataset.id)&&b.checked!==initial.includes(b.dataset.id)))){
+  if(bulk()&&((selected().includes('nmap')&&changedNetworks())||$('independent').checked!==rule.required||boxes.some(b=>isAccount(b.dataset.id)&&b.checked!==initial.includes(b.dataset.id)))){
    scope.value=sourceScope;
-   return showError(Error('Apply or reset your scope-specific account or review rule changes first.'))
+   return showError(Error('Apply or reset your scope-specific account, network or review rule changes first.'))
   }
   previous=scope.value;notice('');render()
  };
@@ -273,7 +292,7 @@ function editor(data){
   for(const b of boxes)if(!bulk()||!isAccount(b.dataset.id))b.checked=ctx.templates[e.target.value].includes(b.dataset.id);render()};
  $('independent').onchange=render;$('reason').oninput=render;
  $('manageRoles').onclick=()=>leavePage('roles');
- $('saveRole').onclick=()=>roleDefinition(null,selected().filter(k=>!isAccount(k)));
+ $('saveRole').onclick=()=>roleDefinition(null,selected().filter(k=>!isAccount(k)),mode.value==='some'||bulk());
  $('reset').onclick=()=>{notice('');editor(data)};
  $('review').onclick=()=>{
   const ids=selected(),body={previous_role:who.role,convert:legacy,revision:old.revision,rights:ids.filter(k=>!allowed[k]),
@@ -292,7 +311,12 @@ function editor(data){
       await load('Access updated for '+person+' in '+result.changed+' scope'+(result.changed===1?'':'s')+'.')
     },'All active scopes')
   }
+  if(body.rights.includes('nmap')){
+   body.networks=mode.value==='some'?chosen().map(n=>n.key):null;
+   body.confirm_all_networks=body.networks===null&&old.networks!==null;
+  }
   ask('Review access for '+person,render()+`<p>Reason · ${esc(body.reason)}</p><p>${esc(person)} will be signed out of every session.</p>`+
+   (body.confirm_all_networks?'<label><input type="checkbox" required>Remove this person’s limit and include all current and future eligible networks.</label>':'')+
    (data.linked?`<p>Permission changes become personal exceptions to ${esc(data.linked.name)}.</p>`:'')+
    (legacy?'<label><input required type="checkbox">Replace the previous role everywhere. Other scopes will be unavailable.</label>':''),
    'Apply changes',async()=>{await api('edit',{username:person},body);who.role='individual';$('person').selectedOptions[0].text=person+' · individual';await load('Access updated for '+person+'.')})
@@ -324,11 +348,11 @@ function accounts(){
 async function page(offset,v){
  const ark=tab==='arkime',library=tab==='library',params={offset,...(ark||library?{}:{area:tab})},data=await api(ark||library?tab:'hosts',params);
  if(v!==version)return;
- const node=r=>`<span class="line"><b>${esc(r.ip)}</b> ${esc(r.name)} <small>${esc(r.seen)}</small></span>`;
+ const node=r=>`<span class="line"><b>${esc(r.ip)}</b> ${esc(r.name||(tab==='names'?'No approved hostname':''))} <small>${esc(r.seen)}</small></span>`;
  const rows=tab==='map'?Object.entries(data.items.reduce((by,r)=>{(by[r.network]??=[]).push(r);return by},Object.create(null))).map(([network,items])=>
   `<section><h3>${esc(network)}</h3><div class="nodes">${items.map(node).join('')}</div></section>`).join(''):
  data.items.map(r=>library?`<div class="line">${esc(r.kind.replaceAll('_',' '))} · ${esc(r.saved_at)}</div>`:ark?`<div class="line">${esc(r.query_start)} – ${esc(r.query_end)} · ${esc(r.returned_count)} sessions
- ${can('originals')?`<a href="${url('original',{receipt:r.import_id})}">Download exact source</a>`:''}</div>`:
+ ${can('originals')?`<a download href="${url('original',{receipt:r.import_id})}">Download exact source</a>`:''}</div>`:
  node(r)).join('');
  $('content').innerHTML=`<section><h2>${esc(scopeName())} · ${esc(document.querySelector('#tabs [aria-current=true]').textContent)}</h2>
  ${tab==='inventory'&&can('export')?`<a href="${url('hosts',{...params,download:true})}">Export this page</a>`:''}
@@ -337,7 +361,7 @@ async function page(offset,v){
  $('prev').onclick=()=>action(()=>page(offset-50,v));$('next').onclick=()=>action(()=>page(offset+50,v))
 }
 function devices(){
- const available=current.accounts.filter(a=>a.assigned),methods=[['single','Single device'],['batch','Reviewed batch']].filter(([k])=>can(k));
+ const available=current.accounts.filter(a=>a.assigned).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0),methods=[['single','Single device'],['batch','Reviewed batch']].filter(([k])=>can(k));
  const collection=methods.length&&can('use')&&available.length;
  $('content').innerHTML=`<section><div class="head"><h2>Devices in ${esc(scopeName())}</h2>
  ${methods.length&&!available.length?'<p>Cannot collect until an eligible account is assigned.</p>':''}
@@ -379,7 +403,7 @@ function devices(){
    if(!data?.confirmation||!Array.isArray(data.targets)||data.targets.length!==ids.length||
       data.targets.some(t=>!t?.address||!t.account||!Number.isInteger(t.port)||t.port<1||t.port>65535||!Array.isArray(t.commands)||!t.commands.length))
     throw Error('Incomplete collection preview. Review the plan again.');
-   ask('Confirm collection',`<p>${esc(plan.reason)} · ${esc(plan.interface)}</p>${data.targets.map(t=>`<div class="line" data-target><b>${esc(t.account)} @ ${esc(t.address)}:${t.port}</b><details><summary>Commands</summary>${t.commands.map(esc).join('<br>')}</details></div>`).join('')}
+   ask('Confirm collection',`<details><summary>How to review this plan</summary>Check each address and account against your assignment. Expand Commands for each device. If anything differs, cancel and correct the plan. Cancel keeps your selections.</details><p>${esc(plan.reason)} · ${esc(plan.interface)}</p>${data.targets.map(t=>`<div class="line" data-target><strong>${esc(t.name||'Device')}</strong> · <b>${esc(t.account)} @ ${esc(t.address)}:${t.port}</b><details><summary>Commands</summary><ol>${t.commands.map(c=>`<li><code>${esc(c)}</code></li>`).join('')}</ol></details></div>`).join('')}
     <p>${plan.mode==='batch'?'Each result will wait for review on its device row.':'Verified results take effect immediately.'}</p>`,'Start collection',async()=>{
      notice('Collection in progress. Keep this page open.');
      const out=await api('start',{}, {...plan,confirmation:data.confirmation});
@@ -396,7 +420,7 @@ function devices(){
 }
 async function reviewResult(container,run,at){
  const data=await api('result',{run});
- container.innerHTML=`<p>${esc(data.platform)} · ${esc(data.outcome)} · ${esc(data.original_roles.join(', '))}</p>${(data.files||[]).map(filename=>`<a href="${url('result',{run,filename})}">${esc(filename)}</a>`).join(' · ')}`;
+ container.innerHTML=`<p>${esc(data.platform)} · ${esc(data.outcome)} · ${esc(data.original_roles.join(', '))}</p>${(data.files||[]).map(filename=>`<a download href="${url('result',{run,filename})}">${esc(filename)}</a>`).join(' · ')}`;
  if(!data.token){container.insertAdjacentHTML('beforeend',`<p>${esc(data.detail||'Publication unavailable.')}</p>`);return}
  const button=document.createElement('button');button.textContent='Review for publication';container.append(button);
  button.onclick=()=>ask('Publish result for '+data.address,`<p>Batch ${esc(data.batch)} · ${esc(at)}<br>Run ${esc(run)}<br>Original roles · ${esc(data.original_roles.join(', '))}</p><p>${esc(data.identity.make||'Unknown make')} · ${esc(data.identity.model||'Unknown model')}</p>

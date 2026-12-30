@@ -41,6 +41,8 @@ class Change(BaseModel):
     revision: int
     rights: list[str] = Field(max_length=100)
     profiles: dict[str, str] = Field(max_length=500)
+    networks: list[str] | None = Field(default=None, max_length=500)
+    confirm_all_networks: bool = False
     independent: bool
     policy_revision: int
     reason: str = Field(max_length=300)
@@ -107,7 +109,9 @@ def context(request: Request):
 def edit(request: Request, scope: str, username: str = ""):
     with transaction(request, admin=True) as (db, who):
         require(db, who, scope, "devices")
+        from app.scoped_nmap import network_options
         return dict(grant=grant(db, username, scope), rule=access.policy(db, scope),
+                    networks=network_options(db, scope),
                     linked=custom_roles.link(db, username, scope),
                     review=access.scope_review(db, who, username) if username else None,
                     accounts=vault.inventory(db, scope),
@@ -315,6 +319,14 @@ def _result(db, who, scope, run, right):
 
 @router.get("/api/access/result")
 def result(request: Request, scope: str, run: str, filename: str = ""):
+    try:
+        return _read_result(request, scope, run, filename)
+    except access.ConcurrentRead:
+        # Restart the complete read once, including access and source validation.
+        return _read_result(request, scope, run, filename)
+
+
+def _read_result(request, scope, run, filename):
     with transaction(request) as (db, who):
         rights = _result(db, who, scope, run, "files" if filename else "devices")
         review = publication.review(run, actor=who["username"], filename=filename or None)
@@ -399,7 +411,7 @@ def preview(request: Request, scope: str, plan: Plan):
                    (access.token_hash(request), _digest(scope, plan, nonce),
                     (auth.utc_now()+timedelta(minutes=5)).isoformat()))
         return dict(confirmation=nonce, targets=[
-            dict(address=p.device_address, account=p.username, port=p.ssh_port,
+            dict(address=p.device_address, name=p.device_name, account=p.username, port=p.ssh_port,
                  commands=dc.build_plan(p)["commands"]) for p in plans])
 
 

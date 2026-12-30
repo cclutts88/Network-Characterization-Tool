@@ -41,15 +41,17 @@ function roleForm(title,content,collect){
  });
  $('roleForm').scrollIntoView({block:'start'})
 }
-function roleDefinition(r,seed){
+function roleDefinition(r,seed,personal=false){
  if(seed){
+  const limited=personal&&seed.includes('nmap');
+  if(limited)seed=seed.filter(k=>k!=='nmap');
   const title='Save as role';
-  ask(title,roleFields()+`<p>${roleNames(seed)}</p><p>Only the permissions will be saved. Your personal draft stays open.</p>${roleReason}`,
+  ask(title,roleFields()+`<p>${roleNames(seed)}</p><p>Only the permissions will be saved. Your personal draft stays open. Assign the role separately. Account assignments stay personal.</p>${limited?'<p>Network-specific scan access is excluded. Apply it to the person in their scope.</p>':''}${roleReason}`,
    'Save role',async fields=>{
     const p={action:'create',rights:seed,name:fields.get('roleName'),description:fields.get('roleDescription'),reason:fields.get('roleReason')};
     const {snapshot}=await api('roles/preview',{},p);
     await api('roles/apply',{},{proposal:p,snapshot});
-    notice('Role created. Your permission draft has not been applied.')
+    notice('Role created. Your permission draft has not been applied. To link a person, use Manage roles → Assign role.')
    },'No assignments');
   for(const e of all('#question input,#question textarea'))e.name=e.id;
   return
@@ -103,6 +105,7 @@ function roleImpact(p,r){
    ${row.added.length||row.blocked.length?`<p>Personal additions · ${roleNames(row.added)}<br>Personal blocks · ${roleNames(row.blocked)}</p>`:''}
    ${!row.after.length?'<p class="warn">No visible scope access remains.</p>':''}
    ${row.rule.required?'<p>Independent review overrides self-approval.</p>':''}
+   ${row.after.includes('nmap')?`<p>Scan access · ${row.restricted_networks?'Keep existing personal network limits':'All current and future eligible networks'}</p>`:''}
    ${row.accounts?`<p>Keeping ${row.accounts} assigned accounts.</p>`:''}
    ${row.missing_account?'<p class="warn">Collection needs an assigned account in this scope.</p>':''}
    <details><summary>Before and after</summary><p>Before · ${roleNames(row.before)}</p><p>After · ${roleNames(row.after)}</p>
@@ -120,7 +123,7 @@ function roleImpact(p,r){
  const summary=`<h3>${esc(r.target.name)} · v${r.target.revision} · People ${r.users.length} · Current assignments ${r.rows.length}</h3>
  ${r.skipped.length?`<p>No matching assignment · ${r.skipped.map(esc).join(', ')}</p>`:''}
  ${p.action==='edit'?`<p>Previous role permissions · ${roleNames(r.current.rights)}</p>`:''}
- ${['create','edit','assign'].includes(p.action)?`<p>Role permissions · ${roleNames(r.target.rights)}</p>`:''}
+ ${['create','edit','assign'].includes(p.action)?`<p>Role permissions · ${roleNames(r.target.rights)}</p>${r.target.rights.includes('nmap')?'<p class="warn">Includes every eligible network in each assigned scope unless a personal network limit exists. New scopes start without personal limits.</p>':''}`:''}
  ${future?`<section><h3>Future scopes</h3>${future}</section>`:p.action==='assign'?'<p>Future defaults unchanged.</p>':''}
  ${r.disabled.length?`<p class="warn">Disabled accounts · ${r.disabled.map(esc).join(', ')}. Access applies on reactivation.</p>`:''}
  <p>Must sign in again · ${r.sign_out.map(esc).join(', ')||'Nobody'}</p>`;

@@ -157,6 +157,7 @@ def _assignment(db, user, scope, label, version, target, p, eligible):
     return dict(user=user, scope=scope, label=label, version=version, prior=prior, revision=old["revision"],
                 old=old["rights"], rights=proposed, before=before, after=after, rule=rule,
                 added=added, blocked=blocked, accounts=len(old["profiles"]),
+                restricted_networks=old["networks"] is not None,
                 missing_account=bool({"single", "batch"}.intersection(proposed) and not old["profiles"]))
 
 

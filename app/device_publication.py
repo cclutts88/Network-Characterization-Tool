@@ -208,6 +208,8 @@ def _review(dc, run, record):
         return result
     name = next((f for f in dc._configuration_source_names(root) if f in available), None)
     if not name or (root / name).stat().st_size > 8 * 1024 * 1024:
+        result["detail"] = ("Configuration exceeds the review size limit. Keep pending for an administrator."
+                            if name else "No retained configuration file. Runtime output alone cannot confirm a role.")
         return result
     raw = (root / name).read_bytes()
     if hashlib.sha256(raw).hexdigest() != next(f["sha256"] for f in files if f["filename"] == name):

@@ -2502,3 +2502,22 @@ def test_source_exposure_report_limits_services_to_selected_saved_network():
     assert {item["name"] for item in result["sources"]} == {"Internet", "Users"}
     assert result["evaluated_path_count"] == 2
     assert "selected Saved Network only" in result["disclaimer"]
+
+
+@pytest.mark.parametrize("action,expected", [("deny", "Expected Blocked"), ("permit", "Expected Allowed")])
+def test_firewall_only_keeps_retained_route(action, expected):
+    from copy import deepcopy
+    original = deepcopy(DEVICE)
+    args = dict(source_text="10.80.0.25", destination_text="10.90.0.10",
+                protocol="tcp", port=443, hunting=HUNTING, saved_networks=SAVED,
+                device_analyses=[DEVICE], policy_only=True, policy=dict(
+                    action=action, device_key="10.80.0.1", interface_name="inside", traffic_target="forwarded"))
+    result = simulate_proposed_change_scenario(**args, route=None)
+    assert result["route_projected"] is result["route_proposal"] is None
+    assert result["comparison"]["before"] == "Expected Allowed"
+    assert result["comparison"]["after"] == expected
+    assert result["comparison"]["policy_on_projected_path"] is None
+    assert result["validation"][0]["status"] == "uncertain"
+    assert DEVICE == original
+    with pytest.raises(ValueError, match="no proposed route"):
+        simulate_proposed_change_scenario(**args, route={"action": "add"})

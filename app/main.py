@@ -668,6 +668,7 @@ class ReachabilityScenarioRoute(BaseModel):
 
 
 class ReachabilityChangeScenarioQuery(ReachabilityQuery):
+    policy_only: bool = False
     route: ReachabilityScenarioRoute | None = None
     policy: ReachabilityScenarioPolicy
 
@@ -7698,6 +7699,7 @@ def simulate_retained_change_scenario(query: ReachabilityChangeScenarioQuery) ->
             port=query.port,
             flow_state=query.flow_state,
             source_external=query.source_external,
+            policy_only=query.policy_only,
             route=query.route.model_dump() if query.route else None,
             policy=query.policy.model_dump(),
             hunting=_latest_network_evidence(),

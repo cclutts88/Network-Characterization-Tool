@@ -4,6 +4,18 @@ const args=process.argv.slice(2);
 const proc=require('node:child_process').spawn(args.shift()||'python',[...args,'tests/access_browser_fixture.py'],{stdio:['pipe','pipe','inherit']});
 const replies=require('node:readline').createInterface({input:proc.stdout})[Symbol.asyncIterator]();
 (async()=>{
+ // Chrome can send native downloads outside Playwright's page routing.
+ // Catch those attempts on loopback and refuse them without any external contact.
+ let confirmAttempt;
+ const attempted=new Promise(resolve=>{confirmAttempt=resolve});
+ const server=require('node:http').createServer((req,res)=>{
+  const filename=new URL(req.url,origin).searchParams.get('filename');
+  res.writeHead(403);res.end();
+  confirmAttempt(filename);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ server.unref();
+ const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({...(process.env.NCT_BUNDLED_CHROMIUM?{}:{channel:'chrome'}),headless:true});
  try{
   const page=await browser.newPage(),errors=[];
@@ -24,12 +36,17 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
-   assert.equal(url.origin,'https://nct.invalid');
+   assert.equal(url.origin,origin);
    if(url.pathname.startsWith('/api/access/')&&url.pathname!=='/api/access/context')
     assert.ok(url.searchParams.get('scope'),'Requests must use a real scope');
    if(user!=='lead')restrictedRequests.push(url.pathname);
    proc.stdin.write(JSON.stringify({user,path:url.pathname+url.search,method:req.method(),data:req.postData()})+'\n');
    const response=JSON.parse((await replies.next()).value);
+   if(user==='alex'&&url.pathname==='/api/access/workspace'){
+    const data=JSON.parse(response.body);
+    data.devices['192.0.2.1']=[{run:'sample',at:'now'}];
+    response.body=JSON.stringify(data);
+   }
    if(adminOnly&&url.pathname==='/api/access/context'){
     response.body=JSON.stringify({...JSON.parse(response.body),users:[]});
    }
@@ -71,7 +88,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
   };
   if(process.env.NCT_ROLES_ONLY){
-   await page.goto('https://nct.invalid/access');
+   await page.goto(origin+'/access');
    await page.waitForFunction(()=>window.NCTShell);
    await sharedGuide();
    await page.locator('#nct-account-toggle').click();
@@ -210,14 +227,14 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     await page.locator('#roleHome').waitFor();
    }
    user='alex';
-   await page.goto('https://nct.invalid/access');
+   await page.goto(origin+'/access');
    await page.locator('#tabs button').first().waitFor();
    assert.equal(await page.locator('#customRoles').count(),0);
    assert.deepEqual(errors,[]);
    console.log('PASS custom role draft, future default, opt-out, edit, cancel, sign-in and stop, 12 layouts');
    return;
   }
-  await page.goto('https://nct.invalid/admin/users');
+  await page.goto(origin+'/admin/users');
   await page.locator('#accounts tr').first().waitFor();
   await page.waitForFunction(()=>window.NCTShell);
   await sharedGuide();
@@ -428,6 +445,12 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('[data-id="nmap"]').isChecked(),false);
   await page.locator('[data-id="nmap"]').check();
   assert.equal(await part(2).locator('input:checked').count(),3);
+  assert.equal(await page.locator('#networkMode').inputValue(),'some');
+  await page.locator('#networkMode').selectOption('all');
+  assert.match(await page.innerText('#preview'),/All current and future eligible networks/);
+  await page.locator('#networkMode').selectOption('some');
+  await page.locator('#chooseNetworks input').check();
+  assert.match(await page.innerText('#preview'),/Only Local/);
   await page.locator('#reason').fill('Training');
   for(const width of [900,1024,1366]){
    await page.setViewportSize({width,height:900});
@@ -446,14 +469,14 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.getByText('No eligible accounts.',{exact:false}).waitFor();
   assert.equal(await page.locator('[data-id]:checked').count(),0);
   adminOnly=true;
-  await page.goto('https://nct.invalid/access');
+  await page.goto(origin+'/access');
   await page.locator('#rows').waitFor();
   assert.equal(await scope.locator('[data-all-scopes]').count(),0);
   assert.equal(await page.locator('#person').count(),0);
   await sharedGuide();
   assert.match(await page.innerText('#nct-guide-relevance'),/non-administrator/);
   adminOnly=false;
-  user='alex';await page.goto('https://nct.invalid/access');
+  user='alex';await page.goto(origin+'/access');
   await page.waitForFunction(()=>window.NCTShell);
   await sharedGuide();
   assert.equal(await page.textContent('#nct-guide-stage'),'Contextual guidance');
@@ -483,7 +506,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('#method').selectOption('batch');
   let verification={},previews=0;
   await page.route('**/api/access/unlock?*',route=>route.fulfill({json:verification}));
-  const target={address:'192.0.2.1',account:'fixture',port:22,commands:['Training']};
+  const target={address:'192.0.2.1',name:'Training router',account:'fixture',port:22,commands:['Training']};
   let targets=[target];
   await page.route('**/api/access/preview?*',route=>{
    previews++;return route.fulfill({json:{confirmation:'training',targets}})
@@ -502,7 +525,11 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('#dialog').evaluate(d=>d.dispatchEvent(new Event('close')));
   assert.match(await page.innerText('#question'),/fixture @ 192\.0\.2\.1:22/);
   assert.match(await page.innerText('#question'),/Training · test0/);
+  assert.match(await page.innerText('#question'),/Training router/);
+  await page.locator('#question [data-target] summary').click();
+  assert.equal(await page.locator('#question li code').innerText(),'Training');
   await click('Cancel');
+  await page.locator('#plan:focus').waitFor();
   assert.equal(await page.inputValue('#purpose'),'Training');
   assert.equal(await page.inputValue('#method'),'batch');
   assert.ok(await page.locator('[data-account]').isChecked());
@@ -520,6 +547,19 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.ok(!await page.locator('#dialog').isVisible());
   await page.unroute('**/api/access/unlock?*');
   await page.unroute('**/api/access/preview?*');
+  // A browser refusing a download must not replace the current review with an error page.
+  const here=page.url();
+  await page.route('**/api/access/result?*',async route=>{
+   const filename=new URL(route.request().url()).searchParams.get('filename');
+   if(filename){await route.abort('blockedbyclient');confirmAttempt(filename);return}
+   await route.fulfill({json:{files:['router-config.txt'],platform:'Test',outcome:'complete',original_roles:['router']}});
+  });
+  await page.locator('#rows details summary').click();
+  await page.locator('#rows a[download]').click();
+  assert.equal(await Promise.race([attempted,new Promise(resolve=>setTimeout(resolve,4000))]),'router-config.txt');
+  assert.equal(page.url(),here);
+  assert.ok(await page.locator('#rows a[download]').isVisible());
+  await page.unroute('**/api/access/result?*');
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);
@@ -538,5 +578,5 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
     !['/access','/help/how-nct-works','/api/auth/me','/assets/nct-session.js'].includes(path)),[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: saved account, section toggles, review, assigned scope, locked plan and cancellation, six layouts');
- }finally{try{await browser.close()}finally{proc.stdin.end()}}
+ }finally{server.close();try{await browser.close()}finally{proc.stdin.end()}}
 })().catch(e=>{console.error(e);proc.stdin.end();process.exitCode=1});

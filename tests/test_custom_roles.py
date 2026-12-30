@@ -253,6 +253,7 @@ def test_role_migration(tmp_path,monkeypatch):
             schema.complete_schema_migration(db,upgrade)
     schema.fail_schema_migration(db,upgrade,e.value)
     schema.complete_schema_migration(db,schema.begin_schema_migration(db))
+    schema.complete_schema_migration(db,schema.begin_schema_migration(db))
     assert schema.begin_schema_migration(db) is None
     with monkeypatch.context() as p:
         p.setattr(schema,"MIGRATION_PLAN",schema.MIGRATION_PLAN[:17])

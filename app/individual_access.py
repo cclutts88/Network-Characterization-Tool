@@ -23,7 +23,7 @@ GROUPS = {
     "Scoped Nmap": {"nmap": "Start a saved network scan"},
 }
 EXPLANATIONS = {
-    "nmap": "Start Standard scans of current and future eligible Saved Networks in this scope, one network per request. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
+    "nmap": "Start Standard scans of selected Saved Networks or all current and future eligible networks in this scope. Limit a person under Scan access. Role grants alone cover the scope. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
     "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
     "map": "Group hosts on the current page by saved network. This overview cannot edit the full Map.",
     "names": "Read approved hostnames. This does not allow changing or approving a name.",
@@ -55,6 +55,12 @@ TEMPLATES = {
     "Reviewer": ["devices", "publish"],
     "Vault manager": ["add", "replace", "revoke", "audit"],
 }
+
+
+def initialize_network_limits(db):
+    # Only pre-existing grants migrate as scope-wide. An empty list grants no targets.
+    db.execute("ALTER TABLE individual_grants ADD COLUMN network_limits TEXT NOT NULL DEFAULT '[]'")
+    db.execute("UPDATE individual_grants SET network_limits='all'")
 
 
 def initialize(db):
@@ -93,6 +99,10 @@ def deny():
     raise HTTPException(403, "This action is unavailable for your account.")
 
 
+class ConcurrentRead(HTTPException):
+    """An overlapping commit invalidated the read snapshot."""
+
+
 def stale():
     raise HTTPException(409, "Access or safety checks changed. Refresh and review again.")
 
@@ -118,9 +128,10 @@ def transaction(request, *, write=False, admin=False):
             # Check the latest commit after leaving the snapshot. Some evidence
             # readers verify the original using a separate read-only connection.
             db.rollback()
-            if (db.execute("PRAGMA data_version").fetchone()[0] != revision
-                    or auth.session_identity(DB_PATH, request.cookies.get(auth.SESSION_COOKIE), connection=db) != who):
+            if auth.session_identity(DB_PATH, request.cookies.get(auth.SESSION_COOKIE), connection=db) != who:
                 stale()
+            if db.execute("PRAGMA data_version").fetchone()[0] != revision:
+                raise ConcurrentRead(409, "Access or safety checks changed. Refresh and review again.")
 
 
 def policy(db, scope):
@@ -129,10 +140,18 @@ def policy(db, scope):
 
 
 def grant(db, username, scope):
-    row = db.execute("SELECT rights,profiles,revision FROM individual_grants WHERE username=? AND scope_id=?",
+    row = db.execute("SELECT rights,profiles,revision,network_limits FROM individual_grants WHERE username=? AND scope_id=?",
                      (username, scope)).fetchone()
-    return dict(rights=json.loads(row[0]), profiles=json.loads(row[1]), revision=row[2]) if row else dict(
-        rights=[], profiles={}, revision=0)
+    if not row:
+        return dict(rights=[], profiles={}, revision=0, networks=None)
+    limits = None
+    if row[3] != "all":
+        try:
+            values = json.loads(row[3])
+            limits = values if isinstance(values, list) and all(isinstance(k, str) for k in values) else []
+        except (TypeError, ValueError):
+            limits = []
+    return dict(rights=json.loads(row[0]), profiles=json.loads(row[1]), revision=row[2], networks=limits)
 
 
 def require(db, who, scope, right):
@@ -186,16 +205,21 @@ def _prepare(db, role, username, change):
     db.execute("DELETE FROM analyst_sessions WHERE username=?", (username,))
 
 
-def _record(db, who, username, scope, role, old, rule, rights, profiles, independent, reason):
-    db.execute("""INSERT INTO individual_grants VALUES(?,?,?,?,?)
+def _record(db, who, username, scope, role, old, rule, rights, profiles, independent, reason, *, networks="keep"):
+    # Bulk and role operations cannot widen a person's network allowance.
+    if networks == "keep":
+        networks = old["networks"]
+    db.execute("""INSERT INTO individual_grants
+        (username,scope_id,revision,rights,profiles,network_limits) VALUES(?,?,?,?,?,?)
         ON CONFLICT(username,scope_id) DO UPDATE SET rights=excluded.rights,
-        profiles=excluded.profiles, revision=excluded.revision""",
-        (username, scope, old["revision"] + 1, json.dumps(rights), json.dumps(profiles)))
+        profiles=excluded.profiles, revision=excluded.revision, network_limits=excluded.network_limits""",
+        (username, scope, old["revision"] + 1, json.dumps(rights), json.dumps(profiles),
+         "all" if networks is None else json.dumps(networks)))
     if independent != rule["required"]:
         db.execute("INSERT OR REPLACE INTO independent_review VALUES(?,?,?)",
                    (scope, int(independent), rule["revision"] + 1))
     audit(db, who, username, scope, "change access", previous_role=role, before=old,
-          rights=rights, profiles=profiles, reason=reason.strip(),
+          rights=rights, profiles=profiles, networks=networks, reason=reason.strip(),
           independent_before=rule["required"], independent_after=independent)
 
 
@@ -215,11 +239,24 @@ def save(db, who, username, scope, change):
         available = {p["id"]: p["assignment"] for p in inventory(db, scope) if p["available"]}
         if any(not value or available.get(k) != value for k, value in change.profiles.items()):
             stale()
+    limits = old["networks"]
+    if "networks" in change.model_fields_set:
+        from app.scoped_nmap import network_options
+        if "nmap" not in rights:
+            raise HTTPException(422, "Select scan access before choosing networks.")
+        if change.networks is None:
+            if limits is not None and not change.confirm_all_networks:
+                raise HTTPException(422, "Confirm access to all current and future eligible networks.")
+            limits = None
+        else:
+            limits = sorted(set(change.networks))
+            if not limits or not set(limits).issubset(n["key"] for n in network_options(db, scope)):
+                raise HTTPException(409, "Network selection changed. Refresh and review the network list.")
     _prepare(db, role, username, change)
     from app.custom_roles import personal_edit
     personal_edit(db, username, scope, old["rights"], rights)
     _record(db, who, username, scope, role, old, rule, rights, change.profiles,
-            change.independent, change.reason)
+            change.independent, change.reason, networks=limits)
 
 
 def scope_review(db, who, username):

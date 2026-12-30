@@ -42,6 +42,17 @@ def _unambiguous(db, scope):
             yield item
 
 
+def _binding(scope, item):
+    return digest(scope, item["network"], item["cidr"], item["association_id"], item["revision"], item["updated"])
+
+
+def network_options(db, scope):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='saved_networks'").fetchone():
+        return []
+    return [dict(key=_binding(scope, item), name=item["name"], cidr=item["cidr"])
+            for item in _unambiguous(db, scope)]
+
+
 def choices(db, who, scope):
     if who["role"] != "individual":
         access.deny()
@@ -61,10 +72,12 @@ def choices(db, who, scope):
         return [], "Collection requires an enabled analyzer with one available interface."
     excluded = list(ipaddress.collapse_addresses(
         ipaddress.IPv4Network(cidr, strict=False) for cidr in setup["no_strike"]["entries"]))
+    allowed = None if grant["networks"] is None else set(grant["networks"])
     items = [dict(item, scope=scope, user=who["username"], grant=grant["revision"],
                   mission=mission[0], interface=next(iter(interfaces)),
                   review=setup["review"]["revision"], safety=setup["no_strike"]["revision"])
              for item in _unambiguous(db, scope)
+             if allowed is None or _binding(scope, item) in allowed
              if not any(ipaddress.IPv4Network(item["cidr"]).subnet_of(n) for n in excluded)]
     return items, "" if items else "No eligible Saved Networks. Ask an administrator to check assignments, exclusions and overlaps."
 

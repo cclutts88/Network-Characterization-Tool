@@ -20,6 +20,14 @@ def test_help_starts_with_available_actions():
         assert "Verify your own NCT password" in text and "__WORKSPACE_STEPS__" not in text
         assert "Cancel if the preview is empty" in text
         assert "Complete means the pull finished" in text
+        for step in ("Two reports, one ready", "Example · Partial result", "No approved hostname",
+                     "Assign role", "Observation only", "Who handles each step?"):
+            assert step in text
+    assert "before linking a role with scan access" in full
+    assert "Test a firewall change without a route change" in full
+    assert "first save any personal limits" in SHELL_SCRIPT
+    assert "Firewall only" in SHELL_SCRIPT and "vlan == 10" in SHELL_SCRIPT
+    assert "Hunt and Reach" in full and "['Hunt and Reach',['review_hunt','reach_review']]" in SHELL_SCRIPT
     for text in ("Device password required", "Check the SSH request", "Cancel and close SSH", "Check stop status"):
         assert text in full and text in SHELL_SCRIPT
 

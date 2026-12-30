@@ -3936,11 +3936,13 @@ def simulate_proposed_change_scenario(
     *, source_text: str, destination_text: str, protocol: str, port: int,
     hunting: dict, saved_networks: list[dict], device_analyses: list[dict],
     route: dict | None, policy: dict, flow_state: str = "new",
-    source_external: bool = False,
+    source_external: bool = False, policy_only: bool = False,
 ) -> dict:
-    """Project a route change followed by a policy change as one scenario."""
+    """Keep retained routing for an explicit firewall-only assessment."""
     traffic_target = str(policy.get("traffic_target") or "forwarded")
-    if traffic_target == "router_local":
+    if policy_only and (route is not None or traffic_target != "forwarded"):
+        raise ValueError("Firewall-only review requires forwarded traffic with no proposed route")
+    if traffic_target == "router_local" or policy_only:
         if route:
             raise ValueError("Router-local traffic does not use a proposed forwarding route")
         policy_result = simulate_proposed_policy_control(
@@ -3953,7 +3955,7 @@ def simulate_proposed_change_scenario(
             insertion_index=policy.get("insertion_index", 0),
             vendor_rule=policy.get("vendor_rule"),
             template_id=policy.get("template_id", "exact-service"),
-            traffic_target="router_local",
+            traffic_target=traffic_target,
         )
         proposal = policy_result["proposal"]
         comparison = policy_result["comparison"]
@@ -3966,7 +3968,7 @@ def simulate_proposed_change_scenario(
             "scenario_input": {
                 "source": source_text, "destination": destination_text,
                 "protocol": protocol, "port": port, "flow_state": flow_state,
-                "source_external": source_external, "route": None,
+                "source_external": source_external, "route": None, "policy_only": policy_only,
                 "policy": deepcopy(policy),
             },
             "evidence_sources": [{
@@ -3989,7 +3991,7 @@ def simulate_proposed_change_scenario(
                 "after": comparison.get("after"),
                 "outcome_changed": comparison.get("outcome_changed"),
                 "route_path_changed": False,
-                "policy_on_projected_path": True,
+                "policy_on_projected_path": None if policy_only else True,
                 "policy_effective": comparison.get("proposal_effective"),
                 "intent_achieved": intent_achieved,
                 "scope": comparison.get("scope") or {},
@@ -3997,7 +3999,11 @@ def simulate_proposed_change_scenario(
                 "selected_route_before": None,
                 "selected_route_after": None,
             },
-            "validation": [
+            "validation": ([{
+                "id": "retained_path", "label": "Firewall only · unchanged routing",
+                "status": "uncertain",
+                "detail": "Assumes traffic reaches this interface. Missing hops remain unverified.",
+            }] if policy_only else [
                 {
                     "id": "local_destination", "label": "Exact retained device address",
                     "status": "pass",
@@ -4008,6 +4014,7 @@ def simulate_proposed_change_scenario(
                     "status": "pass",
                     "detail": f"{proposal['policy_plane']} was selected instead of a forwarding path.",
                 },
+            ]) + [
                 {
                     "id": "policy_rule", "label": "Written policy rule",
                     "status": "pass" if proposal.get("validation", {}).get("valid") else "fail",

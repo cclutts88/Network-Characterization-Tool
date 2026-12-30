@@ -300,3 +300,65 @@ def test_association_changed_then_restored(ready):
             expected_updated_at=version), actor="lead", db_path=f.path)
     assert f.c.post(f.start, json=req).status_code == 409
     poc.dispatch_next_queued_run.assert_not_called()
+
+
+def restrict(f):
+    options = f.admin.get(f.edit).json()["networks"]
+    assert [n["name"] for n in options] == ["Local"]
+    body = dict(f.body, rights=["nmap"], revision=1, networks=[options[0]["key"]])
+    for bad in [[], ["unavailable"]]:
+        assert f.admin.post(f.edit, json=dict(body, networks=bad)).status_code == 409
+    assert f.admin.post(f.edit, json=body).status_code == 200
+    f.c = f.client()
+    return dict(body, revision=2)
+
+
+def test_personal_network_selection(ready):
+    f = ready
+    body = restrict(f)
+    later = network(f.path, f.scope, "Later", "203.0.113.0/28")
+    assert [n["network"] for n in f.c.get(f.listing).json()["networks"]] == [f.local]
+    assert f.c.post(f.preview, json=dict(network=later)).status_code == 403
+    run = accept(f)
+    with connect_database(f.path) as db:
+        db.execute("UPDATE saved_networks SET cidr='192.0.2.0/27' WHERE saved_network_id=?", (f.local,))
+    assert not f.c.get(f.listing).json()["networks"]
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        launch(f, run)
+    assert f.admin.post(f.edit, json=body).status_code == 409
+    body["networks"] = None
+    assert f.admin.post(f.edit, json=body).status_code == 422
+    assert f.admin.post(f.edit, json=dict(body, confirm_all_networks=True)).status_code == 200
+    assert len(f.client().get(f.listing).json()["networks"]) == 2
+
+
+def test_bulk_and_unlink_preserve_network_limit(ready):
+    from test_individual_access import _all_scopes
+    from test_custom_roles import save, CREATE, GROUP
+    f = ready
+    body = restrict(f)
+    url, request = _all_scopes(f, rights=["devices", "nmap"])
+    assert f.admin.post(url, json=request).status_code == 200
+    assert f.admin.get(f.edit).json()["grant"]["networks"] == body["networks"]
+    save(f, dict(CREATE, rights=["nmap"]))
+    save(f, GROUP)
+    save(f, dict(GROUP, action="remove"))
+    assert f.admin.get(f.edit).json()["grant"]["networks"] == body["networks"]
+
+
+def test_role_preserves_personal_limit(ready):
+    from test_custom_roles import save, CREATE, GROUP, EDIT
+    f = ready
+    body = restrict(f)
+    f.change([], 2)
+    f.change(["nmap"], 3)
+    save(f, dict(CREATE, rights=["nmap"]))
+    save(f, GROUP)
+    save(f, dict(EDIT, rights=["inventory", "nmap"]))
+    network(f.path, f.scope, "Later", "203.0.113.0/28")
+    assert f.admin.get(f.edit).json()["grant"]["networks"] == body["networks"]
+    c = f.client()
+    assert [n["network"] for n in c.get(f.listing).json()["networks"]] == [f.local]
+    with connect_database(f.path) as db:
+        db.execute("UPDATE individual_grants SET network_limits='invalid' WHERE username='alex'")
+    assert not c.get(f.listing).json()["networks"]
