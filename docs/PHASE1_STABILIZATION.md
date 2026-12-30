@@ -2,6 +2,82 @@
 
 **Deployment held.** The [revised build 39e4f8a](#revised-build-39e4f8a) and separate [Recovery migration](#native-recovery-migration-rehearsal) passed narrower tests before the combined restore exposed a storage mismatch. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
 
+## Confirmation safety hold
+
+At 05:43 Chicago the independent reviewer cleared the Linux results below and halted release.
+A first-time operator used the rendered console with simulated interrupted status. Cancel sent
+no request. The browser initially focused OK, the Guide used "Retry" for a status read and
+diagnostics remained collapsed. An older tab could request recovery of a different operation.
+No unintended restore was observed. Replace these packages and recheck both platforms.
+
+## Replacement build 7766eb7
+
+30 December 2026 · Isolated Linux only. The earlier 39e4f8a and 1af7c47 packages remain superseded.
+Application and Recovery source `7766eb7d3b18b9b7bb0ceaad36e1dadcbf8b778d`.
+Migration tooling `f013c18656d6ee607129906bbb460df96f5712ea` stages that exact helper
+and requires the existing application to verify the configured retirement history before transfer.
+It does not automatically select between two existing histories.
+
+- All 3,636 regression checks passed across six isolated test groups. The extracted software
+  matched source. The packaged run passed 452 checks, all 27 JavaScript suites passed and
+  the desktop browser walkthrough passed. The separate migration rerun passed 105 checks
+  including the older sealed console test. Counts overlap.
+- A fresh offline installation on Docker 27.5.1 used the default Recovery state location.
+  Docker 20.10.24 used a separate custom state location for fresh installation only.
+  Both refused occupied storage, resumed interrupted setup, found one protected history
+  before and after boot, and returned matching original XML and device downloads.
+  Scripted administrator and restricted-user checks covered default denial, scope inheritance,
+  opting out, permission changes and invalidation of earlier sessions.
+- The populated 45ee6c6 update used the same application image as fresh setup. It verified a
+  48,025-file backup. Ten authenticated review pairs each produced one accepted decision and
+  one conflict. Backup extraction and comparison reported within 2.60 seconds between observed
+  updates and the installed check within 2.53 seconds. These are observations, not guarantees.
+  Restore verified roles, vault access, settings, saved layouts, workload, queue, scoped addresses,
+  original evidence and later changes preserved separately. No live network collection.
+- The Windows virtualization layer logged interrupt warnings. Count only successful guest
+  reports with orderly power-off. Do not infer live health or mission readiness from these tests.
+
+| Record | SHA-256 |
+|---|---|
+| Fresh offline QA ZIP | `e36486d83f484d3899cff849ca1a1a044448f8c4789aa1d5b4a55c884199e192` |
+| Fresh acceptance record | `f7243b5db9360300ddae07436fb4551368f16486b1305a998cfe012e53e56467` |
+| Web update | `d90c1ba448dc44be991299b5cabb57b1a044eb3c825bb9371115e3e1fe600ee1` |
+| Recovery migration | `5af7a84abe9b253649cdf84b3a6feaa1e830933b159a15213532304315082a43` |
+| Migration manifest | `9e522e20ee6e7592e2e09bb3a4f3bea76567b96766e100d0b7ab87e0831749e0` |
+| Console-only archive | `fa126c05a3ed284bec012993a7fbcb8a9bed8eba518c9571de0065e504b7863e` |
+| Populated Linux report | `f87b610cdbc5fd1e1f29e18d476f67aad8887fc506182e1a65ddbc1448c1e878` |
+| Combined Linux report | `e69119e9d960858a2709dde01e78e661044b9efef891fe479f69d30e3789b22d` |
+
+### Combined migration and restore on 7766eb7
+
+A second disposable machine used a real service manager and a synthetic 45ee6c6 installation
+with matching storage, fixture accounts, earlier Recovery receipts and protected vault access.
+The four boots covered fresh setup, migration, update and restore. The console image was
+already present from setup. Its separate archive still requires a transfer check before use.
+
+1. Save a retirement. Add a second possible history location. Migration refused without
+   stopping the application. Remove only the empty directory created by the test.
+2. Interrupt the migration before rename and before startup. Its own rollback restored the
+   original service both times. Check rejection of drift, earlier receipt damage and an active
+   pause. Apply, reverse the completed migration, then apply again. Verify original downloads,
+   rights, vault, trust file and prior records. An independent boot reopened signed-in Recovery.
+3. Use the console's HTTPS operations to validate and apply the package. Verify the account,
+   downloads and the same retirement history. Boot the installed release and repeat the checks.
+4. Record a second retirement and add a sample file after backup. Restore. Both protected
+   retirement receipts matched on the original software. The later file was preserved separately.
+   Verify sign-in, permissions, original downloads and protected vault access again.
+
+Separate boots reproduced a Docker failure before Recovery startup. Recovery returned after
+Docker retried. Intentional stop during the wait and a maintenance hold prevented automatic
+return. A canceled wait can show failed with zero restarts. No claim about the original worker loss.
+
+**Remaining gates** · Both routes still require disposable local Proxmox acceptance for this build.
+No network device or live installation was involved. Verify the real retirement locations,
+history and independent records on 301 before any migration. If the application is stopped, a
+consistent old copy cannot be distinguished from the latest history by inspecting that copy alone.
+Keep conflicting histories untouched. Live work needs independent review, an approved window,
+a verified planned boot, a complete baseline comparison and explicit operator demonstration sign-off.
+
 ## Combined retirement history
 
 The original application kept its retirement records beside the evidence directory.
