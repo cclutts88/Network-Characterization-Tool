@@ -6,9 +6,9 @@
 
 [Current work and decisions](../ROADMAP.md#current-work-and-adopted-delivery-order) · [Detailed requirements](../ROADMAP.md#implementation-phases) · [Acceptance rules](NCT_PROJECT_OPERATING_RULES.md)
 
-**Delivery order** — Finish the stable demonstration checks, including manual challenges, Help order and exact-package checks. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
+**Delivery order** — After [Phase 1 approval](PHASE1_STABILIZATION.md#stable-demonstration-decision), start with E1 and verify evidence reuse and coverage one source at a time. Then give analysts one dependable way to take a scoped observation from a saved source to an external filter and into a report. Use the same selection for a timeline and a saved investigation. Build the dashboard when those answers are fast, reproducible and safe to share.
 
-Chris approved this sequence for the existing requirements. The stabilization freeze and approval gates in the [governing roadmap](../ROADMAP.md) still apply. No change of scope, collection authority, release status or exercise restrictions follows from this plan.
+Chris approved this sequence for the existing requirements. The Phase 1 freeze ended on 30 December 2026. The review and acceptance gates in the [governing roadmap](../ROADMAP.md) still apply. No change of scope, collection authority, release status or exercise restrictions follows from this plan.
 
 ## How to read this plan
 
@@ -40,15 +40,17 @@ Supported records expose recorded scope, time windows, source links and known li
 
 ## 1. Prove the current installation is dependable
 
-Keep this phase active during the freeze. Separate a repair that shipped from the still-open question of what first caused the failure.
+Accepted on the local Range on 30 December 2026. Continue to track unexplained failures separately from verified repairs.
 
 | Capability | Available today | Dependency and remaining work | Exit check |
 |---|---|---|---|
 | R1 · Recovery and queue | [Interrupted work](WORK_RECOVERY_2026-12-15.md#disposable-range-result) blocked replacement. [39e4f8a](PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed both routes and controlled failure checks. | A bounded wait passed isolated retry, stop and hold tests. [Native migration](PHASE1_STABILIZATION.md#native-recovery-migration-rehearsal) passed both isolated platforms. [Combined restore](PHASE1_STABILIZATION.md#combined-retirement-history) exposed different retirement locations. [7766eb7 and f013c18](PHASE1_STABILIZATION.md#replacement-build-7766eb7) passed combined Linux restore. [Reviewed confirmation and migration](PHASE1_STABILIZATION.md#reviewed-recovery-6f5a3f1) passed on Linux and [disposable Proxmox](PHASE1_STABILIZATION.md#disposable-range-verification). [Archive on 301](PHASE1_STABILIZATION.md#vm-301-archive-and-console-identity) passed. The [4530211 console](PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301) passed isolated upgrade and rollback. | [Automatic startup and signed-in return](PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on VM 301. Record time to browser availability and preserve diagnostics for any lost worker. |
 | R2 · Concurrent operators | [Storage completion and paired decisions](PHASE1_STABILIZATION.md#rehearsal-evidence) passed on Linux and disposable Proxmox. | The unavailable response did not recur. Its cause is unknown. | One saved decision, clear conflict for the other reviewer and no duplicate work. Repeat on affected builds. |
-| R3 · Stable demonstration | [39e4f8a](PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed fresh and populated paths, restore, saved layouts, health, disk and queue. The [first-use exercises](PHASE1_STABILIZATION.md#first-use) were on 86b3776. A novice verified recovery cancellation on 6f5a3f1. A new administrator checked Recovery guidance on 39e4f8a. | R1, R2. [Older Docker](RANGE_COMPATIBILITY_MATRIX.md) covered fresh setup and restart only. VM 301 advanced from [45ee6c6](PHASE1_WORKSTATIONS.md#batch-approval-update-qualification-on-30-december-2026) to [6f5a3f1](PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). | The planned boot passed. Obtain explicit demonstration approval. |
+| R3 · Stable demonstration | [39e4f8a](PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed fresh and populated paths, restore, saved layouts, health, disk and queue. The [first-use exercises](PHASE1_STABILIZATION.md#first-use) were on 86b3776. A novice verified recovery cancellation on 6f5a3f1. A new administrator checked Recovery guidance on 39e4f8a. | R1, R2. [Older Docker](RANGE_COMPATIBILITY_MATRIX.md) covered fresh setup and restart only. VM 301 advanced from [45ee6c6](PHASE1_WORKSTATIONS.md#batch-approval-update-qualification-on-30-december-2026) to [6f5a3f1](PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). | The planned boot passed. Chris accepted 6f5a3f1 for demonstrations. |
 
 ## 2. Make evidence reliable across views
+
+**Current · E1** · Start with saved scans. Verify the source, encounter, scope, reuse and stale-result behavior in isolation before changing how historical records are handled.
 
 Only close a path for the sources that have passed it. An unknown port, uncovered period or unassessed result must remain visible as such.
 

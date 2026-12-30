@@ -1,6 +1,6 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-**Verified on the local Range. Demonstration approval pending.** Keep earlier rehearsal packages out of service.
+**Accepted as the stable local demonstration build on 30 December 2026.** Keep earlier rehearsal packages out of service.
 
 ## VM 301 installation and planned restart
 
@@ -87,7 +87,7 @@ unchanged. Use the qualified isolated copy for actions that change data.
 | Two reviewers see one saved decision and one request to refresh. | [Ten paired decisions](#disposable-range-verification) |
 | Canceling a Recovery action sends no request. A prior success can be checked separately from current health. | [Cancellation](#reviewed-recovery-6f5a3f1) and [live signed-in return](#automatic-startup-and-signed-in-return) |
 
-Explicit demonstration approval is pending. Keep Phase 2 on hold.
+Chris accepted `6f5a3f1fdf0ae40f7a8934a78f845092c0fa4f0e` as the stable demonstration build on 30 December 2026 at 09:35 Chicago. This closes Phase 1 and authorizes Phase 2. The live record is in `e07c57f`. The qualified migration for VM 301 used `261d063`.
 Mission acceptance and release on main remain separate decisions.
 
 ## Matching the Recovery console on VM 301

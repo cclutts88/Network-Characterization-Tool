@@ -1,7 +1,9 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 demonstration decision · 30 December 2026. **ToDo** · Obtain explicit confirmation of 6f5a3f1 as the stable local demonstration build before starting Phase 2. No mission acceptance or release on main.
+**Current** · Phase 2 E1 · Started 30 December 2026 at 09:36 Chicago. Check historical evidence in isolated Linux, starting with saved scans. **ToDo** · Verify reuse, dependency changes and unknown coverage by source before changing processing. Keep VM 301 on the accepted build.
+
+**Accepted** · 30 December 2026 at 09:35 Chicago. Chris approved 6f5a3f1 as the stable local demonstration build. Phase 1 is closed. This lifts the stabilization freeze for Phase 2. The full regression and Range checks still apply. Mission approval and promotion to main remain separate.
 
 **Independent review** · 09:28–09:34 Chicago. The operator walkthrough passed. Backend and independent quality review returned CLEAR — DOCUMENTED DEVIATION for Phase 1 technical acceptance on the local Range. Track the slow boot and the unexplained first console exit. The post-boot console closed cleanly.
 
@@ -35,7 +37,7 @@ Foundational Redesign and Governing Roadmap
 
 **Rehearsal finding** · 04:59–05:09 Chicago. The native 39e4f8a application update and cold boot passed with sample accounts and matching downloads, but restore required compatible Recovery. The original had a guard in another location. Compatible Recovery restored the selected records and kept later work separately. This does not prove the full retirement history is safe. Prior isolated results remain limited to their stated checks.
 
-**Deployment** · VM 301 received 6f5a3f1 through Updates and Recovery. Keep the protected archive and active retirement history separate. Do not reuse earlier rehearsal packages. Obtain explicit demonstration sign-off before Phase 2.
+**Deployment** · VM 301 received 6f5a3f1 through Updates and Recovery. Keep the protected archive and active retirement history separate. Do not reuse earlier rehearsal packages. Demonstration sign-off was received on 30 December 2026.
 
 **Verified in isolation** · 30 December 2026 · 04:25–04:56 Chicago. Recovery migration 1af7c47 passed on Linux and disposable local Proxmox. Both produced identical reports for interruption recovery, reversal, retry and a second boot with signed-in access and matching evidence downloads. Superseded by the combined rehearsal finding. No live changes.
 
@@ -71,7 +73,7 @@ Foundational Redesign and Governing Roadmap
 
 **Verified in isolation** · 29 December 2026 · 14:49:20 to 15:06:51 Chicago. [SSH instructions and Help](#ssh-instructions-and-help) passed Linux and disposable Proxmox checks. VM 301 remains on d106929.
 
-**30 December 2026 · Phase 1 demonstration pending.** Local VM 301 runs [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). Mission acceptance and release on main remain separate.
+**30 December 2026 · Phase 1 accepted. Phase 2 active.** Local VM 301 runs [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). Mission acceptance and release on main remain separate.
 
 **Start with the [delivery plan and dependency diagram](docs/DELIVERY_PLAN.md).**
 It separates working capabilities, gaps, decisions and acceptance checks.
@@ -80,8 +82,8 @@ historical records and the [development gates](#13-development-gates).
 
 | Order | Outcome | What can proceed separately |
 |---|---|---|
-| 1 · Current | Prove interrupted work is safe, resolve reliability gaps and qualify a stable demonstration. | Monitor concurrent reviews and storage completion separately. |
-| 2 | Make identity, time, permissions, coverage and retention consistent. | Close gaps one supported source at a time. |
+| 1 · Accepted | Prove interrupted work is safe, resolve reliability gaps and qualify a stable demonstration. | Monitor concurrent reviews and storage completion separately. |
+| 2 · Current | Make identity, time, permissions, coverage and retention consistent. | Close gaps one supported source at a time. |
 | 3 | Verify collection paths and measure how far passive evidence alone gets us. | Manual intake, device review and Arkime can progress independently. |
 | 4 · First feature after stabilization | Carry one selection into Arkime and Kibana filter previews and the first reusable export. | Start on a verified source once stable. Neither output depends on Dashboard. |
 | 5 | Reconstruct events in Hunt Timeline and save investigations. | Private views can precede team sharing. Passive evidence must pass Gate 2 before advanced Timeline. |
@@ -105,20 +107,20 @@ See the [package rehearsal](#ssh-package-rehearsal) for subsequent checks.
 
 ### Phase 1 stabilization checklist
 
-30 December 2026 · Review started 02:13:29 Chicago. VM 301 moved from [45ee6c6](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026) to [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). Phase 1 awaits demonstration approval.
+30 December 2026 · Review started 02:13:29 Chicago. VM 301 moved from [45ee6c6](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026) to [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). [Demonstration approval](docs/PHASE1_STABILIZATION.md#stable-demonstration-decision) received at 09:35 Chicago.
 
 | Area | Verified | What remains |
 |---|---|---|
 | R1 · Recovery | [Revised rehearsal](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) separated database and unfinished-work progress. Failed upload and missing receipt checks passed on packaged code. [Earlier blocked update](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result) preserved queued work. | [Automatic startup and signed-in Recovery](docs/PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on 301. Track the delay between boot and browser availability. Delayed Docker, manual stop and hold checks passed in isolation. [Native migration](docs/PHASE1_STABILIZATION.md#native-recovery-migration-rehearsal) matched across disposable Linux and Proxmox. [Combined restore](docs/PHASE1_STABILIZATION.md#combined-retirement-history) exposed conflicting storage. [7766eb7 and f013c18](docs/PHASE1_STABILIZATION.md#replacement-build-7766eb7) passed the combined Linux test. [Reviewed recovery 6f5a3f1](docs/PHASE1_STABILIZATION.md#reviewed-recovery-6f5a3f1) passed the combined restore in Linux and on [disposable Proxmox](docs/PHASE1_STABILIZATION.md#disposable-range-verification). [Archive on 301](docs/PHASE1_STABILIZATION.md#vm-301-archive-and-console-identity) passed. The [field console rehearsal](docs/PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301) passed. The old 44-second delay and worker loss remain unattributed. |
 | R2 · Concurrent work | [Paired decisions](docs/PHASE1_STABILIZATION.md#rehearsal-evidence) passed on 86b3776 and 39e4f8a in Linux and disposable Proxmox with one approval per pair and a clear prompt for the other reviewer to refresh. | The ten pairs passed on 7766eb7 and 6f5a3f1 in Linux and on 6f5a3f1 in disposable Proxmox. Capture diagnostics if a worker disappears or the unavailable response recurs. Neither failure recurred in these checks. |
 | R3 · First use | [Fresh analyst, administrator and reviewer exercises](docs/PHASE1_STABILIZATION.md#first-use) passed with the Guide changes. Both simulated devices were identified and all 12 originals downloaded. | The new administrator found Recovery steps in How NCT Works. Diagnostics now opens directly. Track broader contextual Help and phone-width navigation as separate usability follow-ups. Preserve human feedback as a separate signal. The agent trials do not establish mission usability. |
-| R3 · Demonstration | [39e4f8a](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed offline setup, restart, populated update from 45ee6c6 and restore on both platforms with both user types. Checked saved layouts, health, disk, queue and an older Docker fresh install. | [6f5a3f1](docs/PHASE1_STABILIZATION.md#disposable-range-verification) passed the repeat in Linux and on disposable Proxmox. [Planned restart](docs/PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on the local Range. Obtain explicit demonstration approval. No stable release. |
+| R3 · Demonstration | [39e4f8a](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed offline setup, restart, populated update from 45ee6c6 and restore on both platforms with both user types. Checked saved layouts, health, disk, queue and an older Docker fresh install. | [6f5a3f1](docs/PHASE1_STABILIZATION.md#disposable-range-verification) passed the repeat in Linux and on disposable Proxmox. [Planned restart](docs/PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on the local Range. Accepted for local demonstrations. No release to main. |
 
-Keep the original approval records and results. The next feature work stays on hold until demonstration approval.
+Keep the original approval records and results. The 30 December approval lifts the November freeze. The regression requirements below remain in effect.
 
 Run the passive-only exercise in Phase 3 before advanced Timeline validation.
 
-Functionality-first stabilization freeze started (2026-11-05): pause new feature
+**Historical freeze · 5 November to 30 December 2026.** Pause new feature
 development. The only active priority is making every capability already present in
 NCT dependable, understandable and usable through its complete operator workflow.
 Exercise existing functions with realistic populated data, invalid and unreachable
