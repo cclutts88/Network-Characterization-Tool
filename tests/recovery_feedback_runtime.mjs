@@ -509,6 +509,16 @@ assert.equal(element('rollback').textContent,'Review backup restore');
   context.fetch=async (url,options)=>{if(options.method==='POST')calls.push([url,JSON.parse(options.body)]);return originalFetch(url)};
   const dialog=element('recoveryDialog'),review=element('reviewConfirmed');
   const acknowledge=()=>{review.checked=true;review.onchange()};
+  for(const action of [undefined,'invalid']){
+    state.operation.recovery_action=action;
+    await vm.runInContext('refresh()',context);
+    assert.equal(element('rollback').disabled,true);
+    assert.equal(element('rollback').textContent,'Recovery unavailable');
+    element('rollback').onclick();
+    assert.equal(dialog.open,false);
+  }
+  state.operation.recovery_action='restore';
+  await vm.runInContext('refresh()',context);
   element('rollback').onclick();
   assert.match(consoleSource,/id="recoveryDialog"[^]*?<button value="cancel" autofocus>Cancel/);
   assert.equal(dialog.returnValue,'cancel');
@@ -544,7 +554,7 @@ assert.equal(element('rollback').textContent,'Review backup restore');
   assert.match(element('recoveryImpact').textContent,/without replacing data/);
   await dialog.close('recover');
   await dialog.onclose();
-  assert.deepEqual(calls,[['/api/rollback',{confirm:'RECOVER REVIEWED',recovery_revision:'second'}]]);
+  assert.deepEqual(calls,[['/api/rollback',{confirm:'RECOVER REVIEWED',recovery_action:'resume',recovery_revision:'second'}]]);
   context.fetch=originalFetch;
 }
 state.runtime={available:true,running:false};await vm.runInContext('refresh()',context);assert.match(element('nctObservation').textContent,/stopped/);

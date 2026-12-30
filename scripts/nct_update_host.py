@@ -1208,7 +1208,7 @@ class Host:
             value["recovery_guidance"] = "guard_review"
         if self.recoverable(state):
             value["recovery_revision"] = self.recovery_revision(state)
-            value["recovery_action"] = "restore" if marker else "resume"
+            value["recovery_action"] = self.recovery_action(state)
         value["installed_build_id"] = state.get("original_build", {}).get("build_id")
         return value
 
@@ -2547,6 +2547,10 @@ class Host:
         } and "original" in state
 
     @staticmethod
+    def recovery_action(state):
+        return "restore" if state.get("candidate_may_have_written") else "resume"
+
+    @staticmethod
     def recovery_revision(state):
         # Bind even a same-phase retry to the full saved plan, backup and history.
         return hashlib.sha256(canonical(state)).hexdigest()
@@ -2576,6 +2580,7 @@ class Host:
             locks.enter_context(self.exclusive())
             state = self.recovery_plan()
             if (body.get("confirm") != "RECOVER REVIEWED"
+                    or body.get("recovery_action") != self.recovery_action(state)
                     or body.get("recovery_revision") != self.recovery_revision(state)):
                 raise ValueError("Recovery changed. Refresh status and review the current operation before continuing.")
             held = locks.pop_all()

@@ -347,7 +347,7 @@ def main():
         later.write_bytes(b'Isolated evidence created after the verified update backup')
         later_sha = module.digest_file(later)
         update_id = host.read()['id']
-        request('/api/rollback', {"confirm": "RECOVER REVIEWED", "recovery_revision": request("/api/status", console=True)["operation"]["recovery_revision"]}, console=True)
+        request('/api/rollback', {"confirm": "RECOVER REVIEWED", "recovery_action": "restore", "recovery_revision": request("/api/status", console=True)["operation"]["recovery_revision"]}, console=True)
         verify_account(wait_for_sign_in(host, update_id, 'awaiting_restore_sign_in'))
         assert not later.exists()
         assert module.digest_file(Path(host.read()['quarantine_path']) / later.name) == later_sha

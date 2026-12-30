@@ -36,6 +36,12 @@ def test_reviewed_restore_fences_two_tabs_and_retries(tmp_path, monkeypatch):
     body["confirm"] = "RECOVER REVIEWED"
     with pytest.raises(ValueError, match="Recovery changed"):
         handler.handle_request()
+    body["recovery_revision"] = host.public()["recovery_revision"]
+    for action in (None, "resume"):
+        body["recovery_action"] = action
+        with pytest.raises(ValueError, match="Recovery changed"):
+            handler.handle_request()
+    body["recovery_action"] = "restore"
     for change in ({"backup_at": 15}, {"id": "replacement"}, {"phase": "failed"}):
         body["recovery_revision"] = host.public()["recovery_revision"]
         state.update(change)

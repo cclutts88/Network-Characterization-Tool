@@ -294,7 +294,7 @@ def main():
             print('PASS: two recovered copies archived over TLS, current upload and receipts intact.', flush=True)
         assert all(host_module.digest_file(data/p)==v for p,v in canonical_before.items())
         later=data/'later-evidence.txt';later.write_bytes(b'preserve after helper upgrade')
-        request('/api/rollback',{"confirm": "RECOVER REVIEWED", "recovery_revision": request("/api/status", console=True)["operation"]["recovery_revision"]},console=True)
+        request('/api/rollback',{"confirm": "RECOVER REVIEWED", "recovery_action": "restore", "recovery_revision": request("/api/status", console=True)["operation"]["recovery_revision"]},console=True)
         for _ in range(180):
             phase=host.read()['phase']
             if phase=='awaiting_compatible_recovery':
