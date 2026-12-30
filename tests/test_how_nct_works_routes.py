@@ -10,7 +10,9 @@ def test_help_starts_with_available_actions():
     assert assigned.index("Start in My workspace") < assigned.index("Viewing evidence")
     assert "expand Same configuration" in full and "newest 300" not in full
     assert "Expand Same configuration" in SHELL_SCRIPT
-    assert "Open full details" in full and "Under Evidence, expand Same configuration" in SHELL_SCRIPT
+    details = SHELL_SCRIPT.split("'Review selected Map details'", 1)[1].split("']", 1)[0]
+    assert "Open full details" in full and "Under Evidence, compare the same IP in the same scope" in details
+    assert "Expand Same configuration" in details and "An unknown time cannot settle" in details
     assert "Guided Setup" not in assigned and "Manage custom roles" not in assigned
     username = SHELL_SCRIPT.split("id:'device-username'", 1)[1].split("dataUse:", 1)[0]
     assert "Preview requires a username but no password" in username and "Cancel and close SSH" in username
@@ -270,6 +272,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "Inspect and compare processed receipts" in html
     assert "neutral Record A and Record B" in html
     assert "Coverage-aware historical service classification" in html
+    assert "Observed is the scan time" in html and "different MAC on each interface" in html
     assert "Retry local verification" in html
     assert "does not reconnect to the device" in html
     assert "conversion is required" in html

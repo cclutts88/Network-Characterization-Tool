@@ -5135,11 +5135,9 @@ async def import_xml(request: Request, file: Annotated[UploadFile, File()]) -> d
                 ),
             )
 
-    from app.network_map import build_topology
     annotate_scan_scope(analysis, retained_nmap_import_scopes(DB_PATH, [digest]).get(digest))
     response_analysis = enrich_analysis_macs(
         analysis,
-        build_topology(),
         direct_source_label=original_name,
         direct_source_url=f"/api/imports/{digest}/raw",
     )
@@ -5226,14 +5224,16 @@ def _read_current_scan_annotations(analysis: dict, scope: dict | None = None) ->
             ).fetchall()
         }
         if "host_os_overrides" in tables:
-            by_mac = {
-                str(host.get("mac") or "").lower(): str(host.get("ip") or "")
-                for host in hosts if host.get("mac") and host.get("ip")
-            }
-            for row in db.execute("SELECT * FROM host_os_overrides").fetchall():
-                value = dict(row)
-                ip = str(value.get("ip") or "") or by_mac.get(str(value.get("mac") or "").lower(), "")
-                if ip in annotations:
+            from app.identity_overrides import matching_os_decision, unambiguous_os_decisions
+
+            by_key = unambiguous_os_decisions(
+                db, (dict(row) for row in db.execute("SELECT * FROM host_os_overrides")),
+                hosts, (scope or {}).get("scope_id"),
+            )
+            for host in hosts:
+                ip = str(host.get("ip") or "")
+                value = matching_os_decision(by_key, host)
+                if value and ip in annotations:
                     annotations[ip]["analyst_os_override"] = value
     return [
         value for value in annotations.values()

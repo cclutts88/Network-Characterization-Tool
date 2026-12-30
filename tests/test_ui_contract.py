@@ -2514,7 +2514,7 @@ def test_network_map_surfaces_mac_arp_pcap_and_offline_oui_evidence():
     assert 'id="macObservationCount"' in html
     assert 'id="arpNeighborCount"' in html
     assert "MAC evidence" in html
-    assert "Multiple MAC addresses were observed for this IP" in html
+    assert "Identity needs review. Compare the address and observation times under Evidence." in html
     assert "Offline OUI database" in html
     assert "Routed endpoint MACs are learned from router/firewall neighbor-table evidence" in html
     assert "Scanned infrastructure" in html

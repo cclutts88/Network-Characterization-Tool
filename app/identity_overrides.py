@@ -304,6 +304,69 @@ def inference_review_history(db_path: Path, key: str) -> list[dict]:
         ).fetchall()]
 
 
+def os_address_scopes(db, addresses):
+    """Retirement cannot disambiguate a decision saved without a scope."""
+    if not addresses or not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='endpoint_entities'"
+    ).fetchone():
+        return []
+    return [tuple(row) for row in db.execute("""
+        SELECT address, scope_id FROM endpoint_entities
+        WHERE address IN (SELECT value FROM json_each(?))
+        ORDER BY address, scope_id
+    """, (json.dumps(sorted(addresses)),))]
+
+
+def unambiguous_os_decisions(db, decisions, records, scope_id=None):
+    """Withhold ambiguous legacy matches even in a filtered view."""
+    by_key = {item["identity_key"]: item for item in decisions}
+    if not by_key:
+        return {}
+    scopes = {key: set() for key in by_key}
+    addresses = {}
+    for key, item in by_key.items():
+        if item.get("ip"):
+            addresses.setdefault(item["ip"], []).append(key)
+    for ip, scope in os_address_scopes(db, set(addresses)):
+        for key in addresses[ip]:
+            scopes[key].add(scope)
+    for record in records:
+        scope = record.get("scope_id") or scope_id
+        if scope:
+            for key in (f"ip:{record.get('ip') or record.get('address')}", f"mac:{normalize_mac(record.get('mac'))}"):
+                if key in scopes:
+                    scopes[key].add(scope)
+    return {key: item for key, item in by_key.items() if len(scopes[key]) <= 1}
+
+
+def matching_os_decision(by_key, record):
+    """A decision for known hardware must never follow the address alone."""
+    if record.get("mac_conflict") or record.get("mixed_identity") or record.get("hostname_conflict"):
+        return None
+    mac = normalize_mac(record.get("mac"))
+    ip = normalize_ip(record.get("ip") or record.get("address"))
+    if mac:
+        return by_key.get(f"mac:{mac}")
+    return by_key.get(f"ip:{ip}") if ip else None
+
+
+def recheck_os_decisions(record, current):
+    """Discard view-only annotations if correlation changed the matching key."""
+    disputed = any(current.get(flag) for flag in ("mac_conflict", "hostname_conflict", "mixed_identity"))
+    for field in ("analyst_os_override", "os_inference_review"):
+        decision = record.get(field) or {}
+        if not decision:
+            continue
+        key = decision.get("identity_key")
+        if not disputed and (not key or matching_os_decision({key: decision}, current)):
+            continue
+        record[field] = None
+        if field == "analyst_os_override":
+            scanner = record.get("scanner_os") or record.get("os")
+            record.update(effective_os=scanner, os_disagreement=False,
+                          os_source="scanner" if _meaningful_os(scanner) else "unclassified")
+
+
 def apply_inference_reviews(records: list[dict], db_path: Path) -> list[dict]:
     init_os_override_storage(db_path)
     with connect_database(db_path) as db:
@@ -311,13 +374,9 @@ def apply_inference_reviews(records: list[dict], db_path: Path) -> list[dict]:
         reviews = [dict(row) for row in db.execute(
             "SELECT * FROM host_os_inference_reviews"
         ).fetchall()]
-    by_key = {item["identity_key"]: item for item in reviews}
-    by_ip = {item["ip"]: item for item in reviews if item.get("ip")}
+        by_key = unambiguous_os_decisions(db, reviews, records)
     for record in records:
-        mac = normalize_mac(record.get("mac"))
-        ip = normalize_ip(record.get("ip") or record.get("address"))
-        review = by_key.get(f"mac:{mac}") if mac else None
-        review = review or (by_ip.get(ip) if ip else None)
+        review = matching_os_decision(by_key, record)
         inference = record.get("os_inference")
         if not review or not isinstance(inference, dict):
             record.pop("os_inference_review", None)
@@ -349,13 +408,10 @@ def _disagrees(scanner_os: object, analyst_os: object) -> bool:
 
 def apply_os_overrides(records: list[dict], db_path: Path) -> list[dict]:
     overrides = list_os_overrides(db_path)
-    by_key = {item["identity_key"]: item for item in overrides}
-    by_ip = {item["ip"]: item for item in overrides if item.get("ip")}
+    with connect_database(db_path, read_only=True) as db:
+        by_key = unambiguous_os_decisions(db, overrides, records)
     for record in records:
-        mac = normalize_mac(record.get("mac"))
-        ip = normalize_ip(record.get("ip") or record.get("address"))
-        override = by_key.get(f"mac:{mac}") if mac else None
-        override = override or (by_ip.get(ip) if ip else None)
+        override = matching_os_decision(by_key, record)
         scanner_os = record.get("scanner_os") or record.get("os")
         record["scanner_os"] = scanner_os
         if override:

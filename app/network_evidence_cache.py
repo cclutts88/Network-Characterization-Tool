@@ -38,7 +38,7 @@ from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_s
 from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 8
+NETWORK_MODEL_CONTRACT_VERSION = 9
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",
@@ -490,6 +490,26 @@ def select_map_import_rows(db: sqlite3.Connection, limit: int = 200) -> dict:
     return {"columns": ["rowid", *columns, "selected_observation_id"], "rows": [list(row) for row in rows]}
 
 
+def _map_scan_receipts(db, imports, artifacts):
+    """Fingerprint immutable assessment links without loading host facts on cache hits."""
+    from app.nmap_evidence import NMAP_ENDPOINT_PARSER
+
+    ids = [row[-1] for row in imports["rows"] if row[-1]]
+    ids.extend(row[0] for row in artifacts if row[3] == "scan.xml")
+    if not ids or not db.execute("SELECT 1 FROM sqlite_master WHERE name='endpoint_receipts'").fetchone():
+        return []
+    return [list(row) for row in db.execute("""
+        SELECT a.artifact_observation_id, a.assignment_id, link.assessment_id
+        FROM artifact_scope_assignments a
+        JOIN assessment_scope_assignment_links link USING(assignment_id)
+        JOIN entity_assessments e ON e.assessment_id=link.assessment_id AND e.scope_id=a.scope_id
+        WHERE a.artifact_observation_id IN (SELECT value FROM json_each(?))
+          AND e.parser_version=? AND NOT EXISTS (
+              SELECT 1 FROM artifact_scope_assignments next WHERE next.supersedes_assignment_id=a.assignment_id)
+        ORDER BY a.assignment_id, link.assessment_id
+    """, (json.dumps(ids), NMAP_ENDPOINT_PARSER))]
+
+
 def _scan_artifact_rows(db: sqlite3.Connection, run_ids: set[str]) -> list[list]:
     if not run_ids:
         return []
@@ -839,6 +859,7 @@ def capture_network_evidence_snapshot(
             artifact_rows = _scan_artifact_rows(db, relevant_run_ids)
             imports = select_map_import_rows(db)
             mutable = {
+                "map_scan_receipts": _map_scan_receipts(db, imports, artifact_rows),
                 "os_overrides": _table_rows(
                     db, "host_os_overrides", order_by="identity_key"
                 ),
@@ -858,6 +879,13 @@ def capture_network_evidence_snapshot(
                     order_by="saved_network_id",
                 ),
             }
+            from app.identity_overrides import os_address_scopes
+
+            os_addresses = set()
+            for decisions in (mutable["os_reviews"], mutable["os_overrides"]):
+                ip_col = decisions["columns"].index("ip")
+                os_addresses.update(row[ip_col] for row in decisions["rows"] if row[ip_col])
+            mutable["os_address_scopes"] = os_address_scopes(db, os_addresses)
             app_settings_exists = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'"
             ).fetchone()

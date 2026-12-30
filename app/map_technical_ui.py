@@ -320,8 +320,8 @@ const technicalMap=(()=>{
     // An OS family alone cannot distinguish a server and a workstation.
     if(!matches.includes('laptop')&&!matches.includes('pc')&&
        (/\bwindows\s+(?:10|11)\b/.test(os)||(/\bmac\s?os\b/.test(os)&&!/\bserver\b/.test(os))))matches.push('pc');
-    if(n.mac_conflict||matches.length>1)return {kind:'unknown',status:'Unknown',
-      reason:n.mac_conflict?'Multiple hardware addresses disagree. Check MAC evidence and observation times before assigning a type.':
+    if(n.mac_conflict||n.hostname_conflict||matches.length>1)return {kind:'unknown',status:'Unknown',
+      reason:n.hostname_conflict?'Hostnames disagree. Compare observation times in Evidence.':n.mac_conflict?'Multiple hardware addresses disagree. Check MAC evidence and observation times before assigning a type.':
         'Conflicting clues suggest '+matches.map(m=>types[m]).join(' and ')+'. Check the role, OS and saved evidence.'};
     if(declared)return {kind:'server',status:'Confirmed role',reason:'A server role was declared in this Network Scope.'};
     if(matches.length){
@@ -333,7 +333,7 @@ const technicalMap=(()=>{
   }
   function endpointChoice(n){
     const scopeId=mapNodeScope(n);
-    if(!scopeId||n.mac_conflict)return temporaryTypes.get(n);
+    if(!scopeId||n.mac_conflict||n.hostname_conflict)return temporaryTypes.get(n);
     const entry=endpointTypes.get(n.id);
     if(entry?.scope!==scopeId||entry.ip!==(n.ip||'')||!endpointKinds.includes(entry.kind))return null;
     if(entry.mac!==(n.mac||''))return null;
@@ -1132,7 +1132,7 @@ const technicalMap=(()=>{
     for(const key of endpointKinds)select.add(new Option(types[key],key));
     select.value=choice?.kind||'auto';
     verified.checked=choice?.confirmed===true;
-    const persistent=!!scopeId&&!n.mac_conflict;
+    const persistent=!!scopeId&&!n.mac_conflict&&!n.hostname_conflict;
     help.textContent=persistent?'Applies to this scoped endpoint in both layouts. Save the Map layout to keep it. Collected evidence stays unchanged.':
       'This endpoint has no unique scope or hardware identity. Changes last until you close Technical topology.';
     const stale=persistent&&!choice&&endpointTypes.has(n.id);

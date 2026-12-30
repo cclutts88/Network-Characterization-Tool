@@ -957,6 +957,13 @@ await eval(`(() => {
 {
   const render = new Function("esc", handler("formatSource",false,true)+"\n"+
     handler("formatMapEvidence",false,true)+"\nreturn formatMapEvidence;")(String);
+  const details=render([{kind:"nmap_import",label:"First XML",url:"/first",raw_url:"/first/raw"}],[
+    {ip:"192.0.2.1",hostname:"alpha.test",source_url:"/first",timestamp:null,recorded_at:"2026-05-05"},
+    {ip:"192.0.2.1",hostname:"other.test",source_url:"/other",timestamp:"2026-02-02"}]);
+  assert.ok(details.includes('href="/first/raw"') && details.indexOf("alpha.test")<details.indexOf("</a>"));
+  assert.match(details,/alpha.test.*Observation time unknown · Recorded 2026-05-05/);
+  assert.doesNotMatch(details,/other.test|Observed 2026-05-05/);
+  assert.match(render([{label:"XML",url:"/scan"}],[{source_url:"/scan",timestamp:"2026-02-01"}]),/Observed 2026-02-01/);
   const receipt = (id, version) => ({kind:"device_configuration",label:id,url:"/run/"+id,configuration_version:version});
   const html = render([receipt("new","v1"),receipt("change"),receipt("old","v1"),receipt("other")]);
   assert.equal((html.match(/Same configuration · 1 more/g)||[]).length,1);

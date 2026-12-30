@@ -205,7 +205,7 @@ def test_version_12_manual_context_migration_resumes_after_interruption(saved_sc
     assert schema.schema_state(db)["schema_version"] == 12
 
 
-def reach_scan(db, *, dated=True):
+def reach_scan(db, *, dated=True, state="open"):
     from test_automated_nmap_foundation import scoped_run
     from test_foundation_evidence import mac_lifecycle_xml
     from app.main import _comparison_evidence
@@ -213,6 +213,7 @@ def reach_scan(db, *, dated=True):
     from app.poc import merge_nmap_xml
 
     content = mac_lifecycle_xml(address=IP, mac=FIRST_MAC, start=250)
+    content = content.replace(b'state="open"', f'state="{state}"'.encode())
     if dated:
         phase, aggregate = db.parent / "phase.xml", db.parent / "combined.xml"
         phase.write_bytes(content)
@@ -383,6 +384,219 @@ def test_old_untimed_or_incomplete_identity_never_proves_order(saved_scans):
         review = review_manual_hostname(db, left, IP)
         assert review["assessment"] == "Order unknown"
         assert next(s for s in review["sources"] if s["source_id"] == source["observation_id"])["observed_at"] is None
+
+
+def test_map_uses_selected_source_time_not_registration_or_approval(saved_scans, monkeypatch):
+    import json
+    from app import network_map as nm
+    from app.evidence_time import time_key
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, nmap_import_adapter
+    from app.network_evidence_cache import _map_scan_receipts, select_map_import_rows
+    from app.scoped_hostname_inventory import scan_observation_windows
+
+    db, left, right, _, _ = saved_scans
+    monkeypatch.setattr(nm, "DB_PATH", db)
+    early = add_identity_scan(db, left, "old.test", FIRST_MAC, 100)
+    later = add_identity_scan(db, left, "new.test", NEXT_MAC, 300)
+    unknown = add_identity_scan(db, right, "other.test", FIRST_MAC, 500, undated=True)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="current.test")
+    originals = approval_rows(db)
+    files = {}
+    with connect_database(db) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS imports (
+            sha256 TEXT PRIMARY KEY, filename TEXT, stored_path TEXT, imported_at TEXT, analysis_json TEXT,
+            metadata_json TEXT DEFAULT '{}')""")
+        for item in (later, early, unknown):
+            path = canonical_artifact_path(artifact_root_for(db), item["sha256"])
+            files[path] = (path.read_bytes(), path.stat().st_mtime_ns)
+            conn.execute("""INSERT INTO imports(sha256,filename,stored_path,imported_at,analysis_json)
+                           VALUES(?,?,?,?,?)""", (item["sha256"], "archive.xml", str(path),
+                          "2026-12-29T15:15:59Z", json.dumps(main.parse_xml(path.read_bytes()))))
+        before = _map_scan_receipts(conn, select_map_import_rows(conn), [])
+    assert len(before) == 3
+    assert not scan_observation_windows(db, [(early["observation_id"], right)])
+    nodes = {}
+    assert nm.imported_hosts(nodes, {}, []) == 3
+    nm.apply_topology_host_identities(nodes, db)
+    by_scope = {row["scope_id"]: row for row in nodes.values()}
+    assert set(by_scope) == {left, right}
+    assert by_scope[left]["mac_conflict"] and not by_scope[left].get("analyst_hostname")
+    assert by_scope[right]["hostname"] == "other.test"
+    assert by_scope[right]["scan_observations"][0]["timestamp"] is None
+    assert by_scope[right]["mac_observations"][0]["last_observed"] is None
+    rows = {row["hostname"]: row for row in by_scope[left]["scan_observations"]}
+    assert time_key(rows["old.test"]["timestamp"]) == time_key("1970-01-01T00:01:49Z")
+    assert time_key(rows["new.test"]["timestamp"]) == time_key("1970-01-01T00:05:09Z")
+    assert all(item["recorded_at"] != item["timestamp"] for item in rows.values())
+    assert {ref["timestamp"] for service in by_scope[left]["services"] for ref in service["sources"]} == {
+        row["timestamp"] for row in rows.values()}
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=early["observation_id"],
+                    actor="tester", reason="withdraw the earlier observation", adapter=nmap_import_adapter())
+    with connect_database(db) as conn:
+        after = _map_scan_receipts(conn, select_map_import_rows(conn), [])
+    assert len(after) == 2 and all(row in before for row in after)
+    nodes = {}
+    assert nm.imported_hosts(nodes, {}, []) == 2
+    nm.apply_topology_host_identities(nodes, db)
+    current = next(row for row in nodes.values() if row["scope_id"] == left)
+    assert current["hostname"] == "current.test" and not current["mac_conflict"]
+    assert current["mac"] == NEXT_MAC and len(current["scan_observations"]) == 1
+    assert approval_rows(db) == originals
+    for path, expected in files.items():
+        assert (path.read_bytes(), path.stat().st_mtime_ns) == expected
+
+
+def test_map_keeps_different_interface_macs_separate_and_holds_conflicts():
+    from app import network_map as nm
+    from app.hunting import correlate_hunting_identity
+
+    source = dict(kind="arp_neighbor_table", scope_id="blue", label="Router", url="/router")
+    nodes = {}
+    alias = "192.0.2.90"
+    device = nm.ensure_ip_node(nodes, IP, role="router", source=source)
+    device["addresses"].append(alias)
+    nm.add_mac_observation(device, dict(ip=alias, mac=NEXT_MAC, vendor="Other"), source)
+
+    def current(ip, scope="blue", **extra):
+        host = dict(host_key="h", ip=ip, scope_id=scope, **extra)
+        return correlate_hunting_identity({"hosts": [host]}, {"nodes": [device]})["hosts"][0]
+
+    assert not current(IP).get("mac") and not current(IP).get("vendor")
+    assert current(alias)["mac"] == NEXT_MAC
+    assert not current(alias, "red").get("mac")
+    nm.add_mac_observation(device, dict(ip=IP, mac=FIRST_MAC), source)
+    assert not device["mac_conflict"]
+    assert current(IP)["mac"] == FIRST_MAC and current(alias)["mac"] == NEXT_MAC
+    nm.add_mac_observation(device, dict(ip=IP, mac=NEXT_MAC), dict(source, url="/second"))
+    assert device["mac_conflict"]
+    assert not current(IP).get("mac") and current(IP)["mac_conflict"]
+    assert not current(IP).get("vendor")
+    assert current(IP, mac=FIRST_MAC)["mac"] == FIRST_MAC
+    assert current(alias)["mac"] == NEXT_MAC and not current(alias).get("mac_conflict")
+    assert len(device["mac_observations"]) == 3
+
+
+def test_map_reused_address_never_combines_primary_identity():
+    from app import network_map as nm
+
+    for order in (0, 1):
+        nodes = {}
+        pairs = [("old.test", FIRST_MAC), ("new.test", NEXT_MAC)]
+        for name, mac in pairs[::1 if order else -1]:
+            host = dict(ip=IP, hostname=name, mac=mac, vendor=name, os="Linux")
+            nm.add_analysis_hosts(nodes, {"hosts": [host]}, dict(kind="nmap_import", scope_id="left",
+                                  label=name, url="/" + name, timestamp=None))
+        node, = nodes.values()
+        assert node["mac_conflict"]
+        assert not node.get("mac") and not node.get("hostname") and not node.get("vendor")
+        assert node["label"] == IP
+        assert {(item["hostname"], item["mac"], item["source_url"]) for item in node["scan_observations"]} == {
+            (name, mac, "/" + name) for name, mac in pairs}
+
+
+@pytest.mark.parametrize("second_mac", [NEXT_MAC, None])
+def test_disputed_alias_never_identifies_primary_or_switch_port(second_mac):
+    from app import network_map as nm
+    from app.hunting import correlate_hunting_identity
+
+    nodes, edges = {}, {}
+    source = dict(kind="nmap_import", scope_id="left", label="scan", url="/scan")
+    for name, mac in [("old.test", FIRST_MAC), ("new.test", second_mac), ("new.test", None)]:
+        host = dict(ip=IP, hostname=name, mac=mac, vendor="Original", os="Windows")
+        nm.add_analysis_hosts(nodes, {"hosts": [host]}, dict(source, label=name), edges)
+    row, = nodes.values()
+    assert not any(row.get(field) for field in ("mac", "os", "hostname", "vendor"))
+    router = nm.ensure_ip_node(nodes, "192.0.2.41", role="router", source=source)
+    nm.merge_device_alias(nodes, edges, router, IP, {})
+    assert not router.get("os") and not router.get("hostname") and not router.get("mac")
+    switch = nm.ensure_ip_node(nodes, "192.0.2.99", role="switch", source=source)
+    nm._match_switch_ports(nodes, edges, [(switch, {}, {"mac_table": [{"mac": FIRST_MAC}]}, source)])
+    assert not edges
+    result = correlate_hunting_identity({"hosts": [dict(host_key="k", ip=IP, scope_id="left")]},
+                                        {"nodes": [router]})
+    found, = result["hosts"]
+    assert found["hostname_conflict"] and not found.get("mac") and not found.get("device_type")
+
+
+@pytest.mark.parametrize("disputed", [True, False])
+def test_hunt_rechecks_os_when_hardware_arrives(disputed):
+    from app.hunting import build_hunting_analysis, correlate_hunting_identity
+
+    decision = dict(identity_key=f"ip:{IP}", os_name="Windows")
+    host = dict(ip=IP, os="Linux", effective_os="Windows", analyst_os_override=decision,
+                os_inference_review=decision, ports=[dict(port=22, protocol="tcp", service="ssh")])
+    topology = {"nodes": [dict(ip=IP, mac_conflict=disputed, mac_observations=[dict(ip=IP, mac=FIRST_MAC)])]}
+    results = correlate_hunting_identity(build_hunting_analysis({"hosts": [host]}), topology)
+    assert results["findings"]
+    for row in results["hosts"] + results["findings"]:
+        assert not row["analyst_os_override"] and not row["os_inference_review"]
+        assert row["os_display"] == row["effective_os"] == "Linux"
+    assert host["analyst_os_override"] == decision
+
+
+@pytest.mark.parametrize("mac", [None, FIRST_MAC])
+def test_overlapping_scopes_withhold_legacy_os_decisions(saved_scans, monkeypatch, mac):
+    from app.identity_overrides import set_os_override, apply_os_overrides, os_override_history
+
+    db, left, right, *_ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    decision = set_os_override(db, ip=IP, mac=mac, os_name="FreeBSD", analyst="Test", reason="Earlier review")
+    original = os_override_history(db, decision["identity_key"])
+    hosts = [dict(ip=IP, scope_id=scope, mac=mac, os="Linux") for scope in (left, right)]
+    for records in (hosts, hosts[:1], hosts[1:]):
+        apply_os_overrides(records, db)
+        assert all(row["effective_os"] == "Linux" for row in records)
+        assert not main._read_current_scan_annotations({"hosts": records})
+    assert os_override_history(db, decision["identity_key"]) == original
+
+
+@pytest.mark.parametrize("mac", [None, FIRST_MAC])
+def test_single_scope_os_support_stops_on_overlap(saved_scans, monkeypatch, mac):
+    from app.identity_overrides import apply_os_overrides, set_os_override
+
+    db, left, right, *_ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    ip = "192.0.2.61"
+    xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ip)
+    set_os_override(db, ip=ip, mac=mac, os_name="FreeBSD", analyst="Test", reason="Verified")
+    for scope_id in (left, right):
+        item = observation(db, "upload:" + scope_id, content=xml)
+        process(db, assign(db, item, {"scope_id": scope_id}))
+        host = dict(ip=ip, scope_id=left, mac=mac, os="Linux")
+        apply_os_overrides([host], db)
+        assert host["effective_os"] == ("FreeBSD" if scope_id == left else "Linux")
+        assert bool(main._read_current_scan_annotations({"hosts": [host]})) == (scope_id == left)
+
+
+@pytest.mark.parametrize("state", ["open", "open|filtered", "filtered", "closed"])
+def test_reach_identity_requires_open_service_and_original_link(saved_scans, state):
+    from app.automated_nmap_foundation import process_automated_scan_foundation
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+    from app.exposure_reports import _names_still_supported
+
+    db = saved_scans[0]
+    scope_id, ref = reach_scan(db, state=state)
+    process_automated_scan_foundation(db, ref["run_id"], "tester")
+    add_name(db, scope_id, review_manual_hostname(db, scope_id, IP)["review_token"], hostname="alpha.test")
+    deps = [{"source_family": NMAP_SCAN_RUN, "encounter_id": ref["run_id"]}]
+    with connect_database(db, read_only=True) as conn:
+        for change in ({}, {"url": "/wrong"}, {"analysis_url": "/wrong"}, {"run_id": "other"}):
+            report = reach_report(db, scope_id, {**ref, **change})
+            assert _names_still_supported(conn, db, report, deps) == (state == "open" and not change)
+
+
+def test_reassigned_mac_never_inherits_earlier_os_review(tmp_path):
+    from app.identity_overrides import set_os_override, apply_os_overrides, os_override_history
+
+    db = tmp_path / "analyzer.db"
+    review = set_os_override(db, ip=IP, mac=FIRST_MAC, os_name="Windows", analyst="Test", reason="confirmed OS")
+    original = os_override_history(db, review["identity_key"])
+    for mac in (None, NEXT_MAC):
+        record = dict(ip=IP, mac=mac, os="Linux")
+        apply_os_overrides([record], db)
+        assert record["effective_os"] == "Linux" and not record.get("analyst_os_override")
+    assert os_override_history(db, review["identity_key"]) == original
 
 
 def test_hunt_does_not_fill_historical_device_name_from_different_mac():

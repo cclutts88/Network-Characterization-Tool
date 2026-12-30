@@ -197,6 +197,32 @@ class IdentitySignal(NamedTuple):
     macs: list[str]
 
 
+def scan_observation_windows(db_path, selected):
+    """Resolve only the selected XML encounters. A receipt date is not a host observation."""
+    by_scope = {}
+    for source_id, scope in selected:
+        if source_id and scope:
+            by_scope.setdefault(scope, []).append(source_id)
+    windows = {}
+    if not by_scope:
+        return windows
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='endpoint_receipts'").fetchone():
+            return windows
+        query = _SCAN_SOURCES + """
+            SELECT source_id, ip, json_extract(facts_json,'$.evidence_time.host_start.utc'), observed_at
+            FROM scoped_scan WHERE source_id IN (SELECT value FROM json_each(:chosen))
+            AND json_extract(facts_json,'$.presence.classification')='confirmed'
+        """
+        for scope, ids in by_scope.items():
+            params = dict(ip="", scope=scope, parser=NMAP_ENDPOINT_PARSER, chosen=json.dumps(ids))
+            for source_id, ip, start, end in db.execute(query, params):
+                if time_key(start) and time_key(start) < time_key(end):
+                    windows.setdefault(source_id, {})[ip] = (start, end)
+    return windows
+
+
 def identity_observations(db, params, addresses, *, scan_sources=None):
     """Batch identity signals for the requested addresses across all source pages."""
     result = {ip: [] for ip in addresses}

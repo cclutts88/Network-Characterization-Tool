@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.evidence_time import time_key
+from app.mac_enrichment import normalize_mac
 from app.host_identities import scoped_address
 
 TOPOLOGY_SOURCE_RANK = {
@@ -9,43 +10,55 @@ TOPOLOGY_SOURCE_RANK = {
     "configuration_output": 3,
     "lldp_cdp_neighbor": 3,
     "automated_nmap": 2,
-    "imported_nmap": 2,
+    "nmap_import": 2,
 }
 
 
-def _topology_nodes_by_ip(topology: dict) -> dict[tuple[str, str], dict]:
-    result = {}
+def topology_by_address(topology):
+    nodes, disputed = {}, set()
     for node in topology.get("nodes") or []:
         for value in [node.get("ip"), *(node.get("addresses") or [])]:
-            if value:
-                result[scoped_address(node, value)] = node
-    return result
+            if not value:
+                continue
+            address = scoped_address(node, value)
+            if address in nodes and nodes[address] is not node:
+                disputed.add(address)
+            if node.get("mac_conflict") and (
+                not node.get("disputed_addresses") or address[1] in node["disputed_addresses"]
+            ):
+                disputed.add(address)
+            nodes[address] = node
+    return nodes, disputed
 
 
-def _best_mac_observation(node: dict) -> dict | None:
-    values = [
-        item for item in (node.get("mac_observations") or []) if item.get("mac")
-    ]
-    values.sort(
-        key=lambda item: (
-            TOPOLOGY_SOURCE_RANK.get(str(item.get("source_kind") or ""), 1),
-            time_key(item.get("last_observed")),
-        ),
-        reverse=True,
-    )
-    return values[0] if values else None
+def address_mac(node, ip, direct=None):
+    """Return only an undisputed observation for this address on this device."""
+    primary = node.get("ip") == ip
+    single = not any(a and a != ip for a in node.get("addresses") or [])
+    values = [item for item in node.get("mac_observations") or []
+              if item.get("mac") and (item.get("ip") == ip or
+                  (not item.get("ip") and primary and single))]
+    macs = {normalize_mac(value) for value in
+            [direct, node.get("mac") if primary else None, *(item["mac"] for item in values)] if value}
+    if len(macs) > 1 or None in macs:
+        return None, True
+    best = max(values, key=lambda item: (
+        TOPOLOGY_SOURCE_RANK.get(str(item.get("source_kind") or ""), 1),
+        time_key(item.get("last_observed")),
+    ), default=None)
+    return best, False
 
 
 def enrich_analysis_macs(
     analysis: dict,
-    topology: dict,
+    topology: dict | None = None,
     *,
     direct_source_label: str = "Selected Nmap XML",
     direct_source_url: str | None = None,
 ) -> dict:
     """Cross-reference missing scan MACs while retaining their evidence origin."""
     result = dict(analysis)
-    nodes_by_ip = _topology_nodes_by_ip(topology)
+    nodes_by_ip, disputed = topology_by_address(topology or {})
     hosts = []
     for original in analysis.get("hosts") or []:
         host = dict(original)
@@ -62,13 +75,17 @@ def enrich_analysis_macs(
             hosts.append(host)
             continue
         node = nodes_by_ip.get(scoped_address(host))
-        observation = _best_mac_observation(node or {})
+        observation, conflict = address_mac(node or {}, host.get("ip"))
+        if conflict or scoped_address(host) in disputed:
+            host["mac_conflict"] = True
+            hosts.append(host)
+            continue
         if not observation:
             hosts.append(host)
             continue
         host["mac"] = observation.get("mac")
         if not host.get("vendor"):
-            host["vendor"] = observation.get("vendor") or (node or {}).get("vendor")
+            host["vendor"] = observation.get("vendor")
         is_neighbor = observation.get("source_kind") == "arp_neighbor_table"
         details = [
             "MAC address correlated by IP; it was not reported in this Nmap scan.",

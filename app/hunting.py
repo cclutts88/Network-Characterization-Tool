@@ -8,7 +8,7 @@ from app.comparison import _explicit_port_assessed, _port_inventory, canonical_h
 from app.evidence_time import time_key
 from app.host_identities import retain_common_service_facts, scoped_address
 from app.ip_sort import ip_sort_key
-from app.identity_overrides import inference_signature
+from app.identity_overrides import inference_signature, recheck_os_decisions
 from app.os_inference import authoritative_os, infer_os_identity
 
 
@@ -718,18 +718,9 @@ def correlate_hunting_identity(
     result: dict, topology: dict, *, include_configuration_devices: bool = False
 ) -> dict:
     """Add attributable topology identity without replacing direct scan evidence."""
-    nodes_by_ip = {}
-    conflicting_addresses = set()
-    for node in topology.get("nodes") or []:
-        for value in [node.get("ip"), *(node.get("addresses") or [])]:
-            if value:
-                address = scoped_address(node, value)
-                if node.get("mac_conflict") or (
-                    address in nodes_by_ip and nodes_by_ip[address] is not node
-                ):
-                    conflicting_addresses.add(address)
-                nodes_by_ip[address] = node
+    from app.identity import address_mac, topology_by_address
 
+    nodes_by_ip, conflicting_addresses = topology_by_address(topology)
     hosts = [dict(item, source_refs=list(item.get("source_refs") or []))
              for item in result.get("hosts") or []]
     hosts_by_key = {}
@@ -756,40 +747,25 @@ def correlate_hunting_identity(
         node = nodes_by_ip.get(scoped_address(host))
         if not node or host.get("mixed_identity"):
             continue
-        if scoped_address(host) in conflicting_addresses or (direct_mac and any(
-            item.get("mac") and item["mac"].casefold() != direct_mac.casefold()
-            for item in node.get("mac_observations") or []
-        )):
+        observation, conflict = address_mac(node, host.get("ip"), direct_mac)
+        if conflict or scoped_address(host) in conflicting_addresses:
             host["mac_conflict"] = True
-        if direct_mac and node.get("mac") and direct_mac.casefold().replace("-", ":") != node["mac"].casefold().replace("-", ":"):
-            host["mac_conflict"] = True
-        # Selected scans already have source-checked names. A current Map label
-        # cannot fill an unnamed historical observation, even for the same MAC.
-        if not host.get("vendor") and node.get("vendor"):
-            host["vendor"] = node["vendor"]
-        if not host.get("os") and node.get("os"):
-            host["os"] = node["os"]
+        if node.get("hostname_conflict") and (
+            not node.get("disputed_names") or host.get("ip") in node["disputed_names"]
+        ):
+            host["hostname_conflict"] = True
+        if host.get("mac_conflict") or host.get("hostname_conflict"):
+            continue
+        if node.get("ip") == host.get("ip"):
+            if not host.get("vendor") and node.get("vendor"):
+                host["vendor"] = node["vendor"]
+            if not host.get("os") and node.get("os"):
+                host["os"] = node["os"]
         role = str(node.get("role") or "").strip()
         if role.casefold() in {"router", "firewall", "switch"}:
             host["device_type"] = role.replace("_", " ").title()
-        if direct_mac:
+        if direct_mac or not observation:
             continue
-        observations = [
-            item for item in (node.get("mac_observations") or []) if item.get("mac")
-        ]
-        observations.sort(
-            key=lambda item: (
-                item.get("source_kind") == "arp_neighbor_table",
-                item.get("source_kind") in {
-                    "device_configuration", "configuration_output", "lldp_cdp_neighbor",
-                },
-                time_key(item.get("last_observed")),
-            ),
-            reverse=True,
-        )
-        if not observations:
-            continue
-        observation = observations[0]
         host["mac"] = observation.get("mac")
         if not host.get("vendor") and observation.get("vendor"):
             host["vendor"] = observation["vendor"]
@@ -893,7 +869,7 @@ def correlate_hunting_identity(
                 if time_key(timestamp) > time_key(host.get("last_observed")):
                     host["last_observed"] = timestamp
 
-            if any(scoped_address(node, value) in conflicting_addresses for value in addresses):
+            if scoped_address(host) in conflicting_addresses:
                 host["mac_conflict"] = True
             configuration_findings = []
             for category, basis in _configuration_categories(node):
@@ -943,9 +919,13 @@ def correlate_hunting_identity(
                 if field in identity:
                     finding[field] = identity[field]
     for host in hosts:
+        recheck_os_decisions(host, host)
         _apply_host_os_identity(host)
     for finding in findings:
         identity = hosts_by_key.get(str(finding.get("host_key") or ""), {})
+        if finding.get("analyst_os_override") or finding.get("os_inference_review"):
+            recheck_os_decisions(finding, identity)
+            _apply_host_os_identity(finding)
         if finding.get("mixed_identity") or finding.get("source_refs") != identity.get("source_refs"):
             continue
         for field in (

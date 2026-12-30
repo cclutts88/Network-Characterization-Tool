@@ -14,6 +14,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 
 from app.evidence_time import time_key
+from app.scoped_hostname_inventory import scan_observation_windows
 from app.database import connect_database
 from app.map_interface_scopes import report_proof, annotate_interfaces
 from app.device_configs import CONFIG_DIR, _labeled_command_sections, active_configuration_text
@@ -42,7 +43,7 @@ from app.network_evidence_cache import (
     NetworkEvidenceSourceChanged,
     capture_network_evidence_snapshot,
     select_map_import_rows,
-    select_map_scan_rows,
+    select_map_scan_rows, _scan_artifact_rows,
 )
 from app.poc import DATA_DIR, DB_PATH, RUNS_DIR_NAME
 from app.ip_sort import ip_sort_key
@@ -228,6 +229,8 @@ def ensure_ip_node(nodes: dict[str, dict], ip: str, **values: object) -> dict:
     elif values.get("kind") == "gateway" and node["kind"] == "host":
         node["kind"] = "gateway"
     node["label"] = node.get("hostname") or node.get("role") or ip
+    if node.get("kind") == "host" and _disputed(node, ip):
+        _withhold_host_identity(node)
     if isinstance(source, dict):
         add_source(node, source)
     for service in values.get("services") or []:
@@ -238,6 +241,14 @@ def ensure_ip_node(nodes: dict[str, dict], ip: str, **values: object) -> dict:
             source=source if isinstance(source, dict) else None,
         )
     return node
+
+
+def _disputed(node, ip):
+    return ip in (node.get("disputed_addresses") or ()) or ip in (node.get("disputed_names") or ())
+
+
+def _withhold_host_identity(node):
+    node.update(mac=None, vendor=None, os=None, hostname=None, label=node["ip"])
 
 
 def add_mac_observation(node: dict, observation: dict, source: dict) -> bool:
@@ -264,7 +275,7 @@ def add_mac_observation(node: dict, observation: dict, source: dict) -> bool:
         "packet_count": int(observation.get("packet_count") or 1),
         "source_kind": source.get("kind"),
         "source_label": source.get("label"),
-        "source_url": source.get("url"),
+        "source_url": source.get("raw_url") or source.get("url"),
         "evidence": observation.get("evidence"),
     }
     signature = (
@@ -288,13 +299,22 @@ def add_mac_observation(node: dict, observation: dict, source: dict) -> bool:
         existing["packet_count"] = int(existing.get("packet_count") or 0) + item["packet_count"]
     else:
         node["mac_observations"].append(item)
-    if not node.get("mac"):
-        node["mac"] = mac
-    if vendor and not node.get("vendor"):
-        node["vendor"] = vendor
-    node["mac_conflict"] = len(
-        {value.get("mac") for value in node["mac_observations"] if value.get("mac")}
-    ) > 1
+    disputed = set(node.get("disputed_addresses") or [])
+    ip = item["ip"]
+    if any(value["mac"] != mac and value.get("ip") == ip for value in node["mac_observations"]):
+        disputed.add(ip)
+        node["disputed_addresses"] = sorted(disputed, key=str)
+    node["mac_conflict"] = bool(disputed)
+    if node.get("ip") == ip or node.get("kind") == "interface":
+        if _disputed(node, ip):
+            node["mac"] = None
+            if node.get("kind") == "host":
+                _withhold_host_identity(node)
+        else:
+            if not node.get("mac"):
+                node["mac"] = mac
+            if vendor and not node.get("vendor"):
+                node["vendor"] = vendor
     add_source(node, source)
     return True
 
@@ -479,7 +499,7 @@ def ensure_topology_neighbor_node(
             item for item in nodes.values()
             if item.get("scope_id") == source.get("scope_id")
             and item.get("kind") in {"device", "gateway", "host"}
-            and normalize_mac(item.get("mac")) == chassis_mac
+            and not item.get("mac_conflict") and normalize_mac(item.get("mac")) == chassis_mac
         )
         node = next(matches, None)
         ambiguous = next(matches, None) is not None
@@ -620,13 +640,19 @@ def add_analysis_hosts(
     analysis: dict,
     source: dict,
     edges: dict[tuple[str, str, str], dict] | None = None,
+    *, windows: dict | None = None,
 ) -> int:
     added = 0
+    original = source
     tool_gateway = container_default_gateway()
     for host in analysis.get("hosts") or []:
         ip = valid_ip(host.get("ip"))
         if not ip:
             continue
+        source = original
+        if windows is not None:
+            first, last = windows.get(ip, (None, None))
+            source = dict(original, timestamp=last, first_observed=first, recorded_at=original.get("timestamp"))
         services = []
         for port in host.get("ports") or []:
             services.append(
@@ -652,8 +678,14 @@ def add_analysis_hosts(
         )
         scan_observation = {
             "ip": ip,
+            "hostname": host.get("hostname") or host.get("name"),
+            "mac": normalize_mac(host.get("mac")),
+            "vendor": host.get("vendor"),
+            "os": os_label(host),
             "source_kind": source.get("kind"),
             "source_label": source.get("label"),
+            "first_observed": source.get("first_observed"),
+            "recorded_at": source.get("recorded_at"),
             "timestamp": source.get("timestamp"),
             "source_url": source.get("url"),
         }
@@ -667,11 +699,19 @@ def add_analysis_hosts(
                     "mac": host.get("mac"),
                     "vendor": host.get("vendor"),
                     "protocol": "nmap",
+                    "first_observed": source.get("first_observed"),
                     "confidence": "confirmed",
                     "evidence": "MAC address reported in Nmap XML",
                 },
                 source,
             )
+        if scan_observation["hostname"] and any(
+            row.get("hostname") and row["hostname"].rstrip(".").casefold() != scan_observation["hostname"].rstrip(".").casefold()
+            for row in destination["scan_observations"] if row.get("ip") == ip
+        ):
+            destination.update(hostname_conflict=True, disputed_names=[ip])
+        if _disputed(destination, ip):
+            _withhold_host_identity(destination)
         trace = host.get("trace") or {}
         hops = trace.get("hops") or []
         if hops:
@@ -761,6 +801,9 @@ def imported_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str]) -> 
         for name in ("sha256", "filename", "imported_at", "analysis_json")
     }
     scopes = retained_nmap_import_scopes(DB_PATH, [row[indexes["sha256"]] for row in selected["rows"]])
+    windows = scan_observation_windows(DB_PATH, [
+        (row[-1], scopes.get(row[indexes["sha256"]], {}).get("scope_id")) for row in selected["rows"]
+    ])
     count = 0
     for row in selected["rows"]:
         sha256, filename, imported_at, analysis_json = (
@@ -776,7 +819,8 @@ def imported_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str]) -> 
             "nmap_import", filename, imported_at, f"/api/imports/{sha256}"
         )
         source.update(scopes.get(sha256) or {})
-        count += add_analysis_hosts(nodes, analysis, source, edges)
+        source["raw_url"] = f"/api/nmap-observations/{quote(row[-1], safe='')}/raw" if row[-1] else f"/api/imports/{sha256}/raw"
+        count += add_analysis_hosts(nodes, analysis, source, edges, windows=windows.get(row[-1], {}))
     return count
 
 
@@ -829,6 +873,12 @@ def automated_scan_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str
         except (TypeError, json.JSONDecodeError):
             continue
     scopes = retained_nmap_run_scopes(DB_PATH, [item.get("run_id") for item in manifests])
+    with connect_database(DB_PATH, read_only=True) as db:
+        artifacts = _scan_artifact_rows(db, set(scopes)) if scopes else []
+    selected_ids = {row[2]: row[0] for row in artifacts if row[3] == "scan.xml"}
+    windows = scan_observation_windows(DB_PATH, [
+        (source_id, scopes[run]["scope_id"]) for run, source_id in selected_ids.items()
+    ])
     count = 0
     for manifest in manifests:
         run_id = manifest.get("run_id")
@@ -865,7 +915,7 @@ def automated_scan_hosts(nodes: dict[str, dict], edges: dict, warnings: list[str
             f"/api/scan-runs/{run_id}/artifacts/xml",
         )
         source.update(scopes.get(run_id) or {})
-        count += add_analysis_hosts(nodes, {"hosts": hosts}, source, edges)
+        count += add_analysis_hosts(nodes, {"hosts": hosts}, source, edges, windows=windows.get(selected_ids.get(run_id), {}))
         if source.get("scope_id"):
             for target in manifest.get("targets") or []:
                 try:
@@ -1636,9 +1686,9 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
             service,
             default_address=alias_ip,
         )
-    for field in ("hostname", "mac", "os"):
-        if not device.get(field) and alias.get(field):
-            device[field] = alias[field]
+    if alias.get("hostname_conflict"):
+        disputed = set(device.get("disputed_names") or []) | set(alias.get("disputed_names") or [alias_ip])
+        device.update(disputed_names=sorted(disputed), hostname_conflict=True)
     for observation in alias.get("mac_observations") or []:
         observation_source = source_record(
             observation.get("source_kind") or "merged_observation",
@@ -1756,6 +1806,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
     if selection_error:
         warnings.append(selection_error)
     parsed_devices: set[str] = set()
+    pending_switches = []
+    pending_interfaces = []
     scoped_aliases: dict[str | None, dict[str, str]] = {}
     count = 0
     for path, manifest, descriptor, repeats in map_configuration_versions(manifests):
@@ -1920,20 +1972,6 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             address = valid_interface_address(interface.get("address"))
             if address:
                 merge_device_alias(nodes, edges, node, str(ipaddress.ip_interface(address).ip), aliases)
-        observed_macs_by_ip = {
-            valid_ip(observation.get("ip")): observation.get("mac")
-            for observation in node.get("mac_observations") or []
-            if valid_ip(observation.get("ip")) and normalize_mac(observation.get("mac"))
-        }
-        for interface in interfaces:
-            address = valid_interface_address(interface.get("address"))
-            interface_ip = str(ipaddress.ip_interface(address).ip) if address else None
-            if not interface.get("mac") and interface_ip in observed_macs_by_ip:
-                interface["mac"] = normalize_mac(observed_macs_by_ip[interface_ip])
-                interface["mac_evidence"] = "MAC address reported for this interface IP in saved scan evidence"
-            if interface.get("mac"):
-                lookup = lookup_oui_vendor(interface["mac"])
-                interface["mac_vendor"] = lookup.get("vendor")
         interface_addresses = {
             item.get("name"): item.get("address")
             for item in interfaces
@@ -1959,20 +1997,20 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                     interface_node["collection_scope_id"] = setup["scope_id"]
             if interface.get("zone"):
                 interface_node["zone"] = interface["zone"]
+            address = valid_interface_address(interface.get("address"))
+            bound_ip = str(ipaddress.ip_interface(address).ip) if address else None
             if interface.get("mac"):
-                address = valid_interface_address(interface.get("address"))
-                add_mac_observation(
-                    interface_node,
-                    {
-                        "ip": str(ipaddress.ip_interface(address).ip) if address else None,
-                        "mac": interface["mac"],
-                        "interface": name,
-                        "protocol": "device_configuration",
-                        "confidence": "confirmed",
-                        "evidence": interface.get("mac_evidence"),
-                    },
-                    source,
-                )
+                interface["mac_vendor"] = lookup_oui_vendor(interface["mac"]).get("vendor")
+                observed = {
+                    "ip": bound_ip, "mac": interface["mac"], "interface": name,
+                    "protocol": "device_configuration", "confidence": "confirmed",
+                    "evidence": interface.get("mac_evidence"),
+                }
+                add_mac_observation(interface_node, observed, output_source)
+                if bound_ip:
+                    add_mac_observation(node, observed, output_source)
+            elif bound_ip:
+                pending_interfaces.append((node, interface_node, interface, bound_ip))
             interface_nodes[name] = interface_node
             if interface.get("switching"):
                 interface_node["switching"] = interface["switching"]
@@ -2104,59 +2142,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         interface_nodes_by_key = {
             interface_key(name): interface_node for name, interface_node in interface_nodes.items()
         }
-        for observation in switch_detail.get("mac_table", []):
-            learned_mac = normalize_mac(observation.get("mac"))
-            if not learned_mac:
-                continue
-            candidates = []
-            for candidate in nodes.values():
-                if candidate.get("scope_id") != evidence_scope:
-                    continue
-                if candidate["id"] == node["id"] or candidate.get("kind") in {"interface", "subnet"}:
-                    continue
-                candidate_macs = {normalize_mac(candidate.get("mac"))}
-                candidate_macs.update(
-                    normalize_mac(item.get("mac"))
-                    for item in candidate.get("mac_observations") or []
-                )
-                if learned_mac in candidate_macs:
-                    candidates.append(candidate)
-            if not candidates:
-                continue
-            origin = interface_nodes_by_key.get(interface_key(observation.get("interface"))) or node
-            for candidate in candidates:
-                add_source(candidate, switch_source)
-                port_observation = {
-                    **observation,
-                    "switch_id": node["id"],
-                    "unique_match": len(candidates) == 1,
-                    "switch_label": node.get("label"),
-                    "source_kind": switch_source["kind"],
-                    "source_label": switch_source["label"],
-                    "source_url": switch_source["url"],
-                    "timestamp": switch_source["timestamp"],
-                }
-                if port_observation not in candidate.setdefault("switchport_observations", []):
-                    candidate["switchport_observations"].append(port_observation)
-                label_parts = [observation.get("interface") or "switch port"]
-                if observation.get("vlan_id") is not None:
-                    label_parts.append(f"VLAN {observation['vlan_id']}")
-                label_parts.append("learned MAC")
-                add_edge(
-                    edges,
-                    origin["id"],
-                    candidate["id"],
-                    "switchport_learning",
-                    " · ".join(label_parts),
-                    "confirmed",
-                    observation.get("evidence"),
-                    True,
-                    observation={
-                        "source": switch_source, "source_interface": observation.get("interface"),
-                        "vlan_id": observation.get("vlan_id") if len(candidates) == 1 else None,
-                        "evidence": observation.get("evidence"),
-                    },
-                )
+        if switch_detail.get("mac_table"):
+            pending_switches.append((node, interface_nodes_by_key, switch_detail, switch_source))
         for route in routes:
             network = route["network"]
             parsed_network = ipaddress.ip_network(network)
@@ -2240,7 +2227,78 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 address,
                 observation={"source": output_source, "source_interface": name, "evidence": address},
             )
+    # Never relabel a scan observation as a configuration fact.
+    for device, port, interface, ip in pending_interfaces:
+        if _disputed(device, ip) or port.get("mac_conflict") or port.get("mac"):
+            continue
+        seen = next((row for row in device.get("mac_observations") or []
+                     if row.get("ip") == ip and row.get("protocol") == "nmap"), None)
+        if seen:
+            interface.update(mac=seen["mac"], mac_vendor=seen.get("vendor"),
+                             mac_evidence="MAC address reported for this interface IP in saved scan evidence")
+            port["mac"] = seen["mac"]
+            port["mac_observations"].append(dict(seen))
+    _match_switch_ports(nodes, edges, pending_switches)
     return count
+
+
+def _match_switch_ports(nodes, edges, pending_switches):
+    # A later device report may dispute a MAC seen earlier in this same build.
+    for node, interface_nodes_by_key, switch_detail, switch_source in pending_switches:
+        if node["id"] not in nodes:
+            continue
+        for observation in switch_detail.get("mac_table", []):
+            learned_mac = normalize_mac(observation.get("mac"))
+            if not learned_mac:
+                continue
+            candidates = []
+            for candidate in nodes.values():
+                if candidate.get("scope_id") != node.get("scope_id"):
+                    continue
+                if candidate["id"] == node["id"] or candidate.get("kind") in {"interface", "subnet"}:
+                    continue
+                candidate_macs = {normalize_mac(item.get("mac")) for item in candidate.get("mac_observations") or []
+                                  if not _disputed(candidate, item.get("ip"))}
+                if not _disputed(candidate, candidate.get("ip")):
+                    candidate_macs.add(normalize_mac(candidate.get("mac")))
+                if learned_mac in candidate_macs:
+                    candidates.append(candidate)
+            if not candidates:
+                continue
+            origin = interface_nodes_by_key.get(interface_key(observation.get("interface"))) or node
+            for candidate in candidates:
+                add_source(candidate, switch_source)
+                port_observation = {
+                    **observation,
+                    "switch_id": node["id"],
+                    "unique_match": len(candidates) == 1,
+                    "switch_label": node.get("label"),
+                    "source_kind": switch_source["kind"],
+                    "source_label": switch_source["label"],
+                    "source_url": switch_source["url"],
+                    "timestamp": switch_source["timestamp"],
+                }
+                if port_observation not in candidate.setdefault("switchport_observations", []):
+                    candidate["switchport_observations"].append(port_observation)
+                label_parts = [observation.get("interface") or "switch port"]
+                if observation.get("vlan_id") is not None:
+                    label_parts.append(f"VLAN {observation['vlan_id']}")
+                label_parts.append("learned MAC")
+                add_edge(
+                    edges,
+                    origin["id"],
+                    candidate["id"],
+                    "switchport_learning",
+                    " · ".join(label_parts),
+                    "confirmed",
+                    observation.get("evidence"),
+                    True,
+                    observation={
+                        "source": switch_source, "source_interface": observation.get("interface"),
+                        "vlan_id": observation.get("vlan_id") if len(candidates) == 1 else None,
+                        "evidence": observation.get("evidence"),
+                    },
+                )
 
 
 def add_membership_edges(nodes: dict[str, dict], edges: dict[tuple[str, str, str], dict]) -> None:

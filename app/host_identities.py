@@ -379,12 +379,12 @@ def retained_nmap_run_scopes(db_path: Path, run_ids: list[str]) -> dict[str, dic
 
 
 def retained_nmap_import_scopes(db_path: Path, digests: list[str]) -> dict[str, dict]:
-    """Resolve a hash-based view only when each encounter has the same scope."""
+    """Resolve a hash-based view only when all active encounters agree."""
     digests = list(dict.fromkeys(digests))
     if not digests or not db_path.is_file():
         return {}
     with connect_database(db_path, read_only=True) as db:
-        groups = import_scope_groups(db, digests)
+        groups = import_scope_groups(db, digests, active_only=True)
     return {
         digest: {"scope_id": scope, "scope_label": label}
         for digest, group in groups.items() if len(group) == 1
@@ -486,7 +486,7 @@ def apply_analysis_host_identities(
         for host in hosts:
             key = scoped_address(host)
             identity = identities.get(key)
-            if not identity or not matches_reviewed_observation(host, identity):
+            if not identity or host.get("mac_conflict") or host.get("hostname_conflict") or not matches_reviewed_observation(host, identity):
                 continue
             if scan_runs is not None or import_sha256 is not None or "scan_coverages" in host:
                 required = ({("nmap_import", import_sha256)} if import_sha256 is not None else
