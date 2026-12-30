@@ -205,26 +205,70 @@ def test_version_12_manual_context_migration_resumes_after_interruption(saved_sc
     assert schema.schema_state(db)["schema_version"] == 12
 
 
-def test_saved_reach_rechecks_original_manual_name_after_retirement(saved_scans):
-    from app.exposure_reports import get_exposure_report, init_exposure_report_storage, save_exposure_report
-    from app.evidence_retirement import retirement_authority_token
-    from app.evidence_retirement_sources import ARKIME_SUMMARY_IMPORT, NMAP_SCAN_RUN, NMAP_IMPORT
-    from test_network_evidence_cache import _simple_retire
+def reach_scan(db, *, dated=True):
+    from test_automated_nmap_foundation import scoped_run
+    from test_foundation_evidence import mac_lifecycle_xml
+    from app.main import _comparison_evidence
 
-    db, left, _, anchor, _ = saved_scans
-    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"])
-    name = approved_scoped_names(db)[left, IP]
-    init_exposure_report_storage(db)
+    from app.poc import merge_nmap_xml
+
+    content = mac_lifecycle_xml(address=IP, mac=FIRST_MAC, start=250)
+    if dated:
+        phase, aggregate = db.parent / "phase.xml", db.parent / "combined.xml"
+        phase.write_bytes(content)
+        merge_nmap_xml([phase], aggregate)
+        content = aggregate.read_bytes()
+    _, run, destination, _ = scoped_run(db.parent, db_path=db, content=content)
+    ref = _comparison_evidence([run], {"run_ids": [run["run_id"]]})["sources"][0]
+    return destination["scope_id"], ref
+
+
+def reach_report(db, scope_id, ref):
+    name = approved_scoped_names(db)[scope_id, IP]
+    return {"generated_at": "2026-12-30T11:55:00-06:00",
+            "target": {"saved_network_id": "sample", "scope_id": scope_id, "cidr": "192.0.2.0/24"},
+            "services": [{"ip": IP, "scope_id": scope_id, "analyst_hostname": name,
+                          "hostname": name["hostname"], "protocol": "tcp", "port": 22, "source_refs": [ref]}]}
+
+
+def store_reach(db, report, runs, complete=True):
+    from app.evidence_retirement import retirement_authority_token
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+    from app.exposure_reports import save_exposure_report
+
     with connect_database(db, read_only=True) as conn:
         token = retirement_authority_token(conn)
-    report = {"generated_at":"2026-12-30T11:55:00-06:00",
-              "services":[{"ip":IP, "scope_id":left, "analyst_hostname":name}]}
     save_exposure_report(
-        db, saved_network={"saved_network_id":"sample", "cidr":"192.0.2.0/24"},
-        generated_by="tester", port_snapshot=[], report=report, complete=True,
-        source_dependencies=[{"source_family":NMAP_SCAN_RUN, "encounter_id":"a"*32}],
-        authority_token=token,
+        db, saved_network=report["target"], generated_by="tester", port_snapshot=[], report=report,
+        source_dependencies=[{"source_family": NMAP_SCAN_RUN, "encounter_id": run} for run in runs],
+        complete=complete, authority_token=token,
     )
+
+
+@pytest.fixture
+def reviewed_service(saved_scans):
+    from app.automated_nmap_foundation import process_automated_scan_foundation
+
+    db = saved_scans[0]
+    scope_id, ref = reach_scan(db)
+    process_automated_scan_foundation(db, ref["run_id"], "tester")
+    add_name(db, scope_id, review_manual_hostname(db, scope_id, IP)["review_token"], hostname="alpha.test")
+    return db, scope_id, ref, reach_report(db, scope_id, ref)
+
+
+def test_saved_reach_rechecks_original_manual_name_after_retirement(saved_scans):
+    from app.automated_nmap_foundation import process_automated_scan_foundation
+    from app.exposure_reports import get_exposure_report
+    from app.evidence_retirement_sources import ARKIME_SUMMARY_IMPORT, NMAP_IMPORT
+    from test_network_evidence_cache import _simple_retire
+
+    db = saved_scans[0]
+    left, ref = reach_scan(db)
+    anchor = add_identity_scan(db, left, "alpha.test", FIRST_MAC, 200)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"])
+    process_automated_scan_foundation(db, ref["run_id"], "tester")
+    report = reach_report(db, left, ref)
+    store_reach(db, report, [ref["run_id"]])
     _simple_retire(db, ARKIME_SUMMARY_IMPORT, "b"*32)
     assert get_exposure_report(db, "sample", active_only=True)["report"] == report
     from app.evidence_retirement import retire_evidence
@@ -351,32 +395,182 @@ def test_hunt_does_not_fill_historical_device_name_from_different_mac():
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_reach_name_checked_on_conflict_and_replacement_without_retirement(saved_scans, complete):
-    from app.exposure_reports import get_exposure_report, init_exposure_report_storage, save_exposure_report
-    from app.evidence_retirement import retirement_authority_token
-    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+def test_reach_name_checked_on_conflict_and_replacement_without_retirement(reviewed_service, complete):
+    from app.exposure_reports import get_exposure_report
 
-    db, left, _, _, _ = saved_scans
-    add_identity_scan(db, left, "alpha.test", FIRST_MAC, 200)
-    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alpha.test")
-    name = approved_scoped_names(db)[left, IP]
-    init_exposure_report_storage(db)
-    with connect_database(db, read_only=True) as conn:
-        token = retirement_authority_token(conn)
-    report = {"generated_at":"2026-12-30T11:55:00-06:00",
-              "services":[{"ip":IP, "scope_id":left, "analyst_hostname":name}]}
-    save_exposure_report(
-        db, saved_network={"saved_network_id":"sample", "cidr":"192.0.2.0/24"},
-        generated_by="tester", port_snapshot=[], report=report, complete=complete,
-        source_dependencies=[{"source_family":NMAP_SCAN_RUN, "encounter_id":"a"*32}],
-        authority_token=token,
-    )
+    db, left, ref, report = reviewed_service
+    store_reach(db, report, [ref["run_id"]], complete)
     assert get_exposure_report(db, "sample", active_only=True)["report"] == report
     add_identity_scan(db, left, "beta.test", NEXT_MAC, 400)
     assert get_exposure_report(db, "sample", active_only=True) is None
     add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="beta.test", replace=True)
     assert get_exposure_report(db, "sample", active_only=True) is None
     assert get_exposure_report(db, "sample")["report"] == report
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("case", ["missing", "other_port", "wrong_url", "wrong_scope", "wrong_name", "unbound", "wrong_port"])
+def test_saved_reach_rechecks_every_named_service(reviewed_service, monkeypatch, complete, case):
+    from copy import deepcopy
+    from app import exposure_reports as reports
+    from app.evidence_retirement import RetiredEvidenceDependency
+
+    db, left, ref, report = reviewed_service
+    runs = [ref["run_id"], "f" * 32]
+    store_reach(db, report, runs, complete)
+    before = reports.get_exposure_report(db, "sample", active_only=True)
+    assert before["report"] == report
+    older = deepcopy(report)
+    second = deepcopy(report["services"][0])
+    if case == "wrong_port":
+        second["port"] = 443
+    elif case == "other_port":
+        second["port"] = 22
+    older["services"].append(second)
+    if case == "missing":
+        second.pop("source_refs")
+    elif case == "other_port":
+        second["source_refs"] = [{"run_id": runs[1], "url": f"/api/scan-runs/{runs[1]}/artifacts/xml"}]
+    elif case == "wrong_url":
+        second["source_refs"][0]["url"] = "/other.xml"
+    elif case == "wrong_scope":
+        second["scope_id"] = "elsewhere"
+    elif case == "wrong_name":
+        second["hostname"] = "other.test"
+    elif case == "unbound":
+        runs = runs[1:]
+    approvals = approval_rows(db)
+    with pytest.raises(RetiredEvidenceDependency):
+        store_reach(db, older, runs, complete)
+    assert reports.get_exposure_report(db, "sample", active_only=True) == before
+    # Seed the exact old storage format, including a valid binding for v3.
+    with monkeypatch.context() as old:
+        old.setattr(reports, "require_supported_names", lambda *args: None)
+        store_reach(db, older, runs, complete)
+    assert reports.get_exposure_report(db, "sample", active_only=True) is None
+    assert reports.get_exposure_report(db, "sample")["report"] == older
+    assert approval_rows(db) == approvals
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("start,dated", [(300, True), (245, True), (200, False)])
+def test_saved_reach_requires_reviewed_or_corroborated_later_scan(saved_scans, monkeypatch, complete, start, dated):
+    from app import exposure_reports as reports
+    from app.automated_nmap_foundation import process_automated_scan_foundation
+
+    db = saved_scans[0]
+    left, ref = reach_scan(db, dated=dated)
+    add_identity_scan(db, left, "alpha.test", FIRST_MAC, start)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alias.test")
+    process_automated_scan_foundation(db, ref["run_id"], "tester")
+    # IP, scope, MAC and approval all match. Only the capture interval disqualifies it.
+    report = reach_report(db, left, ref)
+    before = approval_rows(db)
+    with monkeypatch.context() as old:
+        old.setattr(reports, "require_supported_names", lambda *args: None)
+        store_reach(db, report, [ref["run_id"]], complete)
+    assert reports.get_exposure_report(db, "sample", active_only=True) is None
+    assert reports.get_exposure_report(db, "sample")["report"] == report
+    assert before == approval_rows(db)
+
+
+def test_saved_reach_split_scan_keeps_coverage_without_misattributing_services(reviewed_service):
+    from app import main
+    from app.hunting import build_hunting_analysis
+    from app.exposure_reports import get_exposure_report
+
+    db, left, ref, report = reviewed_service
+    sibling = "b" * 32
+    runs = [ref["run_id"], sibling]
+    service = report["services"][0]
+    host = dict(service, state="up",
+                ports=[dict(protocol="tcp", port=22, state="open", service="ssh")])
+    refs = [ref, {"run_id": sibling, "url": f"/api/scan-runs/{sibling}/artifacts/xml"}]
+    other = dict(host, ip="192.0.2.99", ports=[], hostname=None, analyst_hostname=None)
+    evidence = build_hunting_analysis({"hosts": [host, other], "_scan_parts": [(runs[0], [host]), (sibling, [other])]},
+                                      evidence={"evidence": {"sources": refs}})
+    assert evidence["findings"] and all(f["source_refs"] == [ref] for f in evidence["findings"])
+    assert evidence["hosts"][0]["source_refs"] == refs
+    evidence["source"] = {"scope_summaries": [{"run_ids": runs}]}
+    evidence["_reach_sources"] = {}
+    built = main.build_source_exposure_report(hunting=evidence, saved_networks=[report["target"]],
+                                               device_analyses=[], searchsploit={}, target_network=report["target"])
+    assert built["services"][0]["analyst_hostname"] == service["analyst_hostname"]
+    deps, complete = main.report_dependencies(evidence, [], built, [])
+    assert {entry["encounter_id"] for entry in deps} == set(runs)
+    store_reach(db, built, runs, complete)
+    assert get_exposure_report(db, "sample", active_only=True)["report"] == built
+    from test_network_evidence_cache import _simple_retire
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+    _simple_retire(db, NMAP_SCAN_RUN, sibling)
+    assert get_exposure_report(db, "sample", active_only=True) is None
+    assert get_exposure_report(db, "sample")["report"] == built
+
+
+@pytest.mark.parametrize("first_port", [None, 22, 53])
+def test_split_scan_host_summary_keeps_disputed_identity_off_services(first_port):
+    from app.hunting import build_hunting_analysis, correlate_hunting_identity
+
+    refs = [{"run_id": run, "url": "/" + run, "timestamp": f"2026-12-30T0{i}:00:00Z"}
+            for i, run in enumerate(("a", "b"))]
+    dns = dict(protocol="udp", port=53, state="open", service="domain")
+    ssh = dict(protocol="tcp", port=22, state="open", service="ssh")
+    first = dict(ip=IP, scope_id="left", state="up", mac="02:00:00:00:00:01", hostname="old.test",
+                 ports=([ssh] if first_port == 22 else [dns] if first_port else []))
+    second = dict(first, mac="02:00:00:00:00:02", hostname="new.test", ports=[dns])
+    result = build_hunting_analysis({"hosts": [first], "_scan_parts": [("a", [first]), ("b", [second])]},
+                                    evidence={"evidence": {"sources": refs}})
+    assert result["hosts_with_findings_count"] == 1
+    result = correlate_hunting_identity(result, {"nodes": [first]})
+    host, = result["hosts"]
+    assert not host["hostname"] and not host["mac"] and not host["hostname_aliases"]
+    assert host["last_observed"] == refs[1]["timestamp"]
+    assert host["protocols"] == (["tcp", "udp"] if first_port == 22 else ["udp"])
+    assert set(host["categories"]) == {item["category"] for item in result["findings"]}
+    assert host["capability_states"] and host["finding_count"] == len(result["findings"])
+    for item in result["findings"]:
+        if first_port == 53:
+            assert not item["hostname"] and not item["mac"] and item["source_refs"] == refs
+        else:
+            index = int(item["port"] == 53)
+            assert item["hostname"] == (first, second)[index]["hostname"]
+            assert item["source_refs"] == [refs[index]]
+
+
+@pytest.mark.parametrize("step", ["list", "detail", "generate"])
+def test_saved_reach_rechecks_approval_at_handoff(reviewed_service, monkeypatch, step):
+    from types import SimpleNamespace
+    from app import main
+    from app.exposure_reports import get_exposure_report
+
+    db, left, ref, report = reviewed_service
+    store_reach(db, report, [ref["run_id"]])
+    target = report["target"]
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "list_saved_networks", lambda _: [target])
+    monkeypatch.setattr(main, "_report_networks_with_scope", lambda networks: networks)
+    monkeypatch.setattr(main, "_latest_network_evidence", lambda **kwargs: {})
+    monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: [])
+    monkeypatch.setattr(main, "build_source_exposure_report", lambda **kwargs: report)
+    monkeypatch.setattr(main, "enrich_hunting_with_searchsploit", lambda _: {})
+    deps = get_exposure_report(db, "sample")["source_dependencies"]
+    monkeypatch.setattr(main, "report_dependencies", lambda *args: (deps, True))
+    method = "list_exposure_report_summaries" if step == "list" else "get_exposure_report"
+    read = getattr(main, method)
+
+    def during(*args, **kwargs):
+        result = read(*args, **kwargs)
+        add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="new.test", replace=True)
+        return result
+
+    monkeypatch.setattr(main, method, during)
+    request = SimpleNamespace(state=SimpleNamespace(analyst=None))
+    with pytest.raises(main.HTTPException) as exc:
+        {"list": main.list_retained_exposure_reports, "detail": lambda: main.get_retained_exposure_report("sample"),
+         "generate": lambda: main.generate_retained_exposure_report("sample", request)}[step]()
+    assert exc.value.status_code == 409
+    assert get_exposure_report(db, "sample", active_only=True) is None
+    assert get_exposure_report(db, "sample")["report"] == report
+
 
 def test_time_bound_scan_names_keep_source_scope_and_approval_history(saved_scans):
     from app.evidence_retirement import retire_evidence

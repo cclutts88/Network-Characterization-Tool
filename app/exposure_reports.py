@@ -266,6 +266,7 @@ def save_exposure_report(
                 source_family=str(dependency["source_family"]),
                 encounter_id=str(dependency["encounter_id"]),
             )
+        require_supported_names(db, db_path, report, dependencies)
         stored_report = {
             "contract": "nct-reach-exposure-report-v3" if complete else "nct-reach-exposure-report-v2",
             "report": report,
@@ -326,36 +327,47 @@ def _row_to_record(row: tuple) -> dict:
     }
 
 
-def _names_still_supported(db, db_path, report):
-    from app.scoped_hostnames import current_hostname_selection
+def _names_still_supported(db, db_path, report, dependencies):
+    """Each service must still have support from its own linked observations."""
+    from app.scoped_hostnames import supported_hostname_services
 
     db.row_factory = sqlite3.Row
-    verified = set()
+    bound_runs = {item["encounter_id"] for item in dependencies if item["source_family"] == NMAP_SCAN_RUN}
+    verified = {}
     for service in report.get("services") or []:
+        if not isinstance(service, dict):
+            return False
         name = service.get("analyst_hostname")
-        if not name:
+        if name is None:
             continue
-        if not isinstance(name, dict) or not name.get("decision_id"):
+        if not isinstance(name, dict):
             return False
-        identity = (name["decision_id"], service.get("scope_id"), service.get("ip"), name.get("hostname"))
-        if identity in verified:
-            continue
-        cursor = db.execute(
-            """SELECT d.* FROM scoped_hostname_decisions d
-               WHERE d.decision_id=? AND d.scope_id=? AND d.ip=? AND d.action='approved'
-                 AND NOT EXISTS (SELECT 1 FROM scoped_hostname_decisions newer
-                                 WHERE newer.scope_id=d.scope_id AND newer.ip=d.ip
-                                   AND newer.action='approved' AND newer.revision>d.revision)""",
-            identity[:3],
-        )
-        row = cursor.fetchone()
-        if row is None:
+        identity = (name.get("decision_id"), service.get("scope_id"), service.get("ip"), name.get("hostname"))
+        if not all(isinstance(value, str) and value for value in identity):
             return False
-        selected = current_hostname_selection(db, db_path, row)
-        if selected["status"] != "approved" or selected["hostname"] != name.get("hostname"):
+        if (service.get("state") not in (None, "open")
+                or not isinstance(service.get("protocol"), str) or type(service.get("port")) is not int
+                or service.get("hostname") != identity[3]
+                or (report.get("target") or {}).get("scope_id") not in (None, identity[1])):
             return False
-        verified.add(identity)
+        if identity not in verified:
+            verified[identity] = supported_hostname_services(db, db_path, *identity)
+        refs = service.get("source_refs")
+        if not isinstance(refs, list) or not refs:
+            return False
+        for ref in refs:
+            run = ref.get("run_id") if isinstance(ref, dict) else None
+            if (not isinstance(run, str) or run not in bound_runs
+                    or (run, service.get("protocol"), service.get("port")) not in verified[identity]
+                    or ref.get("url") != f"/api/scan-runs/{run}/artifacts/xml"
+                    or ref.get("analysis_url", f"/analysis?run={run}") != f"/analysis?run={run}"):
+                return False
     return True
+
+
+def require_supported_names(db, db_path, report, dependencies):
+    if not _names_still_supported(db, db_path, report, dependencies):
+        raise RetiredEvidenceDependency("A service no longer has a verified hostname for its source scans.")
 
 
 def _active_reports(db, db_path, records):
@@ -414,7 +426,7 @@ def _active_reports(db, db_path, records):
                 continue
         # Conflicting observations can arrive without any retirement event.
         try:
-            if not _names_still_supported(db, db_path, record["report"]):
+            if not _names_still_supported(db, db_path, record["report"], deps):
                 continue
         except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
             continue
@@ -481,6 +493,7 @@ def list_exposure_report_summaries(
     hunting: dict,
     *,
     active_only: bool = False,
+    checked_reports: list | None = None,
 ) -> list[dict]:
     summaries: list[dict] = []
     retained_reports = _all_exposure_reports(db_path, active_only=active_only)
@@ -509,5 +522,7 @@ def list_exposure_report_summaries(
         if record and (not active_only or matches_network(record, network)):
             current = exposure_port_snapshot(hunting, str(network.get("cidr") or ""), network.get("scope_id"))
             base.update(exposure_report_status(record, current))
+            if checked_reports is not None:
+                checked_reports.append(record)
         summaries.append(base)
     return summaries

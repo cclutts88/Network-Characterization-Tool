@@ -419,6 +419,7 @@ from app.exposure_reports import (
     matches_network,
     report_dependencies,
     require_current_target,
+    require_supported_names,
     topology_sources,
     exposure_port_snapshot,
     exposure_report_status,
@@ -5258,7 +5259,7 @@ def _require_matching_comparison_scope(before: list[dict], after: list[dict]) ->
 
 
 def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = None, *,
-                        scan_runs: dict | None = None) -> dict:
+                        scan_runs: dict | None = None, parts: list | None = None) -> dict:
     init_poc_storage(DB_PATH)
     analyses = []
     if scopes is None:
@@ -5284,6 +5285,8 @@ def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = 
                 {**analysis, "hosts": [dict(host) for host in analysis.get("hosts") or []]},
                 scopes[manifest["run_id"]],
             )
+        if parts is not None:
+            parts.append((manifest["run_id"], [dict(host) for host in analysis.get("hosts") or []]))
         if scan_runs is not None:
             for host in analysis.get("hosts") or []:
                 scan_runs.setdefault(scoped_address(host), set()).add(("nmap_scan", manifest["run_id"]))
@@ -5300,8 +5303,22 @@ def _run_group_analysis_with_overrides(
     identities: dict[tuple[str, str], dict] | None = None,
 ) -> dict:
     """Apply current analyst identity only to presentation/correlation views."""
-    scan_runs = {}
-    analysis = apply_analysis_os_overrides(_run_group_analysis(manifests, scopes, scan_runs=scan_runs), DB_PATH)
+    parts = [] if len(manifests) > 1 else None
+    scan_runs = {} if parts is None else None
+    analysis = _run_group_analysis(manifests, scopes, scan_runs=scan_runs, parts=parts)
+    if parts:
+        from app.scoped_hostnames import approved_scoped_names
+
+        # A multipart report may describe different occupants of one address.
+        # Apply the review to each contributing observation before merging.
+        if identities is None:
+            identities = approved_scoped_names(DB_PATH, for_scans=True)
+        apply_analysis_os_overrides({"hosts": [host for _, hosts in parts for host in hosts]}, DB_PATH)
+        for run, hosts in parts:
+            members = {scoped_address(host): {("nmap_scan", run)} for host in hosts}
+            apply_analysis_host_identities({"hosts": hosts}, DB_PATH, identities=identities, scan_runs=members)
+        return {**analysis, "_scan_parts": parts}
+    apply_analysis_os_overrides(analysis, DB_PATH)
     return apply_analysis_host_identities(analysis, DB_PATH, identities=identities, scan_runs=scan_runs)
 
 
@@ -7543,21 +7560,23 @@ def generate_source_exposure_report() -> dict:
     return result
 
 
-def _report_authority(targets=()) -> dict:
+def _report_authority(targets=(), reports=()) -> dict:
     try:
         with connect_database(DB_PATH, read_only=True) as db:
             db.execute("BEGIN")
             for target in targets:
                 require_current_target(db, target)
+            for record in reports:
+                require_supported_names(db, DB_PATH, record["report"], record["source_dependencies"])
             return retirement_authority_token(db)
     except RetiredEvidenceDependency as exc:
-        raise HTTPException(status_code=409, detail="Saved Network changed. Refresh the report list.") from exc
+        raise HTTPException(status_code=409, detail="Network or supporting evidence changed. Refresh the report list.") from exc
     except (EvidenceRetirementError, sqlite3.Error) as exc:
         raise HTTPException(status_code=503, detail="Cannot verify retirement history.") from exc
 
 
-def _check_report_authority(expected: dict, targets) -> None:
-    if _report_authority(targets) != expected:
+def _check_report_authority(expected: dict, targets, reports) -> None:
+    if _report_authority(targets, reports) != expected:
         raise HTTPException(status_code=409, detail="Retained evidence changed. Refresh the report list.")
 
 
@@ -7586,7 +7605,8 @@ def list_retained_exposure_reports() -> dict:
     hunting = _latest_network_evidence()
     networks = _report_networks_with_scope(list_saved_networks(DB_PATH))
     try:
-        reports = list_exposure_report_summaries(DB_PATH, networks, hunting, active_only=True)
+        checked = []
+        reports = list_exposure_report_summaries(DB_PATH, networks, hunting, active_only=True, checked_reports=checked)
     except (EvidenceRetirementError, sqlite3.Error) as exc:
         raise HTTPException(status_code=503, detail="Cannot verify retirement history.") from exc
     result = {
@@ -7594,7 +7614,7 @@ def list_retained_exposure_reports() -> dict:
         "reports": reports,
         "disclaimer": "Freshness compares retained observed ports and sends no network traffic.",
     }
-    _check_report_authority(retirement_token, networks)
+    _check_report_authority(retirement_token, networks, checked)
     return result
 
 
@@ -7614,7 +7634,7 @@ def get_retained_exposure_report(saved_network_id: str) -> dict:
         "summary": exposure_report_status(record, current),
         "report": record["report"],
     }
-    _check_report_authority(retirement_token, [network])
+    _check_report_authority(retirement_token, [network], [record])
     return result
 
 
@@ -7655,7 +7675,7 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
             status_code=409,
             detail="Retained evidence changed while this report was built. Retry the request.",
         ) from exc
-    _check_report_authority(report_authority_token, [target])
+    _check_report_authority(report_authority_token, [target], [saved] if saved else [])
     if (not saved or saved["retirement_authority"] != report_authority_token or saved["complete"] != complete
             or saved["report"] != report or saved["generated_by"] != generated_by
             or saved["port_snapshot"] != snapshot or saved["source_dependencies"] != dependencies):

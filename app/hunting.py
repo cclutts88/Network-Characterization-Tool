@@ -477,6 +477,8 @@ def build_hunting_analysis(
     evidence: dict | None = None,
     subnets: list[str] | None = None,
 ) -> dict:
+    if analysis.get("_scan_parts"):
+        return _multipart_hunt(analysis, evidence or {}, subnets)
     findings = []
     hosts = []
     for host in analysis.get("hosts", []) or []:
@@ -572,21 +574,7 @@ def build_hunting_analysis(
             "os_inference": os_identity["os_inference"],
             "subnet": subnet,
             "device_type": device_type,
-            "categories": sorted(
-                categories, key=lambda item: CATEGORY_ORDER.index(item)
-            ),
-            "protocols": sorted({
-                item["protocol"] for item in host_findings if item.get("protocol")
-            }),
-            "services": _service_observations(host_findings),
-            "nonstandard_port": any(
-                item.get("nonstandard_port") for item in host_findings
-            ),
-            "capability_states": [
-                state for state in STATE_ORDER
-                if any(state in item["evidence_states"] for item in host_findings)
-            ],
-            "finding_count": len(host_findings),
+            **_host_service_summary(host_findings, categories),
             "state": host.get("state"),
             "observed_ports": list(host.get("observed_ports") or []),
             "scan_coverages": scan_coverages,
@@ -603,10 +591,66 @@ def build_hunting_analysis(
     )
 
 
+def _host_service_summary(host_findings, categories):
+    return {
+        "categories": sorted(
+            categories, key=lambda item: CATEGORY_ORDER.index(item)
+        ),
+        "protocols": sorted({
+            item["protocol"] for item in host_findings if item.get("protocol")
+        }),
+        "services": _service_observations(host_findings),
+        "nonstandard_port": any(
+            item.get("nonstandard_port") for item in host_findings
+        ),
+        "capability_states": [
+            state for state in STATE_ORDER
+            if any(state in item["evidence_states"] for item in host_findings)
+        ],
+        "finding_count": len(host_findings),
+    }
+
+
+def _multipart_hunt(analysis, evidence, subnets):
+    """Keep per-service sources exact and retain group-wide coverage dependencies."""
+    refs = (evidence.get("evidence") or {}).get("sources") or []
+    by_run = {ref["run_id"]: ref for ref in refs}
+    parts = []
+    for run, hosts in analysis["_scan_parts"]:
+        ref = by_run[run]
+        partial = {"hosts": hosts, "coverage": analysis.get("coverage"),
+                   "phase_host_gaps": analysis.get("phase_host_gaps")}
+        parts.append(build_hunting_analysis(
+            partial, evidence={"evidence": {"sources": [ref]}, "completed_at": ref.get("timestamp")},
+            subnets=subnets,
+        ))
+    hosts, findings, _ = _merge_hunt_rows(parts, multipart=True)
+    original = {canonical_host_key(host): host for host in analysis.get("hosts") or []}
+    services = defaultdict(list)
+    for service in findings:
+        services[service["host_key"]].append(service)
+    for host in hosts:
+        key = host["host_key"]
+        host["source_refs"] = list(refs)
+        host["observed_ports"] = list(original[key].get("observed_ports") or [])
+        categories = {item["category"] for item in services[key]}
+        host.update(_host_service_summary(services[key], categories))
+        if not host.get("mixed_identity"):
+            host["device_type"] = _device_type(host, categories)
+        for coverage in host["scan_coverages"]:
+            coverage["source_refs"] = list(refs)
+    return _summarize_hunting(hosts, findings, source=evidence, warnings=list(analysis.get("warnings") or []))
+
+
 def merge_hunting_analyses(
     analyses: list[dict], *, source: dict | None = None
 ) -> dict:
     """Combine newest-first hunting results while retaining one current host/service view."""
+    hosts, findings, warnings = _merge_hunt_rows(analyses)
+    return _summarize_hunting(hosts, findings, source=source or {}, warnings=warnings)
+
+
+def _merge_hunt_rows(analyses, *, multipart=False):
     hosts: dict[str, dict] = {}
     observed_macs = defaultdict(set)
     findings: dict[tuple[str, str, int, str], dict] = {}
@@ -623,6 +667,13 @@ def merge_hunting_analyses(
                 hosts[key] = dict(host, source_refs=list(host.get("source_refs") or []),
                                   scan_coverages=list(host.get("scan_coverages") or []))
             else:
+                if multipart:
+                    combined = hosts[key]
+                    retain_common_service_facts(combined, host)
+                    if combined.get("mixed_identity"):
+                        combined.update(hostname_origin=None, hostname_aliases=[], hostname_conflict=True)
+                    if time_key(host.get("last_observed")) > time_key(combined.get("last_observed")):
+                        combined["last_observed"] = host["last_observed"]
                 if host.get("mac_conflict") or len(observed_macs[key]) > 1:
                     hosts[key]["mac_conflict"] = True
                 known_sources = {
@@ -647,6 +698,12 @@ def merge_hunting_analyses(
                 findings[key] = dict(finding, source_refs=list(finding.get("source_refs") or []))
             else:
                 retain_common_service_facts(findings[key], finding)
+                if multipart:
+                    combined = findings[key]
+                    if time_key(finding.get("last_observed")) > time_key(combined.get("last_observed")):
+                        combined["last_observed"] = finding["last_observed"]
+                    if combined.get("state") != finding.get("state"):
+                        combined["state"] = "open|filtered"
                 known_sources = {
                     item.get("url") for item in findings[key].get("source_refs") or []
                 }
@@ -654,12 +711,7 @@ def merge_hunting_analyses(
                     item for item in finding.get("source_refs") or []
                     if item.get("url") not in known_sources
                 )
-    return _summarize_hunting(
-        list(hosts.values()),
-        list(findings.values()),
-        source=source or {},
-        warnings=warnings,
-    )
+    return list(hosts.values()), list(findings.values()), warnings
 
 
 def correlate_hunting_identity(
@@ -702,7 +754,7 @@ def correlate_hunting_identity(
                 "detail": "MAC address reported directly in the selected Nmap evidence.",
             }
         node = nodes_by_ip.get(scoped_address(host))
-        if not node:
+        if not node or host.get("mixed_identity"):
             continue
         if scoped_address(host) in conflicting_addresses or (direct_mac and any(
             item.get("mac") and item["mac"].casefold() != direct_mac.casefold()

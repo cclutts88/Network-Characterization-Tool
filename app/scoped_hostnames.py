@@ -560,6 +560,39 @@ def _eligible_scan_sources(records, reference, context, hostname, sources):
     return sorted(eligible - rejected)
 
 
+def supported_hostname_services(db, db_path, decision_id, scope_id, ip, hostname):
+    """Recheck a retained decision and scan receipts in the caller's snapshot."""
+    row = db.execute(
+        """SELECT * FROM scoped_hostname_decisions
+           WHERE scope_id=? AND ip=? AND action='approved'
+           ORDER BY revision DESC LIMIT 1""", (scope_id, ip),
+    ).fetchone()
+    if not row or row["decision_id"] != decision_id or row["hostname"] != hostname:
+        return set()
+    sources = {}
+    params = inventory_params(db, db_path, scope_id, ip)
+    records = identity_observations(db, params, [ip], scan_sources=sources)[ip]
+    if current_hostname_selection(db, db_path, row, signals=records)["status"] != "approved":
+        return set()
+    context = json.loads(row["context_json"])
+    eligible = _eligible_scan_sources(records, review_reference(records, context), context, hostname, sources)
+    receipts = {record.receipt: sources[record.source_id][1] for record in records
+                if record.receipt and sources.get(record.source_id) in eligible
+                and sources[record.source_id][0] == "nmap_scan"}
+    if not receipts:
+        return set()
+    rows = db.execute("""
+        SELECT r.assessment_id, s.protocol, s.port
+        FROM service_receipts r
+        JOIN service_entities s ON s.entity_id=r.service_id
+        JOIN endpoint_entities e ON e.entity_id=s.host_id
+        WHERE e.scope_id=? AND e.address=?
+          AND r.assessment_id IN (SELECT value FROM json_each(?))
+          AND json_extract(r.facts_json, '$.state.state') = 'open'
+    """, (scope_id, ip, json.dumps(list(receipts))))
+    return {(receipts[assessment], protocol, port) for assessment, protocol, port in rows}
+
+
 def approved_scoped_names(db_path: Path, scope_id: str | None = None, *, for_scans=False) -> dict[tuple[str, str], dict]:
     if not db_path.is_file():
         return {}

@@ -38,7 +38,7 @@ from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_s
 from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 7
+NETWORK_MODEL_CONTRACT_VERSION = 8
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",

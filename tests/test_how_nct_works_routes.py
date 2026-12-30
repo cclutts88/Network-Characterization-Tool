@@ -17,6 +17,8 @@ def test_help_starts_with_available_actions():
     assert "one-time password" not in username.lower()
     assert "A blank name" in SHELL_SCRIPT and "Mixed observations" in SHELL_SCRIPT and "Mixed observations" in full
     assert "reviewed scan or later evidence" in full
+    assert "each reviewed name against the scans for that service" in full
+    assert "reviewed name belongs to a different scan" in SHELL_SCRIPT
     assert "My workspace help" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
     assert "Follow the outlined control. Minimize the tutorial panel" in full

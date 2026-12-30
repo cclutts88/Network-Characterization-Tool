@@ -169,18 +169,17 @@ def test_original_decision_required_after_retirement(saved, monkeypatch):
     from app import scoped_hostnames
     db, _, evidence = saved
     evidence["hosts"][0]["analyst_hostname"] = dict(hostname="workshop", decision_id="first")
-    with connect_database(db) as conn:
-        conn.execute("CREATE TABLE scoped_hostname_decisions(decision_id,scope_id,ip,action,revision)")
-        conn.executemany("INSERT INTO scoped_hostname_decisions VALUES (?,'blue','192.0.2.10','approved',?)",
-                         [("first",1), ("later",0)])
+    evidence["hosts"][0]["hostname"] = "workshop"
+    evidence["hosts"][0]["source_refs"][0]["url"] = "/api/scan-runs/" + "a"*32 + "/artifacts/xml"
     seen = []
     suspended = False
 
-    def decision(conn, path, row):
-        seen.append(row["decision_id"])
-        return dict(status="suspended" if suspended and row["decision_id"] == "first" else "approved", hostname="workshop")
+    def support(conn, path, decision_id, scope_id, ip, hostname):
+        seen.append(decision_id)
+        assert (scope_id, ip, hostname) == ("blue", "192.0.2.10", "workshop")
+        return set() if suspended else {("a"*32, "tcp", 443)}
 
-    monkeypatch.setattr(scoped_hostnames, "current_hostname_selection", decision)
+    monkeypatch.setattr(scoped_hostnames, "supported_hostname_services", support)
     original = generate()["report"]
     assert seen and set(seen) == {"first"}
     seen.clear()

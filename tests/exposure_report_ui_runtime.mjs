@@ -194,6 +194,42 @@ await eval(`(() => {
   assert.equal((missing.match(/generate-network-report/g)||[]).length,1,'a network with no report still offers Generate report');
 })()`);
 
+await eval(`(async()=>{
+  let exposureReport,activeReportNetworkId='sample',reportRequestRevision=1,reportCatalogLoaded=true;
+  let saved=0,confirmed=true,refreshed=0,reportCatalogPromise=null;
+  const location={hash:'#exposureReportPanel'},ensureReachContext=async()=>{};
+  ${handler('currentReachTask')}
+  ${asyncHandler('activateReachTask')}
+  const controls={exportReport:node(),reportStatus:node(),reportCatalogStatus:node()},$=id=>controls[id];
+  const document={createElement:()=>({click:()=>saved++})},confirm=()=>confirmed;
+  const clearExposureWorkspace=()=>{exposureReport=null;};
+  const loadReportCatalog=async()=>{refreshed++;reportRequestRevision++;reportCatalogLoaded=true;};
+  const responseData=async r=>r.data;
+  let fetch;
+  ${source.slice(source.indexOf('async function exportExposureReport()'),source.indexOf('\n}}',source.indexOf('async function exportExposureReport()'))+3).replaceAll('{{','{').replaceAll('}}','}')}
+  for(const mode of ['cancel','valid','replaced','retired','offline','switched','left']){
+    exposureReport={generated_at:'2026-12-30T15:00:00Z',services:[{hostname:'original'}]};
+    controls.exportReport.disabled=false;confirmed=mode!=='cancel';
+    const downloads=saved,refreshes=refreshed;
+    fetch=async(url,args)=>{
+      assert.equal(url,'/api/reachability/exposure-reports/sample');
+      assert.equal(args.cache,'no-store');
+      if(mode==='offline')throw Error('offline');
+      if(mode==='left'){location.hash='#reachAssessment';await activateReachTask();}
+      if(mode==='switched'){reportRequestRevision++;controls.exportReport.disabled=false;}
+      const report=structuredClone(exposureReport);
+      if(mode==='replaced')report.services[0].hostname='changed';
+      return {ok:mode!=='retired',data:{report}};
+    };
+    await exportExposureReport();
+    assert.equal(saved-downloads,mode==='valid'?1:0,mode);
+    assert.equal(refreshed-refreshes,['replaced','retired'].includes(mode)?1:0,mode);
+    if(refreshed>refreshes){assert.equal(exposureReport,null);assert.match(controls.reportCatalogStatus.textContent,/Download stopped/);}
+    else if(mode==='left')assert.equal(reportCatalogLoaded,false);
+    else assert.equal(controls.exportReport.disabled,false);
+  }
+})()`);
+
 console.log("Exposure Report UI runtime regressions passed");
 
 await eval(`(() => {
