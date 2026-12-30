@@ -50,7 +50,9 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 ## 2. Make evidence reliable across views
 
-**Current · E1** · Older Nmap registration, [reuse](../tests/test_scan_analysis_derived_results.py) and [scope separation](../tests/test_historical_phase_coverage.py) passed isolated Linux and disposable Proxmox checks on 30 December. Administrators can register older files explicitly and see which files need review. Scan History can prepare verified local results without contacting the network. Until registration, older scans may still require repeated analysis. Next, check freshness, coverage and dependencies source by source.
+**Current · E1** · Older Nmap registration, [reuse](../tests/test_scan_analysis_derived_results.py) and [scope separation](../tests/test_historical_phase_coverage.py) passed isolated Linux and disposable Proxmox checks on 30 December. Administrators can register older files explicitly and see which files need review. Scan History can prepare verified local results without contacting the network. Until registration, older scans may still require repeated analysis.
+
+**Change and retirement checks** · [Device selection](../tests/test_device_analysis_cache.py) now ignores the historical count, keeps the active records and checks them again after file verification. [Arkime histories](../tests/test_arkime_history.py) stayed separate across scopes. The [scan and Map checks](../tests/test_scan_analysis_derived_results.py) verified reuse for unchanged evidence and separate eligibility for identical files. A combined view may refresh when one of its inputs changes. Next, check source freshness, first and last observations, unknown coverage and scale.
 
 Only close a path for the sources that have passed it. An unknown port, uncovered period or unassessed result must remain visible as such.
 

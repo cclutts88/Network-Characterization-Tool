@@ -43,9 +43,9 @@ def configured(monkeypatch, tmp_path):
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
 
 
-def _profile(db, scope_id):
+def _profile(db, scope_id, *, name="Range passive stream"):
     return create_pull_profile(db, {
-        "name": "Range passive stream", "scope_id": scope_id,
+        "name": name, "scope_id": scope_id,
         "operator_sensor": "range-sensor", "query_expression": "vlan == 10",
         "bounding_mode": "both", "cadence_minutes": 60, "lookback_minutes": 60,
         "overlap_minutes": 5, "collection_delay_seconds": 60, "enabled": False,
@@ -87,6 +87,42 @@ def _pull(db, profile_id, rows, *, filtered=None):
     result = get_pull_run(db, queued["run_id"])
     assert result["state"] in {"complete", "partial"}, result
     return result
+
+
+def test_stream_change_and_retirement_leave_other_scope_unchanged(configured, tmp_path):
+    db = tmp_path / "two-streams.db"
+    profiles = []
+    for label in ("Blue", "Green"):
+        scope = create_network_scope(db, label=label, created_by="admin")
+        profiles.append(_profile(db, scope["scope_id"], name=label)["profile_id"])
+
+    # Same sensor, addresses and session ID, different scopes.
+    blue, green = [_pull(db, profile, [_row("shared")]) for profile in profiles]
+
+    def build(run):
+        return build_arkime_history(db, run["run_id"], actor="analyst")
+
+    original = build(blue)
+    control = build(green)
+    assert control["result_id"] != original["result_id"]
+    extra = _pull(db, profiles[0], [_row("new-session", port=8443)])
+    expanded = build(blue)
+    assert expanded["result_id"] != original["result_id"]
+    assert expanded["included_source_count"] == 2
+    assert build(green) == control
+
+    retire_evidence(
+        db, source_family=ARKIME_SESSIONS_IMPORT, encounter_id=extra["import_id"],
+        actor="analyst", reason="Withdraw second capture",
+        adapter=adapter_for_source(ARKIME_SESSIONS_IMPORT),
+    )
+    with pytest.raises(RetiredEvidenceDependency):
+        get_arkime_history(db, expanded["result_id"])
+    assert build(blue) == original
+    assert build(green) == control
+    with connect_database(db, read_only=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM arkime_history_generations").fetchone()[0] == 3
+        assert connection.execute("SELECT COUNT(*) FROM arkime_pull_runs").fetchone()[0] == 3
 
 
 def test_history_deduplicates_exact_records_and_preserves_unknown_capture(

@@ -18,8 +18,7 @@ from app.device_collection_authority import (
 from app.device_configs import COLLECTION_ARTIFACT_RE, UPLOADED_ARTIFACT_RE
 from app.device_evidence_catalog import select_latest_device_evidence
 from app.device_observations import DEVICE_INTERFACE_JOB_TYPE
-from app.evidence_retirement import retirement_cache_token_for_sources_on_connection
-from app.evidence_retirement_sources import DEVICE_COLLECTION
+from app.evidence_retirement import retirement_authority_token
 from app.network_evidence_cache import NetworkEvidenceSnapshot, stable_path_identity
 from app.network_semantics import EXTERNAL_WAN_ROLES
 from app.pipeline_intake import COLLECTED_DEVICE_INTENT, MANUAL_DEVICE_INTENT
@@ -331,12 +330,10 @@ def _selected_database_rows(
         )
     ]
     return {
-        # Device analysis depends only on retained device collections.  An
-        # unrelated Arkime or Nmap retirement must not invalidate this exact
-        # device snapshot or a Hunt view that consumes it.
-        "retirement_token": retirement_cache_token_for_sources_on_connection(
-            db, (DEVICE_COLLECTION,),
-        ),
+        # Both catalog reads exclude retired runs. A selected retirement changes
+        # the run set (including any fallback). Keep the database lineage, but
+        # don't expire this view for events on superseded collections.
+        "retirement_lineage": retirement_authority_token(db)["lineage_id"],
         "authority_evidence": authority_evidence,
         "authority_inputs": authority_inputs,
         "admission_intents": intents,
@@ -573,13 +570,20 @@ def _selected_file_rows(
     return described
 
 
+def _current_selection(db_path: Path, config_dir: Path) -> tuple[list[dict], dict]:
+    selected, descriptor = select_latest_device_evidence(db_path, config_dir)
+    # Historical totals include superseded runs. They affect neither the
+    # current device view nor its consistency check during file verification.
+    return selected, {k: v for k, v in descriptor.items() if k != "eligible_count"}
+
+
 def capture_device_analysis_snapshot(
     *, db_path: Path, config_dir: Path,
 ) -> NetworkEvidenceSnapshot:
     """Capture exact selected device inputs without mutating retained state."""
     try:
         database = stable_path_identity(db_path)
-        selected, selector = select_latest_device_evidence(db_path, config_dir)
+        selected, selector = _current_selection(db_path, config_dir)
         if not selector.get("catalog_available"):
             raise DeviceAnalysisSnapshotError("Current device selector is unavailable")
         run_ids = [str(item["run_id"]) for item in selected]
@@ -589,7 +593,18 @@ def capture_device_analysis_snapshot(
         with connect_database(db_path, read_only=True) as db:
             db.execute("BEGIN")
             database_rows = _selected_database_rows(db, run_ids, result_ids)
-        confirmed_selected, confirmed_selector = select_latest_device_evidence(
+        if stable_path_identity(db_path) != database:
+            raise DeviceAnalysisSnapshotError(
+                "The analysis database changed while its dependencies were captured"
+            )
+        _validate_durable_selection(selected, database_rows)
+        file_rows = _selected_file_rows(
+            config_dir, run_ids, database_rows["authority_evidence"],
+            database_rows["authority_inputs"],
+        )
+        # File verification can outlast a retirement. Confirm the active
+        # selection after hashing, including on a warm cache hit.
+        confirmed_selected, confirmed_selector = _current_selection(
             db_path, config_dir
         )
         confirmed_database = stable_path_identity(db_path)
@@ -600,15 +615,6 @@ def capture_device_analysis_snapshot(
         ):
             raise DeviceAnalysisSnapshotError(
                 "Current device selection changed while its dependencies were captured"
-            )
-        _validate_durable_selection(selected, database_rows)
-        file_rows = _selected_file_rows(
-            config_dir, run_ids, database_rows["authority_evidence"],
-            database_rows["authority_inputs"],
-        )
-        if stable_path_identity(db_path) != database:
-            raise DeviceAnalysisSnapshotError(
-                "The analysis database changed while device files were verified"
             )
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, DeviceAnalysisSnapshotError):

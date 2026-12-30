@@ -241,6 +241,83 @@ def test_warm_cache_invalidates_after_authority_deletion(tmp_path, monkeypatch):
     assert main._DEVICE_ANALYSIS_CACHE.status()["misses"] == 2
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_selected_retirement_during_build_discards_stale_device(tmp_path, monkeypatch, fallback):
+    if fallback:
+        _ready_device(tmp_path, run_id="a" * 32)
+    db, config_dir, current, _ = _ready_device(tmp_path, run_id="b" * 32)
+    for module in (main, device_analysis):
+        monkeypatch.setattr(module, "DB_PATH", db)
+        monkeypatch.setattr(module, "CONFIG_DIR", config_dir)
+    main._DEVICE_ANALYSIS_CACHE.clear()
+    original = main.analyze_device_collection
+    calls = []
+
+    def retire_after_read(run_id, **kwargs):
+        result = original(run_id, **kwargs)
+        calls.append(run_id)
+        if run_id == current:
+            retire_evidence(
+                db, source_family=DEVICE_COLLECTION, encounter_id=current,
+                actor="analyst", reason="Withdraw current collection",
+                adapter=device_collection_adapter(),
+            )
+        return result
+
+    monkeypatch.setattr(main, "analyze_device_collection", retire_after_read)
+    expected = ["a" * 32] if fallback else []
+    for _ in range(2):
+        assert [row["run_id"] for row in main._latest_device_reachability_evidence()] == expected
+    assert calls == [current, *expected]
+
+
+@pytest.mark.parametrize("withdraw_current", [True, False])
+def test_retirement_during_file_verification(tmp_path, monkeypatch, withdraw_current):
+    db, config_dir, old, _ = _ready_device(tmp_path, run_id="a" * 32)
+    _, _, current, _ = _ready_device(tmp_path, run_id="b" * 32)
+    before = capture_device_analysis_snapshot(db_path=db, config_dir=config_dir)
+    verify = device_analysis_cache._selected_file_rows
+
+    def retire_after_verify(*args, **kwargs):
+        rows = verify(*args, **kwargs)
+        retire_evidence(
+            db, source_family=DEVICE_COLLECTION, encounter_id=current if withdraw_current else old,
+            actor="analyst", reason="Withdraw while verifying", adapter=device_collection_adapter(),
+        )
+        return rows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(device_analysis_cache, "_selected_file_rows", retire_after_verify)
+        if withdraw_current:
+            with pytest.raises(DeviceAnalysisSnapshotError, match="selection changed"):
+                capture_device_analysis_snapshot(db_path=db, config_dir=config_dir)
+        else:
+            assert capture_device_analysis_snapshot(db_path=db, config_dir=config_dir).key == before.key
+    fresh = capture_device_analysis_snapshot(db_path=db, config_dir=config_dir)
+    assert fresh.context["selected_run_ids"] == [old if withdraw_current else current]
+    assert (fresh.key != before.key) == withdraw_current
+
+
+def test_retiring_superseded_collection_leaves_current_device_view_warm(
+    tmp_path, monkeypatch,
+):
+    db_path, config_dir, old, _ = _ready_device(tmp_path, run_id="a" * 32)
+    _, _, current, _ = _ready_device(tmp_path, run_id="b" * 32)
+    for module in (main, device_analysis):
+        monkeypatch.setattr(module, "DB_PATH", db_path)
+        monkeypatch.setattr(module, "CONFIG_DIR", config_dir)
+    main._DEVICE_ANALYSIS_CACHE.clear()
+    before = main._latest_device_reachability_evidence()
+    assert [item["run_id"] for item in before] == [current]
+    retire_evidence(
+        db_path, source_family=DEVICE_COLLECTION, encounter_id=old,
+        actor="analyst", reason="Superseded record", adapter=device_collection_adapter(),
+    )
+    assert main._latest_device_reachability_evidence() == before
+    assert main._DEVICE_ANALYSIS_CACHE.status()["misses"] == 1
+    assert main._DEVICE_ANALYSIS_CACHE.status()["hits"] == 1
+
+
 def test_current_device_cache_falls_back_after_newest_collection_is_retired(
     tmp_path, monkeypatch,
 ):

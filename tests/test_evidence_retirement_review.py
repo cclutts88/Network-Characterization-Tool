@@ -55,6 +55,7 @@ def test_review_token_is_bound_to_actor_encounter_revision_identity_and_impact(t
     assert verified["authority_revision"] == 0
     assert verified["identity_snapshot_sha256"] == review["identity_snapshot_sha256"]
     assert len(verified["impact_sha256"]) == 64
+    assert "If another active record contains the same original bytes, it remains available." in review["impact"]
     with pytest.raises(EvidenceRetirementError, match="different signed-in actor"):
         verify_review_token(
             token, actor="bob", source_family="test_source", encounter_id="one",

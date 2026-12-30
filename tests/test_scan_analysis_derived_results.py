@@ -99,6 +99,63 @@ def create_run(
     return manifest, artifact
 
 
+def test_new_evidence_and_retirement_isolate_scan_and_map_results(tmp_path):
+    from app.evidence_retirement import RetiredEvidenceDependency, retire_evidence
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN, nmap_scan_run_adapter
+    from app.nmap_topology_analysis import analyze_scan_run_nmap_topology
+
+    db = tmp_path / "nct.db"
+    runs = tmp_path / "scan-runs"
+    first, sibling, control, update = (c * 32 for c in "abcd")
+    readers = (nmap_base.analyze_scan_run_nmap_base, analyze_scan_run_nmap_topology)
+
+    def read(run, *, reused):
+        results = [reader(db, run, runs / run / "scan.xml") for reader in readers]
+        assert all(item["reused"] is reused for item in results)
+        return {item["result_id"] for item in results}
+
+    def originals():
+        return {path: (path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).digest())
+                for path in runs.rglob("*") if path.is_file()}
+
+    def saved():
+        with connect_database(db, read_only=True) as connection:
+            return {row[0]: tuple(row) for row in connection.execute("SELECT * FROM derived_results")}
+
+    create_run(db, runs, first)
+    create_run(db, runs, sibling)
+    create_run(db, runs, control, XML_A.replace(b"192.0.2.10", b"192.0.2.11"))
+    before = originals()
+    shared = read(first, reused=False)
+    assert read(sibling, reused=True) == shared
+    separate = read(control, reused=False)
+    initial = saved()
+    assert len(initial) == 4
+    # A changed observation is a new encounter. Never rewrite a retained scan.
+    create_run(db, runs, update, XML_B)
+    assert before.items() <= originals().items()
+    before = originals()
+    changed = read(update, reused=False)
+    assert changed.isdisjoint(shared | separate)
+    assert read(first, reused=True) == shared
+    assert read(control, reused=True) == separate
+    after = saved()
+    assert len(after) == 6 and all(after[key] == row for key, row in initial.items())
+
+    for run in (first, sibling):
+        retire_evidence(db, source_family=NMAP_SCAN_RUN, encounter_id=run,
+                        actor="analyst", reason="Withdraw one scan", adapter=nmap_scan_run_adapter())
+        for reader in readers:
+            with pytest.raises(RetiredEvidenceDependency):
+                reader(db, run, runs / run / "scan.xml")
+        if run == first:
+            assert read(sibling, reused=True) == shared
+        assert read(control, reused=True) == separate
+        assert read(update, reused=True) == changed
+        assert saved() == after
+        assert originals() == before
+
+
 def test_registered_scan_cold_and_warm_reads_reuse_without_a_warm_write(
     tmp_path, monkeypatch,
 ):

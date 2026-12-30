@@ -1,7 +1,11 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 2 E1 · Continue checking which results need updating when a source changes, expires or is retired. Cover each evidence type separately. VM 301 stays on 6f5a3f1.
+**Current** · Phase 2 E1 · Next, check freshness, first and last observations, coverage gaps and scale by source. VM 301 stays on 6f5a3f1.
+
+**Verified** · 30 December 2026, 10:30–10:44 Chicago. Withdrawing a superseded collection no longer rebuilds or interrupts the current device view. NCT checks the selected records again after verifying files. A selected retirement during verification can stop that read. Reopening shows the eligible fallback or removes the device if none remains. The Guide, tutorial, Map help and preview explain retirement more accurately.
+
+**Checks** · The new saved scan and Map tests preserved prior results and separated records sharing identical files. Arkime history changes stayed in the affected scope. Across two processes, eight original device files kept matching hashes and modification times. Saved results and evidence links remained intact. All 3,677 isolated Linux tests passed with a test library deprecation warning, plus 27 JavaScript suites, the Chromium walkthrough and 30 disposable Proxmox tests. Combined views may still refresh when a selected input changes. Synthetic evidence only. No live retirement or deployment.
 
 **Verified** · 30 December 2026, 09:52–10:22 Chicago. Older saved Nmap scans now distinguish missing registration from a conflict. An administrator can use Backfill existing evidence in System Health & Storage, check New registrations and Needs review, then use Prepare from saved scan in Scan History if offered. The Guide, tutorial and How NCT Works cover these steps. Viewing alone does not register files. Older unregistered scans can still require repeated local analysis. Integrity checks continue after registration.
 

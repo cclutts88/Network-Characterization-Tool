@@ -3703,6 +3703,9 @@ def test_operator_readme_explains_the_protected_retirement_workflow():
     assert "no evidence is physically removed" in html
     assert "Retired automated scans, manual-import encounters, and device collections" in SHELL_SCRIPT
     assert "do not contribute to topology" in SHELL_SCRIPT
+    assert "Signed-in analysts and administrators can retire one record" in SHELL_SCRIPT
+    assert "An older eligible collection may appear" in SHELL_SCRIPT
+    assert "Retiring a superseded one leaves the current selection unchanged" in html
 
 
 def test_schedule_batch_names_and_delete_confirmation_are_bound_to_the_active_task():
