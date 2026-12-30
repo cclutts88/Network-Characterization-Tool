@@ -426,6 +426,28 @@ def annotate_scan_scope(analysis: dict, scope: dict | None) -> dict:
     return analysis
 
 
+def retain_common_service_facts(summary: dict, other: dict) -> None:
+    """One combined port cannot claim a device or fingerprint the sources dispute."""
+    identity = ("hostname", "mac", "vendor", "os", "analyst_hostname")
+    fingerprint = ("service", "product", "version")
+    if (summary.get("mixed_identity") or other.get("mixed_identity")
+            or any((summary.get(k) or None) != (other.get(k) or None) for k in identity)):
+        summary["mixed_identity"] = True
+        for key in (*identity, "scanner_os", "effective_os", "analyst_os_override", "os_inference_review",
+                    "os_inference", "os_disagreement", "mac_provenance", "device_type"):
+            if key in summary:
+                summary[key] = None
+        for key in ("os_group", "os_display", "os_filter"):
+            if key in summary:
+                summary[key] = "Unclassified"
+    if (summary.get("mixed_service") or other.get("mixed_service")
+            or any((summary.get(k) or None) != (other.get(k) or None) for k in fingerprint)):
+        summary["mixed_service"] = True
+        for key in fingerprint:
+            if (summary.get(key) or None) != (other.get(key) or None):
+                summary[key] = None
+
+
 def matches_reviewed_observation(host: dict, identity: dict) -> bool:
     """Do not project today's approval onto a different historical observation."""
     observed = str(host.get("hostname") or "").strip().rstrip(".").casefold()
@@ -452,17 +474,27 @@ def _apply_scoped_name(host: dict, identity: dict) -> None:
 
 def apply_analysis_host_identities(
     analysis: dict, db_path: Path, *, identities: dict[tuple[str, str], dict] | None = None,
+    scan_runs: dict | None = None, import_sha256: str | None = None,
 ) -> dict:
+    """Keep current Map labels separate from time-bound scan projections."""
     from app.scoped_hostnames import approved_scoped_names
 
     hosts = analysis.get("hosts") or []
     if any(host.get("scope_id") for host in hosts):
         if identities is None:
-            identities = approved_scoped_names(db_path)
+            identities = approved_scoped_names(db_path, for_scans=scan_runs is not None or import_sha256 is not None)
         for host in hosts:
-            identity = identities.get(scoped_address(host))
-            if identity and matches_reviewed_observation(host, identity):
-                _apply_scoped_name(host, identity)
+            key = scoped_address(host)
+            identity = identities.get(key)
+            if not identity or not matches_reviewed_observation(host, identity):
+                continue
+            if scan_runs is not None or import_sha256 is not None or "scan_coverages" in host:
+                required = ({("nmap_import", import_sha256)} if import_sha256 is not None else
+                            (scan_runs or {}).get(key, set()))
+                if not required or not required.issubset(identity.get("_scan_sources", ())):
+                    continue
+                identity = {k: v for k, v in identity.items() if k != "_scan_sources"}
+            _apply_scoped_name(host, identity)
     return analysis
 
 

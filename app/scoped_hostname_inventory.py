@@ -197,7 +197,7 @@ class IdentitySignal(NamedTuple):
     macs: list[str]
 
 
-def identity_observations(db, params, addresses):
+def identity_observations(db, params, addresses, *, scan_sources=None):
     """Batch identity signals for the requested addresses across all source pages."""
     result = {ip: [] for ip in addresses}
     if not result:
@@ -210,13 +210,18 @@ def identity_observations(db, params, addresses):
                                          instant, instant, [answer["hostname"].rstrip(".").casefold()], []))
     if not db.execute("SELECT 1 FROM endpoint_entities WHERE scope_id=? LIMIT 1", (params["scope"],)).fetchone():
         return result
-    query = _SCAN_SOURCES + """SELECT ip,kind,source_id,receipt,answer_index,observed_at,hostname,
+    query = _SCAN_SOURCES + """SELECT ip,kind,source_id,receipt,answer_index,observed_at,hostname,label,locator,sha256,
         """ + _IDENTITY_FIELDS + """
         FROM scoped_scan WHERE ip IN (SELECT value FROM json_each(:addresses))
         ORDER BY ip,source_id,receipt,answer_index"""
     for row in db.execute(query, dict(params, addresses=json.dumps(list(result)))):
         if row["presence"] != "confirmed":
             continue
+        if scan_sources is not None:
+            # Keep source locators outside the immutable review-token inputs.
+            scan_sources[row["source_id"]] = (
+                row["label"], row["locator"] if row["label"] == "nmap_scan" else row["sha256"]
+            )
         names, macs = _signals(row)
         end = time_key(row["observed_at"])
         start = time_key(row["started_at"])

@@ -232,7 +232,7 @@ await eval(`(() => {
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rowData=()=>'';
   const originEvidence=()=>'';
-  const macEvidence=()=>'';
+  ${syncHandler("macEvidence")}
   const datasetFilterButton=value=>'<button>'+esc(value)+'</button>';
   const stateChips=()=>'<span>observed</span>';
   const summaryStateChips=()=>'<span>observed</span>';
@@ -249,6 +249,7 @@ await eval(`(() => {
   ${syncHandler("summaryServiceCells")}
   ${syncHandler("renderFindingSummaries")}
   ${syncHandler("systemPageSlice")}
+  ${syncHandler("serverPageSummary")}
   const findings=[
     {host_key:'scope-a|10.0.0.10',ip:'10.0.0.10',hostname:'web',subnet:'10.0.0.0/24',device_type:'server',category:'Web',evidence_states:['observed'],evidence_kind:'nmap',protocol:'tcp',port:80,service:'http',product:'nginx',version:'1.24',match_basis:['port']},
     {host_key:'scope-a|10.0.0.10',ip:'10.0.0.10',hostname:'web',subnet:'10.0.0.0/24',device_type:'server',category:'Web',evidence_states:['observed'],evidence_kind:'nmap',protocol:'tcp',port:80,service:'http',product:'Apache',version:'2.4',match_basis:['product']},
@@ -259,6 +260,8 @@ await eval(`(() => {
     {ip:'10.0.0.99',hostname:'legacy',category:'Legacy B',evidence_states:['observed'],evidence_kind:'nmap',protocol:'tcp',port:2,service:'compressnet'}
   ];
   const summary=renderFindingSummaries(findings);
+  const revised={...findings[0],hostname:'new.test',mac:'02:00:00:00:00:10'};
+  assert.equal(findingGroups([findings[0],revised]).length,2,'do not label another device with the first hostname');
   assert.equal((summary.match(/<tr class="finding-summary-row"/g)||[]).length,4,'unkeyed retained rows must remain separate rather than merging by IP or hostname');
   assert.equal((summary.match(/<tr class="finding-summary-continuation" data-inherited-columns="6">/g)||[]).length,3,'each additional service becomes a real continuation row under the same host');
   assert.equal((summary.match(/<th /g)||[]).length,4,'every combined host group keeps one visible host heading');
@@ -272,6 +275,13 @@ await eval(`(() => {
   assert.equal((summary.match(/80\\/tcp/g)||[]).length,2,'each retained same-port fingerprint keeps one aligned transport row');
   assert.match(summary,/Each port and service uses the matching table columns/);
   assert.match(summary,/data-hostkey="scope-a\|10\.0\.0\.10"/);
+  serverPageSummary({pagination:{total_host_groups:1},findings:[findings[0],revised]});
+  assert.ok(pager.systemPageSummary.textContent.includes('1–1 of 1'));
+  const disputed={...revised,mixed_service:true,mixed_identity:true,service:null,mac:null};
+  for(const output of [renderFindingSummaries([disputed]),findingRowMarkup(disputed)]){
+    assert.ok(output.includes('Mixed observations')&&output.includes('MAC withheld'));
+    assert.ok(!output.includes('MAC not observed'));
+  }
   const groups=findingGroups(findings),firstPage=systemPageSlice(groups);
   assert.equal(firstPage.length,1);
   assert.equal(firstPage[0].length,3,'all separate-port services for the first Hunt IP remain in one paged host group');

@@ -515,7 +515,7 @@ def test_topology_vendor_enrichment_recalculates_os_inference():
     )
 
 
-def test_network_hunt_merges_newest_first_without_duplicate_hosts_or_findings():
+def test_network_hunt_groups_same_service_without_claiming_a_disputed_version():
     newer = build_hunting_analysis(
         {"hosts": [host("10.0.0.10", [port(22, "ssh", "OpenSSH", "9.2")])]},
         evidence={"completed_at": "2026-09-11T12:00:00+00:00"},
@@ -534,7 +534,10 @@ def test_network_hunt_merges_newest_first_without_duplicate_hosts_or_findings():
     assert {item["category"] for item in result["findings"]} == {
         "Remote Access & Administration", "File Transfer",
     }
-    assert {item["version"] for item in result["findings"]} == {"9.2"}
+    assert all(item["mixed_service"] and item["version"] is None for item in result["findings"])
+    assert all(item["product"] == "OpenSSH" for item in result["findings"])
+    assert newer["findings"][0]["version"] == "9.2"
+    assert older["findings"][0]["version"] == "8.9"
 
 
 def test_report_dates_preserve_source_offset_and_leave_missing_time_unknown():

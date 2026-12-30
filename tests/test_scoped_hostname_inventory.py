@@ -377,3 +377,185 @@ def test_reach_name_checked_on_conflict_and_replacement_without_retirement(saved
     add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="beta.test", replace=True)
     assert get_exposure_report(db, "sample", active_only=True) is None
     assert get_exposure_report(db, "sample")["report"] == report
+
+def test_time_bound_scan_names_keep_source_scope_and_approval_history(saved_scans):
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, nmap_import_adapter
+    from app.hunting import correlate_hunting_identity
+    from app.main import parse_xml
+
+    db, left, right, unnamed, _ = saved_scans
+
+    def display(item, scope_id=left):
+        path = canonical_artifact_path(artifact_root_for(db), item["sha256"])
+        analysis = parse_xml(path.read_bytes())
+        host = analysis["hosts"][0]
+        host.update(scope_id=scope_id, host_key="test")
+        apply_analysis_host_identities(analysis, db, import_sha256=item["sha256"])
+        assert "_scan_sources" not in host.get("analyst_hostname", {})
+        return host
+
+    earlier = add_identity_scan(db, left, "original.test", FIRST_MAC, 150)
+    source = add_identity_scan(db, left, "original.test", FIRST_MAC, 200)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alias.test")
+    later = add_identity_scan(db, left, "original.test", FIRST_MAC, 300)
+    overlap = add_identity_scan(db, left, "original.test", FIRST_MAC, 205)
+    undated = add_identity_scan(db, left, "original.test", FIRST_MAC, 500, undated=True)
+    original = approval_rows(db)
+    assert display(source)["hostname"] == display(later)["hostname"] == "alias.test"
+    assert display(source, right)["hostname"] == "original.test"
+    for item in earlier, overlap, undated:
+        assert display(item)["hostname"] == "original.test"
+    old_host = display(unnamed)
+    assert not old_host["hostname"]
+    node = display(source)
+    for topology_host in (node, dict(node, analyst_hostname=None)):
+        hunt = correlate_hunting_identity({"hosts": [old_host]}, {"nodes": [topology_host]})
+        assert not hunt["hosts"][0]["hostname"]
+    assert original == approval_rows(db)
+    replacement = add_identity_scan(db, left, "changed.test", NEXT_MAC, 600)
+    # An undated conflicting record keeps the new approval under review.
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=undated["observation_id"],
+                    actor="tester", reason="Withdraw unknown time", adapter=nmap_import_adapter())
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="replacement.test", replace=True)
+    assert display(replacement)["hostname"] == "replacement.test"
+    assert display(source)["hostname"] == "original.test"
+    assert not display(unnamed)["hostname"]
+    history = approval_rows(db)
+    assert len(history) == 2 and original[0] in history
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=replacement["observation_id"],
+                    actor="tester", reason="Withdraw current decision source", adapter=nmap_import_adapter())
+    assert display(source)["hostname"] == "original.test"
+    assert approval_rows(db) == history
+
+
+@pytest.mark.parametrize("mac", ["", FIRST_MAC])
+def test_unnamed_saved_scan_cannot_inherit_later_approval(saved_scans, monkeypatch, mac):
+    from app import derived_jobs, main, network_map, poc
+    import test_historical_phase_coverage as history
+    from test_network_evidence_cache import _init_descriptor_database
+    from test_retained_scan_analysis import prepare
+
+    db, left, _, _, _ = saved_scans
+    _init_descriptor_database(db)
+    for module in main, network_map, poc:
+        monkeypatch.setattr(module, "DB_PATH", db)
+        monkeypatch.setattr(module, "DATA_DIR", db.parent)
+    for module in main, network_map:
+        monkeypatch.setattr(module, "CONFIG_DIR", db.parent / "device-configs")
+    monkeypatch.setattr(main, "run_directory", lambda rid: db.parent / "scan-runs" / rid)
+    monkeypatch.setattr(derived_jobs, "start_derived_job_worker", lambda *a, **kw: None)
+    main._NETWORK_EVIDENCE_CACHE.clear()
+    network_map._MAP_TOPOLOGY_CACHE.clear()
+    xml = history.XML.replace(b"192.0.2.10", IP.encode())
+    if mac:
+        xml = xml.replace(b"<ports>", f'<address addr="{mac}" addrtype="mac"/><ports>'.encode())
+    monkeypatch.setattr(history, "XML", xml)
+    saved, path = history.historical(db, db.parent, "a", "clean",
+                                     scope={"scope_id": left, "label": "Range", "version": 1})
+    run_id = saved["run_id"]
+    prepare(db, run_id, path, "prepare-first")
+    add_identity_scan(db, left, "new.test", FIRST_MAC, 300)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alias.test")
+    before, files = history.originals(db, db.parent)
+    decisions = approval_rows(db)
+    client = TestClient(main.app, base_url="https://testserver")
+    retained = client.get(f"/api/scan-runs/{run_id}/analysis").json()
+    assert not retained["analysis"]["hosts"][0]["hostname"]
+    assert retained["current_annotations"][0]["analyst_hostname"]["hostname"] == "alias.test"
+    monkeypatch.setattr(main, "_hunting_group", lambda rid: [saved] if rid == run_id else [])
+    focused, ids = main._focused_hunting_base(run_id)
+    assert ids == [run_id] and focused["hosts"]
+    for row in focused["hosts"] + focused["findings"]:
+        assert not row.get("hostname") and (row.get("mac") or "") == (mac or "")
+    for suffix in ("", "/page", "/page?reviews=true"):
+        result = client.get("/api/analysis/network" + suffix).json()
+        host = next(h for h in result["hosts"] if h["ip"] == IP)
+        assert host["scope_id"] == left and not host["hostname"] and not host.get("analyst_hostname")
+    assert not client.get("/api/analysis/network/page?search=alias.test").json()["hosts"]
+    after, originals = history.originals(db, db.parent)
+    assert before[:3] == after[:3] and files == originals and decisions == approval_rows(db)
+
+
+@pytest.mark.parametrize("old_name,old_mac", [("old.test", FIRST_MAC), ("", NEXT_MAC), ("", "")])
+def test_historical_service_keeps_its_own_identity(old_name, old_mac):
+    from app.hunting import build_hunting_analysis, correlate_hunting_identity, merge_hunting_analyses
+    from app.reachability import _exposure_report_services
+
+    def sample(port, service, name, mac, decision):
+        host = dict(ip=IP, scope_id="range", hostname=name, mac=mac, analyst_hostname=decision,
+                    os="Linux" if decision else ("Windows" if name else None),
+                    ports=[dict(port=port, protocol="tcp", service=service, state="open")])
+        return build_hunting_analysis({"hosts": [host]}, evidence={
+            "evidence": {"sources": [{"url": f"/original/{port}"}]},
+        })
+
+    approved = {"hostname": "new.test", "decision_id": "new"}
+    new = sample(443, "https", "new.test", NEXT_MAC, approved)
+    old = sample(22, "ssh", old_name, old_mac, None)
+    for pair in ([new, old], [old, new]):
+        result = correlate_hunting_identity(merge_hunting_analyses(pair), {"nodes": []})
+        for rows in (result["findings"], _exposure_report_services(result, {})):
+            assert {r["port"] for r in rows} == {22, 443}
+            for row in rows:
+                assert row["source_refs"] == [{"url": f"/original/{row['port']}"}]
+                expected = (old_name, old_mac, None) if row["port"] == 22 else ("new.test", NEXT_MAC, approved)
+                assert (row["hostname"], row["mac"], row["analyst_hostname"]) == expected
+                assert row["os"] == ("Linux" if row["port"] == 443 else ("Windows" if old_name else None))
+
+
+@pytest.mark.parametrize("previous", ["ssh", "http"])
+def test_historical_service_with_reused_port_keeps_links_without_mixed_identity(previous):
+    from app.hunting import build_hunting_analysis, correlate_hunting_identity, merge_hunting_analyses
+    from app.reachability import _exposure_report_services
+
+    def sample(service, current):
+        host = dict(ip=IP, scope_id="range", hostname="new.test" if current else "",
+                    analyst_hostname={"hostname": "new.test", "decision_id": "current"} if current else None,
+                    mac=NEXT_MAC if current else FIRST_MAC, os="Linux" if current else "Windows",
+                    ports=[dict(port=18443, protocol="tcp", service=service, state="open")])
+        return build_hunting_analysis({"hosts": [host]}, evidence={
+            "evidence": {"sources": [{"url": "/new" if current else "/old"}]},
+        })
+
+    old, new = sample(previous, False), sample("http", True)
+    for pair in ([old, new], [new, old]):
+        hunt = correlate_hunting_identity(merge_hunting_analyses(pair), {"nodes": []})
+        services = _exposure_report_services(hunt, {})
+        assert len(services) == 1
+        result = services[0]
+        assert {s["url"] for s in result["source_refs"]} == {"/old", "/new"}
+        assert result["mixed_identity"]
+        assert not any(result[k] for k in ("hostname", "mac", "os", "analyst_hostname"))
+        if previous == "ssh":
+            assert not result["service"] and result["mixed_service"]
+        else:
+            assert result["service"] == "http"
+            assert all(r["mixed_identity"] and not r["os"] for r in hunt["findings"])
+
+
+@pytest.mark.parametrize("export", [main.export_import_host_summary, main.export_import_ports])
+def test_import_identity_recheck_after_approval_replacement(saved_scans, monkeypatch, export):
+    from fastapi import HTTPException
+    from app.main import parse_xml
+
+    db, left, _, item, _ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "apply_analysis_os_overrides", lambda value, path: value)
+    content = canonical_artifact_path(artifact_root_for(db), item["sha256"]).read_bytes()
+    monkeypatch.setattr(main, "get_import_history_item", lambda *args: {
+        "filename": "active.xml", "analysis": parse_xml(content),
+    })
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="first.test")
+    assert main._import_for_export(item["sha256"])["analysis"]["hosts"][0]["hostname"] == "first.test"
+    encode = main.rows_to_csv
+
+    def change_during_export(rows, fields):
+        output = encode(rows, fields)
+        add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="next.test", replace=True)
+        return output
+
+    monkeypatch.setattr(main, "rows_to_csv", change_during_export)
+    with pytest.raises(HTTPException) as error:
+        export(item["sha256"])
+    assert error.value.status_code == 409

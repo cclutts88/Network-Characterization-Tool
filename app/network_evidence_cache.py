@@ -38,7 +38,7 @@ from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_s
 from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 6
+NETWORK_MODEL_CONTRACT_VERSION = 7
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",
@@ -872,7 +872,7 @@ def capture_network_evidence_snapshot(
                 else {"columns": [], "rows": []}
             )
         import_sha = imports["columns"].index("sha256")
-        mutable["scoped_names"] = sorted(approved_scoped_names(db_path).items())
+        mutable["scoped_names"] = sorted(approved_scoped_names(db_path, for_scans=True).items())
         mutable["nmap_run_scopes"] = retained_nmap_run_scopes(db_path, sorted(relevant_run_ids))
         mutable["nmap_import_scopes"] = retained_nmap_import_scopes(
             db_path, [row[import_sha] for row in imports["rows"]],

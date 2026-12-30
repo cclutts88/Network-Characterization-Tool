@@ -1933,7 +1933,7 @@ def test_hunting_view_has_categories_combined_filters_and_change_analysis():
     assert "finding${Number(item.finding_count||0)===1?'':'s'}" in html
     assert "capability classification${group.length===1?'':'s'} across" in html
     assert "Each port and service uses the matching table columns." in html
-    assert "Combined view · one entry per IP with all ports visible." in html
+    assert "Combined view · one address can have separate headings when device details differ." in html
     assert "Filtered view · individual matching findings kept together by host." in html
     assert "function osIdentity(item)" in html
     assert "item.os_inference?.evidence" in html

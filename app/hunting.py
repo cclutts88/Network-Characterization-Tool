@@ -6,7 +6,7 @@ import json
 
 from app.comparison import _explicit_port_assessed, _port_inventory, canonical_host_key, host_coverage_gaps
 from app.evidence_time import time_key
-from app.host_identities import matches_reviewed_observation, scoped_address
+from app.host_identities import retain_common_service_facts, scoped_address
 from app.ip_sort import ip_sort_key
 from app.identity_overrides import inference_signature
 from app.os_inference import authoritative_os, infer_os_identity
@@ -491,6 +491,9 @@ def build_hunting_analysis(
                     "scope_id": host.get("scope_id"),
                     "scope_label": host.get("scope_label"),
                     "hostname": host.get("hostname"),
+                    "analyst_hostname": host.get("analyst_hostname"),
+                    "mac": host.get("mac"),
+                    "vendor": host.get("vendor"),
                     "os": host.get("os"),
                     "os_group": host.get("os_group"),
                     "scanner_os": host.get("scanner_os") or host.get("os"),
@@ -643,6 +646,7 @@ def merge_hunting_analyses(
             if key not in findings:
                 findings[key] = dict(finding, source_refs=list(finding.get("source_refs") or []))
             else:
+                retain_common_service_facts(findings[key], finding)
                 known_sources = {
                     item.get("url") for item in findings[key].get("source_refs") or []
                 }
@@ -707,11 +711,8 @@ def correlate_hunting_identity(
             host["mac_conflict"] = True
         if direct_mac and node.get("mac") and direct_mac.casefold().replace("-", ":") != node["mac"].casefold().replace("-", ":"):
             host["mac_conflict"] = True
-        reviewed = node.get("analyst_hostname")
-        if (not host.get("hostname") and node.get("hostname") and not host.get("mac_conflict")
-                and not node.get("hostname_conflict")
-                and (not reviewed or matches_reviewed_observation(host, reviewed))):
-            host["hostname"] = node["hostname"]
+        # Selected scans already have source-checked names. A current Map label
+        # cannot fill an unnamed historical observation, even for the same MAC.
         if not host.get("vendor") and node.get("vendor"):
             host["vendor"] = node["vendor"]
         if not host.get("os") and node.get("os"):
@@ -764,9 +765,12 @@ def correlate_hunting_identity(
     for item in result.get("findings") or []:
         finding = dict(item)
         identity = hosts_by_key.get(str(finding.get("host_key") or ""), {})
-        for field in ("hostname", "mac", "vendor", "device_type", "mac_provenance", "analyst_hostname"):
-            if identity.get(field) not in (None, "", {}):
-                finding[field] = identity[field]
+        # A merged address can span different devices. Keep each service's
+        # original identity (including blanks) and its own capture links.
+        if not finding.get("mixed_identity") and finding.get("source_refs") == identity.get("source_refs"):
+            for field in ("mac", "vendor", "device_type", "mac_provenance"):
+                if identity.get(field) not in (None, "", {}):
+                    finding[field] = identity[field]
         findings.append(finding)
 
     if include_configuration_devices:
@@ -890,6 +894,8 @@ def correlate_hunting_identity(
         _apply_host_os_identity(host)
     for finding in findings:
         identity = hosts_by_key.get(str(finding.get("host_key") or ""), {})
+        if finding.get("mixed_identity") or finding.get("source_refs") != identity.get("source_refs"):
+            continue
         for field in (
             "os", "scanner_os", "effective_os", "analyst_os_override",
             "os_disagreement", "os_inference_review", "os_group", "os_display",

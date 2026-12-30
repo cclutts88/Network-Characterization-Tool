@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from app.comparison import _explicit_port_assessed
+from app.host_identities import retain_common_service_facts
 from app.iptables_policy import (
     evaluate_iptables_flow,
     evaluate_iptables_nat,
@@ -4489,17 +4490,20 @@ def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
         if not key:
             continue
         host = hosts_by_ip.get((finding.get("scope_id"), str(finding.get("ip") or "")), {})
-        service = services.setdefault(key, {
+        # A blank recorded field is meaningful. Only legacy findings without
+        # that field can inherit from a host with the same source set.
+        fallback = host if finding.get("source_refs") == host.get("source_refs") else {}
+        candidate = {
             "service_key": key,
             "host_key": finding.get("host_key") or host.get("host_key"),
             "ip": str(finding.get("ip")),
-            "hostname": finding.get("hostname") or host.get("hostname"),
+            "hostname": finding.get("hostname", fallback.get("hostname")),
             "scope_id": finding.get("scope_id"),
             "scope_label": finding.get("scope_label") or host.get("scope_label"),
-            "analyst_hostname": finding.get("analyst_hostname") or host.get("analyst_hostname"),
-            "mac": finding.get("mac") or host.get("mac"),
-            "vendor": finding.get("vendor") or host.get("vendor"),
-            "os": finding.get("os") or host.get("os"),
+            "analyst_hostname": finding.get("analyst_hostname", fallback.get("analyst_hostname")),
+            "mac": finding.get("mac", fallback.get("mac")),
+            "vendor": finding.get("vendor", fallback.get("vendor")),
+            "os": finding.get("os", fallback.get("os")),
             "subnet": finding.get("subnet") or host.get("subnet"),
             "protocol": str(finding.get("protocol")).lower(),
             "port": int(finding.get("port")),
@@ -4510,16 +4514,19 @@ def _exposure_report_services(hunting: dict, searchsploit: dict) -> list[dict]:
             "categories": [],
             "source_refs": [],
             "searchsploit": {"candidate_count": 0, "cves": [], "candidates": []},
-        })
+        }
+        for flag in ("mixed_identity", "mixed_service"):
+            if finding.get(flag):
+                candidate[flag] = True
+        service = services.setdefault(key, candidate)
+        if service is not candidate:
+            retain_common_service_facts(service, candidate)
         category = str(finding.get("category") or "").strip()
         if category and category not in service["categories"]:
             service["categories"].append(category)
         for reference in finding.get("source_refs") or []:
             if reference not in service["source_refs"]:
                 service["source_refs"].append(reference)
-        for field in ("hostname", "mac", "vendor", "os", "subnet", "service", "product", "version"):
-            if not service.get(field) and finding.get(field):
-                service[field] = finding.get(field)
 
     candidate_keys: dict[str, set[tuple[str, str]]] = {}
     for match in searchsploit.get("matches") or []:

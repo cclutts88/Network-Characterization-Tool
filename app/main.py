@@ -440,6 +440,7 @@ from app.network_semantics import (
 from app.host_identities import (
     annotate_scan_scope,
     apply_analysis_host_identities,
+    scoped_address,
     import_host_identities,
     init_host_identity_storage,
     list_host_identities,
@@ -5142,7 +5143,7 @@ async def import_xml(request: Request, file: Annotated[UploadFile, File()]) -> d
         direct_source_url=f"/api/imports/{digest}/raw",
     )
     apply_analysis_os_overrides(response_analysis, DB_PATH)
-    apply_analysis_host_identities(response_analysis, DB_PATH)
+    apply_analysis_host_identities(response_analysis, DB_PATH, import_sha256=digest)
     return {
         "sha256": digest,
         "duplicate": existing is not None,
@@ -5256,7 +5257,8 @@ def _require_matching_comparison_scope(before: list[dict], after: list[dict]) ->
     return first
 
 
-def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = None) -> dict:
+def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = None, *,
+                        scan_runs: dict | None = None) -> dict:
     init_poc_storage(DB_PATH)
     analyses = []
     if scopes is None:
@@ -5282,6 +5284,9 @@ def _run_group_analysis(manifests: list[dict], scopes: dict[str, dict] | None = 
                 {**analysis, "hosts": [dict(host) for host in analysis.get("hosts") or []]},
                 scopes[manifest["run_id"]],
             )
+        if scan_runs is not None:
+            for host in analysis.get("hosts") or []:
+                scan_runs.setdefault(scoped_address(host), set()).add(("nmap_scan", manifest["run_id"]))
         analyses.append(analysis)
     from app.nmap_phase_evidence import review_scan_group
     with connect_database(DB_PATH, read_only=True) as db:
@@ -5295,8 +5300,9 @@ def _run_group_analysis_with_overrides(
     identities: dict[tuple[str, str], dict] | None = None,
 ) -> dict:
     """Apply current analyst identity only to presentation/correlation views."""
-    analysis = apply_analysis_os_overrides(_run_group_analysis(manifests, scopes), DB_PATH)
-    return apply_analysis_host_identities(analysis, DB_PATH, identities=identities)
+    scan_runs = {}
+    analysis = apply_analysis_os_overrides(_run_group_analysis(manifests, scopes, scan_runs=scan_runs), DB_PATH)
+    return apply_analysis_host_identities(analysis, DB_PATH, identities=identities, scan_runs=scan_runs)
 
 
 def _comparison_evidence(manifests: list[dict], description: dict | None = None) -> dict:
@@ -5652,7 +5658,7 @@ def _build_latest_network_evidence(groups: list[list[dict]], imports: dict | Non
 
     analyses, sources, scope_summaries = [], [], []
     scopes = retained_nmap_run_scopes(DB_PATH, [item["run_id"] for group in groups for item in group])
-    identities = approved_scoped_names(DB_PATH) if scopes else {}
+    identities = approved_scoped_names(DB_PATH, for_scans=True) if scopes else {}
     for group in groups:
         description = describe_run_group(group)
         evidence = _comparison_evidence(group, description)
@@ -5751,8 +5757,7 @@ def _hunt_digest(value: object) -> str:
 
 
 def _focused_hunting_base(run_id: str) -> tuple[dict, list[str]]:
-    from app.network_map import build_topology
-
+    # Current topology can describe a later occupant of this address.
     group = _hunting_group(run_id)
     description = describe_run_group(group)
     result = correlate_hunting_identity(build_hunting_analysis(
@@ -5763,7 +5768,7 @@ def _focused_hunting_base(run_id: str) -> tuple[dict, list[str]]:
             "evidence": _comparison_evidence(group, description),
         },
         subnets=_hunting_subnets(group),
-    ), build_topology())
+    ), {})
     return result, [str(item.get("run_id") or "") for item in group]
 
 
@@ -8169,58 +8174,46 @@ def compact_export_filename(label: str, identifier: str, suffix: str) -> str:
     return f"NCT-{stem}-{short_id}-{suffix}.csv"
 
 
-@app.get("/api/imports/{sha256}/exports/hosts.csv")
-def export_import_host_summary(sha256: str) -> StreamingResponse:
+def _import_for_export(sha256: str) -> dict:
     try:
         item = get_import_history_item(sha256, DB_PATH)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Import not found")
+        analysis = item["analysis"]
+        annotate_scan_scope(analysis, retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
+        apply_analysis_host_identities(analysis, DB_PATH, import_sha256=sha256)
+        return item
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    if item is None:
-        raise HTTPException(status_code=404, detail="Import not found")
-    apply_analysis_os_overrides(item["analysis"], DB_PATH)
-    annotate_scan_scope(item["analysis"], retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
-    apply_analysis_host_identities(item["analysis"], DB_PATH)
-    content = rows_to_csv(host_summary_rows(item["analysis"]), HOST_SUMMARY_FIELDS)
-    try:
-        final_item = get_import_history_item(sha256, DB_PATH)
-    except EvidenceRetirementError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-    if final_item is None:
-        raise HTTPException(status_code=404, detail="Import not found")
-    return csv_download(
-        content,
-        compact_export_filename(
-            final_item.get("display_name") or final_item["filename"],
-            sha256, "hosts",
-        ),
-    )
+
+
+def _export_identities(analysis: dict) -> list:
+    return [(scoped_address(host), host.get("hostname"), (host.get("analyst_hostname") or {}).get("decision_id"))
+            for host in analysis.get("hosts") or []]
+
+
+def _export_import(sha256: str, rows, fields, suffix: str) -> StreamingResponse:
+    analysis = _import_for_export(sha256)["analysis"]
+    before = _export_identities(analysis)
+    apply_analysis_os_overrides(analysis, DB_PATH)
+    content = rows_to_csv(rows(analysis), fields)
+    # An identical upload can survive withdrawal of the reviewed encounter.
+    current = _import_for_export(sha256)
+    if _export_identities(current["analysis"]) != before:
+        raise HTTPException(status_code=409, detail="Scope or hostname approval changed. Export again.")
+    return csv_download(content, compact_export_filename(
+        current.get("display_name") or current["filename"], sha256, suffix,
+    ))
+
+
+@app.get("/api/imports/{sha256}/exports/hosts.csv")
+def export_import_host_summary(sha256: str) -> StreamingResponse:
+    return _export_import(sha256, host_summary_rows, HOST_SUMMARY_FIELDS, "hosts")
 
 
 @app.get("/api/imports/{sha256}/exports/ports.csv")
 def export_import_ports(sha256: str) -> StreamingResponse:
-    try:
-        item = get_import_history_item(sha256, DB_PATH)
-    except EvidenceRetirementError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-    if item is None:
-        raise HTTPException(status_code=404, detail="Import not found")
-    apply_analysis_os_overrides(item["analysis"], DB_PATH)
-    annotate_scan_scope(item["analysis"], retained_nmap_import_scopes(DB_PATH, [sha256]).get(sha256))
-    apply_analysis_host_identities(item["analysis"], DB_PATH)
-    content = rows_to_csv(port_level_rows(item["analysis"]), PORT_LEVEL_FIELDS)
-    try:
-        final_item = get_import_history_item(sha256, DB_PATH)
-    except EvidenceRetirementError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-    if final_item is None:
-        raise HTTPException(status_code=404, detail="Import not found")
-    return csv_download(
-        content,
-        compact_export_filename(
-            final_item.get("display_name") or final_item["filename"],
-            sha256, "ports",
-        ),
-    )
+    return _export_import(sha256, port_level_rows, PORT_LEVEL_FIELDS, "ports")
 
 
 HTML = r'''<!doctype html>

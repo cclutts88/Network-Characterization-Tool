@@ -17,6 +17,7 @@ from app.artifacts import artifact_root_for, canonical_artifact_path, sha256_fil
 from app.auth import auth_enabled, session_identity
 from app.database import connect_database
 from app.evidence_maintenance import evidence_mutation
+from app.evidence_time import time_key
 from app.evidence_retirement import (
     RetiredEvidenceDependency, require_artifact_observation_authority, require_retirement_authority, retired_dependency,
 )
@@ -539,7 +540,27 @@ def _active_decision(db: sqlite3.Connection, db_path: Path, context: dict) -> bo
     return True
 
 
-def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tuple[str, str], dict]:
+def _eligible_scan_sources(records, reference, context, hostname, sources):
+    """Only the reviewed encounter, or corroborated evidence strictly after it."""
+    end = reference.end if reference else time_key(context.get("answer", {}).get("observed_at"))
+    names = {hostname.casefold(), *(reference.names if reference else ())}
+    macs = set(reference.macs if reference else ())
+    eligible, rejected = set(), set()
+    for record in records:
+        source = sources.get(record.source_id)
+        if not source:
+            continue
+        later = end and record.start and record.end and record.start > end
+        corroborated = names.intersection(record.names) or macs.intersection(record.macs)
+        if record is reference or (later and corroborated):
+            eligible.add(source)
+        else:
+            rejected.add(source)
+    # A digest-based view cannot pick between two different encounters.
+    return sorted(eligible - rejected)
+
+
+def approved_scoped_names(db_path: Path, scope_id: str | None = None, *, for_scans=False) -> dict[tuple[str, str], dict]:
     if not db_path.is_file():
         return {}
     with connect_database(db_path, read_only=True) as db:
@@ -561,13 +582,17 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
         by_scope = {}
         for row in rows:
             by_scope.setdefault(row["scope_id"], []).append(row["ip"])
-        signals = {scope: identity_observations(db, inventory_params(db, db_path, scope), addresses)
+        sources = {} if for_scans else None
+        signals = {scope: identity_observations(db, inventory_params(db, db_path, scope), addresses,
+                                                scan_sources=sources)
                    for scope, addresses in by_scope.items()}
         for row in rows:
             selected = current_hostname_selection(db, db_path, row, signals=signals[row["scope_id"]][row["ip"]])
             if selected['status'] == 'approved':
-                reference = review_reference(signals[row["scope_id"]][row["ip"]], json.loads(row["context_json"]))
-                approved[row['scope_id'], row['ip']] = {
+                records = signals[row["scope_id"]][row["ip"]]
+                context = json.loads(row["context_json"])
+                reference = review_reference(records, context)
+                identity = approved[row['scope_id'], row['ip']] = {
                     "reviewed_names": reference.names if reference else [],
                     "reviewed_macs": reference.macs if reference else [],
                     **{key: value for key, value in selected.items() if key != "status"},
@@ -576,6 +601,10 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
                     'imported_by': row['actor'],
                     'imported_at': row['recorded_at'], 'version': row['revision'],
                 }
+                if for_scans:
+                    identity["_scan_sources"] = _eligible_scan_sources(
+                        records, reference, context, row["hostname"], sources,
+                    )
         return approved
 
 

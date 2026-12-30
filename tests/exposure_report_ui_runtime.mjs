@@ -222,6 +222,11 @@ await eval(`(() => {
   assert.match(html,/53\\/tcp/,'TCP and UDP identities must remain distinct');
   assert.match(html,/data-reach-source="source-a"/);
   assert.match(html,/data-reach-service="svc-443"/);
+  services.get('svc-53-udp').hostname='';
+  services.get('svc-443').mixed_identity=true;
+  const mixed=reportDestinationGroups(results,services,'source-a');
+  assert.match(mixed,/Mixed observations/);
+  assert.doesNotMatch(mixed,/10\.0\.0\.10 · web/);
 })()`);
 
 await eval(`(() => {

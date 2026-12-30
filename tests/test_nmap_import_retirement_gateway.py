@@ -190,7 +190,7 @@ def test_export_rechecks_activity_after_preparation(import_store, monkeypatch):
     )
     monkeypatch.setattr(main, "DB_PATH", import_store[0])
     monkeypatch.setattr(main, "apply_analysis_os_overrides", lambda analysis, _db: analysis)
-    monkeypatch.setattr(main, "apply_analysis_host_identities", lambda analysis, _db: analysis)
+    monkeypatch.setattr(main, "apply_analysis_host_identities", lambda analysis, _db, **_kwargs: analysis)
     original = main.rows_to_csv
 
     def retire_during_export(rows, fields):
@@ -214,7 +214,7 @@ def test_export_reselects_active_sibling_metadata_after_preparation(
     )
     monkeypatch.setattr(main, "DB_PATH", import_store[0])
     monkeypatch.setattr(main, "apply_analysis_os_overrides", lambda analysis, _db: analysis)
-    monkeypatch.setattr(main, "apply_analysis_host_identities", lambda analysis, _db: analysis)
+    monkeypatch.setattr(main, "apply_analysis_host_identities", lambda analysis, _db, **_kwargs: analysis)
     original = main.rows_to_csv
 
     def retire_latest_during_export(rows, fields):

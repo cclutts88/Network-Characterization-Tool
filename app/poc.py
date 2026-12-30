@@ -10229,5 +10229,5 @@ def import_history_detail(sha256: str) -> dict:
     )
     from app.identity_overrides import apply_analysis_os_overrides
     item["analysis"] = apply_analysis_os_overrides(item["analysis"], DB_PATH)
-    item["analysis"] = apply_analysis_host_identities(item["analysis"], DB_PATH)
+    item["analysis"] = apply_analysis_host_identities(item["analysis"], DB_PATH, import_sha256=sha256)
     return item

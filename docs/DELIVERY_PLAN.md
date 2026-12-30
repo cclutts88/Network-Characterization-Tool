@@ -50,7 +50,7 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 ## 2. Make evidence reliable across views
 
-**Current · E2** · [Host coverage](../ROADMAP.md) passed isolated Linux and disposable Proxmox checks. Addresses confirmed in just one of the two reports stay out of added and removed counts. Hostname Evidence now separates observations by scope and source time. Check the remaining views for consistent results when an address changes hands, an approval is superseded or a source is retired.
+**Current · E2** · [Host coverage](../ROADMAP.md) passed isolated Linux and disposable Proxmox checks. Addresses confirmed in just one of the two reports stay out of added and removed counts. Hostname Evidence now separates observations by scope and source time. Current Network and Hunt now check the supporting scans before carrying a reviewed name into an observation. Mixed service evidence stays visible with its sources in newly assembled results. Older saved Reach reports still need a separate check for names approved against a different capture. Continue through passive and device views, source times, gaps and retirement.
 
 **E1 · Combined checks** · On 30 December both isolated Linux and disposable Proxmox passed 364 checks and the restart exercises. Verified observations survived incomplete scans. [Reach and Compare](../tests/test_historical_phase_coverage.py) now require host and protocol coverage for negative conclusions about a port. Older analyses can require a single local refresh. [Tutorial checks](../tests/novice_review_browser.cjs) verified the refresh interval remained readable.
 

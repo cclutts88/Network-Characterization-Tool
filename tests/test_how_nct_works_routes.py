@@ -15,6 +15,8 @@ def test_help_starts_with_available_actions():
     username = SHELL_SCRIPT.split("id:'device-username'", 1)[1].split("dataUse:", 1)[0]
     assert "Preview requires a username but no password" in username and "Cancel and close SSH" in username
     assert "one-time password" not in username.lower()
+    assert "A blank name" in SHELL_SCRIPT and "Mixed observations" in SHELL_SCRIPT and "Mixed observations" in full
+    assert "reviewed scan or later evidence" in full
     assert "My workspace help" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
     assert "Follow the outlined control. Minimize the tutorial panel" in full
