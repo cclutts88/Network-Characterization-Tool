@@ -63,5 +63,16 @@ Two concurrent training copies initially used one Chrome profile on the same hos
 - Image SHA-256 `0bc0921c7c2cc7990cce7083c7119ec4ff52228f9ddf59b426e5342ae37429d2`
 - Guest application and test tree digest `24d25f4d321260f51e3fe9ef7ed3738b814ce31f1c954a609ad54179a8591270`
 - Graphify refreshed at 846240a. The network choice list is shared by access routes and permission validation. The graph does not cover all embedded browser behavior. No symbols were extracted from the build metadata or Windows browser sample.
-- **ToDo** · Identify the device in each approval message. The same text remained visible across consecutive approvals. Verify opening original files from managed Chrome and assess the reviewer handoff with independent approval required. Keep the restricted account limits in place.
-- **Status** · Development and isolated local Range checks passed. No live upgrade or mission acceptance. Live deployment requires separate upgrade and rollback qualification with existing data and access preserved.
+- **ToDo** · Identify the device in each approval message. The same text remained visible across consecutive approvals. Verify opening original batch files from managed Chrome and assess the reviewer handoff with independent approval required. Keep the restricted account limits in place.
+- **Status** · Development and isolated local Range checks passed. The live follow-up is recorded below.
+
+## Live installation on VM 301
+
+29 December 2026 · 22:42:19–23:45:13 Chicago · Local Range
+
+- The prior Recovery helper supported database versions through 18. Host update 88a8273 added support for version 19. Before deployment, 284 focused Linux checks passed. The isolated Proxmox rehearsal verified upgrade and restore with 48,025 files, populated permissions and a saved account. It also exercised a failed helper upgrade and return to the previous helper.
+- After approval at 23:27, the application image and original data matched the rehearsal and live baseline respectively. Existing vault access transferred to the verified image. Update and Recovery archived one completed upload to free a slot, verified the backup and installed 846240a over 1ae2654. Administrator sign-in and the final restart succeeded. Recovery returned to standby and released the collection pause.
+- Update SHA-256 `7d59356fbf73bd564074115af882409688d56796bef6ff77b9211bb4d2752ab4`.
+- Two live comparisons, after restart and after browser checks, confirmed 96,064 saved file hashes and 193 registered artifacts. Database integrity and relationships passed across 141 tables. One expected migration completed. Two expired sessions ended and the administrator signed in. Both users, three scopes, permissions, assignments, settings, access history and both vault accounts matched. The protected key matched its recovery copy.
+- Chrome showed the new Hunt and Reach category for existing tutorials and the updated access and firewall guidance in How NCT Works. An unsaved permission preview limited the test user to Workstations only. Mouse selection and keyboard clearing worked. Reset left the original zero scan grants intact. VyOS and pfSense both showed enrolled and eligible. Chrome downloaded an 813-byte original Arkime record that matched its receipt and pre-update file by SHA-256.
+- VM 301 had no individual grants or trusted device entries. Populated grant migration, restricted-user enforcement, publication and retry behavior were exercised in isolation. Live verification made no permission changes, contacted no devices and started no scans. Independent reviewer handoff and original batch file downloads remain separate checks. Mission acceptance remains open.
