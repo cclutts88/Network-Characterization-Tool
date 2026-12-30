@@ -386,3 +386,38 @@ def test_rollback_admission_precedes_changes(tmp_path, monkeypatch, problem, mig
         upgrade.rollback()
     assert (engine.items, calls, upgrade.unit.read_bytes(), upgrade.journal_path.read_bytes(),
             upgrade.path.read_bytes()) == before
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_interrupted_candidate_bind_order_and_changed_access(tmp_path, monkeypatch, changed):
+    upgrade, engine, _ = fixture(tmp_path, monkeypatch)
+    binds = ["/z:/staging:rw", "/a:/run/nct-recovery:ro"]
+    original = engine.items["console"]
+    original["HostConfig"]["Binds"] = list(binds)
+    legacy = upgrade_module.fingerprint(original, legacy=True)
+    assert legacy != upgrade_module.fingerprint(original)
+    assert upgrade_module.matches_fingerprint(original, legacy)
+    create = engine.create
+
+    def crash(name, runtime):
+        create(name, runtime)
+        new = engine.items[name]["HostConfig"]["Binds"]
+        new.reverse()
+        if changed:
+            new[0] = "/a:/run/nct-recovery:rw"
+        raise PowerLoss()
+
+    monkeypatch.setattr(engine, "create", crash)
+    with pytest.raises(PowerLoss):
+        upgrade.apply()
+    if changed:
+        with pytest.raises(ValueError, match="candidate identity changed"):
+            upgrade.rollback()
+        assert any("-upgrade-" in name for name in engine.items)
+    else:
+        upgrade.rollback()
+        assert engine.items["console"]["HostConfig"]["Binds"] == binds
+
+
+def test_duplicate_mount_targets_preserve_order():
+    binds = ["/z:/staging:rw", "/a:/staging:ro"]
+    assert upgrade_module.host_configuration({"Binds": binds})["Binds"] == binds

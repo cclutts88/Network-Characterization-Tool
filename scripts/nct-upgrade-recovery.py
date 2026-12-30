@@ -78,20 +78,31 @@ def protected(path, directory=False):
     return path
 
 
-def host_configuration(value):
+def host_configuration(value, *, legacy=False):
     value = copy.deepcopy(value)
     # Docker may materialize the unset default as False after create. Both mean
     # the OOM killer remains enabled; True is deliberately never normalized away.
     if value.get("OomKillDisable") is None:
         value["OomKillDisable"] = False
+    # Docker can reorder equivalent bind mounts. Keep every source, target,
+    # mode and duplicate. Ambiguous repeated targets still require exact order.
+    binds = value.get("Binds") or []
+    targets = [b.split(":")[1] for b in binds if len(b.split(":")) in (2, 3)]
+    if binds and not legacy and len(set(targets)) == len(binds):
+        value["Binds"] = sorted(binds)
     return value
 
 
-def fingerprint(item):
+def fingerprint(item, *, legacy=False):
     # Docker inspection order is not an identity. Runtime counters are not config.
     return hashlib.sha256(canonical({"Id": item["Id"], "Image": item["Image"],
-        "Config": item["Config"], "HostConfig": host_configuration(item["HostConfig"]),
+        "Config": item["Config"], "HostConfig": host_configuration(item["HostConfig"], legacy=legacy),
         "Mounts": sorted(item["Mounts"], key=lambda m: canonical(m))})).hexdigest()
+
+
+def matches_fingerprint(item, expected):
+    # Previously issued journals kept the engine's original bind order.
+    return expected in (fingerprint(item), fingerprint(item, legacy=True))
 
 
 def replace_bytes(path, payload):
@@ -205,6 +216,16 @@ class Upgrade:
                     raise ValueError("Invalid console image configuration")
                 return "sha256:" + hashlib.sha256(stream.extractfile(member).read()).hexdigest()
 
+    def baseline(self, key):
+        return BASELINES.get(key)
+
+    def release(self):
+        verify_manifest(self.source.parent)
+        release = json.loads((self.source.parent / "release.json").read_text())
+        if release.get("contract") != "nct-full-range-package-v1":
+            raise ValueError("A complete verified full release package is required")
+        return release
+
     def preflight(self):
         protected(self.path)
         protected(self.path.parent, True)
@@ -224,7 +245,7 @@ class Upgrade:
         app = self.engine.inspect(self.config["container"])
         env = dict(v.split("=", 1) for v in app["Config"].get("Env", []) if "=" in v)
         baseline_key = (env.get("NCT_BUILD_ID"), env.get("NCT_BUILD_COMMIT"))
-        baseline = BASELINES.get(baseline_key)
+        baseline = self.baseline(baseline_key)
         if baseline is None or app["State"].get("Running") is not True:
             raise ValueError("This helper upgrade requires one exact running supported application baseline")
         for name in FILES:
@@ -233,10 +254,7 @@ class Upgrade:
                 raise ValueError("Installed helper does not match the exact application baseline: " + name)
         if self.config.get("contract") != "nct-update-v1":
             raise ValueError("Installed console baseline is unsupported")
-        verify_manifest(self.source.parent)
-        release = json.loads((self.source.parent / "release.json").read_text())
-        if release.get("contract") != "nct-full-range-package-v1":
-            raise ValueError("A complete verified full release package is required")
+        release = self.release()
         declared = release.get("helper_upgrade_source")
         if (not isinstance(declared, dict)
             or (declared.get("build_id"), declared.get("build_commit")) != baseline_key
@@ -296,7 +314,7 @@ class Upgrade:
                 "source_hashes": {name:digest_file(self.source / name) for name in FILES}}
 
     def unchanged_app(self, journal):
-        if fingerprint(self.engine.inspect(self.config["container"])) != journal["app_fingerprint"] or self.operation() != journal["operation"]:
+        if not matches_fingerprint(self.engine.inspect(self.config["container"]), journal["app_fingerprint"]) or self.operation() != journal["operation"]:
             raise ValueError("Application configuration or saved recovery operation changed; inspect the upgrade journal")
 
     def ready(self, config):
@@ -339,6 +357,11 @@ class Upgrade:
         return backup
 
     def archive_finished_upgrade(self, plan):
+        previous = self.finished_upgrade(plan)
+        if previous:
+            self.archive_journal(*previous)
+
+    def finished_upgrade(self, plan):
         if not os.path.lexists(self.journal_path):
             return
         current = protected(self.journal_path)
@@ -350,12 +373,17 @@ class Upgrade:
             or journal.get("new_config_sha256") != plan["config_sha256"]
             or journal.get("unit_sha256") != digest_file(self.unit)
             or journal.get("new_console_id") != plan["console"]["Id"]
-            or journal.get("new_console_fingerprint") != fingerprint(plan["console"])):
+            or not matches_fingerprint(plan["console"], journal.get("new_console_fingerprint"))):
             raise ValueError("An upgrade journal already exists; inspect it and use --rollback for unfinished work")
         self.verified_backup(journal)
         original = journal["old_console"]
         if fingerprint(self.engine.inspect(original["Id"])) != fingerprint(original):
             raise ValueError("The previous helper's original console changed; preserve the upgrade journal")
+        return current, payload
+
+    def archive_journal(self, current, payload):
+        if current.read_bytes() != payload:
+            raise ValueError("Recovery journal changed before archival")
         archived = current.with_name("helper-upgrade-" + hashlib.sha256(payload).hexdigest() + ".json")
         try:
             os.link(current, archived, follow_symlinks=False)
@@ -363,8 +391,11 @@ class Upgrade:
             if not protected(archived).samefile(current):
                 raise ValueError("An unrelated helper upgrade archive already exists") from None
         sync_directory(current.parent)
-        current.unlink()
-        sync_directory(current.parent)
+        if not self.keep_until_prepared:
+            current.unlink()
+            sync_directory(current.parent)
+
+    keep_until_prepared = False
 
     def apply(self):
         # Hold the same application maintenance lock for the entire transaction.
@@ -483,7 +514,7 @@ class Upgrade:
             self.engine.command("stop", orphan["Id"])
             self.engine.command("rm", orphan["Id"])
         if current and current["Id"] != original["Id"]:
-            if current["Id"] != journal.get("new_console_id") or fingerprint(current) != journal.get("new_console_fingerprint"):
+            if current["Id"] != journal.get("new_console_id") or not matches_fingerprint(current, journal.get("new_console_fingerprint")):
                 raise ValueError("Ambiguous console identity; preserve the journal for administrator review")
             self.engine.command("stop", current["Id"])
             self.engine.command("rm", current["Id"])
@@ -507,6 +538,15 @@ class Upgrade:
         self.unchanged_app(journal)
         self.phase(journal, "rolled_back")
 
+    def check_rollback(self, journal):
+        if "migration_manifest" in journal or "prior_receipts" in journal:
+            raise ValueError("Use the verified Phase 1 migration package to recover this transaction")
+        self.require_unfinished(journal)
+
+    def require_unfinished(self, journal):
+        if journal["phase"] in {"complete", "rolled_back"}:
+            raise ValueError("This upgrade is already finished; do not replay recovery")
+
     def rollback(self):
         protected(self.path)
         protected(self.path.parent, True)
@@ -517,8 +557,7 @@ class Upgrade:
             journal = json.loads(protected(self.journal_path).read_text())
             if journal.get("contract") != "nct-helper-upgrade-v1" or journal.get("config_path") != str(self.path):
                 raise ValueError("Upgrade journal identity is invalid")
-            if journal["phase"] in {"complete", "rolled_back"}:
-                raise ValueError("This upgrade is already finished; do not replay recovery")
+            self.check_rollback(journal)
             self.restore(journal, lock)
         finally:
             os.close(lock)

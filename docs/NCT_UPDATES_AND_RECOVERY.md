@@ -283,6 +283,37 @@ checks mount evidence read-only. Repair previews instead query a verified
 disposable copy. These distinctions avoid treating a read-only mount failure as
 proof that no unfinished work exists.
 
+### Phase 1 administrator rehearsal for 45ee6c6
+
+This separate package changes Recovery and its startup service. It leaves NCT running.
+Use only on the reviewed 45ee6c6 installation with the retained 1ae2654 console,
+88a8273 helper, protected vault and three matching earlier Recovery records.
+The offline installer remains fresh-only. Never upload the helper package to the web page.
+
+1. From the reviewed Linux Git checkout, run `python3 -B scripts/nct_phase1_migration.py --stage NEW_FOLDER`.
+   This writes a new folder and prints its manifest checksum. Record the approved checksum independently.
+   Keep the exact 39e4f8a console image with the package. It comes from the separately verified offline media.
+2. Use a protected host directory. Verify the entire transfer, including the scripts, **before** executing
+   anything as administrator. Check that the approved console image is loaded. Leave NCT running and
+   close Recovery. Check for background work, active sessions and drafts before scheduling maintenance.
+3. From the staged directory, run `python3 -B scripts/nct_phase1_migration.py --manifest SHA256`
+   as administrator with the independently verified checksum. This checks the installation without
+   replacing anything. If any check fails, stop and keep the message and original files.
+4. Only in an approved window, repeat that command with `--apply`. It repeats the checks, saves
+   the old setup and tests the replacement. Wait for `complete`. Confirm both services and signed-in
+   access through Update and Recovery, close the console and compare permissions, vault access and
+   evidence. The application update and its vault approval are separate steps.
+
+If interrupted, check only the phase in `/opt/nct-recovery/helper-upgrade.json`. Keep the entire
+protected record, earlier receipts, containers and backups private. Use the same staged command and checksum.
+
+| Observed state | Action |
+|---|---|
+| Migration interrupted with a verified unfinished record | Append `--rollback` to restore the prior Recovery files, console and service. |
+| Already rolled back | Stop. Check sign-in and preservation. Run the checks again before a retry. |
+| Completed, with original NCT, vault approval and operation unchanged | If a reversal is required, close Recovery and append `--revert`. Verify the original setup before resuming work. |
+| Application changed, unknown record, unexpected pause or missing backup | Stop and review. Never reset the journal or use the generic helper command. An application restore does not reverse a service migration. |
+
 ### Check Recovery after a planned boot
 
 Before a planned restart, confirm the maintenance window and check for queued

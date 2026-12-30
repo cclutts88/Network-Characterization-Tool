@@ -1,7 +1,7 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 live readiness review. VM 301 remains on 45ee6c6 with Recovery host 88a8273. **ToDo** · Qualify and approve the live helper migration, protected vault transfer, update and planned 301 reboot. Verify automatic startup and signed-in Recovery, then obtain explicit demonstration sign-off before Phase 2.
+**Current** · Phase 1 native Recovery migration rehearsal · Started 30 December 2026 at 04:25 Chicago. Test a separate helper-only release against the VM 301 starting versions. Keep the qualified builds unchanged. **ToDo** · Prove rollback and retry, then review before live work. VM 301 remains on 45ee6c6 with Recovery host 88a8273. Live vault transfer, update, planned reboot, signed-in verification and demonstration sign-off remain open.
 
 **Verified in isolation** · 30 December 2026 · 03:47–04:21 Chicago. Build 39e4f8a passed Linux and disposable local Proxmox. Both returned the same fresh acceptance record and passed the populated upgrade, 48,025-file backup and restore. Linux also passed Docker retry and intentional stop checks. A canceled wait can display as failed with no restart. The original runtime failure remains unexplained. No live changes or mission approval.
 
