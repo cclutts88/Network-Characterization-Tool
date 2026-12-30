@@ -94,6 +94,20 @@ def verify_package(source, expected):
     return release
 
 
+def historical_match(observed, expected, recorded=None):
+    if transaction["matches_fingerprint"](observed, expected):
+        return True
+    # The oldest receipt explicitly saved all three unconfigured DNS fields
+    # as null. Docker now returns three empty lists for that same container.
+    # Reconstruct only that representation in memory and require the old digest.
+    keys = ("Dns", "DnsSearch", "DnsOptions")
+    settings = observed["HostConfig"]
+    if not recorded or not all(k in recorded and recorded[k] is None and settings.get(k) == [] for k in keys):
+        return False
+    previous = {**observed, "HostConfig": {**settings, **dict.fromkeys(keys)}}
+    return transaction["matches_fingerprint"](previous, expected)
+
+
 class Migration(transaction["Upgrade"]):
     revert = False
     # The prepared journal atomically replaces the active path after archival.
@@ -178,7 +192,7 @@ class Migration(transaction["Upgrade"]):
         ]
         prior = None
         history = []
-        for name, version in chain:
+        for index, (name, version) in enumerate(chain):
             receipt = protected(self.path.parent / name)
             payload = receipt.read_bytes()
             entry = json.loads(payload)
@@ -186,9 +200,11 @@ class Migration(transaction["Upgrade"]):
             if (entry.get("contract") != "nct-helper-upgrade-v1" or entry.get("phase") != "complete"
                     or entry.get("config_path") != str(self.path) or entry.get("unit_sha256") != unit_hash
                     or entry["source_hashes"]["nct_update_host.py"] != version
-                    or fingerprint(self.engine.inspect(old["Id"])) != fingerprint(old)
+                    or not historical_match(self.engine.inspect(old["Id"]), fingerprint(old),
+                                            old["HostConfig"] if index == 0 else None)
                     or (prior and (prior["new_console_id"] != old["Id"]
-                                   or not transaction["matches_fingerprint"](old, prior["new_console_fingerprint"])
+                                   or not historical_match(old, prior["new_console_fingerprint"],
+                                                           prior["candidate_runtime"]["HostConfig"] if index == 1 else None)
                                    or prior["updated_at"] >= entry["updated_at"]))):
                 raise ValueError("Earlier Recovery journal chain needs review")
             self.verified_backup(entry)

@@ -121,3 +121,24 @@ def test_generic_rollback_cannot_recover_a_separate_migration():
     for field in ("migration_manifest", "prior_receipts"):
         with pytest.raises(ValueError, match="Phase 1"):
             generic.check_rollback({field: "protected", "phase": "start_intent"})
+
+@pytest.mark.parametrize("drift", ["none", "missing", "mixed", "dns", "network", "no_record", "nonempty_record"])
+def test_only_oldest_explicit_empty_dns_can_reproduce_the_previous_identity(drift):
+    fields = ("Dns", "DnsOptions", "DnsSearch")
+    recorded = dict.fromkeys(fields)
+    item = {"Id": "old", "Image": "retained", "Mounts": [], "Config": {}, "HostConfig": recorded}
+    expected = migration.fingerprint(item)
+    observed = {k: [] for k in fields}
+    if drift == "missing":
+        del observed["Dns"]
+    if drift == "mixed":
+        observed["DnsSearch"] = None
+    if drift == "dns":
+        observed["Dns"] = ["192.0.2.9"]
+    if drift == "network":
+        observed["NetworkMode"] = "host"
+    if drift == "no_record":
+        recorded = None
+    if drift == "nonempty_record":
+        recorded = {**recorded, "DnsOptions": ["rotate"]}
+    assert migration.historical_match({**item, "HostConfig": observed}, expected, recorded) == (drift == "none")
