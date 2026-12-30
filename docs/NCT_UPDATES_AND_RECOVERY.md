@@ -293,17 +293,20 @@ proof that no unfinished work exists.
 
 ### Phase 1 administrator rehearsal for 45ee6c6
 
-**On hold.** The earlier rehearsal missed a possible mismatch in retirement storage.
-Keep the instructions below for isolated testing only. Do not apply this package to VM 301.
+**On hold for qualification.** VM 301 retained the 4530211 console. The rehearsal used
+1ae2654. The retirement archive is verified. The separate console package still needs
+rehearsal and independent review. Do not apply it to VM 301 yet.
 
 This separate package changes Recovery and its startup service. It leaves NCT running.
-Use only on the reviewed 45ee6c6 installation with the retained 1ae2654 console,
+Use only on the reviewed 45ee6c6 installation with the exact console named by the package,
 88a8273 helper, protected vault and three matching earlier Recovery records.
 The offline installer remains fresh-only. Never upload the helper package to the web page.
 
-1. From the reviewed Linux Git checkout, run `python3 -B scripts/nct_phase1_migration.py --stage NEW_FOLDER`.
+1. Check the retained console against its installation receipt. The application version alone cannot identify it.
+   For the 4530211 console, run `python3 -B scripts/nct_phase1_migration.py --stage NEW_FOLDER --installed-console 4530211` from the reviewed Linux Git checkout.
+   For the 1ae2654 rehearsal console, select `--installed-console 1ae2654` instead. Each package accepts only its own source console. Use this choice only when staging. If either identity is uncertain or the records disagree, stop.
    This writes a new folder and prints its manifest checksum. Record the approved checksum independently.
-   Keep the exact 6f5a3f1 console image with the package. It comes from the separately verified offline media.
+   Keep the exact 6f5a3f1 console image alongside the staged folder, outside it. It comes from the separately verified offline media.
 2. Use a protected host directory. Verify the entire transfer, including the scripts, **before** executing
    anything as administrator. Check that the approved console image is loaded. Leave NCT running and
    close Recovery. Check for background work, active sessions and drafts before scheduling maintenance.

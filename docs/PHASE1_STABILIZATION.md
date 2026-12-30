@@ -1,9 +1,40 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-**Live deployment held.** VM 301 is running `45ee6c6`. The last recorded Recovery host is
-`88a8273`. The database agrees with both retirement locations. The second location still
-blocks migration. The live checks used read-only access. All changes and recovery exercises
-used disposable data. No live update, vault transfer, network collection or change to main.
+**Live deployment held for the matching console.** VM 301 is running `45ee6c6` with Recovery
+host `88a8273`. The archive passed. The console on 301 is `4530211`. Do not apply the
+earlier `1ae2654` rehearsal package. No live update, vault transfer or restart has taken place.
+
+## VM 301 archive and console identity
+
+30 December 2026 · 08:24–08:33 Chicago. The administrator approved archiving only the
+inactive history. The Linux trial passed 22 checks including refusal of a damaged receipt
+and reversal on a failed final check. Independent review cleared the archive with the
+legacy references recorded below. The service stayed up and the queue was idle.
+
+- Verified copies of both histories and the Recovery configuration are under
+  `/var/lib/nct/retirement-archive-6f5a3f1` on 301. The inactive original moved intact to
+  `retained` under that directory. This protects against a mistaken move, not loss of the VM.
+  The mounted directory, its two audit records and the reconciliation receipt stayed put.
+  Contents, ownership, modes, modification times and original file identities matched.
+  The application verified the one remaining location at revision zero.
+- All 96,064 saved files, 193 registered artifacts and 4,926 rows across 141 tables
+  matched. Both users, grants, three scopes, two managed accounts, vault protection,
+  trust settings and the configuration matched. No active work or pause was present.
+- The two stopped November R9 containers still reference the old path. Neither has
+  automatic restart enabled. Keep them stopped. Before any legacy use, obtain a new
+  comparison under the maintenance and history locks. If there is any divergence, stop.
+  For an approved reversal with unchanged history and an absent original path, return
+  only the retained original to `/var/lib/nct/retirement-guard`. This restores the
+  two-location migration block. Never merge it into the mounted directory.
+- Archive script SHA-256 `ac6c5b6028e5ab0b68130f09668c9f5ff02dfb5cad328f8cac2938306c3b009a`.
+  The temporary media was ejected and its host upload cleared.
+
+At 08:36 Chicago, preflight correctly refused the rehearsal baseline. The named 4530211
+receipt matched the console and configuration. The generic receipt covers an earlier
+replacement. Both the field runtime and the exported image configuration matched prior
+deployment records. Console restrictions remained in place. The next trial seals one
+source console per package and keeps the target application and helper unchanged.
+All 114 focused Linux checks passed. This is development clearance only.
 
 ## VM 301 retirement check
 
@@ -36,8 +67,8 @@ start time, configuration and protected record metadata remained stable during o
 - These checks verified retirement records and release identity only. The previous install's
   file verification was not repeated on the live system.
 
-**Leave both folders in place.** Migration remains blocked until the host administrator
-approves a storage plan and the safety checks pass. Only the administrator should carry
+**Earlier hold, superseded by the archive above.** Migration was blocked until the host administrator
+approved a storage plan and the safety checks passed. Only the administrator should carry
 out an approved plan. Preserve the mounted directory and its restore audit.
 
 **Proposed plan for review.** In a maintenance window, first confirm exclusive access, no pending
@@ -198,8 +229,8 @@ sign-in. The test wrapper must stay isolated. No live check or migration is impl
 - Observer SHA-256 `a4b494197b9738cfde77ecba70fed1741817feb32ae194f3d17bb7a7264513fb`
 - Trial record SHA-256 `814f7e2fe6d7c1bc7e50f1c23768789fda510ee4262ce5c80682af5fcc2edf48`
 
-**Remaining checks.** Resolve the [two protected locations](#vm-301-retirement-check)
-before considering a live migration. Repeat the read-only verification at maintenance time.
+**Remaining checks.** Qualify the [installed console](#vm-301-archive-and-console-identity)
+before applying the live migration. Repeat the read-only verification at maintenance time.
 Stop on disagreement. Preserve existing work, accounts,
 permissions, vault access, trust and evidence. Review the baseline and transfer independently.
 A live restart needs an approved window. Record the new boot identity and automatic service

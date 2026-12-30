@@ -16,19 +16,28 @@ from app.schema_compatibility import MIGRATION_PLAN, migration_plan_digest, sche
 def test_migration_does_not_admit_this_stack_to_general_installer():
     assert migration.SOURCE not in migration.transaction["BASELINES"]
     obj = migration.Migration.__new__(migration.Migration)
+    obj.release = lambda: {"helper_upgrade_source": {"console_image_id": migration.CONSOLE}}
     assert obj.baseline(migration.SOURCE)["app_config_digest"] == migration.APP
     assert obj.baseline((migration.SOURCE[0], "wrong")) is None
 
 
-@pytest.mark.parametrize("damage", ["none", "extra", "wrong_digest", "other_build", "source"])
-def test_migration_only_manifest(tmp_path, monkeypatch, damage):
+@pytest.mark.parametrize("installed", ["1ae2654", "4530211"])
+@pytest.mark.parametrize("damage", ["none", "extra", "wrong_digest", "other_build", "source", "unknown", "swapped"])
+def test_migration_only_manifest(tmp_path, monkeypatch, damage, installed):
     source = tmp_path / "scripts"
     source.mkdir()
     monkeypatch.setattr(migration, "protected", lambda p, directory=False: p)
     for name in (*migration.TOOLS, *migration.FILES):
         shutil.copyfile(migration.HERE / name, source / name)
     monkeypatch.setattr(migration, "CANDIDATE", {n: migration.digest_file(source / n) for n in migration.FILES})
-    declaration = migration.declaration(source, "a" * 40)
+    declaration = migration.declaration(source, "a" * 40, installed)
+    if damage == "unknown":
+        declaration["helper_upgrade_source"]["console_image_id"] = "sha256:" + "b" * 64
+    if damage == "swapped":
+        other = "4530211" if installed == "1ae2654" else "1ae2654"
+        (tmp_path / "release.json").write_text(json.dumps(migration.declaration(source, "a" * 40, other)))
+        migration.write_manifest(tmp_path)
+        other_manifest = migration.verify_manifest(tmp_path)
     if damage == "extra":
         (source / "unexpected").touch()
     if damage == "other_build":
@@ -40,6 +49,13 @@ def test_migration_only_manifest(tmp_path, monkeypatch, damage):
     manifest = migration.verify_manifest(tmp_path)
     if damage == "none":
         assert migration.verify_package(source, manifest) == declaration
+        obj = migration.Migration.__new__(migration.Migration)
+        obj.source, obj.manifest = source, manifest
+        assert obj.baseline(migration.SOURCE)["console_config_digest"] == migration.SOURCE_CONSOLES[installed]
+        assert migration.CONSOLE != migration.FIELD_CONSOLE
+    elif damage == "swapped":
+        with pytest.raises(ValueError):
+            migration.verify_package(source, other_manifest)
     else:
         with pytest.raises(ValueError):
             migration.verify_package(source, "0" * 64 if damage == "wrong_digest" else manifest)

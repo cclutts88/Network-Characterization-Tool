@@ -29,6 +29,9 @@ TOOLS = ("nct-upgrade-recovery.py", "nct_phase1_migration.py", "build_nct_range_
 SOURCE = ("0.16.0-local-r9-review-45ee6c6", "45ee6c61a05a4f3cbde6a35988087200f29f1b18")
 APP = "sha256:8285383742d55bd139829cb2c988a7ac54e36a29b224eded48f9f1f347481a32"
 CONSOLE = "sha256:ff5baea514c19f6d076387ca5c952e3a83a5394b3a77d4140987c267fae08f8e"
+# Separate seals. The application release alone does not identify the installed console.
+FIELD_CONSOLE = "sha256:4c8c86626cee313e856d58673690568dabda23c6df498b0aa21b7c2b00c29958"
+SOURCE_CONSOLES = {"1ae2654": CONSOLE, "4530211": FIELD_CONSOLE}
 TARGET = "6f5a3f1fdf0ae40f7a8934a78f845092c0fa4f0e"
 BUILD = "0.16.0-local-r9-offline-6f5a3f1"
 IMAGE = "sha256:dd38080173b8528ae7eda35701eb28a84c5ee87a2fd72285fad290baed2f1538"
@@ -42,7 +45,7 @@ CANDIDATE = {**ORIGINAL, "nct_update_host.py": "c90701550e822790af40105f5b4c343b
 CONTRACT = "nct-phase1-recovery-only-v1"
 
 
-def declaration(source, revision):
+def declaration(source, revision, installed="1ae2654"):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Missing migration tooling revision")
     hashes = {name: digest_file(source / name) for name in (*FILES, *TOOLS)}
@@ -53,14 +56,14 @@ def declaration(source, revision):
         "console_image": TAG, "images": {TAG: {"archive_config_digest": IMAGE}},
         "helper_upgrade_source": {
             "build_id": SOURCE[0], "build_commit": SOURCE[1], "schema_version": 19,
-            "app_image_id": APP, "console_image_id": CONSOLE, "files": ORIGINAL,
+            "app_image_id": APP, "console_image_id": SOURCE_CONSOLES[installed], "files": ORIGINAL,
             "host_sha256": ORIGINAL["nct_update_host.py"],
         },
         "source_bindings": [{"package": "scripts/" + n, "sha256": v} for n, v in hashes.items()],
     }
 
 
-def stage(root):
+def stage(root, installed):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(HERE.parent), *args])
     revision = git("rev-parse", "HEAD").decode().strip()
@@ -73,7 +76,7 @@ def stage(root):
         if data != (HERE / name).read_bytes():
             raise ValueError("Use the exact committed migration sources")
         (source / name).write_bytes(data)
-    (root / "release.json").write_text(json.dumps(declaration(source, revision), sort_keys=True) + "\n")
+    (root / "release.json").write_text(json.dumps(declaration(source, revision, installed), sort_keys=True) + "\n")
     write_manifest(root)
     print("Migration manifest SHA-256", verify_manifest(root))
 
@@ -89,7 +92,9 @@ def verify_package(source, expected):
     if verify_manifest(root) != expected:
         raise ValueError("Use the independently verified migration manifest digest")
     release = json.loads((root / "release.json").read_bytes())
-    if release != declaration(source, release["tooling_commit"]):
+    digest = release["helper_upgrade_source"]["console_image_id"]
+    installed = next((name for name, value in SOURCE_CONSOLES.items() if value == digest), None)
+    if not installed or release != declaration(source, release["tooling_commit"], installed):
         raise ValueError("Unexpected migration release")
     return release
 
@@ -116,7 +121,8 @@ class Migration(transaction["Upgrade"]):
     def baseline(self, key):
         if key == SOURCE:
             return {"files": {n: {v} for n, v in ORIGINAL.items()},
-                    "app_config_digest": APP, "console_config_digest": CONSOLE}
+                    "app_config_digest": APP,
+                    "console_config_digest": self.release()["helper_upgrade_source"]["console_image_id"]}
 
     def release(self):
         return verify_package(self.source, self.manifest)
@@ -300,6 +306,8 @@ class Migration(transaction["Upgrade"]):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", help="Independently verified manifest SHA-256")
+    parser.add_argument("--installed-console", choices=sorted(SOURCE_CONSOLES),
+                        help="Only for staging. Select the verified source console for this package.")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--stage", type=Path, help="Build a new transfer folder from committed sources. Supply the console image separately")
     actions.add_argument("--apply", action="store_true", help="Recheck, save, replace and verify Recovery only")
@@ -307,8 +315,10 @@ if __name__ == "__main__":
     actions.add_argument("--revert", action="store_true", help="Reverse a completed migration before changing vault approval or updating NCT")
     args = parser.parse_args()
     os.umask(0o077)
+    if bool(args.stage) != bool(args.installed_console):
+        parser.error("Specify --installed-console with --stage only. Installation uses the sealed package.")
     if args.stage:
-        stage(args.stage)
+        stage(args.stage, args.installed_console)
     else:
         if os.geteuid() != 0 or not args.manifest:
             parser.error("Run as administrator with the verified manifest digest")
