@@ -1,9 +1,9 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 · Started 29 December 2026 20:50:24 Chicago. Workstation stabilization passed development review, 366 Linux checks and a six-width browser run. One full novice simulation and a separate tutorial check finished. **ToDo** · Disposable Proxmox acceptance. VM 301 remains on 1ae2654. [Walkthrough and verification](docs/PHASE1_WORKSTATIONS.md)
+**Verified in isolation** · Phase 1 · 29 December 2026 · 20:50:24–21:46:54 Chicago. Workstation stabilization through 846240a. Fresh walkthroughs completed. Linux passed 370 checks. Disposable Proxmox passed 210 checks, six browser widths and 12 role layouts. Instructor handoffs remain. Graphify refreshed at 846240a. VM 301 stays on 1ae2654. **ToDo** · Check managed Chrome original downloads and independent review handoff, and identify the device in each approval message. [Walkthrough and verification](docs/PHASE1_WORKSTATIONS.md)
 
-**First-use review** · 29 December 2026 · 20:24:10–20:45:27 Chicago. Two blind Linux exercises. A delayed password-dialog close erased the batch review on 1ae2654. Development correction passed 224 focused tests, six browser widths and a fresh analyst retry. No live change. **ToDo** · Validate the corrected build on disposable Proxmox, investigate the transient review conflict, and retest linked roles, scan allowance, batch guidance, service comparisons and a policy-only scenario. [First-use report](docs/WORKSTATION_FIRST_USE.md)
+**First-use review** · 29 December 2026 · 20:24:10–20:45:27 Chicago. Two blind Linux exercises. A delayed password-dialog close erased the batch review on 1ae2654. Development correction passed 224 focused tests, six browser widths and a fresh analyst retry. No live change. **Follow-up** · See the workstation stabilization report above for retests and limitations. [First-use report](docs/WORKSTATION_FIRST_USE.md)
 
 ## Current work and adopted delivery order
 

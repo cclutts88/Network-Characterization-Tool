@@ -1,34 +1,67 @@
 # Phase 1 · Workstations stabilization
 
-29 December 2026 · Chicago · Started 20:50:24 · Foundation from 78283bf
+29 December 2026 · Chicago · Started 20:50:24 · Foundation 846240a · Based on 78283bf
 
 [Original assessment](WORKSTATION_FIRST_USE.md)
 
 ## Changes
 
-- A person can be restricted to selected Saved Networks within a named scope. A role without scan rights can be linked first, then the individual allowance added. If the role itself grants scope-wide scans, save the limit before linking. Check each affected scope in the preview. Personal limits survive bulk changes, revocation, reassignment of roles and unlinking. They do not transfer to new scopes.
+- An administrator can limit a person to selected Saved Networks in a named scope. A role without scan rights can be linked first, then the individual allowance added. If the role itself grants scope-wide scans, save the limit before linking. Check each affected scope in the preview. Personal limits survive bulk changes, revocation, reassignment of roles and unlinking. They do not transfer to new scopes.
 - Existing grants remain scope-wide on upgrade. The version 19 migration records that choice explicitly. Invalid or stale selections grant no corresponding target. Editing even a network description can require a fresh selection. Review before relying on an old grant.
-- The preview distinguishes a saved role from an assignment. An assigned device account stays personal to the scope. Batch review shows device names, ordered command lists and help. Cancel returns focus to the plan. A competing database write can invalidate a read. Only that specific read conflict gets one fresh authorization and evidence check. The earlier conflict cannot be attributed with certainty.
-- Approved hostnames now labels addresses without approved names. Help distinguishes coverage, job status and passive observations. Firewall-only proposals use the retained route, carry the missing-hop warning, and leave the original assessment unchanged. No firewall change is applied.
+- The preview distinguishes a saved role from an assignment. Device accounts are assigned separately to each person and scope. Batch review shows device names, ordered command lists and help. Cancel returns focus to the plan. A competing change can interrupt a review. Only that specific read conflict gets one fresh authorization and evidence check. The earlier conflict cannot be attributed with certainty.
+- The Approved hostnames view now marks addresses that have no approved name. Help distinguishes coverage, job status and passive observations. Firewall-only proposals use the retained route, carry the missing-hop warning, and leave the original assessment unchanged. No firewall change is applied.
 - The existing Hunt and Reach tutorials now share a named topic. The Guide explains personal versus role access and gives a VLAN filter example.
 
-## Fresh walkthrough
+## First fresh walkthrough
 
 An analyst who had no project history used Chrome and the application help in an isolated Linux exercise from 21:01:46 to 21:12:55. Device responses, the signed-in transport context, vault fixtures, scan output and the Arkime service were simulated. No live credentials or network were used.
 
 | Check | Result |
 | --- | --- |
-| Access | One Individual, one linked role, one selected network, two assigned accounts and no future defaults. The analyst corrected their own reusable role after finding the narrower pattern in Help. Other had no grants. |
+| Access | One Individual, one linked role, one selected network, two assigned accounts and no future defaults. The analyst corrected their own reusable role after finding the narrower pattern in Help. The Other scope had no grants. |
 | Target | The instructor created and edited Workstations. The restricted user saw only that target. The simulated job was partial. Two workstation addresses appeared in the inventory. The missing aggregate count stayed unknown. |
 | Batch | One submission produced two held results. The analyst separately published the router and firewall based on summaries and acknowledged unknown hardware. Both publication records were present. Chrome blocked a configuration link. This trial did not verify that file in Chrome. |
 | Passive comparison | The instructor saved a paused definition and requested ten minutes. The analyst saw two sessions without a pull control. One workstation appeared in both sources, one only in active evidence and one only in passive evidence. The destination matched a timed assessment from earlier evidence. Query completion did not establish sensor coverage. |
 | Analysis | The instructor found HTTPS in Hunt and evaluated a flow. Firewall only projected Expected Allowed to Expected Blocked. The next hop remained unverified. No route was added. |
 
-The analyst used an administrator separately for subnet editing, Arkime setup, Hunt and Reach. Those activities were not silently added to the restricted role. One network choice initially needed Space. Automated pointer and keyboard checks should continue. The full run preceded the last help, confidence wording and download refinements.
+The analyst used an administrator separately for subnet editing, Arkime setup, Hunt and Reach. Those activities were not silently added to the restricted role. One network choice initially needed the Space key. Keep testing both pointer and keyboard selection. The full run preceded the last help, confidence wording and download refinements.
 
-## Verification
+## Checks on b4868e4
 
 - Linux passed 366 focused tests and the six-width browser run. The tests cover interrupted migration with grants and role links, restart, refusal by the older version, restoring the saved database, changed ranges, conflicting observations, delayed reads, cancellation and restricted file permissions.
-- A separate authorized file response matched the retained bytes. An initial browser test checked only page position. The replacement waits for the actual request, refuses the download and checks the open review. The original Chrome block remains unattributed.
+- A separate authorized file response matched the retained bytes. An initial browser test checked only page position. The replacement waits for the actual request, refuses the download and checks the open review. A separate Chromium run on the committed build then allowed a second download, compared all sample bytes and confirmed the review stayed open. The original Chrome block remains unattributed.
 - These checks do not qualify a live upgrade, validate live device access or establish mission readiness. VM 301 stays on 1ae2654.
 - A second fresh reviewer found the four tutorial topics, opened Hunt and Reach using the keyboard and pointer, and found the VLAN example. They flagged the location of Guided Setup, broad substring matches and terminology. The final role wording separates the two assignment orders.
+
+## Local Proxmox acceptance of b4868e4
+
+Rachael verified the uploaded image before starting a disposable Linux guest. The guest had a temporary disk, no network adapter and no access to VM 301 data. The local guest and Proxmox each passed the same 206 checks with one library deprecation warning. These checks overlap the 366 above. Both guests also passed the browser exercises for scrolling, keyboard, Guide states, assigned accounts, plan review and cancellation at six widths. The Proxmox guest shut down normally after about 69 seconds. VM 301 was running before and after. The verified temporary host copy and mount were removed at 21:27 Chicago.
+
+- Image SHA-256 `58413e9af01d138dc6e3a25ec5f219eda0a0f93881345249004f0dcffcfb20ac`
+- Guest application and test tree digest `deb084a71cf13a06f2829263fe56fbccd5aefbc26704e46cbe4fa56c5c3a06f0`. A comparison with the committed files found only line ending differences.
+
+## Repeat on b4868e4 and follow-up fixes
+
+A new operator repeated the assignment in Chrome from 21:28:19 to 21:40:27 Chicago using simulated inputs and no coaching on the steps. The operator saved Workstations and created a reusable role with one personal network allowance. The observer confirmed one simulated job for that exact network and two authorized accounts in one batch. Saving was verified. A separate subnet edit was not established in this run. The partial result still did not give the analyst a specific reason for the missing data.
+
+The analyst found six evidence links for each device. No configuration download was requested during this walkthrough. They used the instructor to set up the one-time Arkime request, use Hunt and Reach, and temporarily grant personal publication and own-batch approval. Both temporary rights were removed after review. Neither was added to the reusable role. The two active addresses ended in .10 and .20. Two Arkime sessions showed .10 and .30 connecting to the training destination on TCP 443. The operators correctly distinguished an observed session from sensor coverage.
+
+Reach went from Unknown before publication to Expected Allowed afterward. The firewall-only proposal projected Expected Blocked, with a gap in the known path. This was a model of one policy decision. No routing changes, device connections or firewall writes occurred.
+
+Two concurrent training copies initially used one Chrome profile on the same host with different ports. Both exercises experienced sign-in interruptions. The timings support session interference. They do not establish a vault unlock requirement or a live authentication defect. Run these exercises sequentially or use separate browser profiles. Each affected action was checked again without concurrent training logins.
+
+- **Draft confirmation** · The analyst reported a stalled browser when leaving a permission draft after saving a role. The underlying cause of the stall remains uncertain. In 159c6c8, changes of person, scope, page and template use the existing in-page dialog. Browser navigation still protects unsaved work. A fresh operator confirmed Keep editing retained both choices and Discard changes left the saved role with no assignments, no future defaults and no unintended grants. The database confirmed one role, no links and no grants. The Proxmox guest passed 206 checks, six browser widths and 12 role layouts.
+- **Approval feedback** · The observer confirmed both saved decisions. Each successful approval was followed by a separate workspace read that returned a conflict. In 846240a, a competing database commit permits one fresh read with a full authorization check. Only the read is retried. A second failure after confirmed publication now retains the success message and directs the analyst to Refresh. The original concurrent writer was not identified.
+- **Remaining first-use limitations** · The restricted user cannot do the full assignment alone. Keep administrator handoffs explicit. Further review should cover where users look for pending reports, discovery of Guided Setup, partial-result reasons, broad Hunt matches, language for forwarded traffic and a managed Chrome download with a permitted original. Do not expand the role to hide these limits.
+
+## Final verification on 846240a
+
+- From 21:43:11 to 21:45:59 Chicago a fresh operator repeated the two-device approval with a new Individual and two assigned accounts. The trainee had no scan grant. They published pfSense as firewall and VyOS as router, acknowledging unknown hardware for each. Both displayed “Approved and published. The retained original is unchanged.” Each pending review disappeared from the appropriate row. The operator found both links. The server recorded no file download request during this trial. The operator relied on summaries.
+- The independent observer verified one submission, two publication writes and two immediate successful workspace refreshes. Both publication records matched their actor, run and scope. All 35 requests completed without errors. Sign-out left zero sessions, unlocks or pending plans. The observer's first report could not parse the scope-wide marker as JSON. A direct read confirmed the trainee had no scan permission.
+- 370 focused Linux tests passed. Eight competing-read cases include ordinary failures, changed data, repeated conflicts and revoked access. The browser test forced a successful approval followed by a failed refresh, then confirmed only one approval request after manual refresh. A further 147 tests on b4868e4 covered saved networks, device authority, vault boundaries, the tutorial and passive evidence.
+- The final local and disposable Rachael guests each passed 210 checks and the browser exercises at six widths and 12 role layouts. These overlap the Linux totals. The test suite reported a library deprecation. Local Windows emulation also logged interrupt and shutdown warnings. The local guest reported its pass before shutdown, and the Proxmox guest exited with status zero. Proxmox verified the image before boot. Application and test files matched the commit apart from line endings. The guest had no network adapter or live disks. VM 301 was running before and afterward. The temporary mount and verified host copy were removed.
+- Image SHA-256 `0bc0921c7c2cc7990cce7083c7119ec4ff52228f9ddf59b426e5342ae37429d2`
+- Guest application and test tree digest `24d25f4d321260f51e3fe9ef7ed3738b814ce31f1c954a609ad54179a8591270`
+- Graphify refreshed at 846240a. The network choice list is shared by access routes and permission validation. The graph does not cover all embedded browser behavior. No symbols were extracted from the build metadata or Windows browser sample.
+- **ToDo** · Identify the device in each approval message. The same text remained visible across consecutive approvals. Verify opening original files from managed Chrome and assess the reviewer handoff with independent approval required. Keep the restricted account limits in place.
+- **Status** · Development and isolated local Range checks passed. No live upgrade or mission acceptance. Live deployment requires separate upgrade and rollback qualification with existing data and access preserved.
