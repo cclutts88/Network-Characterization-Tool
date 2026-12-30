@@ -3,6 +3,8 @@ Foundational Redesign and Governing Roadmap
 
 **Current** · Phase 1 disposable Range verification · Started 30 December 2026 at 06:04 Chicago. Sign in to Rachael to run both isolated images. **ToDo** · Compare live retirement storage read-only before considering any change. VM 301 remains on 45ee6c6. No live migration, vault transfer, update or reboot. Stable demonstration approval and Phase 2 remain open.
 
+**Read-only comparison tested** · 06:05–06:07 Chicago. The restored Linux copy matched both retirement records. A second empty folder blocked the check. Configuration, receipts and application start time stayed unchanged. Independent review cleared observation only. VM 301 still needs its own check.
+
 **Linux verified** · 05:49–06:04 Chicago. Build 6f5a3f1 and migration defb433 passed 3,639 checks, 453 overlapping packaged checks, fresh installation, populated update and restore, the combined four-boot test and delayed or canceled startup. Chrome cancellation sent no requests. The two disposable Range images passed readback. None of these tests used live evidence.
 
 **Development reviewed** · 05:43–05:49 Chicago. A novice identified an unsafe confirmation default. Review also found stale tabs could affect a different operation. Recovery now defaults to Cancel and checks the reviewed operation under lock. Diagnostics opens directly. All 351 focused Linux checks passed. Do not use 7766eb7 or f013c18 for deployment.

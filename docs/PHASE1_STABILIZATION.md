@@ -87,6 +87,17 @@ unresolved. Keep the logs and check the independent Proxmox runs for similar war
 | Disposable Range test image | `11a5def3b17e0b31e6e21481f03429b5cf4e487b87b2990aa3a4a9dc559f617d` |
 | Disposable retirement test image | `772993118746adaebfe38bd5674357c68faf9aa949e5396a46c8332abd92f83c` |
 
+**Supplemental read-only comparison · 06:05–06:07 Chicago.** A separate copy of the restored
+Linux guest matched the application's two retirement events against their protected receipts.
+A second empty history folder blocked comparison. Removing only the test folder restored
+the same result. The configuration, protected file hashes, container ID and start time
+matched before and after. The virtualization interrupt warning and a post-power-down MSR
+warning recurred. Independent review cleared the observer alone for read-only use after
+sign-in. The test wrapper must stay isolated. No live check or migration is implied.
+
+- Observer SHA-256 `a4b494197b9738cfde77ecba70fed1741817feb32ae194f3d17bb7a7264513fb`
+- Trial record SHA-256 `814f7e2fe6d7c1bc7e50f1c23768789fda510ee4262ce5c80682af5fcc2edf48`
+
 **Remaining checks.** Repeat the two independent exercises on disposable local Proxmox.
 Before considering a live change, confirm there is one verified retirement history on VM 301.
 Compare both possible locations with the configured path and the running application's
