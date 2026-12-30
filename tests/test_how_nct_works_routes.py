@@ -92,6 +92,7 @@ def test_tutorial_topics_match_the_guide_and_explain_upload_destinations():
                   "Check and Upload DHCP or DNS Evidence", "Pull DNS Details for a Saved Session"):
         assert title in html and title in SHELL_SCRIPT
     assert "expand Unscoped legacy names" in html
+    assert "A shared hardware address cannot move a decision" in html
     assert "Multiple answers in one session are one source" in html
 
 

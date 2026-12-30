@@ -477,6 +477,7 @@ from app.identity import enrich_analysis_macs
 from app.identity_overrides import (
     apply_analysis_os_overrides,
     delete_os_override,
+    OsDecisionConflict,
     inference_review_history,
     init_os_override_storage,
     list_os_overrides,
@@ -781,23 +782,28 @@ class CampaignSpec(BaseModel):
         return value.strip()
 
 
-class OsOverrideRequest(BaseModel):
-    ip: str | None = Field(default=None, max_length=64)
+class OsDecisionRequest(BaseModel):
+    import_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    scope_id: str | None = Field(default=None, min_length=1, max_length=128)
+    expected_revision: int = Field(default=0, ge=0)
+    ip: str = Field(min_length=1, max_length=64)
     mac: str | None = Field(default=None, max_length=32)
+
+
+class OsOverrideRequest(OsDecisionRequest):
     os_name: str = Field(min_length=1, max_length=120)
     analyst: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=1, max_length=500)
     scanner_os: str | None = Field(default=None, max_length=240)
 
 
-class OsOverrideDeleteRequest(BaseModel):
+class OsOverrideDeleteRequest(OsDecisionRequest):
+    expected_revision: int = Field(ge=1)
     analyst: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=1, max_length=500)
 
 
-class OsInferenceReviewRequest(BaseModel):
-    ip: str | None = Field(default=None, max_length=64)
-    mac: str | None = Field(default=None, max_length=32)
+class OsInferenceReviewRequest(OsDecisionRequest):
     inference: dict
     status: Literal["confirmed", "dismissed", "investigate"]
     analyst: str = Field(min_length=1, max_length=100)
@@ -4939,6 +4945,8 @@ def save_os_override(http_request: Request, request: OsOverrideRequest) -> dict:
         if http_request.state.analyst:
             values["analyst"] = http_request.state.analyst["username"]
         return set_os_override(DB_PATH, **values)
+    except OsDecisionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -4953,8 +4961,11 @@ def remove_os_override(
             if http_request.state.analyst else request.analyst
         )
         return delete_os_override(
-            DB_PATH, identity_key, analyst=analyst, reason=request.reason
+            DB_PATH, identity_key, analyst=analyst, reason=request.reason, ip=request.ip, mac=request.mac,
+            scope_id=request.scope_id, expected_revision=request.expected_revision, import_sha256=request.import_sha256,
         )
+    except OsDecisionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="OS correction not found") from exc
     except ValueError as exc:
@@ -4975,6 +4986,8 @@ def save_os_inference_review(
         if http_request.state.analyst:
             values["analyst"] = http_request.state.analyst["username"]
         return set_inference_review(DB_PATH, **values)
+    except OsDecisionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -5230,11 +5243,11 @@ def _read_current_scan_annotations(analysis: dict, scope: dict | None = None) ->
 
             by_key = unambiguous_os_decisions(
                 db, (dict(row) for row in db.execute("SELECT * FROM host_os_overrides")),
-                hosts, (scope or {}).get("scope_id"),
+                hosts,
             )
             for host in hosts:
                 ip = str(host.get("ip") or "")
-                value = matching_os_decision(by_key, host)
+                value = matching_os_decision(by_key, host, (scope or {}).get("scope_id"))
                 if value and ip in annotations:
                     annotations[ip]["analyst_os_override"] = value
     return [
@@ -8228,19 +8241,21 @@ def _import_for_export(sha256: str) -> dict:
 
 
 def _export_identities(analysis: dict) -> list:
-    return [(scoped_address(host), host.get("hostname"), (host.get("analyst_hostname") or {}).get("decision_id"))
+    return [(scoped_address(host), host.get("hostname"), (host.get("analyst_hostname") or {}).get("decision_id"),
+             host.get("analyst_os_override"))
             for host in analysis.get("hosts") or []]
 
 
 def _export_import(sha256: str, rows, fields, suffix: str) -> StreamingResponse:
     analysis = _import_for_export(sha256)["analysis"]
-    before = _export_identities(analysis)
     apply_analysis_os_overrides(analysis, DB_PATH)
+    before = _export_identities(analysis)
     content = rows_to_csv(rows(analysis), fields)
     # An identical upload can survive withdrawal of the reviewed encounter.
     current = _import_for_export(sha256)
+    apply_analysis_os_overrides(current["analysis"], DB_PATH)
     if _export_identities(current["analysis"]) != before:
-        raise HTTPException(status_code=409, detail="Scope or hostname approval changed. Export again.")
+        raise HTTPException(status_code=409, detail="Scope, hostname or operating system decision changed. Export again.")
     return csv_download(content, compact_export_filename(
         current.get("display_name") or current["filename"], sha256, suffix,
     ))

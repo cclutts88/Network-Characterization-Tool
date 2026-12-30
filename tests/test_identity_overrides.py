@@ -73,9 +73,10 @@ def test_update_and_delete_are_retained_in_audit_history(tmp_path):
         analyst="Morgan",
         reason="Operator confirmed",
     )
-    set_os_override(
+    latest = set_os_override(
         db_path,
         ip="10.0.0.22",
+        expected_revision=first["revision"],
         os_name="Windows 11",
         analyst="Morgan",
         reason="Corrected after local login",
@@ -83,6 +84,7 @@ def test_update_and_delete_are_retained_in_audit_history(tmp_path):
     delete_os_override(
         db_path,
         first["identity_key"],
+        ip=latest["ip"], expected_revision=latest["revision"],
         analyst="Morgan",
         reason="Host was reimaged",
     )
@@ -113,6 +115,7 @@ def test_os_override_api_validates_and_audits(monkeypatch, tmp_path):
         ).json()) == 1
         deleted = client.request("DELETE", f"/api/os-overrides/{key}", json={
             "analyst": "Taylor", "reason": "Correction no longer applies",
+            "ip": "10.0.0.23", "expected_revision": response.json()["revision"],
         })
         assert deleted.status_code == 200
         assert client.get("/api/os-overrides").json() == []
@@ -174,3 +177,70 @@ def test_inference_review_api_retains_decision(monkeypatch, tmp_path):
         )
         assert history.status_code == 200
         assert history.json()[0]["status"] == "confirmed"
+
+
+def test_same_second_changes_and_shared_addresses_cannot_replace_review(monkeypatch, tmp_path):
+    db = tmp_path / "analyzer.db"
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.identity_overrides.utc_now", lambda: "2026-01-01T00:00:00+00:00")
+    base = dict(ip="192.0.2.1", mac="02:00:00:00:00:01", analyst="Reviewer", reason="Console")
+    with TestClient(app) as client:
+        for endpoint, fields, history in (
+            ("os-overrides", {"os_name": "Linux"}, os_override_history),
+            ("os-inference-reviews", {"status": "confirmed", "inference": {"family": "Linux"}},
+             inference_review_history),
+        ):
+            route = "/api/" + endpoint
+            first = client.post(route, json=base | fields)
+            assert first.status_code == 200, first.text
+            key = first.json()["identity_key"]
+            revision = first.json()["revision"]
+            edit = base | fields | {"expected_revision": revision, "reason": "Rechecked"}
+            assert client.post(route, json=edit | {"ip": "192.0.2.2"}).status_code == 409
+            assert client.post(route, json=edit | {"scope_id": "different"}).status_code == 409
+            second = client.post(route, json=edit)
+            assert second.status_code == 200 and second.json()["revision"] > revision
+            previous = history(db, key)
+            assert len(previous) == 2
+            assert client.post(route, json=edit).status_code == 409
+            assert client.post(route, json=base | fields).status_code == 409
+            if endpoint == "os-overrides":
+                remove = base | {"expected_revision": revision}
+                assert client.request("DELETE", route + "/" + key, json=remove).status_code == 409
+                assert list_os_overrides(db)[0]["revision"] == second.json()["revision"]
+            assert history(db, key) == previous
+
+
+def test_filtered_views_alone_do_not_assign_a_scope_or_resolve_hardware(tmp_path):
+    db = tmp_path / "analyzer.db"
+    ip = "192.0.2.22"
+    set_os_override(db, ip=ip, os_name="Linux", analyst="Reviewer", reason="Console")
+    for scope in ("left", "right"):
+        host = dict(ip=ip, scope_id=scope, os="Unknown")
+        apply_analysis_os_overrides({"hosts": [host]}, db)
+        assert not host.get("analyst_os_override")
+    records = [dict(ip=ip, mac=value) for value in (None, "02:00:00:00:00:01", "02:00:00:00:00:02")]
+    apply_analysis_os_overrides({"hosts": records}, db)
+    assert not any(host.get("analyst_os_override") for host in records)
+
+
+def test_malformed_hardware_never_downgrades_a_save_edit_or_removal(monkeypatch, tmp_path):
+    db = tmp_path / "analyzer.db"
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    original = dict(ip="192.0.2.207", analyst="Reviewer", reason="Console")
+    with TestClient(app) as client:
+        for route, details, history in (
+            ("/api/os-overrides", {"os_name": "Linux"}, os_override_history),
+            ("/api/os-inference-reviews", {"status": "confirmed", "inference": {"family": "Linux"}},
+             inference_review_history),
+        ):
+            invalid = original | details | {"mac": "invalid"}
+            assert client.post(route, json=invalid).status_code == 422
+            result = client.post(route, json=original | details).json()
+            key = result["identity_key"]
+            invalid.update(expected_revision=result["revision"])
+            assert client.post(route, json=invalid).status_code == 422
+            if route == "/api/os-overrides":
+                assert client.request("DELETE", route + "/" + key, json=invalid).status_code == 422
+                assert list_os_overrides(db)[0]["identity_key"] == key
+            assert len(history(db, key)) == 1

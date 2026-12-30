@@ -1,6 +1,51 @@
 // Run after tests/render_novice_review.py. Use the installed Playwright Chromium.
 // All requests are intercepted. No credentials, service, or range data are used.
 const { chromium }=require('playwright');
+async function checkOsExport(page,go,width){
+  const digest='5'.repeat(64);
+  const host={ip:'192.0.2.55',mac:'02:00:00:00:00:55',os:'Linux',scanner_os:'Linux',
+    effective_os:'Linux',scope_id:'lab',scope_label:'Lab',ports:[{port:22,protocol:'tcp',state:'open',service:'ssh'}]};
+  const analysis={hosts:[host],up_count:1,os_groups:[],coverage:{},warnings:[]};
+  const upload='**/api/import',report='**/api/imports/'+digest;
+  await page.route(upload,r=>r.fulfill({json:{sha256:digest,analysis}}));
+  await page.route(report,r=>r.fulfill({json:{analysis}}));
+  const downloads=[];
+  const capture=file=>downloads.push(file);
+  page.on('download',capture);
+  try{
+    await go('/analysis#xmlImport');
+    await page.locator('#xmlFile').setInputFiles({name:'example.xml',mimeType:'text/xml',buffer:Buffer.from('<nmaprun/>')});
+    await page.locator('#xmlSubmit').click();
+    await page.locator('#analysisPanel .host-row').first().waitFor();
+    const reload=page.locator('#reloadAnalysis');
+    assert.equal(await reload.isVisible(),false);
+    for(const [i,id] of ['exportHosts','exportPorts','exportHtml'].entries()){
+      const name='Reviewed system '+i;
+      host.analyst_os_override={ip:host.ip,os_name:name,revision:i+1,analyst:'Example',reason:'Checked'};
+      host.effective_os=name;
+      await page.locator('#'+id).click();
+      await reload.waitFor();
+      assert.equal(downloads.length,i);
+      await reload.click();
+      await page.locator('.os-analyst').filter({hasText:name}).waitFor();
+      assert.equal(await reload.isVisible(),false);
+      const file=page.waitForEvent('download');
+      await page.locator('#'+id).click();
+      const stream=await (await file).createReadStream();
+      let content='';
+      for await(const chunk of stream)content+=chunk.toString();
+      assert.ok(content.includes(name));
+      if(i)assert.ok(!content.includes('Reviewed system '+(i-1)));
+    }
+    assert.equal(downloads.length,3);
+    console.log('Outdated OS downloads blocked and refreshed host, port and HTML exports verified',width);
+  }finally{
+    page.off('download',capture);
+    await page.unroute(upload);
+    await page.unroute(report);
+  }
+}
+
 // Expose the message tables only in this isolated fixture. No production hooks.
 async function auditGuide(page,go,pages,root){
   const asset='**/assets/nct-session.js';
@@ -4513,6 +4558,7 @@ if(guide){
  await page.focus('#role');
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
+await checkOsExport(page,go,width);
 await checkMapModes(page,width,guide);
 await checkMapPresets(page,width,guide);
 await checkLegacyLineRules(page,width,guide);

@@ -396,12 +396,23 @@ def retained_nmap_import_scopes(db_path: Path, digests: list[str]) -> dict[str, 
     if not digests or not db_path.is_file():
         return {}
     with connect_database(db_path, read_only=True) as db:
-        groups = import_scope_groups(db, digests, active_only=True)
-    return {
+        db.execute("BEGIN")
+        return import_scope_context(db, digests)
+
+
+def import_scope_context(db, digests):
+    """Keep a disputed original distinct from an unassigned one even after retirement."""
+    active = import_scope_groups(db, digests, active_only=True)
+    history = import_scope_groups(db, digests)
+    result = {
         digest: {"scope_id": scope, "scope_label": label}
-        for digest, group in groups.items() if len(group) == 1
+        for digest, group in active.items() if len(group) == 1
         for scope, label in group if scope
     }
+    for digest, group in history.items():
+        if len(group) > 1 or digest not in active:
+            result.setdefault(digest, {})["os_scope_conflict"] = True
+    return result
 
 
 def import_scope_groups(db, digests: list[str], *, active_only: bool = False) -> dict:

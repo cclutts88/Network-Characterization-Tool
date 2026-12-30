@@ -555,9 +555,14 @@ def test_overlapping_scopes_withhold_legacy_os_decisions(saved_scans, monkeypatc
 
     db, left, right, *_ = saved_scans
     monkeypatch.setattr(main, "DB_PATH", db)
-    decision = set_os_override(db, ip=IP, mac=mac, os_name="FreeBSD", analyst="Test", reason="Earlier review")
+    ip = "192.0.2.64"
+    decision = set_os_override(db, ip=ip, mac=mac, os_name="FreeBSD", analyst="Test", reason="Earlier review")
     original = os_override_history(db, decision["identity_key"])
-    hosts = [dict(ip=IP, scope_id=scope, mac=mac, os="Linux") for scope in (left, right)]
+    for scope_id in (left, right):
+        xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ip)
+        item = observation(db, "upload:" + scope_id, content=xml)
+        process(db, assign(db, item, {"scope_id": scope_id}))
+    hosts = [dict(ip=ip, scope_id=scope, mac=mac, os="Linux") for scope in (left, right)]
     for records in (hosts, hosts[:1], hosts[1:]):
         apply_os_overrides(records, db)
         assert all(row["effective_os"] == "Linux" for row in records)
@@ -566,7 +571,7 @@ def test_overlapping_scopes_withhold_legacy_os_decisions(saved_scans, monkeypatc
 
 
 @pytest.mark.parametrize("mac", [None, FIRST_MAC])
-def test_single_scope_os_support_stops_on_overlap(saved_scans, monkeypatch, mac):
+def test_unscoped_os_decision_never_promoted_to_first_processed_scope(saved_scans, monkeypatch, mac):
     from app.identity_overrides import apply_os_overrides, set_os_override
 
     db, left, right, *_ = saved_scans
@@ -579,8 +584,8 @@ def test_single_scope_os_support_stops_on_overlap(saved_scans, monkeypatch, mac)
         process(db, assign(db, item, {"scope_id": scope_id}))
         host = dict(ip=ip, scope_id=left, mac=mac, os="Linux")
         apply_os_overrides([host], db)
-        assert host["effective_os"] == ("FreeBSD" if scope_id == left else "Linux")
-        assert bool(main._read_current_scan_annotations({"hosts": [host]})) == (scope_id == left)
+        assert host["effective_os"] == "Linux"
+        assert not main._read_current_scan_annotations({"hosts": [host]})
 
 
 @pytest.mark.parametrize("state", ["open", "open|filtered", "filtered", "closed"])
@@ -981,3 +986,196 @@ def test_import_identity_recheck_after_approval_replacement(saved_scans, monkeyp
     with pytest.raises(HTTPException) as error:
         export(item["sha256"])
     assert error.value.status_code == 409
+
+
+@pytest.mark.parametrize("target", ["same", "other", "unknown", "conflicting"])
+def test_shared_mac_cannot_move_either_os_decision(saved_scans, monkeypatch, target):
+    from app.identity_overrides import (
+        apply_analysis_os_overrides, inference_review_history, os_override_history,
+        set_inference_review, set_os_override,
+    )
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, left, right, *_ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    first, second = "192.0.2.61", "192.0.2.62"
+    for address, scope_id in ((first, left), (second, right)):
+        xml = mac_lifecycle_xml(address=address, mac=FIRST_MAC)
+        item = observation(db, "upload:" + scope_id, content=xml)
+        process(db, assign(db, item, {"scope_id": scope_id}))
+    args = dict(ip=first, scope_id=left, mac=FIRST_MAC, analyst="Test", reason="Earlier review")
+    inference = {"family": "FreeBSD", "evidence": ["example"]}
+    change = set_os_override(db, os_name="FreeBSD", **args)
+    set_inference_review(db, inference=inference, status="confirmed", **args)
+    key = change["identity_key"]
+    before = os_override_history(db, key), inference_review_history(db, key)
+    existing = dict(ip=first, scope_id=left, mac=FIRST_MAC, os="Linux", os_inference=inference)
+    moved = dict(existing, ip=second, scope_id={"same": left, "other": right, "unknown": None,
+                                               "conflicting": right}[target])
+    if target == "conflicting":
+        moved.update(ip=first, mac_conflict=True)
+    for hosts in ([moved], [existing, moved]):
+        apply_analysis_os_overrides({"hosts": hosts}, db)
+        assert not moved.get("analyst_os_override") and not moved.get("os_inference_review")
+        assert moved["effective_os"] == "Linux"
+        assert not main._read_current_scan_annotations({"hosts": [moved]})
+    assert existing["effective_os"] == "FreeBSD" and existing["os_inference_review"]["current"]
+    assert before == (os_override_history(db, key), inference_review_history(db, key))
+
+
+@pytest.mark.parametrize("export", [main.export_import_host_summary, main.export_import_ports])
+def test_download_rechecks_os_correction_before_returning(saved_scans, monkeypatch, export):
+    from fastapi import HTTPException
+    from app.identity_overrides import os_override_history, set_os_override
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, left, *_ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    ip = "192.0.2.63"
+    xml = mac_lifecycle_xml(address=ip, mac=FIRST_MAC)
+    item = observation(db, "upload:download", content=xml)
+    process(db, assign(db, item, {"scope_id": left}))
+    monkeypatch.setattr(main, "get_import_history_item", lambda *args: {
+        "filename": "active.xml", "analysis": main.parse_xml(xml),
+    })
+    args = dict(ip=ip, scope_id=left, mac=FIRST_MAC, analyst="Tester", reason="Checked")
+    saved = set_os_override(db, os_name="FreeBSD", **args)
+    encode = main.rows_to_csv
+
+    def replace_while_exporting(rows, fields):
+        assert rows[0]["analyst_os"] == "FreeBSD"
+        content = encode(rows, fields)
+        set_os_override(db, os_name="OpenBSD", expected_revision=saved["revision"], **args)
+        return content
+
+    monkeypatch.setattr(main, "rows_to_csv", replace_while_exporting)
+    with pytest.raises(HTTPException) as error:
+        export(item["sha256"])
+    assert error.value.status_code == 409
+    assert [r["os_name"] for r in os_override_history(db, saved["identity_key"])] == ["OpenBSD", "FreeBSD"]
+    monkeypatch.setattr(main, "rows_to_csv", encode)
+    assert export(item["sha256"]).status_code == 200
+
+
+def test_retirement_does_not_resolve_reassigned_os_or_destroy_decisions(saved_scans, monkeypatch):
+    from app.identity_overrides import apply_os_overrides, set_os_override, os_override_history, os_address_context
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, nmap_import_adapter
+    from test_foundation_evidence import mac_lifecycle_xml
+
+    db, left, *_ = saved_scans
+    monkeypatch.setattr(main, "DB_PATH", db)
+    ip = "192.0.2.65"
+    host = dict(ip=ip, scope_id=left, os="Linux")
+    files = {}
+    contexts = []
+    for mac in (FIRST_MAC, NEXT_MAC):
+        xml = mac_lifecycle_xml(address=ip, mac=mac)
+        item = observation(db, "upload:" + mac, content=xml)
+        process(db, assign(db, item, {"scope_id": left}))
+        path = canonical_artifact_path(artifact_root_for(db), item["sha256"])
+        files[path] = (xml, path.stat().st_mtime_ns)
+        if mac == FIRST_MAC:
+            saved = set_os_override(db, ip=ip, scope_id=left, os_name="FreeBSD", analyst="Tester", reason="Earlier review")
+            original = os_override_history(db, saved["identity_key"])
+        with connect_database(db) as conn:
+            contexts.append(os_address_context(conn, {ip}))
+        apply_os_overrides([host], db)
+        assert host["effective_os"] == ("FreeBSD" if mac == FIRST_MAC else "Linux")
+    assert contexts[0] != contexts[1]
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=item["observation_id"],
+                    actor="tester", reason="withdraw second observation", adapter=nmap_import_adapter())
+    apply_os_overrides([host], db)
+    assert host["os_display"] == host["effective_os"] == "Linux"
+    assert not main._read_current_scan_annotations({"hosts": [host]})
+    assert os_override_history(db, saved["identity_key"]) == original
+    assert all((p.read_bytes(), p.stat().st_mtime_ns) == saved_file for p, saved_file in files.items())
+
+
+@pytest.mark.parametrize("second", ["unassigned", "different"])
+def test_disputed_os_decisions_blocked_before_processing_and_after_retirement(saved_scans, second):
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import NMAP_IMPORT, nmap_import_adapter
+    from app.host_identities import annotate_scan_scope, retained_nmap_import_scopes
+    from app.identity_overrides import (
+        OsDecisionConflict, apply_analysis_os_overrides, os_override_history, set_os_override,
+    )
+
+    db, left, right, *_ = saved_scans
+    ip = "192.0.2.67"
+    args = dict(ip=ip, os_name="Debian", analyst="Review", reason="Original")
+    saved = set_os_override(db, **args)
+    history = os_override_history(db, saved["identity_key"])
+    xml = lifecycle_xml([22], [("tcp", 22, "open")], address=ip)
+    item = observation(db, "upload:first", content=xml)
+    other = observation(db, "upload:second", content=xml)
+    assignment = assign(db, item, {"scope_id": left})
+    if second == "different":
+        assign(db, other, {"scope_id": right})
+    digest = item["sha256"]
+    path = canonical_artifact_path(artifact_root_for(db), digest)
+    stamp = path.stat().st_mtime_ns
+    for state in ("pending", "processed", "retired"):
+        if state == "processed":
+            process(db, assignment)
+        if state == "retired":
+            retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=other["observation_id"],
+                            actor="tester", reason="withdraw second source", adapter=nmap_import_adapter())
+        context = retained_nmap_import_scopes(db, [digest])[digest]
+        assert context["os_scope_conflict"]
+        report = annotate_scan_scope({"hosts": [dict(ip=ip, os="Linux")]}, context)
+        apply_analysis_os_overrides(report, db)
+        assert report["hosts"][0]["effective_os"] == "Linux"
+        with pytest.raises(OsDecisionConflict, match="assignments"):
+            set_os_override(db, import_sha256=digest, scope_id=context.get("scope_id"), **args)
+        assert os_override_history(db, saved["identity_key"]) == history
+    assert path.read_bytes() == xml and path.stat().st_mtime_ns == stamp
+
+
+def test_os_import_requires_matching_file_current_lineage_and_exact_clues(saved_scans, monkeypatch):
+    import json
+    from app import scoped_hostnames as retained
+    from app.identity_overrides import (
+        OsDecisionConflict, inference_review_history, os_override_history, set_inference_review, set_os_override,
+    )
+
+    db, left, *_ = saved_scans
+    ip = "192.0.2.69"
+    xml = lifecycle_xml([135, 139, 445], [("tcp", port, "open") for port in (135, 139, 445)], address=ip)
+    item = observation(db, "upload:authority", content=xml)
+    process(db, assign(db, item, {"scope_id": left}))
+    digest = item["sha256"]
+    path = canonical_artifact_path(artifact_root_for(db), digest)
+    stamp = path.stat().st_mtime_ns
+    report = main.parse_xml(xml)
+    clues = report["hosts"][0]["os_inference"]
+    assert clues
+    with connect_database(db) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS imports (
+            sha256 TEXT PRIMARY KEY, filename TEXT, stored_path TEXT, imported_at TEXT, analysis_json TEXT,
+            metadata_json TEXT DEFAULT '{}')""")
+        conn.execute("""INSERT INTO imports(sha256,filename,stored_path,imported_at,analysis_json)
+                       VALUES(?,?,?,?,?)""", (digest, "archive.xml", str(path),
+                      "2026-12-29T15:15:59Z", json.dumps(report)))
+    args = dict(ip=ip, scope_id=left, analyst="Review", reason="Original", import_sha256=digest)
+    for change in ({"family": "Other"}, {"evidence": ["different"]}, {"extra": "other"}):
+        with pytest.raises(OsDecisionConflict, match="clues"):
+            set_inference_review(db, inference=clues | change, status="confirmed", **args)
+    review = set_inference_review(db, inference=clues, status="confirmed", **args)
+    saved = set_os_override(db, os_name="Windows", **args)
+    key = saved["identity_key"]
+    assert key == review["identity_key"]
+    edit = args | dict(expected_revision=saved["revision"], os_name="New")
+    with monkeypatch.context() as patch:
+        patch.setattr(retained, "canonical_artifact_path", lambda *_: path.parent / "missing")
+        with pytest.raises(OsDecisionConflict, match="original file"):
+            set_os_override(db, **edit)
+        patch.setattr(retained, "canonical_artifact_path", lambda *_: db)
+        with pytest.raises(OsDecisionConflict, match="original file"):
+            set_os_override(db, **edit)
+    with connect_database(db) as conn:
+        conn.execute("ALTER TABLE evidence_retirement_lineage RENAME TO unavailable_lineage")
+    with pytest.raises(OsDecisionConflict, match="retirement history"):
+        set_os_override(db, **edit)
+    assert len(os_override_history(db, key)) == len(inference_review_history(db, key)) == 1
+    assert path.read_bytes() == xml and path.stat().st_mtime_ns == stamp

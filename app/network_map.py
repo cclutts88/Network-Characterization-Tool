@@ -676,6 +676,8 @@ def add_analysis_hosts(
             services=services,
             source=source,
         )
+        if source.get("os_scope_conflict"):
+            destination["os_scope_conflict"] = True
         scan_observation = {
             "ip": ip,
             "hostname": host.get("hostname") or host.get("name"),

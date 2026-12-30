@@ -1271,7 +1271,8 @@ SHELL_SCRIPT = r"""
         exportPorts:['Export port changes','Downloads the currently calculated service and port changes.','The export is derived from the selected retained scans.'],
         exportHtml:['Export scan report','Downloads a readable report of the currently open scan analysis and its active host filters.','The report is a presentation of retained evidence and does not refresh it.'],
         exportIps:['Export comparison IPs','Downloads IP addresses represented by the current comparison and filters.','The export does not change evidence or scan state.'],
-        osOverrideDelete:['Remove OS correction','Removes the analyst-supplied operating-system correction after confirmation while preserving original scanner evidence.','The current network view returns to the remaining observed or inferred identity.'],
+        reloadAnalysis:['Reload saved report','Read the saved analysis again and check the filters before exporting.','This refreshes the displayed decisions without running a scan or importing another copy.'],
+        osOverrideDelete:['Remove OS correction','Check the IP and hardware address, enter a reason, then remove the correction.','The original scanner result and earlier decisions remain in history. A newer decision stops removal.'],
         osOverrideCancel:['Cancel OS correction','Closes the correction editor without saving changes.','No evidence or analyst decision is changed.'],
         osInferenceCancel:['Cancel inference review','Closes the inference review without recording a new decision.','The original inference and its supporting evidence remain available.']
       },
@@ -1430,10 +1431,10 @@ SHELL_SCRIPT = r"""
       },
       '/analysis':{
         'import & analyze':['Import and analyze Nmap evidence','Uploads the selected Nmap XML as retained evidence and then analyzes it. This local import does not scan the network.','Imported results become available to the same downstream evidence workflows as locally completed scans.'],
-        'add known os':['Add known operating system','Opens an analyst correction form for this host. It does not change the original scanner evidence.','The correction remains attributable and later disagreements can be flagged.'],
-        'edit known os':['Edit known operating system','Opens the retained analyst correction for review or revision.','The source scan remains unchanged and the correction stays auditable.'],
-        'review inference':['Review OS inference','Opens the evidence-backed inference decision form.','Confirming or dismissing records analyst judgment without deleting the original inference.'],
-        'save correction':['Save OS correction','Stores the analyst-supplied operating-system identity, reason, and attribution.','This adds a reviewed identity layer without rewriting scanner evidence.'],
+        'add known os':['Add known operating system','Opens an analyst correction form for this host. It does not change the original scanner evidence.','Check the original IP, scope and hardware address. A shared hardware address cannot move the correction to a different IP.'],
+        'edit known os':['Edit known operating system','Opens the retained analyst correction for review or revision.','If someone changed the decision, close the dialog and choose Reload saved report before editing again.'],
+        'review inference':['Review OS inference','Opens the evidence-backed inference decision form.','Confirming a clue records your assessment. Use Add known OS only for an independently verified system. Changed clues need another review.'],
+        'save correction':['Save OS correction','Stores the analyst-supplied operating-system identity, reason, and attribution.','An uncertain scope or reassigned address can prevent a match. Check the original scan before trying again.'],
         'save review':['Save inference review','Records the selected review decision and reason for the inferred operating system.','The inference and evidence remain in history regardless of the decision.']
       },
       '/hostnames':{

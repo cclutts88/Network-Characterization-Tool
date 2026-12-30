@@ -879,13 +879,13 @@ def capture_network_evidence_snapshot(
                     order_by="saved_network_id",
                 ),
             }
-            from app.identity_overrides import os_address_scopes
+            from app.identity_overrides import os_address_context
 
             os_addresses = set()
             for decisions in (mutable["os_reviews"], mutable["os_overrides"]):
                 ip_col = decisions["columns"].index("ip")
                 os_addresses.update(row[ip_col] for row in decisions["rows"] if row[ip_col])
-            mutable["os_address_scopes"] = os_address_scopes(db, os_addresses)
+            mutable["os_address_context"] = os_address_context(db, os_addresses)
             app_settings_exists = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'"
             ).fetchone()
