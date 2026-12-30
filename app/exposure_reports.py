@@ -341,8 +341,11 @@ def _names_still_supported(db, db_path, report):
         if identity in verified:
             continue
         cursor = db.execute(
-            """SELECT * FROM scoped_hostname_decisions
-               WHERE decision_id=? AND scope_id=? AND ip=? AND action='approved'""",
+            """SELECT d.* FROM scoped_hostname_decisions d
+               WHERE d.decision_id=? AND d.scope_id=? AND d.ip=? AND d.action='approved'
+                 AND NOT EXISTS (SELECT 1 FROM scoped_hostname_decisions newer
+                                 WHERE newer.scope_id=d.scope_id AND newer.ip=d.ip
+                                   AND newer.action='approved' AND newer.revision>d.revision)""",
             identity[:3],
         )
         row = cursor.fetchone()
@@ -409,12 +412,12 @@ def _active_reports(db, db_path, records):
                     or (not record["complete"] and revision < last_indirect)
                     or any((item["source_family"], item["encounter_id"]) in retired for item in deps)):
                 continue
-            if record["complete"]:
-                try:
-                    if not _names_still_supported(db, db_path, record["report"]):
-                        continue
-                except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
-                    continue
+        # Conflicting observations can arrive without any retirement event.
+        try:
+            if not _names_still_supported(db, db_path, record["report"]):
+                continue
+        except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
+            continue
         yield key, record
 
 

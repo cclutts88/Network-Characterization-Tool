@@ -13,14 +13,26 @@ def hostname_page() -> HTMLResponse:
   <style id="nct-shell-bootstrap">html.nct-shell-loading body{visibility:hidden}</style>
   <title>NCT · Hostnames</title>
   <style>
-    :root{color-scheme:dark;--bg:#091016;--panel:#111c25;--line:#263f49;--text:#edf6fb;--muted:#9eb0b8;--accent:#53d1b6;--blue:#64a9ff;--good:#61d095;--warn:#ffc66d;--bad:#ff837a}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top right,#102c35,#091016 44%);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}header,main{max-width:1480px;margin:auto}header{position:sticky;top:0;z-index:100;padding:16px 0 14px;border-bottom:1px solid var(--line);background:rgba(9,16,22,.96);backdrop-filter:blur(14px);box-shadow:0 9px 24px #0006}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.nct-brand{display:flex;width:max-content;flex-direction:column;align-items:center;margin:0 auto;color:var(--text);line-height:1;text-align:center}.nct-brand>strong{padding-left:.24em;font-size:40px;letter-spacing:.24em}.nct-brand span{margin-top:3px;padding-top:3px;border-top:1px solid var(--accent);color:var(--muted);font-size:9px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}.nct-brand span b{color:var(--accent);font-size:1.16em;font-weight:950}.nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:8px}.nav a{border:1px solid #315264;background:#142d38;color:#b9cadc;border-radius:7px;padding:6px 13px;text-decoration:none;font-weight:700}.nav a.active{background:var(--accent);border-color:var(--accent);color:#07171b}main{padding:24px 0 60px}.panel{margin-bottom:18px;padding:20px;border:1px solid var(--line);border-radius:13px;background:rgba(17,28,37,.95);box-shadow:0 12px 38px #0004}h2{margin:0 0 8px;font-size:20px}h3{margin:0 0 6px}.meta,.hint{color:var(--muted)}.notice{padding:12px 14px;border:1px solid #3d6e61;border-radius:9px;background:#102a27;color:#b9f0e2}.cards{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:9px;margin-top:14px}.card{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0b171f}.card b{display:block;color:var(--blue);font-size:22px}.methods{display:grid;grid-template-columns:repeat(3,minmax(220px,1fr));gap:10px;margin-top:14px}.method{padding:13px;border:1px solid var(--line);border-radius:9px;background:#0b171f}.method strong{display:flex;align-items:center;justify-content:space-between;gap:8px}.method p{margin:7px 0 0;color:var(--muted)}.mode{padding:2px 7px;border:1px solid #406b60;border-radius:99px;color:#b9f0e2;font-size:10px;text-transform:uppercase}.controls{display:grid;grid-template-columns:minmax(240px,1.4fr) minmax(190px,.7fr) auto;gap:10px;align-items:end}.import-grid{display:grid;grid-template-columns:minmax(260px,1fr) auto auto auto;gap:10px;align-items:end}.actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}label{display:block;margin:5px 0;color:#bed0da;font-size:12px;font-weight:700}input,select{width:100%;padding:10px 11px;border:1px solid #344754;border-radius:8px;background:#0b141b;color:var(--text);font:inherit}button{padding:9px 12px;border:1px solid #3b6f91;border-radius:7px;background:#174665;color:#fff;font:inherit;font-weight:750;cursor:pointer}button.secondary{background:transparent;border-color:#49617d}button:disabled{opacity:.5;cursor:not-allowed}.status{min-height:22px;margin-top:10px;color:var(--muted)}.status.good{color:var(--good)}.status.bad{color:var(--bad)}.status.warn{color:var(--warn)}.table-wrap{max-height:none;overflow-x:auto;overflow-y:visible;border:1px solid var(--line);border-radius:9px}table{width:100%;min-width:1024px;border-collapse:collapse}table :is(td,th){overflow-wrap:anywhere}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{position:sticky;top:0;z-index:3;background:#0b171f;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em}td{font-size:12px}.ip{font-weight:800;color:#dcecf5}.candidate{display:block;width:100%;margin:0 0 5px;padding:6px 7px;border-color:#315264;background:#0d2029;text-align:left;font-size:11px;font-weight:650}.candidate.selected{border-color:var(--accent);background:#17483f;color:#e8fff9}.candidate small{display:block;margin-top:2px;color:var(--muted);font-weight:500}.empty{color:#657984}.operator-entry{display:grid;grid-template-columns:1fr auto;gap:5px}.selected-name{color:#b9f0e2;font-weight:800}.selected-name small{display:block;color:var(--muted);font-weight:500}.source-chip{display:inline-block;margin-top:5px;padding:2px 6px;border:1px solid #406b60;border-radius:99px;color:#b9f0e2;font-size:10px}.evidence-link{display:inline-block;margin:2px 7px 0 0;color:#9cd4ff;font-size:10px}.lease{color:#ffe3a8!important}.hidden{display:none!important}.collector-grid{display:grid;grid-template-columns:repeat(2,minmax(300px,1fr));gap:10px;margin:14px 0}.collector{border:1px solid var(--line);border-radius:9px;background:#0b171f;overflow:hidden}.collector summary{padding:13px;cursor:pointer;color:#dcecf5;font-weight:800}.collector-body{padding:0 13px 13px}.collector-body p{color:var(--muted)}.script-head{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.script-head strong{color:#b9f0e2}pre{max-height:340px;overflow:auto;margin:0;padding:12px;border:1px solid #29424e;border-radius:8px;background:#071016;color:#d7edf5;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.collection-upload{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) auto;gap:10px;align-items:end;margin-top:14px}.collection-note{padding:10px 12px;border-left:3px solid var(--blue);background:#0c1b25;color:var(--muted)}@media(max-width:1500px){header,main{padding-left:3vw;padding-right:3vw}}@media(max-width:1100px){.methods,.collector-grid{grid-template-columns:1fr 1fr}.controls,.import-grid,.collection-upload{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr 1fr}}@media(max-width:620px){.methods,.collector-grid,.controls,.import-grid,.collection-upload{grid-template-columns:1fr}}
-    #hostnameInventoryDetail{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);max-width:min(720px,calc(100% - 24px));width:100%;max-height:calc(100dvh - 32px);padding:18px}
+    :root{color-scheme:dark;--bg:#091016;--panel:#111c25;--line:#263f49;--text:#edf6fb;--muted:#9eb0b8;--accent:#53d1b6;--blue:#64a9ff;--good:#61d095;--warn:#ffc66d;--bad:#ff837a}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top right,#102c35,#091016 44%);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}header,main{max-width:1480px;margin:auto}header{position:sticky;top:0;z-index:100;padding:16px 0 14px;border-bottom:1px solid var(--line);background:rgba(9,16,22,.96);backdrop-filter:blur(14px);box-shadow:0 9px 24px #0006}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.nct-brand{display:flex;width:max-content;flex-direction:column;align-items:center;margin:0 auto;color:var(--text);line-height:1;text-align:center}.nct-brand>strong{padding-left:.24em;font-size:40px;letter-spacing:.24em}.nct-brand span{margin-top:3px;padding-top:3px;border-top:1px solid var(--accent);color:var(--muted);font-size:9px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}.nct-brand span b{color:var(--accent);font-size:1.16em;font-weight:950}.nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:8px}.nav a{border:1px solid #315264;background:#142d38;color:#b9cadc;border-radius:7px;padding:6px 13px;text-decoration:none;font-weight:700}.nav a.active{background:var(--accent);border-color:var(--accent);color:#07171b}main{padding:24px 0 60px}.panel{margin-bottom:18px;padding:20px;border:1px solid var(--line);border-radius:13px;background:rgba(17,28,37,.95);box-shadow:0 12px 38px #0004}h2{margin:0 0 8px;font-size:20px}h3{margin:0 0 6px}.meta,.hint{color:var(--muted)}.notice{padding:12px 14px;border:1px solid #3d6e61;border-radius:9px;background:#102a27;color:#b9f0e2}.cards{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:9px;margin-top:14px}.card{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0b171f}.card b{display:block;color:var(--blue);font-size:22px}.methods{display:grid;grid-template-columns:repeat(3,minmax(220px,1fr));gap:10px;margin-top:14px}.method{padding:13px;border:1px solid var(--line);border-radius:9px;background:#0b171f}.method strong{display:flex;align-items:center;justify-content:space-between;gap:8px}.method p{margin:7px 0 0;color:var(--muted)}.mode{padding:2px 7px;border:1px solid #406b60;border-radius:99px;color:#b9f0e2;font-size:10px;text-transform:uppercase}.controls{display:grid;grid-template-columns:minmax(240px,1.4fr) minmax(190px,.7fr) auto;gap:10px;align-items:end}.import-grid{display:grid;grid-template-columns:minmax(260px,1fr) auto auto auto;gap:10px;align-items:end}.actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}label{display:block;margin:5px 0;color:#bed0da;font-size:12px;font-weight:700}input,select{width:100%;padding:10px 11px;border:1px solid #344754;border-radius:8px;background:#0b141b;color:var(--text);font:inherit}button{padding:9px 12px;border:1px solid #3b6f91;border-radius:7px;background:#174665;color:#fff;font:inherit;font-weight:750;cursor:pointer}button.secondary{background:transparent;border-color:#49617d}button:disabled{opacity:.5;cursor:not-allowed}.status{min-height:22px;margin-top:10px;color:var(--muted)}.status.good{color:var(--good)}.status.bad{color:var(--bad)}.status.warn{color:var(--warn)}.table-wrap{max-height:none;overflow-x:auto;overflow-y:visible;border:1px solid var(--line);border-radius:9px}table{width:100%;min-width:1024px;border-collapse:collapse}table :is(td,th){overflow-wrap:anywhere}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{position:sticky;top:0;z-index:3;background:#0b171f;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em}td{font-size:12px}.ip{font-weight:800;color:#dcecf5}.candidate{display:block;width:100%;margin:0 0 5px;padding:6px 7px;border-color:#315264;background:#0d2029;text-align:left;font-size:11px;font-weight:650}.candidate.selected{border-color:var(--accent);background:#17483f;color:#e8fff9}.candidate small{display:block;margin-top:2px;color:var(--muted);font-weight:500}.empty{color:#657984}.operator-entry{display:grid;grid-template-columns:1fr auto;gap:5px}.selected-name{color:#b9f0e2;font-weight:800}.selected-name small{display:block;color:var(--muted);font-weight:500}.source-chip{display:inline-block;margin-top:5px;padding:2px 6px;border:1px solid #406b60;border-radius:99px;color:#b9f0e2;font-size:10px}.evidence-link{display:inline-block;margin:2px 7px 0 0;color:#9cd4ff;font-size:10px}.lease{color:#ffe3a8!important}.hidden{display:none!important}.collector-grid{display:grid;grid-template-columns:repeat(2,minmax(300px,1fr));gap:10px;margin:14px 0}.collector{border:1px solid var(--line);border-radius:9px;background:#0b171f;overflow:hidden}.collector summary{padding:13px;cursor:pointer;color:var(--text);font-weight:800}.collector-body{padding:0 13px 13px}.collector-body p{color:var(--muted)}.script-head{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.script-head strong{color:#b9f0e2}pre{max-height:340px;overflow:auto;margin:0;padding:12px;border:1px solid #29424e;border-radius:8px;background:#071016;color:#d7edf5;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.collection-upload{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) auto;gap:10px;align-items:end;margin-top:14px}.collection-note{padding:10px 12px;border-left:3px solid var(--blue);background:#0c1b25;color:var(--muted)}@media(max-width:1500px){header,main{padding-left:3vw;padding-right:3vw}}@media(max-width:1100px){.methods,.collector-grid{grid-template-columns:1fr 1fr}.controls,.import-grid,.collection-upload{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr 1fr}}@media(max-width:620px){.methods,.collector-grid,.controls,.import-grid,.collection-upload{grid-template-columns:1fr}}
+    #hostnameInventoryDetail{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);max-width:min(940px,calc(100% - 32px));width:100%;max-height:calc(100dvh - 32px);padding:18px}
     #hostnameInventoryDetail::backdrop{background:#0009}
     #hostnameInventoryDetail ul{padding-left:22px;overflow-wrap:anywhere}
     #hostnameInventoryDetail li{margin-bottom:9px}
+    #hostnameApprovalSource,#hostnameInventoryEndpoint,#hostnameInventoryPrior,#hostnameInventoryDetailStatus{overflow-wrap:anywhere}
+    #hostnameInventoryDetail summary{cursor:pointer;overflow-wrap:anywhere}
+    #hostnameInventorySources{list-style:none;border-left:2px solid var(--line);margin-left:6px}
+    #hostnameInventorySources>li{position:relative;display:grid;grid-template-columns:2fr 1.4fr 1.3fr 1fr;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+    #hostnameInventorySources>li>*{min-width:0;overflow-wrap:anywhere}
+    #hostnameInventorySources time{font-size:.86rem;font-variant-numeric:tabular-nums}
+    #hostnameInventoryDetailStatus:not(:empty){font-weight:700;border-left:3px solid var(--accent);padding-left:10px;margin:8px 0 14px}
+    @media(max-width:850px){#hostnameInventorySources>li{grid-template-columns:1.5fr 1fr}}
+    @media(max-width:560px){#hostnameInventorySources>li{grid-template-columns:1fr}}
+    #hostnameInventorySources>li::before{content:"";position:absolute;left:-28px;top:13px;width:10px;height:10px;background:var(--accent);border-radius:50%}
+    #hostnameInventorySources li small{display:block;color:var(--muted);margin-top:4px}
     #hostnameInventoryManual .replace-hostname-label{display:flex;gap:8px;align-items:start}
     #hostnameInventoryManual .replace-hostname-label[hidden]{display:none}
     #hostnameInventoryManual .replace-hostname-label input{width:auto;margin-top:3px}
+    #scopedHistoryRows h3{overflow-wrap:anywhere;text-transform:none!important}
     #hostnameInventoryTable small{display:block;color:var(--muted)}
     #hostnameInventoryTable{min-width:0}
     #hostnameInventoryTable th:first-child{width:7rem}
@@ -308,9 +320,9 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
       <div class="controls">
         <div><label for="hostnameInventoryScope">Network Scope</label><select id="hostnameInventoryScope"><option value="">Loading scopes…</option></select></div>
         <div><label for="hostnameInventorySearch">Find an IP or hostname</label><input id="hostnameInventorySearch" type="search" maxlength="200"></div>
-        <div><label for="hostnameInventoryFilter">Show</label><select id="hostnameInventoryFilter"><option value="all">All observed IPs</option><option value="unnamed">No name observed</option><option value="conflict">Conflicting names</option></select></div>
+        <div><label for="hostnameInventoryFilter">Show</label><select id="hostnameInventoryFilter"><option value="all">All observed IPs</option><option value="unnamed">No name observed</option><option value="conflict">Needs review</option></select></div>
       </div>
-      <p class="hint" data-guide-heading="Why address counts differ" data-guide-note="Each IP counts once in the selected scope, even without a name. Older scans, Arkime sessions, device interfaces and DNS answers can add addresses absent from Host Inventory. Choose Evidence on a row to check its sources and dates.">Each IP counts once in this scope, including unnamed addresses. Open Evidence for sources and dates.</p>
+      <p class="hint" data-guide-heading="Why address counts differ" data-guide-note="Each IP counts once in the selected scope, even without a name. Older scans, Arkime sessions, device interfaces and DNS answers can add addresses absent from Host Inventory. Choose Evidence on a row to check its sources and dates. Needs review keeps an earlier approval in history while the current identity is uncertain.">Each IP counts once in this scope, including unnamed addresses. Open Evidence for sources and dates.</p>
       <div id="hostnameInventoryStatus" class="status" role="status"></div>
       <div class="table-wrap" data-nct-table-mode="contained" role="region" tabindex="0" aria-label="Scoped hostname table">
         <table id="hostnameInventoryTable"><thead><tr><th scope="col">IP address</th><th scope="col">Selected hostname</th><th scope="col">Name evidence</th><th scope="col">Actions</th></tr></thead><tbody id="hostnameInventoryRows"></tbody></table>
@@ -321,12 +333,13 @@ sudo tcpdump -i any -nn -s 0 -w nct-hostname-collection-accountability.pcap 'hos
         <p id="hostnameInventoryEndpoint" class="hint"></p>
         <div id="hostnameInventoryDetailStatus" class="status" role="status"></div>
         <details id="hostnameInventoryDetailSources">
-          <summary>Saved sources and observed names</summary>
+          <summary>Observations and sources</summary>
           <ul id="hostnameInventorySources"></ul>
           <button id="hostnameInventorySourcesMore" type="button" class="secondary" hidden>Show more sources</button>
         </details>
         <p id="hostnameInventoryPrior"></p>
         <form id="hostnameInventoryManual" hidden>
+          <p id="hostnameApprovalSource"></p>
           <label for="hostnameInventoryName">Hostname</label><input id="hostnameInventoryName" maxlength="253" autocomplete="off" required>
           <label id="hostnameInventoryReplaceLabel" class="replace-hostname-label" hidden><input id="hostnameInventoryReplace" type="checkbox"><span id="hostnameInventoryReplaceText"></span></label>
           <div class="actions"><button id="hostnameInventorySave" type="submit">Save as selected name</button></div>
@@ -694,7 +707,7 @@ let inventoryDetailRequest=0, inventoryDetail=null, inventoryAttempt=null, inven
 const scopedRequestId=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(value=>value.toString(16).padStart(2,'0')).join('');
 const inventoryScope=()=>$('hostnameInventoryScope').value;
 const inventoryPath=ip=>'/api/hostnames/inventory'+(ip?'/'+encodeURIComponent(ip):'');
-const inventoryTime=value=>value?new Date(value).toLocaleString()+' local time':'Time unknown';
+const inventoryTime=value=>value||'Time unknown';
 async function initHostnameInventory(){
   if(location.hash!=='#hostnameReview')return;
   if(inventoryInit){
@@ -718,15 +731,16 @@ async function initHostnameInventory(){
 }
 function inventoryRow(item,scope){
   const selection=item.selection;
-  const selected=selection?.status==='approved'?'<a href="'+esc(selection.review_url)+'">'+esc(selection.hostname)+'</a>':
+  const assessment=selection?.assessment||item.assessment;
+  const selected=assessment?'Needs review':selection?.status==='approved'?'<a href="'+esc(selection.review_url)+'">'+esc(selection.hostname)+'</a>':
     item.name_count?'No name selected':'No name observed';
-  const provenance=selection?.status==='suspended'?'Previous name needs review':selection?.source==='manual'?'Operator entry':selection?'Approved from evidence':'';
+  const provenance=assessment||(selection?.status==='suspended'?'Previous name needs review':selection?.source==='manual'?'Operator entry':selection?'Approved from evidence':'');
   const names=item.name_count?item.name_count+' observed '+(item.name_count===1?'name':'names'):'Saved address evidence';
   const details='<button type="button" class="secondary" data-hostname-detail="'+esc(item.ip)+'" aria-label="Evidence for '+esc(item.ip)+'">Evidence</button>';
   const manual=canManualName&&scope.active?'<button type="button" class="secondary" data-hostname-name="'+esc(item.ip)+'" aria-label="Add manual name for '+esc(item.ip)+'">Add manual name</button>':'';
   return '<tr><td><strong'+(item.ip.includes(':')?'':' class="hostname-ipv4"')+'>'+esc(item.ip)+'</strong><small>'+esc(scope.label)+'</small></td><td>'+selected+
     '<small>'+esc(provenance)+'</small></td><td>'+esc(names)+
-    '<small>'+esc(item.name_count>1?'Conflicting names':inventoryTime(item.last_observed))+'</small></td>'+
+    '<small>Latest evidence<br>'+esc(inventoryTime(item.last_observed)).replace('T','<wbr>T')+'</small></td>'+
     '<td><div class="actions">'+details+manual+'</div></td></tr>';
 }
 async function loadHostnameInventory(offset=0){
@@ -756,24 +770,22 @@ function renderInventorySources(sources,append){
   const root=$('hostnameInventorySources');
   if(!append)root.replaceChildren();
   for(const item of sources){
-    const label=item.source_label+' · '+inventoryTime(item.observed_at)+(item.names.length?' · '+item.names.join(', '):'');
-    let group=Array.from(root.children).find(row=>row.dataset.label===label);
-    if(!group){
-      group=document.createElement('li');group.dataset.label=label;
-      group.innerHTML='<details open><summary></summary><ol></ol></details>';
-      root.append(group);
-    }
-    const list=group.querySelector('ol'),number=list.children.length+1;
-    list.insertAdjacentHTML('beforeend','<li><a href="'+esc(item.source_url)+'">Open source '+number+'</a>'+
-      (item.review_url?' · <a href="'+esc(item.review_url)+'">Review scoped answer</a>':'')+'</li>');
-    group.querySelector('summary').textContent=label+' · '+number+(number===1?' source':' sources');
-    if(number===2)group.querySelector('details').open=false;
+    const dates=item.kind==='nmap'&&item.started_at?[item.started_at,item.observed_at]:[item.observed_at];
+    const when=dates.map(value=>'<time>'+esc(inventoryTime(value))+'</time>').join(' –<br>');
+    const names=item.names.join(', '),macs=(item.macs||[]).join(', ');
+    const note=item.reviewed_source?'Approval source':item.presence&&item.presence!=='confirmed'?'Presence unconfirmed':'';
+    const row=document.createElement('li');
+    row.innerHTML='<div>'+when+'<small>'+esc(item.source_label)+'</small></div>'+
+      '<div><strong>'+esc(names||'No name observed')+'</strong>'+(note?'<small>'+esc(note)+'</small>':'')+'</div>'+
+      '<code>'+esc(macs||'—')+'</code><div><a href="'+esc(item.source_url)+'" aria-label="'+esc('View source · '+item.source_label+' · '+(names||inventoryTime(item.observed_at)))+'">View source</a>'+
+      (item.review_url?'<br><a href="'+esc(item.review_url)+'">Review scoped answer</a>':'')+'</div>';
+    root.append(row);
   }
 }
 async function openHostnameInventoryDetail(ip,manual,draft=''){
   const request=++inventoryDetailRequest,scope=inventoryScope(),dialog=$('hostnameInventoryDetail');
   inventoryDetail=null;inventoryAttempt=null;inventorySourceOffset=0;
-  $('hostnameInventoryDetailTitle').textContent=manual?'Add manual name':'Name evidence';
+  $('hostnameInventoryDetailTitle').textContent=manual?'Add manual name':'Review an address over time';
   $('hostnameInventoryEndpoint').textContent=ip+' · '+$('hostnameInventoryScope').selectedOptions[0].textContent;
   $('hostnameInventoryManual').hidden=true;$('hostnameInventorySave').disabled=false;
   $('hostnameInventoryName').value=draft;$('hostnameInventoryReplace').checked=false;
@@ -786,12 +798,17 @@ async function openHostnameInventoryDetail(ip,manual,draft=''){
     if(request!==inventoryDetailRequest||!dialog.open)return;
     inventoryDetail={ip,scope,review};
     renderInventorySources(review.sources,false);
+    $('hostnameInventorySourcesMore').disabled=false;
     $('hostnameInventorySourcesMore').hidden=!review.has_more;
-    if(review.previous)$('hostnameInventoryPrior').innerHTML='Previous selection <a href="'+esc(review.previous.review_url)+'">'+esc(review.previous.hostname)+'</a>';
+    if(review.previous)$('hostnameInventoryPrior').innerHTML='Approval history · <a href="'+esc(review.previous.review_url)+'">'+esc(review.previous.hostname)+'</a> · Reviewed '+esc(review.previous.recorded_at);
     $('hostnameInventoryReplaceLabel').hidden=!review.previous;
-    $('hostnameInventoryReplaceText').textContent='Replace selected name '+(review.previous?.hostname||'');
+    $('hostnameInventoryReplaceText').textContent=(review.previous?.status==='approved'?'Replace selected name ':'Replace the earlier approval for ')+(review.previous?.hostname||'');
+    const anchor=review.approval_source;
+    $('hostnameApprovalSource').innerHTML=anchor?'Approval will use <a href="'+esc(anchor.source_url)+'">'+esc(anchor.source_label)+'</a> · '+
+      esc([inventoryTime(anchor.observed_at),...anchor.names,...anchor.macs].join(' · ')):'';
     $('hostnameInventoryManual').hidden=!(manual&&canManualName&&review.review_token);
-    setStatus('hostnameInventoryDetailStatus',manual&&!review.review_token?'A verified saved source is required before naming this IP.':'');
+    setStatus('hostnameInventoryDetailStatus',manual&&!review.review_token?'A verified saved source is required before naming this IP.':
+      review.assessment?'Needs review · '+review.assessment:review.previous?.status==='suspended'?'Previous name suspended':'');
     if(!$('hostnameInventoryManual').hidden)$('hostnameInventoryName').focus();
   }catch(error){if(request===inventoryDetailRequest)setStatus('hostnameInventoryDetailStatus',error.message,'bad');}
 }
@@ -811,6 +828,10 @@ $('hostnameInventorySourcesMore').onclick=async event=>{
   try{
     const page=await hostnameReviewRequest(inventoryPath(detail.ip)+'?'+new URLSearchParams({scope_id:detail.scope,offset}));
     if(detail!==inventoryDetail)return;
+    if(page.identity_revision!==detail.review.identity_revision){
+      button.hidden=true;$('hostnameInventoryManual').hidden=true;
+      setStatus('hostnameInventoryDetailStatus','Evidence changed. Close and reopen this address.','bad');return;
+    }
     renderInventorySources(page.sources,true);inventorySourceOffset=offset;button.hidden=!page.has_more;
   }catch(error){if(detail===inventoryDetail)setStatus('hostnameInventoryDetailStatus',error.message,'bad');}
   finally{button.disabled=false;}
@@ -911,7 +932,7 @@ async function loadScopedHistory(offset=0,decision=''){
   try{
     const page=await hostnameReviewRequest('/api/hostnames/scoped-decisions?'+params);
     if(request!==scopedHistoryRequest)return;
-    const statusLabels={approved:'Approved',declined:'Declined',superseded:'Replaced',suspended:'Suspended · review again'};
+    const statusLabels={needs_review:'Approved earlier · Needs review',approved:'Approved',declined:'Declined',superseded:'Replaced',suspended:'Suspended · review again'};
     $('scopedHistoryRows').insertAdjacentHTML('beforeend',page.items.map(item=>`
       <article class="review-card">
         <h3>${esc(item.hostname)} · ${esc(item.ip)} · ${esc(item.scope_label)}</h3>

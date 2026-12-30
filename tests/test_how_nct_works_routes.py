@@ -121,6 +121,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
 
     assert "Operator reference" in html
     assert 'href="#scoped-hostnames"' in html
+    assert "Possible address reuse" in html and "Observations and sources" in html
+    assert "A late import from an earlier interval stays in history" in html
+    assert "Review time is separate" in html
     assert 'href="/hostnames#scopedHostnameReview"' in html
     assert 'href="/hostnames#arkimeDnsEvidence"' in html
     assert 'href="/hostnames#hostnameReview"' in html

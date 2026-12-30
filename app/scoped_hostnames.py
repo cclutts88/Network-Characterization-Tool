@@ -24,7 +24,9 @@ from app.evidence_retirement_sources import HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPOR
 from app.foundation_evidence import scoped_hostname_support
 from app.hostname_imports import active_arkime_dns_parent, read_scoped_dns_answer, _active_hostname_upload
 from app.hostname_network_evidence import network_hostname_support
-from app.scoped_hostname_inventory import address_sources, normalized_endpoint, read_scope
+from app.scoped_hostname_inventory import (
+    address_sources, identity_assessment, identity_observations, inventory_params, normalized_endpoint, read_scope, review_reference,
+)
 
 
 class ScopedHostnameConflict(ValueError):
@@ -249,6 +251,11 @@ def _short_review_url(lease: dict) -> str:
     return '/hostnames?' + urlencode({'vyos': lease['evidence_id'], 'lease': lease['ordinal']}) + '#scopedHostnameReview'
 
 
+def identity_revision(db, db_path, scope_id, ip):
+    params = inventory_params(db, db_path, scope_id, ip)
+    return _token(identity_observations(db, params, [ip])[ip])
+
+
 def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_index: int) -> dict:
     require_retirement_authority(db)
     answer = read_scoped_dns_answer(db, db_path.parent / 'hostname-evidence', evidence_id, answer_index)
@@ -283,6 +290,7 @@ def _review(db: sqlite3.Connection, db_path: Path, evidence_id: str, answer_inde
     return {
         'answer': answer, 'rule': rule, 'supporting': supporting, 'conflicting': conflicting,
         'previous': previous, 'revision': revision,
+        'identity_revision': identity_revision(db, db_path, scope_id, answer['ip']) if scope_id else None,
         'unavailable_source_count': len(unavailable),
         'network_evidence': network, 'required_lease': required_lease,
         'approve_ready': ready,
@@ -373,21 +381,43 @@ def _source_anchor(db: sqlite3.Connection, db_path: Path, scope_id: str, source:
 def _manual_review(db: sqlite3.Connection, db_path: Path, scope_id: str, ip: str, *, offset: int = 0) -> dict:
     require_retirement_authority(db)
     scope = read_scope(db, scope_id)
-    rows = address_sources(db, db_path, scope_id, ip, limit=26, offset=offset)
+    params = inventory_params(db, db_path, scope_id, ip)
+    rows = address_sources(db, db_path, scope_id, ip, limit=26, offset=offset, chronological=True, params=params)
+    signals = identity_observations(db, params, [ip])[ip]
     if not rows and offset == 0:
         raise KeyError("This IP has no retained evidence in the selected scope.")
     review_revision, prior = _previous(db, scope_id, ip)
-    anchor = None
+    anchor = preview = None
     if scope["active"] and offset == 0:
-        for row in rows[:25]:
+        # Preserve the existing anchor preference independently of display order.
+        for row in address_sources(db, db_path, scope_id, ip, params=params):
             anchor = _source_anchor(db, db_path, scope_id, row)
             if anchor is not None:
+                preview = row
                 break
+    assessment = identity_assessment(signals)
+    if prior:
+        decision = db.execute("SELECT * FROM scoped_hostname_decisions WHERE decision_id=?",
+                              (prior["decision_id"],)).fetchone()
+        selected = current_hostname_selection(db, db_path, decision, signals=signals)
+        assessment = selected.get("assessment")
+        prior.update(status=selected["status"], recorded_at=decision["recorded_at"])
+        context = json.loads(decision["context_json"])
+        original = context.get("anchor") or {}
+        answer = context.get("answer") or {}
+        for row in rows:
+            row["reviewed_source"] = (
+                (row["source_id"] == original.get("source_id") and row["receipt"] == original.get("receipt")
+                 and row["binding"] == original.get("binding") and row["answer_index"] == original.get("answer_index"))
+                or (row["kind"] == "dns" and row["source_id"] == answer.get("evidence_id")
+                    and row["answer_index"] == answer.get("answer_index")))
+    witness = _token([scope, ip, review_revision, signals])
     return {
+        "assessment": assessment, "identity_revision": witness,
         "scope": scope, "ip": ip, "sources": rows[:25], "has_more": len(rows) > 25,
         "previous": prior, "revision": review_revision,
-        "review_token": _token([scope, ip, review_revision, anchor]) if anchor else None,
-        "anchor": anchor,
+        "review_token": _token([witness, anchor]) if anchor else None,
+        "anchor": anchor, "approval_source": preview,
     }
 
 
@@ -528,10 +558,18 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
         if rows:
             require_retirement_authority(db)
         approved = {}
+        by_scope = {}
         for row in rows:
-            selected = current_hostname_selection(db, db_path, row)
+            by_scope.setdefault(row["scope_id"], []).append(row["ip"])
+        signals = {scope: identity_observations(db, inventory_params(db, db_path, scope), addresses)
+                   for scope, addresses in by_scope.items()}
+        for row in rows:
+            selected = current_hostname_selection(db, db_path, row, signals=signals[row["scope_id"]][row["ip"]])
             if selected['status'] == 'approved':
+                reference = review_reference(signals[row["scope_id"]][row["ip"]], json.loads(row["context_json"]))
                 approved[row['scope_id'], row['ip']] = {
+                    "reviewed_names": reference.names if reference else [],
+                    "reviewed_macs": reference.macs if reference else [],
                     **{key: value for key, value in selected.items() if key != "status"},
                     'scope_id': row['scope_id'], 'scope_label': row['scope_label'],
                     'source_filename': 'Operator entry' if selected["source"] == "manual" else 'Scoped hostname review',
@@ -541,13 +579,22 @@ def approved_scoped_names(db_path: Path, scope_id: str | None = None) -> dict[tu
         return approved
 
 
-def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row: sqlite3.Row | dict[str, str]) -> dict:
+def current_hostname_selection(db: sqlite3.Connection, db_path: Path, row, *, signals=None) -> dict:
     context = json.loads(row["context_json"])
-    active = not _decision_suspension(db, row["decision_id"], context) and _active_decision(db, db_path, context)
+    active = (read_scope(db, row["scope_id"])["active"]
+              and not _decision_suspension(db, row["decision_id"], context)
+              and _active_decision(db, db_path, context))
+    assessment = None
+    if active:
+        if signals is None:
+            params = inventory_params(db, db_path, row["scope_id"], row["ip"])
+            signals = identity_observations(db, params, [row["ip"]])[row["ip"]]
+        assessment = identity_assessment(signals, context, row["hostname"])
     return {
+        "assessment": assessment,
         "hostname": row["hostname"], "decision_id": row["decision_id"], "review_url": _decision_url(row["decision_id"]),
         "source": "manual" if context.get("kind") == _MANUAL_CONTEXT else "evidence",
-        "status": "approved" if active else "suspended",
+        "status": "needs_review" if assessment else "approved" if active else "suspended",
     }
 
 
@@ -593,8 +640,10 @@ def scoped_hostname_history(
             if status == 'approved':
                 if row['superseded']:
                     status = 'superseded'
-                elif suspension or not row['active'] or not _active_decision(db, db_path, context):
+                elif not row['active'] or suspension:
                     status = 'suspended'
+                else:
+                    status = current_hostname_selection(db, db_path, row)["status"]
             label_fields = {
                 "source": "manual", "scope_label": context["scope"]["label"], "scope_version": context["scope"]["version"],
                 "anchor": context["anchor"], "review_url": _decision_url(row["decision_id"]),

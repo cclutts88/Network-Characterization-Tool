@@ -234,3 +234,146 @@ def test_saved_reach_rechecks_original_manual_name_after_retirement(saved_scans)
     assert (left, IP) not in approved_scoped_names(db)
     assert get_exposure_report(db, "sample", active_only=True) is None
     assert get_exposure_report(db, "sample")["report"] == report
+
+
+def add_identity_scan(db, scope_id, name, mac, start, *, undated=False):
+    from test_foundation_evidence import mac_lifecycle_xml
+    xml = mac_lifecycle_xml(address=IP, mac=mac, start=start)
+    xml = xml.replace(b"</ports>", f'</ports><hostnames><hostname name="{name}" type="PTR"/></hostnames>'.encode())
+    if undated:
+        xml = xml.replace(f' endtime="{start+9}"'.encode(), b"")
+    item = observation(db, "upload:" + uuid4().hex, content=xml)
+    process(db, assign(db, item, {"scope_id": scope_id}))
+    return item
+
+
+def approval_rows(db):
+    with connect_database(db, read_only=True) as conn:
+        return conn.execute("SELECT * FROM scoped_hostname_decisions ORDER BY decision_id").fetchall()
+
+
+FIRST_MAC = "02:00:00:00:00:01"
+NEXT_MAC = "02:00:00:00:00:02"
+
+
+@pytest.mark.parametrize("name,mac,start,undated,issue", [
+    ("beta.test", NEXT_MAC, 300, False, "Possible address reuse"),
+    ("alpha.test", NEXT_MAC, 300, False, "Check new MAC"),
+    ("beta.test", FIRST_MAC, 300, False, "Conflicting names"),
+    ("beta.test", NEXT_MAC, 200, False, "Overlapping observations"),
+    ("beta.test", NEXT_MAC, 205, False, "Overlapping observations"),
+    ("beta.test", NEXT_MAC, 300, True, "Order unknown"),
+    ("ALPHA.TEST.", FIRST_MAC, 300, False, None),
+    ("beta.test", NEXT_MAC, 150, False, None),
+])
+def test_identity_intervals_preserve_source_and_scope(saved_scans, name, mac, start, undated, issue):
+    db, left, right, _, _ = saved_scans
+    first = add_identity_scan(db, left, "alpha.test", FIRST_MAC, 200)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alpha.test")
+    add_name(db, right, review_manual_hostname(db, right, IP)["review_token"], hostname="training.test")
+    original = approval_rows(db)
+    stale = review_manual_hostname(db, left, IP)["review_token"]
+    later = add_identity_scan(db, left, name, mac, start, undated=undated)
+    paths = [canonical_artifact_path(artifact_root_for(db), item["sha256"]) for item in (first, later)]
+    def snapshot():
+        return [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths]
+    before = snapshot()
+    review = review_manual_hostname(db, left, IP)
+    assert review["assessment"] == issue
+    observed = {row["source_id"]: row for row in review["sources"]}
+    assert observed[first["observation_id"]]["reviewed_source"]
+    assert observed[later["observation_id"]]["macs"] == [mac]
+    if undated:
+        assert observed[later["observation_id"]]["observed_at"] is None
+    assert all("training.test" not in row["names"] for row in review["sources"])
+    with pytest.raises(ScopedHostnameConflict, match="changed"):
+        add_name(db, left, stale, hostname="alpha.test")
+    current = page(db, left, search=IP)["items"][0]["selection"]
+    assert current["assessment"] == issue
+    assert bool(page(db, left, filter="conflict")["total"]) == bool(issue)
+    expected = "needs_review" if issue else "approved"
+    assert current["status"] == expected
+    saved = approved_scoped_names(db)
+    assert ((left, IP) in saved) == (not issue)
+    assert saved[right, IP]["hostname"] == "training.test"
+    statuses = {row["scope_id"]: row["status"] for row in scoped_hostname_history(db, ip=IP)["items"]}
+    assert statuses == {left: expected, right: "approved"}
+    host = {"ip": IP, "scope_id": left, "hostname": name, "mac": mac}
+    apply_analysis_host_identities({"hosts": [host]}, db)
+    if issue or start < 200:
+        assert host["hostname"] == name and "analyst_hostname" not in host
+    assert original == approval_rows(db)
+    assert snapshot() == before
+
+
+def test_identity_all_pages_and_new_approval(saved_scans):
+    db, left, _, _, _ = saved_scans
+    add_identity_scan(db, left, "alpha.test", FIRST_MAC, 200)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alpha.test")
+    for i in range(25):
+        add_identity_scan(db, left, "alpha.test", FIRST_MAC, 300 + i * 20)
+    add_identity_scan(db, left, "beta.test", NEXT_MAC, 900)
+    review = review_manual_hostname(db, left, IP)
+    assert review["has_more"] and review["assessment"] == "Possible address reuse"
+    assert review["approval_source"]["names"] == ["beta.test"]
+    assert all("beta.test" not in item["names"] for item in review["sources"])
+    tail = review_manual_hostname(db, left, IP, offset=25)
+    assert tail["identity_revision"] == review["identity_revision"]
+    assert any("beta.test" in item["names"] for item in tail["sources"])
+    add_name(db, left, review["review_token"], hostname="beta.test", replace=True)
+    assert approved_scoped_names(db)[left, IP]["hostname"] == "beta.test"
+    assert {r["hostname"]: r["status"] for r in scoped_hostname_history(db, ip=IP)["items"]} == {
+        "alpha.test": "superseded", "beta.test": "approved",
+    }
+
+
+def test_old_untimed_or_incomplete_identity_never_proves_order(saved_scans):
+    from test_foundation_evidence import mac_lifecycle_xml
+    db, left, _, _, _ = saved_scans
+    add_identity_scan(db, left, "alpha.test", FIRST_MAC, 300)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alpha.test")
+    for options in ({"successful": False}, {"host_end": 201}):
+        xml = mac_lifecycle_xml(address=IP, mac=NEXT_MAC, start=200, **options)
+        source = observation(db, "upload:" + uuid4().hex, content=xml)
+        process(db, assign(db, source, {"scope_id": left}))
+        review = review_manual_hostname(db, left, IP)
+        assert review["assessment"] == "Order unknown"
+        assert next(s for s in review["sources"] if s["source_id"] == source["observation_id"])["observed_at"] is None
+
+
+def test_hunt_does_not_fill_historical_device_name_from_different_mac():
+    from app.hunting import correlate_hunting_identity
+    host = dict(ip=IP, scope_id="one", mac=FIRST_MAC, host_key="host")
+    node = dict(ip=IP, scope_id="one", hostname="beta.test", mac=NEXT_MAC,
+                analyst_hostname={"hostname": "beta.test", "reviewed_macs": [NEXT_MAC]})
+    result = correlate_hunting_identity({"hosts": [host]}, {"nodes": [node]})
+    assert result["hosts"][0]["mac_conflict"] and not result["hosts"][0].get("hostname")
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_reach_name_checked_on_conflict_and_replacement_without_retirement(saved_scans, complete):
+    from app.exposure_reports import get_exposure_report, init_exposure_report_storage, save_exposure_report
+    from app.evidence_retirement import retirement_authority_token
+    from app.evidence_retirement_sources import NMAP_SCAN_RUN
+
+    db, left, _, _, _ = saved_scans
+    add_identity_scan(db, left, "alpha.test", FIRST_MAC, 200)
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="alpha.test")
+    name = approved_scoped_names(db)[left, IP]
+    init_exposure_report_storage(db)
+    with connect_database(db, read_only=True) as conn:
+        token = retirement_authority_token(conn)
+    report = {"generated_at":"2026-12-30T11:55:00-06:00",
+              "services":[{"ip":IP, "scope_id":left, "analyst_hostname":name}]}
+    save_exposure_report(
+        db, saved_network={"saved_network_id":"sample", "cidr":"192.0.2.0/24"},
+        generated_by="tester", port_snapshot=[], report=report, complete=complete,
+        source_dependencies=[{"source_family":NMAP_SCAN_RUN, "encounter_id":"a"*32}],
+        authority_token=token,
+    )
+    assert get_exposure_report(db, "sample", active_only=True)["report"] == report
+    add_identity_scan(db, left, "beta.test", NEXT_MAC, 400)
+    assert get_exposure_report(db, "sample", active_only=True) is None
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"], hostname="beta.test", replace=True)
+    assert get_exposure_report(db, "sample", active_only=True) is None
+    assert get_exposure_report(db, "sample")["report"] == report

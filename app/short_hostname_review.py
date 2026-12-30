@@ -13,7 +13,7 @@ from app.foundation_evidence import FoundationEvidenceConflict, scoped_hostname_
 from app.hostname_imports import MAX_ARKIME_DNS_BYTES, _active_hostname_upload, read_scoped_dns_source
 from app.hostname_network_evidence import network_hostname_support
 from app.scoped_hostnames import (
-    _current_rules, _previous, _token, _verified_canonical_artifact, _verified_parent,
+    identity_revision, _current_rules, _previous, _token, _verified_canonical_artifact, _verified_parent,
     match_scope_rule, normalize_hostname,
 )
 from app.vyos_lease_evidence import short_vyos_lease
@@ -253,7 +253,8 @@ def short_hostname_review(db: sqlite3.Connection, db_path: Path, evidence_id: st
     else:
         scope_id = lease["binding"]["scope_id"]
         revision, previous = _previous(db, scope_id, lease["ip"])
-        review = ready[0] | {"vyos_lease": lease, "revision": revision, "previous": previous}
+        review = ready[0] | {"identity_revision": identity_revision(db, db_path, scope_id, lease["ip"]),
+                             "vyos_lease": lease, "revision": revision, "previous": previous}
         return result | {"candidates": candidates, "review": review, "issue": None}
     return result | {"candidates": candidates, "issue": issue}
 

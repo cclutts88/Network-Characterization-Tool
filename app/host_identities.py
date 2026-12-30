@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.database import connect_database, initialize_once_per_database
+from app.mac_enrichment import normalize_mac
 
 
 _HOSTNAME = re.compile(r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?\.?$")
@@ -425,6 +426,16 @@ def annotate_scan_scope(analysis: dict, scope: dict | None) -> dict:
     return analysis
 
 
+def matches_reviewed_observation(host: dict, identity: dict) -> bool:
+    """Do not project today's approval onto a different historical observation."""
+    observed = str(host.get("hostname") or "").strip().rstrip(".").casefold()
+    mac = normalize_mac(host.get("mac"))
+    return (not observed or observed == identity["hostname"].casefold()
+            or observed in identity.get("reviewed_names", ())) and (
+        not mac or not identity.get("reviewed_macs") or mac in identity["reviewed_macs"]
+    )
+
+
 def _apply_scoped_name(host: dict, identity: dict) -> None:
     observed = str(host.get("hostname") or "").strip()
     name = identity["hostname"]
@@ -450,7 +461,7 @@ def apply_analysis_host_identities(
             identities = approved_scoped_names(db_path)
         for host in hosts:
             identity = identities.get(scoped_address(host))
-            if identity:
+            if identity and matches_reviewed_observation(host, identity):
                 _apply_scoped_name(host, identity)
     return analysis
 

@@ -6,7 +6,7 @@ import json
 
 from app.comparison import _explicit_port_assessed, _port_inventory, canonical_host_key, host_coverage_gaps
 from app.evidence_time import time_key
-from app.host_identities import scoped_address
+from app.host_identities import matches_reviewed_observation, scoped_address
 from app.ip_sort import ip_sort_key
 from app.identity_overrides import inference_signature
 from app.os_inference import authoritative_os, infer_os_identity
@@ -705,7 +705,12 @@ def correlate_hunting_identity(
             for item in node.get("mac_observations") or []
         )):
             host["mac_conflict"] = True
-        if not host.get("hostname") and node.get("hostname"):
+        if direct_mac and node.get("mac") and direct_mac.casefold().replace("-", ":") != node["mac"].casefold().replace("-", ":"):
+            host["mac_conflict"] = True
+        reviewed = node.get("analyst_hostname")
+        if (not host.get("hostname") and node.get("hostname") and not host.get("mac_conflict")
+                and not node.get("hostname_conflict")
+                and (not reviewed or matches_reviewed_observation(host, reviewed))):
             host["hostname"] = node["hostname"]
         if not host.get("vendor") and node.get("vendor"):
             host["vendor"] = node["vendor"]

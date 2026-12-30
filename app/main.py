@@ -5210,8 +5210,11 @@ def _read_current_scan_annotations(analysis: dict, scope: dict | None = None) ->
     if scope:
         from app.scoped_hostnames import approved_scoped_names
 
+        from app.host_identities import matches_reviewed_observation
+
+        originals = {str(host.get("ip")): host for host in hosts}
         for (_, ip), identity in approved_scoped_names(DB_PATH, scope["scope_id"]).items():
-            if ip in annotations:
+            if ip in annotations and matches_reviewed_observation(originals[ip], identity):
                 annotations[ip].update(scope, analyst_hostname=identity)
     with connect_database(DB_PATH, read_only=True) as db:
         db.row_factory = sqlite3.Row
