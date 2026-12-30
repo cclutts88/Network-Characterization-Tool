@@ -741,15 +741,15 @@ async function compareRuns(){const baseline=$('comparisonBaseline').value,curren
     const params=new URLSearchParams(location.search);
     return params.has('assignmentObservation')?params.get('assignmentObservation'):null;
   }
-  function renderNmapAssignments(items,preferred='',request=nmapAssignmentRequest){if(request!==nmapAssignmentRequest||currentAnalysisTask()!=='xmlImport')return false;const mutable=!authenticatedAnalyst||['analyst','admin'].includes(authenticatedAnalyst.role),manage=!authenticatedAnalyst||authenticatedAnalyst.role==='admin';$('manageAssignmentScopes').classList.toggle('hidden',!manage);const cards=items.length?items.map((item,index)=>{const [state,kind,marker]=assignmentState(item),open=preferred?item.observation_id===preferred:index===0,current=item.current_assignment;return`<details class="assignment-card" data-observation-card="${esc(item.observation_id)}" data-revision="${esc(current?.assignment_id||'')}"${open?' open':''}><summary><strong>${esc(item.original_filename||'Manual Nmap upload')}</strong><span class="meta">${esc(assignmentWhen(item.observed_at))} - uploaded by ${esc(item.actor||'unknown')} - SHA-256 ${esc(item.sha256.slice(0,12))}.</span><span class="assignment-chip ${kind} flow-mark flow-${marker}">${esc(state)}</span></summary><div class="assignment-card-body"><p><strong>Exact upload record:</strong> <code>${esc(item.observation_id)}</code></p>${current?`<p>Current scope: <strong>${esc(current.scope_label)}</strong>${current.scope_description?` - ${esc(current.scope_description)}`:''}</p>`:''}<p class="hint">This choice applies only to this upload. Collection permissions stay the same.</p>${assignmentForm(item)}${assignmentHistory(item)}</div></details>`}).join(''):'<p class="empty">No manual Nmap upload observations are retained yet.</p>';syncAssignmentCards(cards,preferred);bindNmapAssignmentActions();clearTimeout(nmapAssignmentPoll);if(currentAnalysisTask()==='xmlImport'&&request===nmapAssignmentRequest&&items.some(item=>['queued','running'].includes(item.processing_state)||assignmentAdmissionActive(item.admission_intent)))nmapAssignmentPoll=setTimeout(()=>loadNmapAssignments(preferred),1200);setStatus('nmapAssignmentStatus',`${targetedObservation()!==null?'Linked upload':items.length+' manual upload observation'+(items.length===1?'':'s')} - ${mutable?(activeAssignmentScopes.length?'review the upload below':'no active scope available'):'read-only view'}`,'good');return true}
+  function renderNmapAssignments(items,preferred='',request=nmapAssignmentRequest){if(request!==nmapAssignmentRequest||currentAnalysisTask()!=='xmlImport')return false;const mutable=!authenticatedAnalyst||['analyst','admin'].includes(authenticatedAnalyst.role),manage=!authenticatedAnalyst||authenticatedAnalyst.role==='admin';$('manageAssignmentScopes').classList.toggle('hidden',!manage);const cards=items.length?items.map((item,index)=>{const [state,kind,marker]=assignmentState(item),open=preferred?item.observation_id===preferred:index===0,current=item.current_assignment;return`<details class="assignment-card" data-observation-card="${esc(item.observation_id)}" data-revision="${esc(current?.assignment_id||'')}"${open?' open':''}><summary><strong>${esc(item.original_filename||'Manual Nmap upload')}</strong><span class="meta">${esc(assignmentWhen(item.observed_at))} - uploaded by ${esc(item.actor||'unknown')} - SHA-256 ${esc(item.sha256.slice(0,12))}.</span><span class="assignment-chip ${kind} flow-mark flow-${marker}">${esc(state)}</span></summary><div class="assignment-card-body"><p><strong>Exact upload record:</strong> <code>${esc(item.observation_id)}</code></p>${current?`<p>Current scope: <strong>${esc(current.scope_label)}</strong>${current.scope_description?` - ${esc(current.scope_description)}`:''}</p>`:''}<p class="hint">This choice applies only to this upload. Collection permissions stay the same.</p>${assignmentForm(item)}${assignmentHistory(item)}</div></details>`}).join(''):'<p class="empty">No manual Nmap upload observations are retained yet.</p>';syncAssignmentCards(cards,preferred);bindNmapAssignmentActions();clearTimeout(nmapAssignmentPoll);if(currentAnalysisTask()==='xmlImport'&&request===nmapAssignmentRequest&&items.some(item=>['queued','running'].includes(item.processing_state)||assignmentAdmissionActive(item.admission_intent)))nmapAssignmentPoll=setTimeout(()=>loadNmapAssignments(preferred,true),1200);setStatus('nmapAssignmentStatus',`${targetedObservation()!==null?'Linked upload':items.length+' manual upload observation'+(items.length===1?'':'s')} - ${mutable?(activeAssignmentScopes.length?'review the upload below':'no active scope available'):'read-only view'}`,'good');return true}
   async function assignmentJson(url,options={}){const response=await fetch(url,options),data=await response.json();if(!response.ok)throw Object.assign(new Error(data.detail||'Network context operation failed'),{status:response.status});return data}
-  async function loadNmapAssignments(preferred=''){
+  async function loadNmapAssignments(preferred='',background=false){
     if(currentAnalysisTask()!=='xmlImport')return false;const request=++nmapAssignmentRequest,linked=targetedObservation(),exact=linked!==null;
     clearTimeout(nmapAssignmentPoll);nmapAssignmentPoll=null;
     const list=$('nmapAssignmentList');
     $('xmlForm').hidden=exact;
     $('recentAssignments').hidden=!exact;
-    setStatus('nmapAssignmentStatus','Loading exact upload observations and assignment history…');
+    if(!background)setStatus('nmapAssignmentStatus','Loading exact upload observations and assignment history…');
     try{
       if(exact&&(!linked||linked==='.'||linked==='..'))throw new Error('Invalid upload link.');
       const url=exact?`/api/nmap-observations/${encodeURIComponent(linked)}/scope-assignment`:'/api/nmap-observations/assignments?limit=50';
@@ -771,7 +771,17 @@ async function compareRuns(){const baseline=$('comparisonBaseline').value,curren
       }
       activeAssignmentScopes=scopes;
       list.inert=false;
-      return renderNmapAssignments(exact?[data]:data,preferred,request);
+      // Background processing may remove a progress panel or reorder uploads.
+      // Measure at response time so a scroll during the request is respected.
+      const anchor=background&&(list.querySelector('.assignment-form :hover:is(input,select,button,label)')
+        ||list.querySelector('.assignment-form :focus'));
+      const rect=anchor&&anchor.getBoundingClientRect();
+      const rendered=renderNmapAssignments(exact?[data]:data,preferred,request);
+      if(rendered&&rect&&rect.bottom>0&&rect.top<innerHeight&&anchor.isConnected&&anchor.getClientRects().length){
+        const delta=anchor.getBoundingClientRect().top-rect.top;
+        if(Math.abs(delta)>0.5)window.scrollBy({top:delta,behavior:'instant'});
+      }
+      return rendered;
     }catch(error){
       if(request!==nmapAssignmentRequest||currentAnalysisTask()!=='xmlImport')return false;
       list.inert=true;

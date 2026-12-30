@@ -104,6 +104,71 @@ async function auditGuide(page,go,pages,root){
   }finally{await page.unroute(asset,probe);}
 }
 
+async function checkUploadProgress(page,go,width){
+  const routes=[],writes=[];
+  const mock=async(url,handler)=>{await page.route(url,handler);routes.push([url,handler])};
+  const scopes=[{scope_id:'lab',label:'Lab',version:1},{scope_id:'next',label:'Next',version:1}];
+  const time='2026-12-01T00:00:00Z';
+  const item=(id,done)=>{
+    const record={assignment_id:'assignment-'+id,scope_id:'lab',scope_label:'Lab',scope_active:true,
+      revision:1,actor:'Analyst',reason:'Initial review',assigned_at:time,processing_complete:done};
+    return {observation_id:id,original_filename:id+'.xml',observed_at:time,actor:'Analyst',sha256:'a'.repeat(64),
+      current_assignment:record,assignments:[record],assignment_state:done?'foundation_complete':'assigned_pending',
+      processing_state:done?'completed':'queued',processing_job:{latest_attempt:{state:done?'completed':'queued'}}};
+  };
+  let finish,first;
+  const watch=r=>{if(r.method()!=='GET'&&r.url().includes('/api/nmap-'))writes.push(r.url())};
+  page.on('request',watch);
+  try{
+    await mock('**/api/nmap-assignment-scopes',r=>r.fulfill({json:scopes}));
+    await mock('**/api/nmap-observations/assignments**',async r=>{
+      const done=!first;first=false;
+      if(done)await finish;
+      return r.fulfill({json:[item('earlier',done),item('target',done)]});
+    });
+    for(const keyboard of [false,true]){
+      let release;
+      finish=new Promise(resolve=>{release=resolve});first=true;
+      try{
+        await page.goto('about:blank');
+        await go('/analysis#xmlImport');
+        const card=page.locator('[data-observation-card="target"]');
+        await card.locator(':scope > summary').click();
+        await card.getByText('Correct the Network Scope',{exact:true}).click();
+        const field=card.locator('[name=reason]'),check=card.locator('[type=checkbox]');
+        await card.locator('select').selectOption('next');
+        await field.fill('Review this room');
+        await check.check();
+        await field.evaluate(e=>e.scrollIntoView({block:'center'}));
+        if(keyboard){
+          await page.mouse.move(3,3);
+          await field.focus();
+          await field.evaluate(e=>e.setSelectionRange(2,6));
+        }else await field.hover();
+        const guide=page.locator('#nct-operator-guide');
+        const open=await guide.isVisible();
+        if(open)await guide.getByText('Explain the scope choice',{exact:false}).waitFor({timeout:3000});
+        const box=await field.boundingBox();
+        assert.match(await card.locator('.assignment-chip').innerText(),/queued/i);
+        release();
+        await card.locator('.assignment-chip.complete').waitFor({timeout:5000});
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+        const after=await field.boundingBox();
+        assert.ok(Math.abs(box.y-after.y)<1.1,'The correction field moved during processing');
+        if(keyboard)assert.deepEqual(await field.evaluate(e=>[e===document.activeElement,e.selectionStart,e.selectionEnd]),[true,2,6]);
+        else assert.ok(await field.evaluate(e=>e.matches(':hover')));
+        if(open)assert.match(await guide.innerText(),/Explain the scope choice/i);
+        assert.equal(await field.inputValue(),'Review this room');
+        assert.ok(await check.isChecked());
+        assert.equal(await card.locator('select').inputValue(),'next');
+        assert.equal(await card.locator('.assignment-history tbody tr').count(),1);
+      }finally{release()}
+    }
+    assert.deepEqual(writes,[]);
+    await page.goto('about:blank');
+    console.log('Upload processing preserved pointer, focus, selection, draft and confirmation',width);
+  }finally{page.off('request',watch);for(const pair of routes)await page.unroute(...pair)}
+}
 async function checkUploadScope(page,go,width){
   let version=1,assigned=false,racing=false;
   const writes=[],routes=[];
@@ -4687,6 +4752,7 @@ if(guide){
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
 await checkOsExport(page,go,width);
+await checkUploadProgress(page,go,width);
 await checkUploadScope(page,go,width);
 await checkMapModes(page,width,guide);
 await checkMapPresets(page,width,guide);
