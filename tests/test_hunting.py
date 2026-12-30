@@ -740,13 +740,21 @@ def test_hunting_comparison_reports_added_removed_and_changed_capabilities():
         evidence={"display_name": "After"},
     )
 
+    missing = compare_hunting_results(before, after)
+    assert missing["summary"]["findings_not_assessed"] == 2
+    assert not missing["findings_added"] and not missing["host_category_changes"]
+    from test_run_comparison import coverage
+    before["hosts"][0]["observed_ports"] = [{"protocol": "tcp", "port": 2222, "state": "closed"}]
+    before["hosts"][0]["scan_coverages"] = [coverage("tcp", "2222")]
     result = compare_hunting_results(before, after)
 
     assert result["summary"] == {
+        "findings_not_assessed": 0,
         "findings_added": 2,
         "findings_removed": 0,
         "findings_changed": 1,
         "hosts_with_category_changes": 1,
+        "hosts_not_assessed": 0,
     }
     assert {item["category"] for item in result["findings_added"]} == {
         "Remote Access & Administration", "File Transfer",
@@ -868,8 +876,10 @@ def test_hunting_api_uses_retained_scan_groups(tmp_path, monkeypatch):
         f"/{after_id}/artifacts/xml"
     )
     assert comparison.status_code == 200
-    assert comparison.json()["summary"]["findings_added"] == 2
-    assert comparison.json()["summary"]["findings_removed"] == 1
+    assert comparison.json()["summary"]["findings_added"] == 0
+    assert comparison.json()["summary"]["findings_removed"] == 0
+    assert comparison.json()["summary"]["findings_not_assessed"] == 3
+    assert not comparison.json()["coverage_compatible"]
     assert network.status_code == 200
     assert network.json()["status"] == "hunting_network_complete"
     assert network.json()["source"]["scan_count"] == 1
@@ -980,3 +990,35 @@ def test_analyze_network_control_route_search_filters_before_limiting(monkeypatc
     assert payload["route_total"] == 76
     assert payload["route_match_count"] == 1
     assert payload["routes"][0]["network"] == "10.90.0.0/24"
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_hunt_requires_coverage_of_whole_category_before_reporting_its_loss(complete):
+    from app.main import parse_xml
+    from test_foundation_evidence import lifecycle_xml
+
+    def saved(ports, state):
+        return build_hunting_analysis(parse_xml(lifecycle_xml(ports, [("tcp", p, state) for p in ports])))
+
+    earlier = saved([80, 443], "open")
+    later = saved([80, 443] if complete else [80], "closed")
+    for a, b, key in [(earlier, later, "findings_removed"), (later, earlier, "findings_added")]:
+        result = compare_hunting_results(a, b)
+        assert {row["port"] for row in result[key]} == ({80, 443} if complete else {80})
+        assert bool(result["host_category_changes"]) == complete
+        assert {row["finding"]["port"] for row in result["findings_not_assessed"]} == (set() if complete else {443})
+
+
+def test_hunt_gap_rows_share_the_comparison_limits(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "MAX_COMPARISON_HOST_DETAILS", 1)
+    monkeypatch.setattr(main, "MAX_COMPARISON_PORT_DETAILS", 1)
+    result = {"findings_not_assessed": [{"finding": {"host_key": "A"}}]}
+    main._enforce_comparison_bounds(result)
+    for group, row in (("findings_added", {"host_key": "A"}),
+                       ("findings_changed", {"finding": {"host_key": "A"}}),
+                       ("host_category_changes", {"host_key": "B"})):
+        with pytest.raises(HTTPException) as error:
+            main._enforce_comparison_bounds({**result, group: [row]})
+        assert error.value.status_code == 422

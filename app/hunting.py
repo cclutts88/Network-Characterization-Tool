@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 import ipaddress
 import json
 
-from app.comparison import canonical_host_key
+from app.comparison import _explicit_port_assessed, _port_inventory, canonical_host_key, host_coverage_gaps
 from app.evidence_time import time_key
 from app.host_identities import scoped_address
 from app.ip_sort import ip_sort_key
@@ -910,10 +910,44 @@ def _finding_key(item: dict) -> tuple[str, str, int, str]:
 
 
 def compare_hunting_results(before: dict, after: dict) -> dict:
-    old = {_finding_key(item): item for item in before.get("findings", [])}
-    new = {_finding_key(item): item for item in after.get("findings", [])}
-    added = [new[key] for key in sorted(new.keys() - old.keys())]
-    removed = [old[key] for key in sorted(old.keys() - new.keys())]
+    # Use the address inventory, including hosts with no classified findings.
+    earlier = {h["host_key"]: h for h in before.get("hosts", []) if h.get("host_key")}
+    later = {h["host_key"]: h for h in after.get("hosts", []) if h.get("host_key")}
+    gaps = host_coverage_gaps(earlier, later)
+    comparable = earlier.keys() & later.keys()
+
+    def assessed_findings(result: dict) -> dict:
+        return {_finding_key(item): item for item in result.get("findings", [])
+                if item.get("host_key") in comparable}
+
+    old, new = assessed_findings(before), assessed_findings(after)
+    # A finding can be absent because the other scan never checked its port.
+    # Index once per host and keep unsupported transitions for review.
+    not_assessed = []
+
+    def supported_changes(observed, opposite, peers, side):
+        ports = {}
+        changes = []
+        for key in sorted(observed.keys() - opposite.keys()):
+            address, protocol, port, _ = key
+            peer = peers[address]
+            if address not in ports:
+                ports[address] = _port_inventory(peer)
+            state = ports[address].get((protocol, port), {}).get("state")
+            verified = state == "open" or (
+                state in {"closed", "filtered"}
+                and any(not item.get("host_timed_out")
+                        and _explicit_port_assessed({"coverage": item}, protocol, port)[0]
+                        for item in peer.get("scan_coverages") or [])
+            )
+            if verified:
+                changes.append(observed[key])
+            else:
+                not_assessed.append({"finding": observed[key], "observed_side": side})
+        return changes
+
+    added = supported_changes(new, old, earlier, "after")
+    removed = supported_changes(old, new, later, "before")
     changed = []
     watched_fields = (
         "capability_state", "evidence_states", "service", "product", "version",
@@ -928,17 +962,19 @@ def compare_hunting_results(before: dict, after: dict) -> dict:
         if changes:
             changed.append({"finding": new[key], "changes": changes})
 
-    def categories_by_host(result: dict) -> dict[str, set[str]]:
+    def categories_by_host(findings) -> dict[str, set[str]]:
         values: defaultdict[str, set[str]] = defaultdict(set)
-        for item in result.get("findings", []):
+        for item in findings:
             values[str(item.get("host_key") or "")].add(str(item.get("category") or ""))
         return values
 
-    old_hosts, new_hosts = categories_by_host(before), categories_by_host(after)
+    old_hosts, new_hosts = categories_by_host(old.values()), categories_by_host(new.values())
+    gains, losses = categories_by_host(added), categories_by_host(removed)
+    uncertain = categories_by_host(entry["finding"] for entry in not_assessed)
     host_category_changes = []
-    for host_key in sorted(old_hosts.keys() | new_hosts.keys()):
-        categories_added = sorted(new_hosts[host_key] - old_hosts[host_key])
-        categories_removed = sorted(old_hosts[host_key] - new_hosts[host_key])
+    for host_key in sorted(gains.keys() | losses.keys()):
+        categories_added = sorted(gains[host_key] - old_hosts[host_key] - uncertain[host_key])
+        categories_removed = sorted(losses[host_key] - new_hosts[host_key] - uncertain[host_key])
         if categories_added or categories_removed:
             host_category_changes.append({
                 "host_key": host_key,
@@ -952,11 +988,19 @@ def compare_hunting_results(before: dict, after: dict) -> dict:
         "summary": {
             "findings_added": len(added),
             "findings_removed": len(removed),
+            "findings_not_assessed": len(not_assessed),
             "findings_changed": len(changed),
             "hosts_with_category_changes": len(host_category_changes),
+            "hosts_not_assessed": len(gaps),
         },
         "findings_added": added,
         "findings_removed": removed,
+        "findings_not_assessed": not_assessed,
         "findings_changed": changed,
         "host_category_changes": host_category_changes,
+        "hosts_not_assessed": [
+            {"key": key, "ip": (earlier if side == "before" else later)[key].get("ip"),
+             "observed_side": side, "classification": "not_assessed"}
+            for key, side in gaps.items()
+        ],
     }

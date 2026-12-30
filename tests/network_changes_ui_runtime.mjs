@@ -9,7 +9,7 @@ const esc = value => String(value ?? "");
 const networkChangeScopeLabel = () => "Lab scope";
 const scanRef = value => ({selection: value?.selection || "saved source"});
 const evidenceLinks = () => "<span>evidence-link</span>";
-const renderHostSnapshot = () => "";
+const renderHostSnapshot = (host, label) => `${host.ip} ${label}`;
 const renderChangedHost = host => host.ip;
 const comparisonHostName = host => host.ip || host.key || "Unknown address";
 // The extracted task router calls the Passive Inventory controller on every switch.
@@ -21,7 +21,7 @@ const passiveView = {
 const renderNetworkChangeScope = Function(
   "esc", "networkChangeScopeLabel", "scanRef", "evidenceLinks",
   "renderHostSnapshot", "renderChangedHost", "comparisonHostName",
-  `${sourceFunction("comparisonCoverage")} ${sourceFunction("renderPortGaps")} return (${match[0]})`,
+  `${sourceFunction("comparisonCoverage")} ${sourceFunction("renderHostGaps")} ${sourceFunction("renderPortGaps")} return (${match[0]})`,
 )(esc, networkChangeScopeLabel, scanRef, evidenceLinks,
   renderHostSnapshot, renderChangedHost, comparisonHostName);
 
@@ -96,6 +96,16 @@ assert.match(incomplete,/0 affected addresses/);
 assert.match(incomplete,/Incomplete port coverage only/);
 assert.match(incomplete,/192\.0\.2\.11/);
 assert.doesNotMatch(incomplete,/Coverage is compatible/);
+
+const unassessed = renderNetworkChangeScope({
+  status:"comparison_complete", before:{}, after:{}, summary:{hosts_not_assessed:2},
+  hosts_not_assessed:[{ip:"192.0.2.4",observed_side:"before"},{ip:"192.0.2.5",observed_side:"after"}],
+});
+assert.match(unassessed,/0 affected addresses/);
+assert.match(unassessed,/2 hosts not assessed/);
+assert.match(unassessed,/192.0.2.4 Confirmed only in the earlier scan/);
+assert.match(unassessed,/192.0.2.5 Confirmed only in the later scan/);
+assert.doesNotMatch(unassessed,/No changes detected|Coverage is compatible/);
 
 const html = renderNetworkChangeScope({
   status: "comparison_complete",

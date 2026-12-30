@@ -250,3 +250,45 @@ def test_raw_download_reselects_active_sibling_metadata_before_publication(
 
     assert "older-active.xml" in response.headers["content-disposition"]
     assert "newest-retired.xml" not in response.headers["content-disposition"]
+
+
+def test_history_different_targets_have_gaps_and_original_links(import_store, monkeypatch):
+    from test_foundation_evidence import lifecycle_xml
+
+    keys = []
+    for i in (1, 2):
+        raw = lifecycle_xml([22], [("tcp", 22, "open")], address=f"192.0.2.{i}")
+        monkeypatch.setitem(globals(), "ANALYSIS", main.parse_xml(raw))
+        keys.append(add_import(import_store, raw, filenames=(f"host{i}.xml",))[0])
+
+    def snapshot():
+        return {p: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+                for p in import_store[1].rglob("*") if p.is_file()}
+
+    before = snapshot()
+    assert len(before) == 2
+    for a, b in (keys, keys[::-1]):
+        result = poc.compare_import_results(a, b, import_store[0])
+        assert result["summary"]["hosts_not_assessed"] == 2
+        assert not result["coverage_compatible"]
+        assert not result["hosts_added"] and not result["hosts_removed"]
+        for gap in result["hosts_not_assessed"]:
+            digest = a if gap["observed_side"] == "before" else b
+            assert gap["evidence"]["sources"][0]["url"] == f"/api/imports/{digest}/raw"
+            assert gap["ip"] == f"192.0.2.{keys.index(digest) + 1}"
+    assert snapshot() == before
+
+
+def test_import_comparison_rechecks_both_sources_before_return(import_store, monkeypatch):
+    first, _ = add_import(import_store, b"<nmaprun/>", filenames=("a.xml",))
+    second, ids = add_import(import_store, b"<nmaprun />", filenames=("b.xml",))
+    compare = poc.compare_analyses
+
+    def withdraw(*args, **kwargs):
+        result = compare(*args, **kwargs)
+        retire(import_store[0], ids[0])
+        return result
+
+    monkeypatch.setattr(poc, "compare_analyses", withdraw)
+    with pytest.raises(KeyError):
+        poc.compare_import_results(first, second, import_store[0])

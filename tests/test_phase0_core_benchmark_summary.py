@@ -78,8 +78,9 @@ def _run(repeat: int, *, foundation: bool, wall: float = 1.0) -> dict:
             "nmap_files": 9,
             "device_files": 4,
             "history": {
-                "hosts_added": 1,
-                "hosts_no_longer_confirmed": 1,
+                "hosts_not_assessed": 2,
+                "hosts_added": 0,
+                "hosts_no_longer_confirmed": 0,
                 "version_changes": 1,
                 "ports_added": 0,
                 "ports_no_longer_observed": 0,

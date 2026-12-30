@@ -80,8 +80,10 @@ def _expected_correctness() -> dict:
         "nmap_files": len(oracle["nmap_files"]),
         "device_files": len(oracle["devices"]["parsed_counts"]),
         "history": {
-            "hosts_added": len(history["hosts_added"]),
-            "hosts_no_longer_confirmed": len(history["hosts_no_longer_confirmed"]),
+            # The corpus records one-sided observations, not verified device changes.
+            "hosts_not_assessed": len(history["hosts_added"]) + len(history["hosts_no_longer_confirmed"]),
+            "hosts_added": 0,
+            "hosts_no_longer_confirmed": 0,
             "version_changes": history["version_changes"],
             "ports_added": history["ports_added"],
             "ports_no_longer_observed": history["ports_no_longer_observed"],

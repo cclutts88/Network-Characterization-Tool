@@ -62,8 +62,9 @@ def test_phase0_core_worker_runs_exact_corpus_with_predeclared_limits(tmp_path):
     assert result["correctness"]["nmap_files"] == 9
     assert result["correctness"]["device_files"] == 4
     assert result["correctness"]["history"] == {
-        "hosts_added": 1,
-        "hosts_no_longer_confirmed": 1,
+        "hosts_not_assessed": 2,
+        "hosts_added": 0,
+        "hosts_no_longer_confirmed": 0,
         "version_changes": 1,
         "ports_added": 0,
         "ports_no_longer_observed": 0,

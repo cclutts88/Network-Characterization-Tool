@@ -32,7 +32,10 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.cancelled_scan_evidence import cancelled_links, needs_cancelled_links
-from app.comparison import compare_analyses, coverage_warnings
+from app.comparison import (
+    MAX_COMPARISON_HOST_DETAILS, MAX_COMPARISON_PORT_DETAILS,
+    ComparisonLimitExceeded, compare_analyses, coverage_warnings,
+)
 from app.build_info import APP_VERSION, BUILD_COMMIT, BUILD_ID
 from app.accountability import inspect_scan_accountability_capture
 from app.database import configure_database, connect_database
@@ -8966,15 +8969,28 @@ def compare_import_results(first_sha256: str, second_sha256: str,
     """Compare two retained Nmap analyses without reparsing their XML files."""
     if not IMPORT_KEY_RE.fullmatch(first_sha256) or not IMPORT_KEY_RE.fullmatch(second_sha256):
         raise KeyError("One or both Nmap imports were not found")
-    with connect_database(db_path, read_only=True) as db:
-        db.execute("BEGIN")
-        require_retirement_authority(db)
-        require_artifact_observation_authority(db)
-        first = _get_import_history_item_on_connection(db, first_sha256)
-        second = _get_import_history_item_on_connection(db, second_sha256)
-    if first is None or second is None:
-        raise KeyError("One or both Nmap imports were not found")
+    from app.host_identities import annotate_scan_scope, import_scope_groups
 
+    def read_pair():
+        with connect_database(db_path, read_only=True) as db:
+            db.execute("BEGIN")
+            require_retirement_authority(db)
+            require_artifact_observation_authority(db)
+            first = _get_import_history_item_on_connection(db, first_sha256)
+            second = _get_import_history_item_on_connection(db, second_sha256)
+            groups = import_scope_groups(db, [first_sha256, second_sha256], active_only=True)
+        if first is None or second is None:
+            raise KeyError("One or both Nmap imports were not found")
+        for item in (first, second):
+            assignments = groups.get(item["sha256"], set())
+            if len(assignments) > 1:
+                raise HTTPException(status_code=409, detail="This file has conflicting active scopes. Review its assignments before comparing.")
+            for scope_id, label in assignments:
+                if scope_id:
+                    annotate_scan_scope(item["analysis"], {"scope_id": scope_id, "scope_label": label})
+        return first, second
+
+    first, second = read_pair()
     before_evidence = {
         "label": first.get("display_name") or first["filename"],
         "sources": [{"label": "Original Nmap XML", "url": f"/api/imports/{first['sha256']}/raw"}],
@@ -8984,12 +9000,16 @@ def compare_import_results(first_sha256: str, second_sha256: str,
         "sources": [{"label": "Original Nmap XML", "url": f"/api/imports/{second['sha256']}/raw"}],
     }
     result = compare_analyses(
-        first.get("analysis", {}), second.get("analysis", {}),
+        first["analysis"], second["analysis"],
+        max_host_details=MAX_COMPARISON_HOST_DETAILS,
+        max_port_details=MAX_COMPARISON_PORT_DETAILS,
         before_evidence=before_evidence, after_evidence=after_evidence,
     )
+    if read_pair() != (first, second):
+        raise HTTPException(status_code=409, detail="The selected evidence changed. Refresh history and compare again.")
     warnings = coverage_warnings(
         first.get("analysis", {}).get("coverage", {}),
-        second.get("analysis", {}).get("coverage", {}),
+        second.get("analysis", {}).get("coverage", {}), result,
     )
     return {
         "before": {"sha256": first["sha256"], "filename": first["filename"], "display_name": first.get("display_name"), "imported_at": first["imported_at"]},
@@ -10177,6 +10197,8 @@ def import_history(limit: int = Query(default=50, ge=1, le=200)) -> list[dict]:
 def import_compare(first: str, second: str) -> dict:
     try:
         return compare_import_results(first, second)
+    except ComparisonLimitExceeded as exc:
+        raise HTTPException(status_code=422, detail="Compare smaller saved scans to show all details.") from exc
     except RetiredEvidenceDependency:
         raise HTTPException(status_code=404, detail="Import not found") from None
     except EvidenceRetirementError as exc:

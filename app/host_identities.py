@@ -383,28 +383,39 @@ def retained_nmap_import_scopes(db_path: Path, digests: list[str]) -> dict[str, 
     if not digests or not db_path.is_file():
         return {}
     with connect_database(db_path, read_only=True) as db:
-        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not {"artifact_observations", "artifact_scope_assignments", "network_scopes"} <= tables:
-            return {}
-        groups: dict[str, set[tuple[str | None, str | None]]] = {}
-        for start in range(0, len(digests), 500):
-            batch = digests[start:start + 500]
-            markers = ",".join("?" for _ in batch)
-            for digest, scope, label in db.execute(f"""
-                SELECT observation.sha256, assignment.scope_id, scope.label
-                FROM artifact_observations observation
-                LEFT JOIN artifact_scope_assignments assignment ON assignment.artifact_observation_id=observation.observation_id
-                    AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments next
-                        WHERE next.supersedes_assignment_id=assignment.assignment_id)
-                LEFT JOIN network_scopes scope ON scope.scope_id=assignment.scope_id
-                WHERE observation.source_kind='nmap_import' AND observation.sha256 IN ({markers})
-            """, batch):
-                groups.setdefault(digest, set()).add((scope, label))
+        groups = import_scope_groups(db, digests)
     return {
         digest: {"scope_id": scope, "scope_label": label}
         for digest, group in groups.items() if len(group) == 1
         for scope, label in group if scope
     }
+
+
+def import_scope_groups(db, digests: list[str], *, active_only: bool = False) -> dict:
+    """Resolve all assignments in the caller's read snapshot, including ambiguity."""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"artifact_observations", "artifact_scope_assignments", "network_scopes"} <= tables:
+        return {}
+    retired = """AND NOT EXISTS (
+            SELECT 1 FROM evidence_retirement_events event
+            WHERE event.source_family=observation.source_kind
+            AND event.encounter_id=observation.observation_id AND event.sealed=1
+        )""" if active_only else ""
+    groups: dict[str, set[tuple[str | None, str | None]]] = {}
+    for start in range(0, len(digests), 500):
+        batch = digests[start:start + 500]
+        markers = ",".join("?" for _ in batch)
+        for digest, scope, label in db.execute(f"""
+            SELECT observation.sha256, assignment.scope_id, scope.label
+            FROM artifact_observations observation
+            LEFT JOIN artifact_scope_assignments assignment ON assignment.artifact_observation_id=observation.observation_id
+                AND NOT EXISTS (SELECT 1 FROM artifact_scope_assignments next
+                    WHERE next.supersedes_assignment_id=assignment.assignment_id)
+            LEFT JOIN network_scopes scope ON scope.scope_id=assignment.scope_id
+            WHERE observation.source_kind='nmap_import' AND observation.sha256 IN ({markers}) {retired}
+        """, batch):
+            groups.setdefault(digest, set()).add((scope, label))
+    return groups
 
 
 def annotate_scan_scope(analysis: dict, scope: dict | None) -> dict:

@@ -491,6 +491,8 @@ from app.scan_profiles import (
     scan_display_name,
 )
 from app.comparison import (
+    MAX_COMPARISON_HOST_DETAILS,
+    MAX_COMPARISON_PORT_DETAILS,
     ComparisonLimitExceeded,
     compare_analyses,
     coverage_warnings,
@@ -5358,15 +5360,11 @@ def _completed_prepared_scan_group_or_http(run_id: str, *, capability: str) -> d
     return retained
 
 
-MAX_COMPARISON_HOST_DETAILS = 2_000
-MAX_COMPARISON_PORT_DETAILS = 10_000
-
-
 def _enforce_comparison_bounds(result: dict) -> None:
     """Keep one interactive response within reviewed memory and display bounds."""
     host_identities: set[str] = set()
     for collection in (
-        "hosts_added", "hosts_removed", "hosts_changed", "coverage_only_hosts",
+        "hosts_added", "hosts_removed", "hosts_not_assessed", "hosts_changed", "coverage_only_hosts",
         "path_assessments_not_assessed",
     ):
         for index, host in enumerate(result.get(collection) or []):
@@ -5374,9 +5372,20 @@ def _enforce_comparison_bounds(result: dict) -> None:
             host_identities.add(
                 f"host:{identity}" if identity else f"{collection}:{index}"
             )
+    port_rows = 0
+    for group in ("findings_added", "findings_removed", "findings_changed",
+                  "findings_not_assessed", "host_category_changes"):
+        rows = result.get(group) or []
+        if group != "host_category_changes":
+            port_rows += len(rows)
+        for index, row in enumerate(rows):
+            finding = row.get("finding") or row
+            identity = finding.get("host_key") or finding.get("ip")
+            host_identities.add(f"host:{identity}" if identity else f"{group}:{index}")
     host_rows = len(host_identities)
-    port_rows = sum(len(host.get("ports") or []) for host in (result.get("hosts_added") or []))
+    port_rows += sum(len(host.get("ports") or []) for host in (result.get("hosts_added") or []))
     port_rows += sum(len(host.get("ports") or []) for host in (result.get("hosts_removed") or []))
+    port_rows += sum(len(host.get("ports") or []) for host in (result.get("hosts_not_assessed") or []))
     port_rows += sum(
         len(host.get("port_deltas") or []) + len(host.get("service_changes") or [])
         for group in ("hosts_changed", "coverage_only_hosts")
@@ -5429,7 +5438,7 @@ def _require_active_hunting_run_ids(run_ids: list[str]) -> None:
     except RetiredEvidenceDependency as exc:
         raise HTTPException(
             status_code=409,
-            detail="This scan group contains retired evidence and is unavailable in Hunt",
+            detail="This scan group contains retired evidence and is unavailable",
         ) from exc
     except EvidenceRetirementError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -6903,7 +6912,7 @@ def analyze_current_network_changes(
     selected_scopes = ordered_scopes[offset:offset + limit]
 
     summary_keys = (
-        "hosts_added", "hosts_removed", "hosts_changed", "ports_added",
+        "hosts_added", "hosts_removed", "hosts_not_assessed", "hosts_changed", "ports_added",
         "ports_removed", "ports_not_assessed", "ports_unchanged", "port_state_changes",
         "identity_changes", "route_changes", "routes_not_assessed",
     )
@@ -6970,7 +6979,7 @@ def analyze_current_network_changes(
         )
         warnings = coverage_warnings(
             representative_coverage(before_group),
-            representative_coverage(after_group),
+            representative_coverage(after_group), comparison,
         )
         for key in summary_keys:
             aggregate[key] += int((comparison.get("summary") or {}).get(key) or 0)
@@ -7764,11 +7773,13 @@ def compare_hunting_scans(before: str, after: str) -> dict:
         },
         subnets=_hunting_subnets(after_group),
     )
+    comparison = compare_hunting_results(before_result, after_result)
+    _enforce_comparison_bounds(comparison)
     warnings = coverage_warnings(
-        representative_coverage(before_group), representative_coverage(after_group)
+        representative_coverage(before_group), representative_coverage(after_group), comparison
     )
     result = {
-        **compare_hunting_results(before_result, after_result),
+        **comparison,
         "coverage_compatible": not warnings,
         "coverage_warnings": warnings,
         "saved_result_provenance": {
@@ -8013,8 +8024,9 @@ def compare_selected_scan_groups(first: str, second: str) -> dict:
         before_evidence=before_evidence,
         after_evidence=after_evidence,
     )
+    _require_active_hunting_groups(before_group, after_group)
     warnings = coverage_warnings(
-        representative_coverage(before_group), representative_coverage(after_group)
+        representative_coverage(before_group), representative_coverage(after_group), result
     )
     return {
         "status": "comparison_complete",
@@ -8074,9 +8086,10 @@ def compare_scan_run_to_previous_scope(run_id: str) -> dict:
         before_evidence=before_evidence,
         after_evidence=after_evidence,
     )
+    _require_active_hunting_groups(before_manifests, after_manifests)
     warnings = coverage_warnings(
         representative_coverage(before_manifests),
-        representative_coverage(after_manifests),
+        representative_coverage(after_manifests), result,
     )
     return {
         "status": "baseline_found",
@@ -8295,7 +8308,7 @@ function renderAnalysisHistory() {
 }
 async function loadAnalysisHistory(){analysisHistorySetStatus('Loading…');try{const response=await fetch('/api/imports?limit=100');const data=await response.json();if(!response.ok)throw new Error(data.detail||'History request failed');analysisHistoryItems=data||[];renderAnalysisHistory();analysisHistorySetStatus(`${analysisHistoryItems.length} retained scan${analysisHistoryItems.length===1?'':'s'}`,'good');}catch(error){document.getElementById('analysisHistory').innerHTML=`<div class="analysis-history-warning">${analysisHistoryEsc(error.message)}</div>`;analysisHistorySetStatus('Unavailable','warning');}}
 async function openAnalysisHistory(sha256){const target=document.getElementById('analysisOpenResult');target.innerHTML='<span class="analysis-history-muted">Opening analysis…</span>';try{const response=await fetch(`/api/imports/${encodeURIComponent(sha256)}`);const item=await response.json();if(!response.ok)throw new Error(item.detail||'Analysis could not be opened');const analysis=item.analysis||{};const hosts=analysis.hosts||[];target.innerHTML=`<h3>${analysisHistoryEsc(item.filename)}</h3><div class="analysis-history-muted">Imported ${analysisHistoryEsc(item.imported_at)} · ${hosts.length} parsed host${hosts.length===1?'':'s'} · ${Number(analysis.up_count||0)} up</div><ul>${hosts.map(host=>`<li><strong>${analysisHistoryEsc(analysisHistoryHostLabel(host))}</strong>${host.ip&&host.ip!==analysisHistoryHostLabel(host)?` <code>${analysisHistoryEsc(host.ip)}</code>`:''}${(host.ports||[]).length?`<br><span class="analysis-history-muted">${host.ports.map(analysisHistoryPortLabel).map(analysisHistoryEsc).join(' · ')}</span>`:''}</li>`).join('')||'<li class="analysis-history-muted">No parsed hosts in this result.</li>'}</ul>`;target.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(error){target.innerHTML=`<span class="analysis-history-warning">${analysisHistoryEsc(error.message)}</span>`;}}
-async function compareAnalysisHistory(){const selected=[...document.querySelectorAll('[data-analysis-select]:checked')].map(box=>box.dataset.analysisSelect);if(selected.length!==2){analysisHistorySetStatus('Select exactly two scans.','warning');return;}const target=document.getElementById('analysisCompareResult');target.innerHTML='<span class="analysis-history-muted">Comparing selected scans…</span>';try{const response=await fetch(`/api/imports/compare?first=${encodeURIComponent(selected[0])}&second=${encodeURIComponent(selected[1])}`);const result=await response.json();if(!response.ok)throw new Error(result.detail||'Comparison failed');const summary=result.summary||{};const row=(title,items,render)=>items.length?`<h4>${title} (${items.length})</h4><ul>${items.map(render).join('')}</ul>`:'';target.innerHTML=`<h3>Scan comparison</h3><div class="analysis-history-muted">${analysisHistoryEsc(result.before.filename)} → ${analysisHistoryEsc(result.after.filename)}</div><p class="analysis-history-good">${summary.hosts_added||0} hosts added · ${summary.hosts_removed||0} removed · ${summary.hosts_changed||0} changed</p>${row('Hosts added',result.hosts_added||[],host=>`<li>${analysisHistoryEsc(analysisHistoryHostLabel(host))}${host.ip?` <code>${analysisHistoryEsc(host.ip)}</code>`:''}</li>`)}${row('Hosts removed',result.hosts_removed||[],host=>`<li>${analysisHistoryEsc(analysisHistoryHostLabel(host))}${host.ip?` <code>${analysisHistoryEsc(host.ip)}</code>`:''}</li>`)}${row('Hosts changed',result.hosts_changed||[],host=>`<li><strong>${analysisHistoryEsc(host.ip||host.key)}</strong>${host.added_ports?.length?` · added: ${host.added_ports.map(analysisHistoryPortLabel).map(analysisHistoryEsc).join(', ')}`:''}${host.removed_ports?.length?` · removed: ${host.removed_ports.map(analysisHistoryPortLabel).map(analysisHistoryEsc).join(', ')}`:''}${host.service_changes?.length?` · service changes: ${host.service_changes.length}`:''}${Object.keys(host.identity_changes||{}).length?` · identity changes: ${Object.keys(host.identity_changes).join(', ')}`:''}</li>`)}${!summary.hosts_added&&!summary.hosts_removed&&!summary.hosts_changed?'<p class="analysis-history-good">No host, port, service, or identity changes were detected.</p>':''}`;target.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(error){target.innerHTML=`<span class="analysis-history-warning">${analysisHistoryEsc(error.message)}</span>`;}}
+async function compareAnalysisHistory(){const selected=[...document.querySelectorAll('[data-analysis-select]:checked')].map(box=>box.dataset.analysisSelect);if(selected.length!==2){analysisHistorySetStatus('Select exactly two scans.','warning');return;}const target=document.getElementById('analysisCompareResult');target.innerHTML='<span class="analysis-history-muted">Comparing selected scans…</span>';try{const response=await fetch(`/api/imports/compare?first=${encodeURIComponent(selected[0])}&second=${encodeURIComponent(selected[1])}`);const result=await response.json();if(!response.ok)throw new Error(result.detail||'Comparison failed');const summary=result.summary||{};const row=(title,items,render)=>items.length?`<h4>${title} (${items.length})</h4><ul>${items.map(render).join('')}</ul>`:'';target.innerHTML=`<h3>Scan comparison</h3><div class="analysis-history-muted">${analysisHistoryEsc(result.before.filename)} → ${analysisHistoryEsc(result.after.filename)}</div><p class="analysis-history-muted">${summary.hosts_changed||0} changed · ${summary.hosts_not_assessed||0} hosts not assessed</p>${row('Hosts not assessed',result.hosts_not_assessed||[],host=>`<li>${analysisHistoryEsc(host.ip||host.key)} · ${analysisHistoryEsc(host.observed_side==='before'?result.before.filename:result.after.filename)} only ${(host.evidence?.sources||[]).map(source=>`<a href="${analysisHistoryEsc(source.url)}" target="_blank" rel="noopener">Original XML</a>`).join(' ')}</li>`)}${row('Hosts changed',result.hosts_changed||[],host=>`<li><strong>${analysisHistoryEsc(host.ip||host.key)}</strong>${host.added_ports?.length?` · added: ${host.added_ports.map(analysisHistoryPortLabel).map(analysisHistoryEsc).join(', ')}`:''}${host.removed_ports?.length?` · removed: ${host.removed_ports.map(analysisHistoryPortLabel).map(analysisHistoryEsc).join(', ')}`:''}${host.service_changes?.length?` · service changes: ${host.service_changes.length}`:''}${Object.keys(host.identity_changes||{}).length?` · identity changes: ${Object.keys(host.identity_changes).join(', ')}`:''}</li>`)}${!summary.hosts_not_assessed&&!summary.hosts_added&&!summary.hosts_removed&&!summary.hosts_changed?'<p class="analysis-history-good">No host, port, service, or identity changes were detected.</p>':''}`;target.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(error){target.innerHTML=`<span class="analysis-history-warning">${analysisHistoryEsc(error.message)}</span>`;}}
 document.getElementById('analysisHistoryRefresh')?.addEventListener('click',loadAnalysisHistory);document.getElementById('analysisCompare')?.addEventListener('click',compareAnalysisHistory);loadAnalysisHistory();
 </script></body></html>'''
 

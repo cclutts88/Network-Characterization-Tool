@@ -50,7 +50,7 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 ## 2. Make evidence reliable across views
 
-**Current · E2** · Start with the [two-day address reuse and coverage findings](../ROADMAP.md). Check the observation time, scope and source before carrying a reviewed name forward. Keep a missing observation out of confirmed change totals when coverage is unknown.
+**Current · E2** · [Host coverage](../ROADMAP.md) passed isolated Linux and disposable Proxmox checks. Addresses confirmed in just one of the two reports stay out of added and removed counts. Review the proposed time-aware device identity display against conflicting names, changing MAC addresses, late imports and overlapping scopes before changing approval behavior.
 
 **E1 · Combined checks** · On 30 December both isolated Linux and disposable Proxmox passed 364 checks and the restart exercises. Verified observations survived incomplete scans. [Reach and Compare](../tests/test_historical_phase_coverage.py) now require host and protocol coverage for negative conclusions about a port. Older analyses can require a single local refresh. [Tutorial checks](../tests/novice_review_browser.cjs) verified the refresh interval remained readable.
 

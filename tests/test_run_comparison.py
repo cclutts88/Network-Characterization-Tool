@@ -427,6 +427,11 @@ def test_comparison_distinguishes_port_state_changes_and_links_evidence():
         after_evidence=after_evidence,
     )
 
+    assert result["summary"]["ports_not_assessed"] == 1
+    assert result["summary"]["port_state_changes"] == result["summary"]["service_changes"] == 0
+    assert not result["hosts_changed"]
+    after["coverage"] = coverage("tcp", "443")
+    result = compare_analyses(before, after, before_evidence=before_evidence, after_evidence=after_evidence)
     changed = result["hosts_changed"][0]
     assert result["summary"]["port_state_changes"] == 1
     assert changed["port_state_changes"][0]["before"] == "open"
@@ -524,3 +529,84 @@ def test_comparison_stops_oversized_port_details_during_construction(scenario):
         before, after = {"hosts": [large_host]}, {"hosts": [large_host]}
     with pytest.raises(ComparisonLimitExceeded):
         compare_analyses(before, after, max_port_details=10_000)
+
+@pytest.mark.parametrize("other", ["omitted", "silent", "down", "failed", "different_scope"])
+def test_one_sided_host_preserves_observation_without_claiming_change(other):
+    import copy
+    from app.main import parse_xml
+    from app.hunting import build_hunting_analysis, compare_hunting_results
+    from test_foundation_evidence import lifecycle_xml
+
+    address = "192.0.2.42"
+    raw = lifecycle_xml([22], [("tcp", 22, "open")], address=address)
+    observed = parse_xml(raw)
+    observed["hosts"][0]["scope_id"] = "range"
+    unseen = {
+        "omitted": raw.replace(b"192.0.2.42", b"192.0.2.99"),
+        "silent": raw.replace(b"syn-ack", b"user-set").replace(b'"open"', b'"filtered"'),
+        "down": raw.replace(b'"up"', b'"down"'),
+        "failed": raw.replace(b'"success"', b'"error"').replace(b'"up"', b'"down"'),
+        "different_scope": raw,
+    }
+    peer = parse_xml(unseen[other])
+    for host in peer["hosts"]:
+        host["scope_id"] = "training" if other == "different_scope" else "range"
+    original = copy.deepcopy((observed, peer))
+    for left, right, side in [(observed, peer, "before"), (peer, observed, "after")]:
+        result = compare_analyses(left, right, before_evidence={"label":"before"}, after_evidence={"label":"after"})
+        summary = result["summary"]
+        assert summary["hosts_added"] == summary["hosts_removed"] == summary["hosts_changed"] == 0
+        assert not result["hosts_changed"] and not result["hosts_added"] and not result["hosts_removed"]
+        assert summary["hosts_not_assessed"] == 1 + len(peer["hosts"])
+        gap = next(h for h in result["hosts_not_assessed"] if h["key"] == "range:" + address)
+        assert gap["observed_side"] == gap["evidence"]["label"] == side
+        assert gap["ports"][0]["port"] == 22
+        assert coverage_warnings({}, {}, result)
+        hunt = compare_hunting_results(build_hunting_analysis(left), build_hunting_analysis(right))
+        assert not hunt["findings_added"] and not hunt["findings_removed"] and not hunt["host_category_changes"]
+        assert hunt["summary"]["hosts_not_assessed"] == summary["hosts_not_assessed"]
+        with pytest.raises(ComparisonLimitExceeded):
+            compare_analyses(left, right, max_host_details=0)
+        with pytest.raises(ComparisonLimitExceeded):
+            compare_analyses(left, right, max_port_details=0)
+    assert (observed, peer) == original
+
+
+def test_gap_does_not_hide_changes_for_a_shared_address():
+    from app.main import parse_xml
+    from test_foundation_evidence import lifecycle_xml
+
+    raw = lifecycle_xml([22], [("tcp", 22, "open")])
+    left = parse_xml(raw)
+    right = parse_xml(raw.replace(b'"open"', b'"closed"'))
+    left["hosts"].extend(parse_xml(raw.replace(b"192.0.2.10", b"192.0.2.11"))["hosts"])
+    result = compare_analyses(left, right)
+    assert result["summary"]["hosts_changed"] == result["summary"]["ports_removed"] == 1
+    assert result["summary"]["hosts_not_assessed"] == 1
+    assert result["hosts_changed"][0]["ip"] == "192.0.2.10"
+    assert result["hosts_not_assessed"][0]["ip"] == "192.0.2.11"
+
+
+@pytest.mark.parametrize("limit", ["timeout", "udp", "verified"])
+def test_shared_host_incomplete_port_does_not_remove_findings(limit):
+    from app.main import parse_xml
+    from app.hunting import build_hunting_analysis, compare_hunting_results
+    from test_foundation_evidence import lifecycle_xml
+
+    first = parse_xml(lifecycle_xml([443], [("tcp", 443, "open")]))
+    protocol = "udp" if limit == "udp" else "tcp"
+    raw = lifecycle_xml([443], [(protocol, 443, "closed")], protocol=protocol)
+    if limit == "timeout":
+        raw = raw.replace(b"<host ", b'<host timedout="true" ')
+    second = parse_xml(raw)
+    for a, b in [(first, second), (second, first)]:
+        result = compare_analyses(a, b)["summary"]
+        hunt = compare_hunting_results(build_hunting_analysis(a), build_hunting_analysis(b))
+        if limit == "verified":
+            assert result["hosts_changed"] == result["port_state_changes"] == 1
+            assert hunt["host_category_changes"] and not hunt["findings_not_assessed"]
+        else:
+            assert result["hosts_changed"] == result["port_state_changes"] == result["service_changes"] == 0
+            assert result["ports_not_assessed"]
+            assert not hunt["host_category_changes"] and hunt["findings_not_assessed"]
+            assert not hunt["findings_added"] and not hunt["findings_removed"]

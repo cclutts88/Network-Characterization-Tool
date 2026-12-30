@@ -1,11 +1,19 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 2 E2 · Started 30 December 2026 at 12:42 Chicago. Check address reuse over time, separation between scopes, and how Compare distinguishes lost coverage from a lost host. Use isolated examples and preserve original times and analyst history.
+**Range verified** · E2 host coverage · 30 December 2026, 12:45–13:05 Chicago. The same image passed isolated Linux and local Proxmox. VM 301 was running before and after. No live deployment or evidence changes.
+
+An address confirmed in only one report now appears under Hosts not assessed with its observed side and original source. Saved positive observations cannot establish absence. Verified changes on shared hosts remain visible. Hunt keeps a partially tested category out of category change totals. Comparisons reject conflicting active scopes and recheck selected sources.
+
+**Checks** · 3,797 Linux tests, 27 script suites and the Chromium walkthrough passed. Each diskless guest passed 188 tests and four browser cases at 900 and 1024 pixels. Separate processes verified the original contents, timestamps and source links before and after. The novice reviewer passed 84 checks and opened 144 source links. The backend reviewer passed 133 tests and verified six synthetic file contents and modification times across restart. These checks overlap. Analysis History was exercised as a separate template. Follow up on faint light-theme colors in the separate port table. The old fc97913 benchmark lacks coverage fields and cannot establish a comparable performance result.
+
+**Current** · E2 identity design · Started 13:01 Chicago. Six synthetic cases confirmed that a changed name can leave the older approved name first even with a conflict. A changed MAC alone can leave no conflict flag. Preview separate observations by source time and scope, keep earlier approvals in history and hold disputed periods for review. All 18 preview cases and 33 sample source checks passed. No change to identity approvals or automatic matching.
+
+**Baseline** · Phase 2 E2 · Started 30 December 2026 at 12:42 Chicago. Check address reuse over time, separation between scopes, and how Compare distinguishes lost coverage from a lost host. Use isolated examples and preserve original times and analyst history.
 
 **E2 baseline** · 134 isolated Linux checks passed. A separate two-day example kept the same IP separate across scopes. Within one scope, the second report supplied a different MAC and hostname. NCT flagged a conflict and preserved the observed name, yet the earlier approved name still led the display. A comparison against a different target also counted the earlier address as removed. Scan Compare says “confirmed only earlier” while Analysis History uses “removed.” Five original files retained their contents and modification times.
 
-**ToDo** · Separate missing coverage from host changes across summaries, detail views and saved history. For possible address reuse, show the dated observations and their sources together for review. Avoid carrying a prior identity into a disputed interval or deciding a device changed from its MAC or name alone. No automatic changes to analyst decisions.
+**Follow-up** · Host coverage is tracked above. For possible address reuse, show the dated observations and their sources together for review. Avoid carrying a prior identity into a disputed interval or deciding a device changed from its MAC or name alone. No automatic changes to analyst decisions.
 
 **Phase 2 E1 · Combined validation** · 30 December 2026, 12:19–12:41 Chicago. The tutorial now highlights the control without placing a label over its text. At 900 and 1024 pixels the inventory and tutorial fit together. Short screens can scroll the instructions independently.
 

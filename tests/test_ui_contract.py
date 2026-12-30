@@ -3343,7 +3343,8 @@ def test_analyze_opens_with_a_paginated_network_wide_current_evidence_view():
     assert "At least one successful record has no trustworthy collection window" in html
     assert "That missing time could fall before, between, or after the displayed rows" in html
     assert "Saved results only. Address reuse can look like a device change." in html
-    assert "confirmed only later" in html
+    assert "Confirmed only in the later scan" in html
+    assert "Hosts not assessed" in html
     assert "Saved evidence windows, not live status" in html
     assert "processedEvidenceSource(record.source)" in html
     assert "data-latest-page" in html

@@ -413,8 +413,11 @@ def run_once(
         before = parsed_nmap["nmap/history_before.xml"]
         after = parsed_nmap["nmap/history_after.xml"]
         comparison, comparison_metric = _measure(lambda: compare_analyses(before, after))
+        if not {"hosts_not_assessed", "ports_not_assessed"} <= comparison["summary"].keys():
+            raise ValueError("This revision predates coverage-aware comparisons. Use its matching benchmark separately.")
         expected_history = manifest["oracle"]["history"]
         history_actual = {
+            "hosts_not_assessed": comparison["summary"]["hosts_not_assessed"],
             "hosts_added": comparison["summary"]["hosts_added"],
             "hosts_no_longer_confirmed": comparison["summary"]["hosts_removed"],
             "version_changes": comparison["summary"]["service_changes"],
@@ -423,8 +426,10 @@ def run_once(
             "ports_not_assessed": comparison["summary"]["ports_not_assessed"],
         }
         history_expected = {
-            "hosts_added": len(expected_history["hosts_added"]),
-            "hosts_no_longer_confirmed": len(expected_history["hosts_no_longer_confirmed"]),
+            # The corpus records one-sided observations, not verified device changes.
+            "hosts_not_assessed": len(expected_history["hosts_added"]) + len(expected_history["hosts_no_longer_confirmed"]),
+            "hosts_added": 0,
+            "hosts_no_longer_confirmed": 0,
             "version_changes": expected_history["version_changes"],
             "ports_added": expected_history["ports_added"],
             "ports_no_longer_observed": expected_history["ports_no_longer_observed"],

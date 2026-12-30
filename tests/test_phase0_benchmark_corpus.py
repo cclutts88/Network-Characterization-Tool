@@ -165,8 +165,11 @@ def test_phase0_history_has_known_changes_and_exact_duplicate(tmp_path):
     assert len(before_by_ip["10.30.0.3"]["ports"]) - len(after_by_ip["10.30.0.3"]["ports"]) == 1
     assert len(after_by_ip["10.30.0.4"]["ports"]) - len(before_by_ip["10.30.0.4"]["ports"]) == 1
     comparison = compare_analyses(before, after)
-    assert comparison["summary"]["hosts_added"] == 1
-    assert comparison["summary"]["hosts_removed"] == 1
+    assert comparison["summary"]["hosts_added"] == comparison["summary"]["hosts_removed"] == 0
+    assert comparison["summary"]["hosts_not_assessed"] == 2
+    assert {(h["ip"], h["observed_side"]) for h in comparison["hosts_not_assessed"]} == {
+        ("10.30.0.64", "before"), ("10.30.0.65", "after"),
+    }
     assert comparison["summary"]["ports_added"] == manifest["oracle"]["history"]["ports_added"]
     assert comparison["summary"]["ports_removed"] == manifest["oracle"]["history"]["ports_no_longer_observed"]
     assert comparison["summary"]["ports_not_assessed"] == manifest["oracle"]["history"]["ports_not_assessed"]

@@ -12,6 +12,10 @@ from app.evidence_time import time_key
 from app.ip_sort import ip_sort_key
 
 
+MAX_COMPARISON_HOST_DETAILS = 2_000
+MAX_COMPARISON_PORT_DETAILS = 10_000
+
+
 class ComparisonLimitExceeded(ValueError):
     """A comparison would exceed the reviewed interactive response bounds."""
 
@@ -269,7 +273,7 @@ def _protocol_port_coverage(coverage: dict, protocol: str) -> object:
     return {"scope": scope, "ports": ports} if scope is not None or ports is not None else None
 
 
-def coverage_warnings(before: dict, after: dict) -> list[str]:
+def coverage_warnings(before: dict, after: dict, comparison: dict | None = None) -> list[str]:
     labels = {
         "effective_targets": "Effective targets differ",
         "target_arguments": "Scan targets differ",
@@ -285,6 +289,10 @@ def coverage_warnings(before: dict, after: dict) -> list[str]:
         "interface": "Analyzer interface differs",
     }
     warnings = []
+    if (comparison or {}).get("findings_not_assessed"):
+        warnings.append("Some findings lack matching port coverage in the other scan.")
+    if (comparison or {}).get("hosts_not_assessed"):
+        warnings.append("Some addresses were confirmed in only one scan. Check Hosts not assessed.")
     for side, coverage in (("Earlier", before), ("Later", after)):
         for protocol in coverage.get("incomplete_protocols", []):
             warnings.append(f"{side} {_phase_limit_reason(coverage, protocol)}")
@@ -705,6 +713,16 @@ def _trace_assessment(
     }
 
 
+def host_coverage_gaps(before: dict, after: dict) -> dict[str, str]:
+    """Saved host lists contain confirmations, never proof of absence.
+
+    Even successful scans of the same subnet can omit skipped or silent targets.
+    Keep the source side explicit so the caller can link to the actual observation.
+    """
+    return {key: "before" if key in before else "after"
+            for key in sorted(before.keys() ^ after.keys(), key=ip_sort_key)}
+
+
 def compare_analyses(
     before_analysis: dict,
     after_analysis: dict,
@@ -724,15 +742,13 @@ def compare_analyses(
         for host in after_analysis.get("hosts", []) or []
         if canonical_host_key(host)
     }
-    added_keys = sorted(set(after) - set(before), key=ip_sort_key)
-    removed_keys = sorted(set(before) - set(after), key=ip_sort_key)
-    host_detail_count = len(added_keys) + len(removed_keys)
+    gaps = host_coverage_gaps(before, after)
+    host_detail_count = len(gaps)
     if max_host_details is not None and host_detail_count > max_host_details:
         raise ComparisonLimitExceeded("The comparison contains too many host details")
     port_detail_count = sum(
-        len(_port_inventory(after[key])) for key in added_keys
-    ) + sum(
-        len(_port_inventory(before[key])) for key in removed_keys
+        len(_port_inventory(before[key] if side == "before" else after[key]))
+        for key, side in gaps.items()
     )
     if max_port_details is not None and port_detail_count > max_port_details:
         raise ComparisonLimitExceeded("The comparison contains too many port details")
@@ -812,7 +828,8 @@ def compare_analyses(
                 not_assessed_ports.append(port_deltas[-1])
         service_changes = []
         port_state_changes = []
-        for port_key in sorted(set(old_ports) & set(new_ports)):
+        unassessed_keys = {_port_key(item) for item in not_assessed_ports}
+        for port_key in sorted((set(old_ports) & set(new_ports)) - unassessed_keys):
             old_service = _service_evidence(old_ports[port_key])
             new_service = _service_evidence(new_ports[port_key])
             if old_service != new_service:
@@ -840,7 +857,7 @@ def compare_analyses(
                         "reason_after": new_service.get("reason"),
                     })
         identity_fields = (
-            "hostname", "hostnames", "state", "mac", "vendor", "os", "os_group",
+            "hostname", "hostnames", "state", "mac", "vendor", "os",
             "os_vendor", "os_family", "os_generation", "device_type",
         )
         identity_changes = {
@@ -893,8 +910,11 @@ def compare_analyses(
                 "evidence": {"before": before_evidence, "after": after_evidence},
             })
 
-    def public_host(host: dict, key: str) -> dict:
+    def unassessed_host(key: str, side: str) -> dict:
+        host = before[key] if side == "before" else after[key]
         return {
+            "observed_side": side,
+            "classification": "not_assessed",
             "key": key,
             "ip": host.get("ip"),
             "hostname": host.get("hostname") or host.get("name"),
@@ -903,13 +923,15 @@ def compare_analyses(
             "os": host.get("os"),
             "state": host.get("state"),
             "ports": [_service_evidence(port) for port in _port_inventory(host).values()],
-            "evidence": after_evidence if key in after else before_evidence,
+            "evidence": before_evidence if side == "before" else after_evidence,
         }
 
     return {
         "summary": {
-            "hosts_added": len(added_keys),
-            "hosts_removed": len(removed_keys),
+            # Preserve the existing response shape for older clients.
+            "hosts_added": 0,
+            "hosts_removed": 0,
+            "hosts_not_assessed": len(gaps),
             "hosts_changed": len(changed),
             "ports_added": sum(len(host["added_ports"]) for host in changed),
             "ports_removed": sum(len(host["removed_ports"]) for host in changed),
@@ -923,8 +945,9 @@ def compare_analyses(
             "before_hosts": len(before),
             "after_hosts": len(after),
         },
-        "hosts_added": [public_host(after[key], key) for key in added_keys],
-        "hosts_removed": [public_host(before[key], key) for key in removed_keys],
+        "hosts_added": [],
+        "hosts_removed": [],
+        "hosts_not_assessed": [unassessed_host(key, side) for key, side in gaps.items()],
         "hosts_changed": changed,
         "coverage_only_hosts": coverage_only,
         "path_assessments_not_assessed": path_not_assessed,
