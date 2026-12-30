@@ -293,10 +293,12 @@ proof that no unfinished work exists.
 
 ### Phase 1 administrator rehearsal for 45ee6c6
 
-**Live installation pending.** VM 301 retained the 4530211 console. Its
+**Historical procedure for the original installation.** VM 301 used the
 [separate package](PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301)
-passed isolated upgrade and rollback. The 1ae2654 package is for the Linux test system.
-Independent review cleared the procedure. Wait for maintenance approval before applying changes.
+for its retained 4530211 console after isolated upgrade, rollback and review.
+[The live update](PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart)
+installed 6f5a3f1. Do not repeat this migration on the upgraded system.
+The 1ae2654 package is for the Linux test system.
 
 This separate package changes Recovery and its startup service. It leaves NCT running.
 Use only on the reviewed 45ee6c6 installation with the exact console named by the package,
@@ -525,6 +527,8 @@ reconciled. This is the required design contract; it is not a claim that the
 Kubernetes controller is implemented or accepted on a cluster.
 
 ### Recovery after host startup
+
+A running container can appear before NCT accepts connections. If the browser refuses a connection after a planned restart, check current readiness and reload once NCT is ready. Do not apply the update again. Open Recovery from the signed-in application and check the operator, last helper response and saved result. Return to NCT, then check **System Health & Storage**. Allow the console to stop before comparing records. [VM 301 example](PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return).
 
 The helper starts with the host. Docker must already be enabled. If Docker fails at boot or enters an automatic retry, Recovery can wait until 15 minutes after the host reaches multi-user operation. Waiting does not start Docker or open the console. It ends early for unfinished maintenance, unverified sign-in, an interrupted helper upgrade or an operator hold. Normal startup with Docker already running retains the existing interrupted-work checks.
 

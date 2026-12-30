@@ -1,8 +1,94 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-**Matching console qualified in isolation. Live deployment pending.** VM 301 is running `45ee6c6` with Recovery
-host `88a8273`. The archive passed. The console on 301 is `4530211`. Do not apply the
-earlier `1ae2654` rehearsal package. No live update, vault transfer or restart has taken place.
+**Verified on the local Range. Demonstration approval pending.** Keep earlier rehearsal packages out of service.
+
+## VM 301 installation and planned restart
+
+30 December 2026, Chicago time. The administrator approved the Recovery change,
+vault transfer, update and restart. At 09:06 the installed application was
+`45ee6c6`. The package for the retained `4530211` console completed the Recovery
+upgrade. Signed-in Recovery showed the earlier saved result before the application
+changed. The transfer kept the existing key and authorized only the verified
+`6f5a3f1` application. No extra account or device trust was added.
+
+- Application upload SHA-256 `2651cea3b5f6db5e0e0b9f2725cdee5c3251bde307ceaff44c3b7d042fded9f1`.
+- Runtime SHA-256 `42c72bddb048ee9a8d65ad24cabab80dec324d7a8727e0eab3919792b5b577e3`.
+- Updates and Recovery archived one completed upload, validated the release at
+  09:12 and accepted installation at 09:13. The separately restored backup matched
+  at 09:16:21. A waiting message at 09:16:31 cleared by 09:16:40 without a retry.
+  The installed evidence passed. Existing sign-in passed at 09:18:06. The browser
+  returned to NCT automatically after the completed result at 09:18:49.
+- The first comparison correctly stopped while the console was closing.
+  At 09:19:03 it had exited with code 137 and no out-of-memory flag.
+  The retained system log did not cover that stop, so the cause is unknown.
+  The repeated comparison passed. All 96,064 files, 193 registered artifacts,
+  configuration, permissions, protected key and both managed accounts matched.
+  Across 141 tables and 4,926 rows, only sessions changed. Two expired and
+  two new administrator sessions appeared. Both retirement histories matched
+  their respective protected copies. Three earlier Recovery records and all
+  four sets of helper backup files matched. The queue was idle and unpaused.
+- Proxmox showed no pending configuration changes. At 09:20 only VM 301
+  received a normal shutdown and restart request.
+
+### Automatic startup and signed-in return
+
+The Linux boot ID changed from `30a36ee2-cc6b-4028-b5f9-5896189b586e` to
+`f142fd7e-0907-4d76-a52d-d28d99b9b1a2`. The guest initially reported both
+services queued. No one started the services manually during this test.
+
+| Chicago time | Observation |
+|---|---|
+| 09:21:28 | Linux booted. |
+| 09:23:45 | The container runtime became active. |
+| 09:24:15 | The verified NCT container started with the same identity. |
+| 09:24:24 and 09:24:28 | Docker and the Recovery service became active. Both were enabled with zero retries. The console stayed closed until requested. |
+| About 09:25:39 and 09:26:10 | Chrome initially reported connection refused. |
+| 09:25:47 to 09:26:37 | NCT logged application initialization and completion. The listener opened about 142 seconds after the container started. |
+| About 09:26:46 | Reload reached the signed-in Updates and Recovery page. |
+| 09:27:41 | Recovery showed the administrator, a fresh helper response, the running application and the saved 6f5a3f1 Update complete result. |
+| 09:28 | Return closed the workspace (exit 0) and reached Network Scope. System Health & Storage reported live measurements and 29.4 GiB free of 88.3 GiB. All five work counters were zero. Five items on the displayed page still needed scope review. |
+
+The VM reported substantial disk waits during startup. This observation does
+not establish the cause of the delay or explain the earlier worker loss.
+Do not treat process start as operator readiness. Record both times on future boots.
+No update retry, recovery restore or manual service start was needed.
+
+### Post-restart preservation
+
+The final comparison ran from 09:28:16 to 09:32:44 Chicago. Proxmox returned
+the job number after two minutes. The original job continued and exited successfully.
+At 09:33 the guest was running and both services were active.
+
+- The certificate-checked health response matched the build and full commit.
+  Readiness returned ready and healthy. No pause, maintenance marker or unfinished
+  work remained. The same application instance kept its 09:24:15 start time with
+  zero retries. Recovery verified the mounted retirement history against the application.
+- The operation record, migration journal and original data manifest matched
+  their pre-reboot fingerprints. The backup itself matched its recorded checksum.
+  The active and archived histories matched their separate protected copies.
+  Prior Recovery records, helper backups and the installed service file matched.
+- All 96,064 files and 193 registered artifacts matched the baseline. The integrity
+  check covered 141 tables and 4,926 rows. The same two expired sessions and two new
+  administrator sign-ins accounted for all differences. Both users, all three scopes,
+  grants, policies, assignments, audit and both managed accounts matched. The protected
+  key matched its recovery copy, trust remained empty and mounts stayed read-only.
+  These checks did not attempt device authentication.
+
+**Independent review** · 09:28–09:34 Chicago. The operator walkthrough passed. Backend and independent quality review returned CLEAR — DOCUMENTED DEVIATION for Phase 1 technical acceptance on the local Range. Track the slow boot and the unexplained first console exit. The post-boot console closed cleanly.
+
+### Stable demonstration decision
+
+Use the verified Range build `6f5a3f1` for the demonstration. Keep live evidence
+unchanged. Use the qualified isolated copy for actions that change data.
+
+| Show | Acceptance evidence |
+|---|---|
+| A restricted analyst can obtain an allowed original but cannot open another scope's evidence. | [Fresh and populated checks](#disposable-range-verification) and [original downloads](#reviewed-recovery-6f5a3f1) |
+| Two reviewers see one saved decision and one request to refresh. | [Ten paired decisions](#disposable-range-verification) |
+| Canceling a Recovery action sends no request. A prior success can be checked separately from current health. | [Cancellation](#reviewed-recovery-6f5a3f1) and [live signed-in return](#automatic-startup-and-signed-in-return) |
+
+Explicit demonstration approval is pending. Keep Phase 2 on hold.
+Mission acceptance and release on main remain separate decisions.
 
 ## Matching the Recovery console on VM 301
 
@@ -291,7 +377,7 @@ sign-in. The test wrapper must stay isolated. No live check or migration is impl
 - Observer SHA-256 `a4b494197b9738cfde77ecba70fed1741817feb32ae194f3d17bb7a7264513fb`
 - Trial record SHA-256 `814f7e2fe6d7c1bc7e50f1c23768789fda510ee4262ce5c80682af5fcc2edf48`
 
-**Remaining checks.** Qualify the [installed console](#vm-301-archive-and-console-identity)
+**Checks identified before deployment.** See [the later installation](#vm-301-installation-and-planned-restart) for results. Qualify the [installed console](#vm-301-archive-and-console-identity)
 before applying the live migration. Repeat the read-only verification at maintenance time.
 Stop on disagreement. Preserve existing work, accounts,
 permissions, vault access, trust and evidence. Review the baseline and transfer independently.

@@ -1,7 +1,15 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 maintenance approval pending · 30 December 2026 at 09:05 Chicago. VM 301 remains on 45ee6c6. Independent deployment review cleared the procedure at 09:04 with the first boot recording gap documented. **ToDo** · Confirm the protected transfer, upgrade through Updates and Recovery, verify live preservation, complete the planned boot and obtain demonstration approval.
+**Current** · Phase 1 demonstration decision · 30 December 2026. **ToDo** · Obtain explicit confirmation of 6f5a3f1 as the stable local demonstration build before starting Phase 2. No mission acceptance or release on main.
+
+**Independent review** · 09:28–09:34 Chicago. The operator walkthrough passed. Backend and independent quality review returned CLEAR — DOCUMENTED DEVIATION for Phase 1 technical acceptance on the local Range. Track the slow boot and the unexplained first console exit. The post-boot console closed cleanly.
+
+**Verified on VM 301** · 09:20–09:33 Chicago. The guest, Docker, NCT and Recovery restarted automatically. Chrome initially refused two connections. The application finished starting 5 minutes 9 seconds after Linux boot. Signed-in Recovery and return passed. The original backup, both retirement histories, 96,064 files, 193 registered items, permissions and vault access matched. Only expected login sessions changed. No pause or pending work. Five records on the displayed health page still await scope review.
+
+**Installed on VM 301** · 09:06–09:20 Chicago. Upgraded Recovery and transferred existing vault access to 6f5a3f1. Updates and Recovery verified the backup, application, retained evidence and sign-in. The pre-boot comparison passed after the Recovery console closed. All 96,064 files, 193 registered items, permissions and vault records matched. Only login sessions changed.
+
+**Deployment review** · 09:04–09:06 Chicago. Independent review cleared the procedure with the first boot recording gap documented. The administrator then approved the upgrade, transfer and planned restart.
 
 **Qualified on disposable Proxmox** · 08:46–09:04 Chicago. The 4530211 console and migration 261d063 passed all four boots through application upgrade and rollback with both retirement receipts. The first boot required on-disk verification. Both temporary disks and all three uploads were cleared. The live preflight passed, with only expected administrator login and expiry changes since archiving.
 
@@ -27,7 +35,7 @@ Foundational Redesign and Governing Roadmap
 
 **Rehearsal finding** · 04:59–05:09 Chicago. The native 39e4f8a application update and cold boot passed with sample accounts and matching downloads, but restore required compatible Recovery. The original had a guard in another location. Compatible Recovery restored the selected records and kept later work separately. This does not prove the full retirement history is safe. Prior isolated results remain limited to their stated checks.
 
-**Live hold** · VM 301 remains on 45ee6c6 with Recovery host 88a8273. Do not deploy 39e4f8a, f42906b or 1af7c47. The authorized archive passed. The retained 4530211 console passed separate qualification. After deployment review and approval, recheck the queue, permissions, vault and evidence, then verify automatic startup and signed-in return at a planned boot. Obtain explicit demonstration sign-off before Phase 2.
+**Deployment** · VM 301 received 6f5a3f1 through Updates and Recovery. Keep the protected archive and active retirement history separate. Do not reuse earlier rehearsal packages. Obtain explicit demonstration sign-off before Phase 2.
 
 **Verified in isolation** · 30 December 2026 · 04:25–04:56 Chicago. Recovery migration 1af7c47 passed on Linux and disposable local Proxmox. Both produced identical reports for interruption recovery, reversal, retry and a second boot with signed-in access and matching evidence downloads. Superseded by the combined rehearsal finding. No live changes.
 
@@ -63,7 +71,7 @@ Foundational Redesign and Governing Roadmap
 
 **Verified in isolation** · 29 December 2026 · 14:49:20 to 15:06:51 Chicago. [SSH instructions and Help](#ssh-instructions-and-help) passed Linux and disposable Proxmox checks. VM 301 remains on d106929.
 
-**30 December 2026 · Stabilization remains active.** Local VM 301 runs 45ee6c6. The installation record is 91fcc1f. Mission acceptance and release on main remain separate.
+**30 December 2026 · Phase 1 demonstration pending.** Local VM 301 runs [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). Mission acceptance and release on main remain separate.
 
 **Start with the [delivery plan and dependency diagram](docs/DELIVERY_PLAN.md).**
 It separates working capabilities, gaps, decisions and acceptance checks.
@@ -97,14 +105,14 @@ See the [package rehearsal](#ssh-package-rehearsal) for subsequent checks.
 
 ### Phase 1 stabilization checklist
 
-30 December 2026 · Review started 02:13:29 Chicago. Local VM 301 runs [45ee6c6](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026). Phase 1 remains open.
+30 December 2026 · Review started 02:13:29 Chicago. VM 301 moved from [45ee6c6](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026) to [6f5a3f1](docs/PHASE1_STABILIZATION.md#vm-301-installation-and-planned-restart). Phase 1 awaits demonstration approval.
 
 | Area | Verified | What remains |
 |---|---|---|
-| R1 · Recovery | [Revised rehearsal](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) separated database and unfinished-work progress. Failed upload and missing receipt checks passed on packaged code. [Earlier blocked update](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result) preserved queued work. | Verify automatic startup and signed-in Recovery on the next planned 301 boot. Delayed Docker, manual stop and hold checks passed in isolation. [Native migration](docs/PHASE1_STABILIZATION.md#native-recovery-migration-rehearsal) matched across disposable Linux and Proxmox. [Combined restore](docs/PHASE1_STABILIZATION.md#combined-retirement-history) exposed conflicting storage. [7766eb7 and f013c18](docs/PHASE1_STABILIZATION.md#replacement-build-7766eb7) passed the combined Linux test. [Reviewed recovery 6f5a3f1](docs/PHASE1_STABILIZATION.md#reviewed-recovery-6f5a3f1) passed the combined restore in Linux and on [disposable Proxmox](docs/PHASE1_STABILIZATION.md#disposable-range-verification). [Archive on 301](docs/PHASE1_STABILIZATION.md#vm-301-archive-and-console-identity) passed. The [field console rehearsal](docs/PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301) passed. The old 44-second delay and worker loss remain unattributed. |
+| R1 · Recovery | [Revised rehearsal](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) separated database and unfinished-work progress. Failed upload and missing receipt checks passed on packaged code. [Earlier blocked update](docs/WORK_RECOVERY_2026-12-15.md#disposable-range-result) preserved queued work. | [Automatic startup and signed-in Recovery](docs/PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on 301. Track the delay between boot and browser availability. Delayed Docker, manual stop and hold checks passed in isolation. [Native migration](docs/PHASE1_STABILIZATION.md#native-recovery-migration-rehearsal) matched across disposable Linux and Proxmox. [Combined restore](docs/PHASE1_STABILIZATION.md#combined-retirement-history) exposed conflicting storage. [7766eb7 and f013c18](docs/PHASE1_STABILIZATION.md#replacement-build-7766eb7) passed the combined Linux test. [Reviewed recovery 6f5a3f1](docs/PHASE1_STABILIZATION.md#reviewed-recovery-6f5a3f1) passed the combined restore in Linux and on [disposable Proxmox](docs/PHASE1_STABILIZATION.md#disposable-range-verification). [Archive on 301](docs/PHASE1_STABILIZATION.md#vm-301-archive-and-console-identity) passed. The [field console rehearsal](docs/PHASE1_STABILIZATION.md#matching-the-recovery-console-on-vm-301) passed. The old 44-second delay and worker loss remain unattributed. |
 | R2 · Concurrent work | [Paired decisions](docs/PHASE1_STABILIZATION.md#rehearsal-evidence) passed on 86b3776 and 39e4f8a in Linux and disposable Proxmox with one approval per pair and a clear prompt for the other reviewer to refresh. | The ten pairs passed on 7766eb7 and 6f5a3f1 in Linux and on 6f5a3f1 in disposable Proxmox. Capture diagnostics if a worker disappears or the unavailable response recurs. Neither failure recurred in these checks. |
-| R3 · First use | [Fresh analyst, administrator and reviewer exercises](docs/PHASE1_STABILIZATION.md#first-use) passed with the Guide changes. Both simulated devices were identified and all 12 originals downloaded. | The new administrator found Recovery steps in How NCT Works. Improve access from contextual Help and track phone-width navigation separately. Preserve human feedback as a separate signal. The agent trials do not establish mission usability. |
-| R3 · Demonstration | [39e4f8a](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed offline setup, restart, populated update from 45ee6c6 and restore on both platforms with both user types. Checked saved layouts, health, disk, queue and an older Docker fresh install. | [6f5a3f1](docs/PHASE1_STABILIZATION.md#disposable-range-verification) passed the repeat in Linux and on disposable Proxmox. Resolve the live boot gate and obtain explicit demonstration approval. No live deployment or stable release. |
+| R3 · First use | [Fresh analyst, administrator and reviewer exercises](docs/PHASE1_STABILIZATION.md#first-use) passed with the Guide changes. Both simulated devices were identified and all 12 originals downloaded. | The new administrator found Recovery steps in How NCT Works. Diagnostics now opens directly. Track broader contextual Help and phone-width navigation as separate usability follow-ups. Preserve human feedback as a separate signal. The agent trials do not establish mission usability. |
+| R3 · Demonstration | [39e4f8a](docs/PHASE1_STABILIZATION.md#revised-build-39e4f8a) passed offline setup, restart, populated update from 45ee6c6 and restore on both platforms with both user types. Checked saved layouts, health, disk, queue and an older Docker fresh install. | [6f5a3f1](docs/PHASE1_STABILIZATION.md#disposable-range-verification) passed the repeat in Linux and on disposable Proxmox. [Planned restart](docs/PHASE1_STABILIZATION.md#automatic-startup-and-signed-in-return) passed on the local Range. Obtain explicit demonstration approval. No stable release. |
 
 Keep the original approval records and results. The next feature work stays on hold until demonstration approval.
 
