@@ -2,6 +2,105 @@
 
 **Deployment held.** The [revised build 39e4f8a](#revised-build-39e4f8a) and separate [Recovery migration](#native-recovery-migration-rehearsal) passed narrower tests before the combined restore exposed a storage mismatch. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
 
+## Reviewed recovery 6f5a3f1
+
+30 December 2026 · Application and Recovery `6f5a3f1fdf0ae40f7a8934a78f845092c0fa4f0e`.
+Separate migration tooling `defb4332ac5a7be56a3a233af4da5b715a5e6ef7` pairs this exact console
+with its host. Do not mix these components with previous rehearsals.
+
+**Operator safety.** Go to diagnostics expands and focuses the panel. Retry connection reads
+status. The recovery dialog identifies the original release, operation and the effect of
+restoring the backup or restarting the original software. Cancel has initial focus. Unknown
+writes and retirement warnings require the operator to acknowledge administrator review.
+This is an acknowledgment, not a second administrator login. The host checks the selected
+action and saved operation while holding both locks. It rejects stale, incomplete, duplicate
+and overlapping requests before stopping the application. The old unbound restore request
+is no longer accepted. Use matching tools for acceptance runs, including baseline tests.
+
+A returning novice tried a simulated interruption with the rendered console in Chrome.
+Diagnostics opened in one step. A second Enter, Escape and Cancel returned to review without
+a request. A separate isolated Chromium test at 1024 pixels showed no request from a stale
+tab and exactly one simulated request after deliberate confirmation. A host test checked
+changed backup data even with the same operation and phase. See [operator steps](NCT_UPDATES_AND_RECOVERY.md).
+
+**Isolated Linux.** All 3,639 regression checks across six groups passed. The 453 packaged
+checks and 105 migration checks overlap other tests. All 27 JavaScript suites and desktop
+browser checks passed. The paired build also passed fresh offline setup and cold restart
+on Docker 27.5.1 with the default state location and on 20.10.24 with a custom location.
+Both trials resumed interrupted setup and checked account restrictions and original downloads.
+Only the newer engine was tested for populated upgrade and rollback.
+
+The populated HTTPS exercise used synthetic 45ee6c6 data. Ten paired reviews saved one
+decision per pair and returned a conflict to the other reviewer. A separate storage exercise
+made 120 concurrent reads. Checks included the access preview, revocation after sign-in,
+Map isolation, Help, saved layout, disk and queues. The update checked a 48,025-file backup,
+verified sign-in and restarted. Explicit rollback returned the original application, accounts,
+vault access, evidence and permissions. Later changes were preserved separately.
+
+| Observed step | Seconds within that step | Longest observed gap |
+|---|---:|---:|
+| Database ready after NCT stopped | 0.77 | — |
+| Verification copy matched | 13.45 | 2.07 |
+| Installed evidence matched | 7.08 | 3.94 |
+
+Timings describe this guest only. The earlier 44-second wait and missing worker remain
+unexplained. Keep startup and workload diagnostics if either recurs.
+
+A separate four-boot exercise checked the installed service with a smaller synthetic dataset.
+The original application already used one verified retirement history. A competing location
+blocked migration while the application continued running. Reversal after interruption,
+refusal of damaged records, reapplication and a signed-in restart passed. The first actual
+sample retirement predated migration. The second followed update and cold restart. Both receipts
+matched on the original 45ee6c6 software after recovery. The upgraded helper remained in place.
+The later sample file remained separate. This does not establish the state of VM 301.
+
+Independent backend review matched 845 source files, six staged scripts, the 17 application
+layers across fresh and update packages and the eight console layers across fresh and standalone
+archives. Loading the standalone console in a separate empty Linux guest produced just the
+expected image and started no containers. The web update does not replace the host helper.
+Both disposable test discs matched the source disks and all three files on each matched
+after extraction. Neither test disc is an installer for VM 301.
+
+Two further boots of separate copies checked delayed Docker availability and a deliberate
+stop during startup. The first returned automatically with both sockets reachable and the
+console closed. The second showed failed with zero restarts after cancellation. No running
+helper remained. The hold blocked an explicit start. A separate maintenance stop persisted
+through a Docker restart.
+See [startup guidance](NCT_UPDATES_AND_RECOVERY.md#recovery-after-host-startup).
+
+**Independent review · CLEAR — DOCUMENTED DEVIATION.** Proceed to disposable Proxmox only.
+The Windows virtualization layer logged an interrupt delivery warning on each guest run.
+The two startup fault tests and the empty console import also logged an unchecked MSR write
+after the power-down message. Their checks returned success before shutdown. The cause is
+unresolved. Keep the logs and check the independent Proxmox runs for similar warnings.
+
+| Test record | SHA-256 |
+|---|---|
+| Fresh QA ZIP | `4edeebee65a7a69ffa0a47c8608488340242960c47f233ee74cdfadb86ccdc4e` |
+| Fresh acceptance | `f26a3591575f59223cd92296875c130dcf4faf48d869602f5dbdb0f063fa23cc` |
+| Web update | `2651cea3b5f6db5e0e0b9f2725cdee5c3251bde307ceaff44c3b7d042fded9f1` |
+| Migration archive | `c256a80bfceef105666905ddef3a28e6fb5451e2b45b9d2458cd2ec953a171b4` |
+| Migration manifest | `2e74b8664ac661741f449677178ba9b12506d8c3936d408a813f0e487ce4cf5a` |
+| Console only | `7dd0fd07a949497b79afafaec6ccf421575b9e24d41e5ba87efa551729596f74` |
+| Populated Linux report | `09ba207c1b8c725ab3c1958ba890dd58308c10695d84ff8e4141e4bffb6c7266` |
+| Combined Linux report | `996b10ebdfb4bf1856396e57e57d6e8c7ed52b1d8223462ec779de0a7ffa63c8` |
+| Disposable Range test image | `11a5def3b17e0b31e6e21481f03429b5cf4e487b87b2990aa3a4a9dc559f617d` |
+| Disposable retirement test image | `772993118746adaebfe38bd5674357c68faf9aa949e5396a46c8332abd92f83c` |
+
+**Remaining checks.** Repeat the two independent exercises on disposable local Proxmox.
+Before considering a live change, confirm there is one verified retirement history on VM 301.
+Compare both possible locations with the configured path and the running application's
+records without moving files. Stop on disagreement. Preserve existing work, accounts,
+permissions, vault access, trust and evidence. Review the baseline and transfer independently.
+A live restart needs an approved window. Record the new boot identity and automatic service
+startup before manual intervention, including logs if startup fails. Verify signed-in return,
+queue preservation, both accounts and a complete file and access comparison.
+
+**Demonstration decision.** Show the exact build, scope-separated evidence and original downloads
+with restricted access. Demonstrate review conflict feedback and safe Recovery cancellation.
+Present any unresolved exceptions for explicit operator approval. A positive decision covers
+the stable demonstration only. Mission release, main and new collection authority remain separate.
+
 ## Confirmation safety hold
 
 At 05:43 Chicago the independent reviewer cleared the Linux results below and halted release.
