@@ -1,7 +1,9 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Verified in isolation** · Phase 1 · 30 December 2026 · 00:38:55–01:04:00 Chicago. Named batch approvals and independent reviewer handoff passed Linux, Chrome and disposable local Proxmox. Both Chrome trials matched 12 of 12 downloads. Independent review CLEAR. VM 301 remains on 846240a. **ToDo** · Qualify the update and rollback before a live installation. [Verification](docs/PHASE1_WORKSTATIONS.md#independent-batch-review-on-30-december-2026)
+**Qualified for local VM 301** · Phase 1 · 30 December 2026 · Qualification 01:26:19–01:53:35 Chicago. The populated upgrade to 45ee6c6 and restore to 846240a passed. The original permissions, vault and evidence returned intact. Chrome matched 12 original downloads. The live baseline contains 96,064 files. Independent review CLEAR. Live installation awaits confirmation. **ToDo** · Transfer existing vault access to the verified image and install through Update and Recovery, then recheck preservation.
+
+**Verified in isolation** · Phase 1 · 30 December 2026 · 00:38:55–01:04:00 Chicago. Named batch approvals and independent reviewer handoff passed Linux, Chrome and disposable local Proxmox. Both Chrome trials matched 12 of 12 downloads. Independent review CLEAR. VM 301 remains on 846240a. Qualification follows above. [Verification](docs/PHASE1_WORKSTATIONS.md#independent-batch-review-on-30-december-2026)
 
 **Installed on VM 301** · Phase 1 · 29 December 2026 · 22:42:19–23:45:13 Chicago. Update and Recovery installed 846240a from 1ae2654 with Recovery host 88a8273 after a 48,025-file upgrade and rollback rehearsal. Both live checks matched 96,064 saved files, permissions and vault access. Local Range only. See the 30 December handoff checks above.
 
