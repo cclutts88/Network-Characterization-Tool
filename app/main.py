@@ -447,10 +447,11 @@ from app.host_identities import (
     list_host_identities,
     retained_nmap_import_scopes,
     retained_nmap_run_scopes,
+    HostnameSelectionConflict,
     select_host_identities,
     select_host_identity,
 )
-from app.hostname_evidence import build_hostname_workspace
+from app.hostname_evidence import build_hostname_workspace, hostname_input_state
 from app.hostname_imports import (
     HOSTNAME_EVIDENCE_DIR,
     MAX_ARKIME_DNS_BYTES,
@@ -717,6 +718,7 @@ class HostnameSelectionRequest(BaseModel):
 
 
 class HostnameBulkSelectionRequest(BaseModel):
+    revision: str = ""
     source: Literal["nmap", "dhcp", "dns", "lldp", "cdp", "config"]
 
 
@@ -6707,20 +6709,37 @@ def select_hostname(request: Request, body: HostnameSelectionRequest) -> dict:
 
 @app.post("/api/hostnames/select-source")
 def select_hostname_source(request: Request, body: HostnameBulkSelectionRequest) -> dict:
+    try:
+        with connect_database(DB_PATH, read_only=True) as db:
+            db.execute("BEGIN")
+            before = hostname_input_state(db, DB_PATH.parent)
+    except (EvidenceRetirementError, OSError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify hostname sources.") from exc
     workspace = build_hostname_workspace(DB_PATH)
+    if body.revision != workspace["source_revisions"][body.source]:
+        raise HTTPException(status_code=409, detail="Names or evidence changed. Refresh retained evidence and review again.")
     selections = [
         {
             "ip": row["ip"],
             "hostname": row["candidates"][body.source][0]["hostname"],
+            "expected_version": row.get("selection_version"),
             "source": body.source,
         }
         for row in workspace["rows"]
-        if row["candidates"].get(body.source)
+        if row["candidates"].get(body.source) and body.source not in row["review_sources"]
     ]
     analyst = getattr(request.state, "analyst", None) or {}
     actor = analyst.get("username") or "local operator"
     try:
-        return select_host_identities(DB_PATH, selections, imported_by=actor)
+        result = select_host_identities(
+            DB_PATH, selections, imported_by=actor,
+            sources_current=lambda db: hostname_input_state(db, DB_PATH.parent) == before,
+        )
+        return {**result, "review_count": workspace["review_counts"].get(body.source, 0)}
+    except (EvidenceRetirementError, OSError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify hostname sources.") from exc
+    except HostnameSelectionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

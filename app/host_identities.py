@@ -5,6 +5,7 @@ import io
 import ipaddress
 import re
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -264,8 +265,13 @@ def select_host_identity(
     }
 
 
+class HostnameSelectionConflict(ValueError):
+    """A reviewed name changed between the preview and the write."""
+
+
 def select_host_identities(
-    db_path: Path, selections: list[dict], *, imported_by: str
+    db_path: Path, selections: list[dict], *, imported_by: str,
+    sources_current: Callable[[sqlite3.Connection], bool] | None = None,
 ) -> dict:
     """Persist a reviewed batch from one retained hostname evidence source."""
     actor = str(imported_by or "local operator").strip()[:100] or "local operator"
@@ -282,16 +288,20 @@ def select_host_identities(
             "ip": _clean_ip(item.get("ip")),
             "hostname": _clean_hostname(item.get("hostname")),
             "source": source,
+            "expected_version": item["expected_version"],
             "source_filename": f"Hostname workspace · {source.replace('_', ' ').title()}",
         })
     init_host_identity_storage(db_path)
     saved = []
     with connect_database(db_path) as db:
+        db.execute("BEGIN IMMEDIATE")
         for item in prepared:
             current = db.execute(
                 "SELECT hostname, selection_source, version FROM analyst_host_identities WHERE ip = ?",
                 (item["ip"],),
             ).fetchone()
+            if (current[2] if current else None) != item["expected_version"]:
+                raise HostnameSelectionConflict("A selected name changed. Refresh retained evidence and review again.")
             if current is None:
                 version = 1
                 db.execute(
@@ -327,6 +337,8 @@ def select_host_identities(
                 "imported_at": observed_at,
                 "version": version,
             })
+        if sources_current is not None and not sources_current(db):
+            raise HostnameSelectionConflict("Evidence changed. Refresh retained evidence and review again.")
     return {"updated_count": len(saved), "selections": saved}
 
 

@@ -139,6 +139,9 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "When required evidence is retired, the affected name is suspended" in html
     assert "restart on page one" in html and "Decision history keeps the original decision" in html
     assert "returns to page one with your filters" in SHELL_SCRIPT and "Retired sources lose their links" in SHELL_SCRIPT
+    assert "Missing or ambiguous observation times stay unknown" in html
+    assert "Open evidence only opens the file" in SHELL_SCRIPT
+    assert SHELL_SCRIPT.count("bulkApply:[") == 1
     assert "Filter by IP, then check the scope, date and reason" in SHELL_SCRIPT
     assert "cover the full DNS window" in html and "uses the later end" in html
     assert "covers the full DNS window" in SHELL_SCRIPT and "Same-segment ARP" in SHELL_SCRIPT

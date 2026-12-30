@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from app.database import connect_database
+from app.evidence_time import time_key
 from app.evidence_retirement import (
     EvidenceRetirementError,
     RetiredEvidenceDependency,
@@ -75,30 +76,21 @@ def _clean_hostname(value: object) -> str | None:
 
 def _normal_time(value: object) -> str | None:
     raw = str(value or "").strip()
-    if not raw:
-        return None
-    if raw.isdigit() and len(raw) >= 9:
+    if re.fullmatch(r"[0-9]{9,10}", raw):
         try:
             return datetime.fromtimestamp(int(raw), timezone.utc).isoformat()
         except (OSError, OverflowError, ValueError):
             return None
-    candidate = raw.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(candidate)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc).isoformat()
-    except ValueError:
-        pass
-    for pattern in (
-        "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S",
-        "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %I:%M:%S %p",
-    ):
-        try:
-            return datetime.strptime(raw, pattern).replace(tzinfo=timezone.utc).isoformat()
-        except ValueError:
-            continue
-    return None
+    # Preserve the original offset and precision. Never attach UTC to local wall time.
+    return raw if time_key(raw) else None
+
+
+def _csv_time(row, headers, aliases):
+    keys = [key for key in headers if key in aliases]
+    values = [_normal_time(row[key]) for key in keys if row.get(key)]
+    if not values or len(keys) != len(set(keys)) or len(set(map(time_key, values))) != 1:
+        return None
+    return values[0]
 
 
 def _first(row: dict[str, str], names: set[str]) -> str:
@@ -112,7 +104,8 @@ def _csv_records(text: str, filename: str) -> tuple[list[dict], list[dict]] | No
     reader = csv.DictReader(io.StringIO("\n".join(meaningful)))
     if not reader.fieldnames:
         return None
-    headers = {_normal_header(item) for item in reader.fieldnames}
+    columns = [_normal_header(item) for item in reader.fieldnames]
+    headers = set(columns)
     if not (headers & _IP_HEADERS and headers & _HOST_HEADERS):
         return None
     normalized_filename = filename.casefold()
@@ -139,8 +132,8 @@ def _csv_records(text: str, filename: str) -> tuple[list[dict], list[dict]] | No
             "source": source,
             "ip": ip,
             "hostname": hostname,
-            "lease_expires_at": _normal_time(_first(row, _EXPIRY_HEADERS)),
-            "observed_at": _normal_time(_first(row, _OBSERVED_HEADERS)),
+            "lease_expires_at": _csv_time(row, columns, _EXPIRY_HEADERS),
+            "observed_at": _csv_time(row, columns, _OBSERVED_HEADERS),
             "evidence": f"Uploaded CSV line {line_number}",
         })
     return records, errors
@@ -221,9 +214,17 @@ def parse_hostname_evidence_file(content: bytes, filename: str) -> dict:
     unique: dict[tuple[str, str, str], dict] = {}
     duplicate_count = 0
     for record in records:
-        key = (record["source"], record["ip"], record["hostname"].casefold())
+        key = _server_key(record)
         if key in unique:
             duplicate_count += 1
+            prior = unique[key]
+            if time_key(prior.get("observed_at")) > time_key(record.get("observed_at")):
+                prior, record = record, prior
+            if (time_key(prior.get("observed_at")) == time_key(record.get("observed_at"))
+                    and time_key(prior.get("lease_expires_at")) != time_key(record.get("lease_expires_at"))):
+                record["lease_expires_at"] = None
+            if not prior.get("observed_at") or prior.get("also_undated"):
+                record["also_undated"] = True
         unique[key] = record
     if not unique:
         raise ValueError(
@@ -283,6 +284,8 @@ def store_hostname_evidence(
         "accountability_filename": pcap_name,
         "records": parsed["records"],
     }
+    if arkime_scope is None and network_evidence is None:
+        manifest["server_time_version"] = 1
     if network_evidence is not None:
         manifest["network_evidence"] = network_evidence
     if arkime_scope is not None:
@@ -553,6 +556,57 @@ def read_scoped_dns_answer(db, evidence_dir: Path, evidence_id: str, index: int)
     return records[index] | source | {"answer_index": index}
 
 
+def _server_key(record):
+    return record["source"], record["ip"], record["hostname"].casefold()
+
+
+def _legacy_server_times(folder: Path, manifest: dict) -> dict:
+    """Old manifests normalized unzoned dates to UTC. Recheck only their original file."""
+    name = manifest.get("stored_name")
+    if not isinstance(name, str) or not name.startswith("uploaded-") or Path(name).name != name:
+        return {}
+    path = folder / name
+    try:
+        stamp = _file_stamp(path)
+        if stamp[2] > 50 * 1024 * 1024:
+            return {}
+        if stamp[2] <= 256 * 1024:
+            return _cached_server_times(path, stamp)
+        return _read_server_times(path, stamp)
+    except (ValueError, OSError, csv.Error):
+        return {}
+
+
+def _read_server_times(path: Path, stamp: tuple) -> dict:
+    raw = path.read_text(encoding="utf-8-sig")
+    result = _csv_records(raw, path.name)
+    if result is None:
+        from app.hostname_evidence import parse_retained_hostname_evidence
+        records = parse_retained_hostname_evidence(raw)
+    else:
+        records = result[0]
+    if _file_stamp(path) != stamp:
+        return {}
+    times = {}
+    for row in records:
+        key = _server_key(row)
+        pair = row.get("observed_at"), row.get("lease_expires_at")
+        if key in times:
+            pair = tuple(a if time_key(a) == time_key(b) else None for a, b in zip(times[key], pair))
+        times[key] = pair
+    return times
+
+
+def _confirmed_time(saved, original):
+    # Old summaries truncated to microseconds. Do not accept a different instant from a replaced file.
+    if time_key(original) and time_key(saved) and datetime.fromisoformat(original) == datetime.fromisoformat(saved):
+        return original
+    return None
+
+
+_cached_server_times = lru_cache(maxsize=16)(_read_server_times)
+
+
 def list_hostname_evidence(
     evidence_dir: Path = HOSTNAME_EVIDENCE_DIR,
     *,
@@ -596,12 +650,26 @@ def list_hostname_evidence(
                 continue
             if arkime_scope_id is not None:
                 end = _inventory_dns_end(connection, manifest_path.parent, manifest, arkime)
-            for index, record in enumerate(manifest.get("records") or []):
+            records = manifest.get("records") or []
+            legacy = None
+            if arkime_scope_id is None and manifest.get("server_time_version") != 1 and any(
+                r.get("observed_at") or r.get("lease_expires_at") for r in records
+            ):
+                legacy = _legacy_server_times(manifest_path.parent, manifest)
+            for index, record in enumerate(records):
                 if record.get("source") not in _SOURCES:
                     continue
+                if arkime_scope_id is None:
+                    if legacy is not None:
+                        observed, expiry = legacy.get(_server_key(record), (None, None))
+                        record = dict(record, observed_at=_confirmed_time(record.get("observed_at"), observed),
+                                      lease_expires_at=_confirmed_time(record.get("lease_expires_at"), expiry))
+                        if "lease_time_left_seconds" in record:
+                            from app.hostname_evidence import _lease_remaining
+                            record["lease_time_left_seconds"] = _lease_remaining(record["lease_expires_at"])
+                    record = dict(record, imported_at=manifest.get("imported_at"), observed_at=record.get("observed_at"))
                 imported.append({
                     **record,
-                    "observed_at": record.get("observed_at") or manifest.get("imported_at"),
                     "evidence_id": evidence_id,
                     "evidence_label": f"{record.get('source', '').upper()} server export · {manifest.get('filename', 'uploaded evidence')}",
                     "evidence_url": f"/api/hostnames/evidence/{evidence_id}/file",

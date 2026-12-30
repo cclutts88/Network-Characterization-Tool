@@ -66,7 +66,7 @@ def test_hostname_workspace_reuses_topology_device_output_and_operator_selection
     run_dir.mkdir(parents=True)
     (run_dir / "manifest.json").write_text(json.dumps({
         "run_id": "a" * 32,
-        "vendor": "cisco",
+        "vendor": "cisco", "operation": "configuration_pull", "status": "completed",
         "device_address": "10.20.30.1",
         "completed_at": "2026-09-24T20:00:00+00:00",
     }))
@@ -593,3 +593,252 @@ def test_arkime_dns_keeps_same_answer_scope_and_exact_source(tmp_path, monkeypat
         assert not client.get(route, params={"scope_id": first["scope_id"]}).json()["records"]
         assert client.get(saved["evidence_url"]).status_code == 404
         assert (evidence_dir / saved["evidence_id"] / "uploaded-arkime-detail.json").read_bytes() == content
+
+
+def test_server_dates_separate_receipt_from_uncertain_source_times(tmp_path):
+    root = tmp_path / "hostname-evidence"
+    db = tmp_path / "db"
+    init_evidence_retirement_storage(db)
+    raw = (b"source,ip,hostname,observed_at,lease_expires_at,timestamp\n"
+           b"dns,192.0.2.1,no-date,,,\n"
+           b"dhcp,192.0.2.2,no-zone,2026-01-02 11:20:04,2030-01-01 10:00:00,\n"
+           b"dns,192.0.2.3,bad,not-a-date,,\n"
+           b"dns,192.0.2.4,conflict,2026-01-02T11:00:00Z,,2026-01-02T13:00:00Z\n"
+           b"dns,192.0.2.5,precise,2026-01-02T12:00:00.1234567+01:00,,2026-01-02T11:00:00.1234567Z\n"
+           b"dhcp,192.0.2.6,epoch,1700000000,1893553445,\n")
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    item = store_hostname_evidence(root, raw, filename="test.csv", imported_by="test")
+    found = {row["hostname"]: row for row in list_hostname_evidence(root)}
+    for name in ("no-date", "no-zone", "bad", "conflict"):
+        assert found[name]["observed_at"] is None
+        assert before <= datetime.fromisoformat(found[name]["imported_at"]) <= datetime.now(timezone.utc)
+    assert found["no-zone"]["lease_expires_at"] is None
+    assert found["precise"]["observed_at"] == "2026-01-02T12:00:00.1234567+01:00"
+    assert found["epoch"]["observed_at"] == "2023-11-14T22:13:20+00:00"
+    assert found["epoch"]["lease_expires_at"].startswith("2030-01-02")
+    manifest = root / item["evidence_id"] / "manifest.json"
+    # Recreate an older manifest whose naive fields were interpreted as UTC.
+    old = json.loads(manifest.read_bytes())
+    old.pop("server_time_version", None)
+    for row in old["records"]:
+        if row["hostname"] == "no-zone":
+            row.update(observed_at="2026-01-02T11:20:04+00:00", lease_expires_at="2030-01-01T10:00:00+00:00")
+        if row["hostname"] == "precise":
+            row["observed_at"] = "2026-01-02T11:00:00.123456+00:00"
+    manifest.write_text(json.dumps(old))
+    snapshot = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in manifest.parent.iterdir()}
+    for _ in range(2):
+        assert {row["hostname"]: row for row in list_hostname_evidence(root, db_path=db)} == found
+    assert all((p.read_bytes(), p.stat().st_mtime_ns) == original for p, original in snapshot.items())
+    source = manifest.parent / old["stored_name"]
+    assert source.read_bytes() == raw
+    source.rename(tmp_path / "offline.csv")
+    assert all(not row["observed_at"] and not row["lease_expires_at"] for row in list_hostname_evidence(root))
+
+
+def test_legacy_candidates_keep_their_own_dates_and_links(tmp_path):
+    db = tmp_path / "db"
+    init_evidence_retirement_storage(db)
+    ip = "192.0.2.1"
+    select_host_identity(db, ip=ip, hostname="approved", selection_source="operator_input", imported_by="tester")
+    approvals = list_host_identities(db)
+    root = tmp_path / "hostname-evidence"
+    raw = (b"source,ip,hostname,observed_at\n"
+           b"dns,192.0.2.1,west,2026-01-01T01:00:00.0000002-05:00\n"
+           b"dns,192.0.2.1,west,2026-01-01T01:00:00.0000001-05:00\n"
+           b"dns,192.0.2.1,east,2026-01-01T07:00:00+02:00\n")
+    saved = store_hostname_evidence(root, raw, filename="dns.csv", imported_by="tester")
+    store_hostname_evidence(root, b"source,ip,hostname,observed_at\ndns,192.0.2.1,west,2026-01-01T06:00:00Z\n",
+                            filename="older.csv", imported_by="tester")
+    scan = dict(ip=ip, source_kind="nmap_import", source_url="/scan", hostname="from-scan",
+                timestamp="2025-10-01T01:00:00-05:00", recorded_at="2026-01-02T00:00:00Z")
+    device = dict(kind="device_configuration", url="/device", timestamp="2026-01-03T00:00:00Z")
+    node = dict(ip=ip, hostname="from-device", addresses=[ip, "192.0.2.5"], scan_observations=[scan],
+                sources=[device, dict(kind="nmap_import", url="/scan", timestamp=scan["timestamp"])])
+    config = tmp_path / "devices"
+    for run, stamp in (("old", "2026-01-01T07:00:00+02:00"), ("new", "2026-01-01T01:00:00-05:00")):
+        folder = config / run
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps(dict(device_address="192.0.2.9", run_id=run, completed_at=stamp,
+                                                                  operation="configuration_pull", status="completed")))
+        (folder / "stdout.txt").write_text(f"hostname {run}\n")
+    workspace = build_hostname_workspace(db, topology={"nodes": [node]}, config_dir=config, evidence_dir=root)
+    row, other, router = workspace["rows"]
+    candidates = row["candidates"]
+    assert candidates["nmap"][0]["hostname"] == "from-scan"
+    assert candidates["nmap"][0]["observed_at"] == scan["timestamp"]
+    assert candidates["nmap"][0]["evidence_url"] == "/scan"
+    assert not other["candidates"]["nmap"]
+    assert not candidates["operator"][0]["observed_at"]
+    assert candidates["operator"][0]["recorded_at"] == approvals[0]["imported_at"]
+    assert row["selected_hostname"] == "approved" and list_host_identities(db) == approvals
+    assert [r["hostname"] for r in candidates["dns"]] == ["west", "east"]
+    assert candidates["dns"][0]["observed_at"].endswith(".0000002-05:00")
+    assert candidates["dns"][0]["evidence_url"] == saved["evidence_url"]
+    report = router["candidates"]["config"][0]
+    assert report["hostname"] == "new" and not report["observed_at"]
+    assert report["recorded_at"] == "2026-01-01T01:00:00-05:00"
+
+
+def test_bulk_skips_unordered_names_and_honors_existing_decisions(tmp_path, monkeypatch):
+    db = tmp_path / "analyzer.db"
+    init_evidence_retirement_storage(db)
+    root = tmp_path / "hostname-evidence"
+    select_host_identity(db, ip="192.0.2.1", hostname="keep", selection_source="operator_input", imported_by="tester")
+    before = list_host_identities(db)
+    store_hostname_evidence(root, (
+        b"source,ip,hostname,observed_at\n"
+        b"dns,192.0.2.1,first,2026-01-01T10:00:00Z\n"
+        b"dns,192.0.2.1,second,2026-01-01T10:00:00\n"
+        b"dns,192.0.2.2,east,2026-01-01T12:00:00+02:00\n"
+        b"dns,192.0.2.2,west,2026-01-01T10:00:00Z\n"
+        b"dns,192.0.2.3,later,2026-01-01T09:00:00-02:00\n"
+        b"dns,192.0.2.3,older,2026-01-01T10:00:00Z\n"
+    ), filename="dns.csv", imported_by="tester")
+
+    def workspace(path):
+        return build_hostname_workspace(path, topology={}, config_dir=tmp_path / "empty", evidence_dir=root)
+
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.main.build_hostname_workspace", workspace)
+    assert [r["selected_hostname"] for r in workspace(db)["rows"]] == ["keep", None, "later"]
+    browser = TestClient(app)
+    request = {"source": "dns", "revision": workspace(db)["source_revisions"]["dns"]}
+    result = browser.post("/api/hostnames/select-source", json=request)
+    assert result.status_code == 200, result.text
+    assert result.json()["review_count"] == 2 and result.json()["updated_count"] == 1
+    after = list_host_identities(db)
+    assert before[0] in after and {item["hostname"] for item in after} == {"keep", "later"}
+    response = browser.post("/api/hostnames/select", json={"source": "dns", "ip": "192.0.2.2", "hostname": "east"})
+    assert response.status_code == 200
+    assert workspace(db)["rows"][1]["selected_hostname"] == "east"
+    request["revision"] = workspace(db)["source_revisions"]["dns"]
+    store_hostname_evidence(root, b"source,ip,hostname\ndns,192.0.2.4,new\n",
+                            filename="extra.csv", imported_by="tester")
+    before = list_host_identities(db)
+    assert browser.post("/api/hostnames/select-source", json=request).status_code == 409
+    assert list_host_identities(db) == before
+
+
+def test_unscoped_reports_respect_retirement_and_publication(tmp_path):
+    from app.evidence_retirement_sources import DEVICE_COLLECTION, device_collection_adapter
+    from test_device_analysis_cache import _ready_device
+    from test_map_configuration_versions import collect, snapshot
+
+    db, config, run, _ = _ready_device(tmp_path)
+    collect(config, 1, "hostname scoped", scope="blue")
+    collect(config, 2, "hostname running", scope=None, status="running")
+    collect(config, 3, "hostname unapproved", scope=None, mass_publication={"review": "pending"})
+    before = snapshot(config)
+
+    def rows():
+        return build_hostname_workspace(db, topology={}, config_dir=config, evidence_dir=tmp_path / "empty")["rows"]
+
+    assert [row["selected_hostname"] for row in rows()] == ["cache-router"]
+    retire_evidence(db, source_family=DEVICE_COLLECTION, encounter_id=run, actor="tester",
+                    reason="Verify that retired device names stay out of unscoped review",
+                    adapter=device_collection_adapter())
+    assert not rows()
+    assert snapshot(config) == before
+
+
+@pytest.mark.parametrize("separate", [True, False])
+def test_uncertain_duplicate_prevents_automatic_selection_and_conflicting_expiry(tmp_path, separate):
+    db = tmp_path / "db"
+    init_evidence_retirement_storage(db)
+    root = tmp_path / "server"
+    header = b"source,ip,hostname,observed_at,lease_expires_at\n"
+    first = (b"dns,192.0.2.1,early,2026-01-02T10:00:00Z,\n"
+             b"dns,192.0.2.1,later,2026-01-02T11:00:00Z,\n"
+             b"dhcp,192.0.2.2,other,2026-01-02T11:00:00Z,1893553445\n")
+    extra = (b"dns,192.0.2.1,early,,\n"
+             b"dhcp,192.0.2.2,other,2026-01-02T10:00:00-01:00,1700000000\n")
+    original = store_hostname_evidence(root, header + (first if separate else extra + first),
+                                       filename="source.csv", imported_by="tester")
+    if separate:
+        store_hostname_evidence(root, header + extra, filename="second.csv", imported_by="tester")
+    one, two = build_hostname_workspace(db, topology={}, config_dir=tmp_path / "none", evidence_dir=root)["rows"]
+    early = one["candidates"]["dns"][1]
+    assert early["also_undated"] and early["observed_at"] == "2026-01-02T10:00:00Z"
+    assert early["evidence_url"] == original["evidence_url"]
+    assert one["review_sources"] == ["dns"] and not one["selected_hostname"]
+    other = two["candidates"]["dhcp"][0]
+    assert other["observed_at"] and other["lease_expires_at"] is None and other["lease_time_left_seconds"] is None
+
+
+@pytest.mark.parametrize("stamp", ["2026-01-01T01:30:00+01:30", "2026-01-01T01:30:00", None])
+def test_report_ties_and_missing_times_keep_competing_names(tmp_path, stamp):
+    from test_map_configuration_versions import collect
+    db = tmp_path / "db"
+    init_evidence_retirement_storage(db)
+    root = tmp_path / "reports"
+    collect(root, 1, "hostname west", scope=None, completed_at="2026-01-01T00:00:00Z")
+    collect(root, 2, "hostname east", scope=None, completed_at=stamp)
+    row, = build_hostname_workspace(db, topology={}, config_dir=root, evidence_dir=tmp_path / "none")["rows"]
+    assert row["review_sources"] == ["config"] and not row["selected_hostname"]
+    assert {item["hostname"] for item in row["candidates"]["config"]} == {"east", "west"}
+
+
+def test_bulk_stale_selection_rolls_back_earlier_rows(tmp_path):
+    from app.host_identities import HostnameSelectionConflict, select_host_identities
+    db = tmp_path / "db"
+    select_host_identity(db, ip="192.0.2.2", hostname="keep", selection_source="operator_input", imported_by="tester")
+    before = list_host_identities(db)
+    with pytest.raises(HostnameSelectionConflict):
+        select_host_identities(db, [dict(ip=ip, hostname="new", source="dns", expected_version=None)
+                                    for ip in ("192.0.2.1", "192.0.2.2")], imported_by="tester")
+    assert list_host_identities(db) == before
+
+
+@pytest.mark.parametrize("event", ["retire", "publish"])
+def test_bulk_evidence_change_during_save_rejects_entire_batch(tmp_path, monkeypatch, event):
+    from app import main
+
+    db = tmp_path / "analyzer.db"
+    init_evidence_retirement_storage(db)
+    root = tmp_path / "hostname-evidence"
+    saved = store_hostname_evidence(root, (
+        b"source,ip,hostname,observed_at\n"
+        b"dns,192.0.2.1,first,2026-01-01T10:00:00Z\n"
+        b"dns,192.0.2.2,second,2026-01-01T10:00:00Z\n"
+    ), filename="original.csv", imported_by="tester")
+
+    def workspace(path):
+        return build_hostname_workspace(path, topology={}, config_dir=tmp_path / "empty", evidence_dir=root)
+
+    save = main.select_host_identities
+
+    def interleave(*args, **kwargs):
+        if event == "retire":
+            retire_evidence(db, source_family=HOSTNAME_EVIDENCE_UPLOAD, encounter_id=saved["evidence_id"],
+                            actor="reviewer", reason="Incorrect scope", adapter=hostname_evidence_upload_adapter(root))
+        else:
+            store_hostname_evidence(root, b"source,ip,hostname\ndns,192.0.2.2,rival\n",
+                                    filename="rival.csv", imported_by="tester")
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(main, "DB_PATH", db)
+    monkeypatch.setattr(main, "build_hostname_workspace", workspace)
+    monkeypatch.setattr(main, "select_host_identities", interleave)
+    request = {"source": "dns", "revision": workspace(db)["source_revisions"]["dns"]}
+    assert TestClient(app).post("/api/hostnames/select-source", json=request).status_code == 409
+    assert list_host_identities(db) == []
+
+
+def test_bulk_revision_tracks_lease_expiry_without_countdown(tmp_path):
+    db = tmp_path / "analyzer.db"
+    init_evidence_retirement_storage(db)
+    root = tmp_path / "hostname-evidence"
+
+    def upload(expiry):
+        store_hostname_evidence(root, (
+            "source,ip,hostname,observed_at,expires\n"
+            f"dhcp,192.0.2.1,router,2026-01-01T10:00:00Z,{expiry}\n"
+        ).encode(), filename="leases.csv", imported_by="tester")
+        return build_hostname_workspace(db, topology={}, config_dir=tmp_path / "empty", evidence_dir=root)
+
+    initial = upload("2042-01-01T10:00:00Z")
+    changed = upload("2024-01-01T10:00:00Z")
+    assert initial["rows"][0]["candidates"]["dhcp"][0]["lease_expires_at"]
+    assert not changed["rows"][0]["candidates"]["dhcp"][0]["lease_expires_at"]
+    assert initial["source_revisions"]["dhcp"] != changed["source_revisions"]["dhcp"]

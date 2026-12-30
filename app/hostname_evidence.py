@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from hashlib import sha256
 import ipaddress
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.database import connect_database
 from app.device_configs import CONFIG_DIR
+from app.evidence_retirement import retired_encounter_ids, retirement_authority_token
+from app.evidence_retirement_sources import DEVICE_COLLECTION
+from app.evidence_time import time_key
 from app.host_identities import list_host_identities
-from app.hostname_imports import HOSTNAME_EVIDENCE_DIR, list_hostname_evidence
+from app.hostname_imports import HOSTNAME_EVIDENCE_DIR, _normal_time, list_hostname_evidence
 from app.ip_sort import ip_sort_key
 from app.topology_neighbors import parse_topology_neighbors
 
@@ -36,23 +41,8 @@ def _hostname(value: object) -> str | None:
     return candidate
 
 
-def _lease_expiry(value: str) -> str | None:
-    cleaned = value.strip()
-    if cleaned.isdigit() and len(cleaned) >= 9:
-        try:
-            return datetime.fromtimestamp(int(cleaned), timezone.utc).isoformat()
-        except (OSError, OverflowError, ValueError):
-            return None
-    for pattern in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
-        try:
-            return datetime.strptime(cleaned, pattern).replace(tzinfo=timezone.utc).isoformat()
-        except ValueError:
-            continue
-    return None
-
-
 def _lease_remaining(expires_at: str | None) -> int | None:
-    if not expires_at:
+    if not time_key(expires_at):
         return None
     try:
         expires = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
@@ -117,7 +107,7 @@ def parse_retained_hostname_evidence(
         body = block.group(2)
         name = re.search(r'(?im)^\s*(?:client-hostname|hostname)\s+"?([^";\s]+)', body)
         ends = re.search(r"(?im)^\s*ends\s+\d+\s+(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})", body)
-        expiry = _lease_expiry(ends.group(1)) if ends else None
+        expiry = _normal_time(ends.group(1)) if ends else None
         if name:
             add(block.group(1), name.group(1), "dhcp", block.group(0), expiry)
 
@@ -126,7 +116,7 @@ def parse_retained_hostname_evidence(
         if dnsmasq:
             add(
                 dnsmasq.group(2), dnsmasq.group(3), "dhcp", line,
-                _lease_expiry(dnsmasq.group(1)),
+                _normal_time(dnsmasq.group(1)),
             )
 
     ignored_tail = {
@@ -155,7 +145,7 @@ def parse_retained_hostname_evidence(
                     and not re.fullmatch(_MAC, tail, re.I)
                 ):
                     dates = re.findall(r"\d{4}[-/]\d{2}[-/]\d{2}\s+\d{2}:\d{2}:\d{2}", line)
-                    expiry = _lease_expiry(dates[-1]) if dates else None
+                    expiry = _normal_time(dates[-1]) if dates else None
                     add(address.group(1), tail, "dhcp", line, expiry)
 
     if device_ip:
@@ -171,38 +161,65 @@ def parse_retained_hostname_evidence(
     return records
 
 
-def _latest_device_outputs(config_dir: Path) -> list[tuple[dict, str, str | None]]:
+def _latest_device_outputs(db_path: Path, config_dir: Path):
+    """Use Map's publication, retirement, assignment and original-file checks."""
+    from app.network_evidence_cache import map_configuration_inputs, NetworkEvidenceSourceChanged
+    from app.network_map import config_result_text
+
     if not config_dir.exists():
-        return []
-    manifests: list[tuple[Path, dict]] = []
-    for path in config_dir.glob("*/manifest.json"):
-        try:
-            manifests.append((path, json.loads(path.read_text(encoding="utf-8"))))
-        except (OSError, ValueError):
-            continue
-    manifests.sort(
-        key=lambda item: item[1].get("completed_at") or item[1].get("created_at") or "",
-        reverse=True,
-    )
-    selected: list[tuple[dict, str, str | None]] = []
-    seen_devices: set[str] = set()
-    for manifest_path, manifest in manifests:
+        return
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        retired = retired_encounter_ids(db, source_family=DEVICE_COLLECTION)
+        reports, _, _ = map_configuration_inputs(db, config_dir, retired)
+    newest = {}
+    for path, manifest, descriptor in reports:
         device_key = str(manifest.get("device_address") or "").casefold()
-        if not device_key or device_key in seen_devices:
+        stamp = time_key(manifest.get("completed_at") or manifest.get("created_at"))
+        if not device_key or (stamp and stamp < newest.get(device_key, "")):
             continue
-        run_dir = manifest_path.parent
-        candidates = [run_dir / "stdout.txt"]
-        candidates.extend(path for path in run_dir.glob("uploaded-*") if path.is_file())
-        source_path = next((path for path in candidates if path.is_file()), None)
-        if source_path is None:
+        if descriptor["assigned_scope"] or (manifest.get("collection_safety_setup") or {}).get("scope_id"):
+            continue
+        if manifest.get("status") == "failed":
             continue
         try:
-            text = source_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+            text, filename = config_result_text(path.parent, descriptor)
+        except NetworkEvidenceSourceChanged:
             continue
-        seen_devices.add(device_key)
-        selected.append((manifest, text, source_path.name))
-    return selected
+        newest[device_key] = stamp or newest.get(device_key, "")
+        yield manifest, text, filename
+
+
+def _requires_choice(candidates):
+    """Do not pick a winner by name or receipt order when observations cannot be ranked."""
+    if len(candidates) < 2:
+        return False
+    times = [time_key(item["observed_at"]) for item in candidates]
+    return not all(times) or times[0] == times[1] or any(item.get("also_undated") for item in candidates)
+
+
+def hostname_input_state(db, data_dir: Path) -> tuple:
+    """Check for publication, scope changes and retirement during a bulk save without parsing files under lock."""
+    directories = []
+    for name in ("hostname-evidence", "device-configs", "scan-runs"):
+        try:
+            info = (data_dir / name).stat()
+            directories.append((info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
+        except FileNotFoundError:
+            directories.append(None)
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    tails = {
+        name: db.execute(f"SELECT MAX(rowid) FROM {name}").fetchone()[0]
+        for name in ("artifact_observations", "artifact_scope_assignments", "device_scope_assignments",
+                     "imports", "assessment_scope_assignment_links") if name in tables
+    }
+    devices = [tuple(row) for row in db.execute(
+        "SELECT run_id, state, revision FROM device_collection_authority ORDER BY run_id"
+    )] if "device_collection_authority" in tables else []
+    scans = [tuple(row) for row in db.execute(
+        "SELECT run_id, status FROM scan_runs ORDER BY run_id"
+    )] if "scan_runs" in tables else []
+    return retirement_authority_token(db), directories, tails, devices, scans
 
 
 def build_hostname_workspace(
@@ -235,6 +252,8 @@ def build_hostname_workspace(
         source: str,
         *,
         observed_at: str | None = None,
+        recorded_at: str | None = None,
+        also_undated: bool = False,
         evidence_label: str | None = None,
         evidence_url: str | None = None,
         accountability_url: str | None = None,
@@ -251,8 +270,10 @@ def build_hostname_workspace(
         )
         candidate = {
             "hostname": name,
+            "also_undated": also_undated,
             "source": source,
-            "observed_at": observed_at,
+            "observed_at": observed_at if time_key(observed_at) else None,
+            "recorded_at": recorded_at if time_key(recorded_at) else None,
             "evidence_label": evidence_label,
             "evidence_url": evidence_url,
             "accountability_url": accountability_url,
@@ -261,8 +282,17 @@ def build_hostname_workspace(
         }
         if existing is None:
             bucket.append(candidate)
-        elif (observed_at or "") > (existing.get("observed_at") or ""):
-            existing.update(candidate)
+        else:
+            undated = (existing["also_undated"] or also_undated
+                       or not existing["observed_at"] or not candidate["observed_at"])
+            if (time_key(observed_at) == time_key(existing["observed_at"])
+                    and existing["evidence_url"] and evidence_url
+                    and time_key(lease_expires_at) != time_key(existing["lease_expires_at"])):
+                existing.update(lease_expires_at=None, lease_time_left_seconds=None)
+            if (time_key(observed_at) > time_key(existing["observed_at"])
+                    or (not existing["observed_at"] and not existing["evidence_url"] and evidence_url)):
+                existing.update(candidate)
+            existing["also_undated"] = undated
 
     for node in topology.get("nodes") or []:
         if node.get("scope_id"):
@@ -274,23 +304,30 @@ def build_hostname_workspace(
                 addresses.append(address)
         hostname = _hostname(node.get("hostname"))
         sources = node.get("sources") or []
-        source_kinds = {str(item.get("kind") or "") for item in sources}
-        latest_source = max(sources, key=lambda item: item.get("timestamp") or "", default={})
         for address in addresses:
             row_for(address)
-            if hostname and source_kinds & {"nmap_import", "automated_nmap"}:
+        scans = node.get("scan_observations") or []
+        for scan in scans:
+            if scan.get("scope_id") or scan.get("ip") not in addresses:
+                continue
+            add_candidate(
+                scan["ip"], scan.get("hostname"), "nmap",
+                observed_at=scan.get("timestamp"), recorded_at=scan.get("recorded_at"),
+                evidence_label="Retained Nmap hostname", evidence_url=scan.get("source_url"),
+            )
+        # A merged node name has no reliable link to an arbitrary source or alias.
+        if hostname and len(addresses) == 1 and len(sources) == 1 and not sources[0].get("scope_id"):
+            source = sources[0]
+            if not scans and source.get("kind") in {"nmap_import", "automated_nmap"}:
                 add_candidate(
-                    address, hostname, "nmap",
-                    observed_at=latest_source.get("timestamp"),
-                    evidence_label="Retained Nmap hostname",
-                    evidence_url=latest_source.get("url"),
+                    addresses[0], hostname, "nmap", observed_at=source.get("timestamp") if "recorded_at" in source else None,
+                    recorded_at=source.get("recorded_at", source.get("timestamp")),
+                    evidence_label="Retained Nmap hostname", evidence_url=source.get("url"),
                 )
-            if hostname and source_kinds & {"device_configuration", "configuration_output"}:
+            if not scans and source.get("kind") in {"device_configuration", "configuration_output"}:
                 add_candidate(
-                    address, hostname, "config",
-                    observed_at=latest_source.get("timestamp"),
-                    evidence_label="Retained device configuration",
-                    evidence_url=latest_source.get("url"),
+                    addresses[0], hostname, "config", recorded_at=source.get("timestamp"),
+                    evidence_label="Retained device configuration", evidence_url=source.get("url"),
                 )
         for observation in node.get("topology_observations") or []:
             protocol = str(observation.get("protocol") or "lldp").casefold()
@@ -304,18 +341,18 @@ def build_hostname_workspace(
             )
 
     device_root = CONFIG_DIR if config_dir is None else config_dir
-    for manifest, text, filename in _latest_device_outputs(device_root):
+    for manifest, text, filename in _latest_device_outputs(db_path, device_root):
         device_ip = _ip(manifest.get("device_address"))
         run_id = manifest.get("run_id")
         evidence_url = (
             f"/api/device-configs/{run_id}/files/{filename}"
             if run_id and filename else None
         )
-        observed_at = manifest.get("completed_at") or manifest.get("created_at")
+        recorded_at = manifest.get("completed_at") or manifest.get("created_at")
         for evidence in parse_retained_hostname_evidence(text, device_ip=device_ip):
             add_candidate(
                 evidence["ip"], evidence["hostname"], evidence["source"],
-                observed_at=observed_at,
+                recorded_at=recorded_at,
                 evidence_label=f"{manifest.get('vendor', 'device')} retained output",
                 evidence_url=evidence_url,
                 lease_expires_at=evidence.get("lease_expires_at"),
@@ -325,7 +362,7 @@ def build_hostname_workspace(
             source = str(neighbor.get("protocol") or "lldp").casefold()
             add_candidate(
                 neighbor.get("management_ip"), neighbor.get("neighbor_name"), source,
-                observed_at=observed_at,
+                recorded_at=recorded_at,
                 evidence_label=f"{source.upper()} neighbor detail",
                 evidence_url=evidence_url,
             )
@@ -335,8 +372,8 @@ def build_hostname_workspace(
         expiry = evidence.get("lease_expires_at")
         add_candidate(
             evidence.get("ip"), evidence.get("hostname"), evidence.get("source", ""),
-            observed_at=evidence.get("observed_at"),
-            evidence_label=evidence.get("evidence_label"),
+            observed_at=evidence.get("observed_at"), recorded_at=evidence.get("imported_at"),
+            also_undated=evidence.get("also_undated", False), evidence_label=evidence.get("evidence_label"),
             evidence_url=evidence.get("evidence_url"),
             accountability_url=evidence.get("accountability_url"),
             lease_expires_at=expiry,
@@ -346,45 +383,56 @@ def build_hostname_workspace(
     for ip, identity in retained.items():
         add_candidate(
             ip, identity.get("hostname"), "operator",
-            observed_at=identity.get("imported_at"),
+            recorded_at=identity.get("imported_at"),
             evidence_label=identity.get("source_filename"),
         )
         row = row_for(ip)
         row["selected_hostname"] = identity.get("hostname")
         row["selected_source"] = identity.get("selection_source") or "operator_import"
         row["selection_persisted"] = True
+        row["selection_version"] = identity.get("version")
 
     default_priority = ("nmap", "config", "lldp", "cdp", "dns", "dhcp")
     for row in rows.values():
         for source in SOURCES:
             row["candidates"][source].sort(
-                key=lambda item: (item.get("observed_at") or "", item["hostname"].casefold()),
+                key=lambda item: (time_key(item["observed_at"]), item["hostname"].casefold()),
                 reverse=True,
             )
+        row["review_sources"] = [source for source in default_priority if _requires_choice(row["candidates"][source])]
         if not row["selected_hostname"]:
-            choice = next(
-                (
-                    row["candidates"][source][0]
-                    for source in default_priority
-                    if row["candidates"][source]
-                ),
-                None,
-            )
-            if choice:
-                row["selected_hostname"] = choice["hostname"]
-                row["selected_source"] = choice["source"]
+            for source in default_priority:
+                if source in row["review_sources"]:
+                    break
+                if row["candidates"][source]:
+                    row["selected_hostname"] = row["candidates"][source][0]["hostname"]
+                    row["selected_source"] = source
+                    break
 
     ordered = sorted(rows.values(), key=lambda item: ip_sort_key(item["ip"]))
     counts = {
         source: sum(bool(row["candidates"][source]) for row in ordered)
         for source in SOURCES
     }
+    # Bind confirmation to the displayed choices, not the moving lease countdown or page generation time.
+    revisions = {}
+    for source in default_priority:
+        choices = [
+            (row["ip"], row.get("selection_version"), row["selected_hostname"], row["selected_source"],
+             [(item["hostname"], item["observed_at"], item["recorded_at"], item["evidence_url"],
+               item["accountability_url"], item["lease_expires_at"], item["also_undated"])
+              for item in row["candidates"][source]])
+            for row in ordered if row["candidates"][source]
+        ]
+        revisions[source] = sha256(json.dumps(choices).encode()).hexdigest()
     return {
+        "source_revisions": revisions,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "network_contacted": False,
         "row_count": len(ordered),
         "selected_count": sum(bool(row["selection_persisted"]) for row in ordered),
         "source_counts": counts,
+        "review_counts": {source: sum(source in row["review_sources"] for row in ordered) for source in default_priority},
         "methods": [
             {"source": "nmap", "label": "Nmap", "mode": "retained", "detail": "Reuses hostnames already stored in completed Nmap scans."},
             {"source": "dhcp", "label": "DHCP", "mode": "device_pull", "detail": "Reuses retained lease output and shows time remaining when the source provides it."},
