@@ -3,6 +3,8 @@ Foundational Redesign and Governing Roadmap
 
 ## Current work and adopted delivery order
 
+**Current** · 29 December 2026 · Started 18:35:33 Chicago · VM 301 qualification passed at 19:00. The isolated 1ae2654 upgrade and rollback used the installed Recovery console. Both checks matched all 96,064 existing files, 193 artifacts, permissions and vault. Independent review cleared installation after confirmation and a fresh comparison. Live d106929 remains online. **ToDo** · Transfer vault approval, apply through Update and Recovery and verify live Guide, How NCT Works and retained data.
+
 **Verified in isolation** · 29 December 2026 · 17:09:36 to 18:08:24 Chicago · Phase 1 R3 · `1ae2654` passed fresh offline installation, populated upgrade from `d106929`, rollback and both user types on isolated Linux and disposable local Proxmox. No live update. [Test record](#one-build-for-first-use-and-recovery)
 
 **Verified in isolation** · 29 December 2026 · 16:27:29 to 17:02:34 Chicago · Phase 1 R3 · Fresh-only 100e56a passed on isolated Linux and local Proxmox. VM 301 remains on d106929. No live installation. [Offline checks and limits](#full-offline-installation)
