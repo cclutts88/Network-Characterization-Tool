@@ -7,6 +7,14 @@
 1. **Which devices should be available?** On 30 December 2026 Chris chose analyst selection independent of the scan ranges. Show all devices the analyst may see. A management interface can be outside the scan subnet. Allow a deliberate login attempt or skip the pull. Identifying a device, viewing a scope or finding a route must never initiate contact. Keep overlapping addresses distinct, retain the evidence context and check permissions, account assignment, device trust and Global No-Strike independently. The earlier proposal to nest device targets inside scan ranges is superseded. The existing scope-bound device policy remains in force pending separate implementation and validation. Preserve explicit administrator limits and existing approvals during that transition.
 2. **What should an upgrade do with existing work?** On 30 December 2026 Chris chose administrator review before upgrade. Preview the proposed limits against each queued job and schedule. Recheck at upgrade and dispatch. Matching work keeps its existing state, including independent holds. Require explicit resume for work that no longer qualifies. Missing proof cannot qualify. Keep historical evidence readable and preserve existing permissions. This transition is planned. It has not been applied to any running installation.
 
+## Administrator preview · 30 December 2026
+
+Mission Environment → Preview scan limits before upgrade compares proposed allowed IPv4 ranges in each selected scope. It is a read-only snapshot of the current installation. The administrator can compare another proposal without saving anything. The preview does not inspect a separate upgrade package or set policy.
+
+- A schedule and a run already prepared from it can have different targets. Check each separately. Prepared runs use only unfinished portions of their saved plan. A queued scan can also appear individually. Counts refer to records, not unique contacts.
+- Full coverage within one scope is required. A changed or inactive scope, a moved Saved Network, missing original review or inconsistent plan requires review. Existing pauses and independent holds remain in place.
+- An address match alone cannot authorize work. Permissions, current safety reviews, Global No-Strike and operational holds still apply. The upgrade must repeat the check against confirmed limits, retain qualifying work and require explicit resume after mismatches are resolved. That transition is still open. Device pulls remain separate.
+
 ## Existing controls and gaps
 
 | Decision point | Existing behavior | Required protection |
@@ -51,7 +59,7 @@ For scans, show the maximum area, narrower limits, exclusions, reviewer and curr
 
 Use isolated fixtures with a recorded contact count. Require **zero contacts** for missing approval, disabled restrictions, stale versions, cross-scope plans, ambiguous targets, a partially outside subnet, exclusions, revocation and suspended or unconfirmed restart. Cover concurrent edits between preview and dispatch. Check that cancellation belongs to the same run and that earlier evidence remains readable. A positive control should admit only the approved fixture.
 
-The local SQLite tests cover the existing review prerequisites only. They exercise reopen, scope identity, edits, scope switches and exclusion revision changes. They do not establish address containment or service restart behavior. No new policy has been deployed.
+The [review tests](../tests/test_collection_safety_setup.py) cover reopen, scope identity, edits, scope switches and exclusion revisions. The [preview tests](../tests/test_scan_limit_preview.py) cover address containment, scheduled portions, conflicting selections, lost reviews and unchanged work. These checks do not qualify enforcement during upgrade, restart or dispatch. No new policy has been deployed.
 
 ## Local fixture constraint
 

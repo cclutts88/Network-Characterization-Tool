@@ -4,6 +4,13 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_scan_limit_preview_explains_saved_work_and_holds():
+    full = how_nct_works_page().body.decode()
+    assert "Preview scan limits" in full and "cannot release a hold" in full
+    assert "Keep exclusions in the separate Global No-Strike list" in SHELL_SCRIPT
+    assert "A schedule and its prepared run may have different targets" in SHELL_SCRIPT
+
+
 def test_help_starts_with_available_actions():
     assigned = how_nct_works_page(assigned=True).body.decode()
     full = how_nct_works_page().body.decode()

@@ -104,6 +104,77 @@ async function auditGuide(page,go,pages,root){
   }finally{await page.unroute(asset,probe);}
 }
 
+async function checkLimitPreview(page,go,width){
+ const path='/settings/mission-environment#noStrikePanel';
+ const routes=[],requests=[];
+ const mock=async(url,handler)=>{await page.route(url,handler);routes.push([url,handler])};
+ let admin=true,release,started;
+ const arrived=new Promise(resolve=>{started=resolve}),hold=new Promise(resolve=>{release=resolve});
+ const records=['Lab','Transit','Archived'].map((label,i)=>({label,scope_id:'s'+i,version:i+1,active:i<2}));
+ await mock('**/api/mission-environment?**',route=>route.fulfill({json:{
+   can_edit:admin,scopes:[],scope_total:0,tools:[],special_role_definitions:[],
+   special_device_roles:[],special_role_catalog:[],observed_networks:[]
+ }}));
+ await mock('**/api/network-scopes?include_archived=true',route=>route.fulfill({json:records}));
+ await mock('**/api/mission-environment/scan-limit-preview',async route=>{
+   requests.push(route.request().postDataJSON());
+   const n=requests.length;
+   if(n===1){started();await hold}
+   return route.fulfill({json:{items:n===3?[]:[{
+     kind:'Schedule',id:'x'.repeat(54),name:n===1?'Stale':'<b>Daily</b>',state:'Paused',
+     scope:'Lab',outcome:'Inside proposed limits',reason:'Address match only. Existing holds still apply'
+   }]}});
+ });
+ try{
+   await go(path);
+   const summary=page.locator('#limitPreview > summary'),submit=page.locator('#compareLimits');
+   await summary.click({timeout:5000});
+   const scopes=page.locator('#limitScopes select'),ranges=page.locator('#limitScopes textarea');
+   assert.equal(await scopes.locator('option').count(),3);
+   assert.equal(await scopes.inputValue(),'');
+   await scopes.selectOption('s0');
+   await ranges.fill('192.0.2.0/24');
+   const checkHint=async (field,title)=>{
+     if(await page.locator('#nct-guide-title').isVisible()){
+       await field.focus();
+       await page.locator('#nct-guide-title').filter({hasText:title}).waitFor({timeout:3000});
+     }
+   };
+   await checkHint(scopes,'Network Scope');
+   await checkHint(ranges,'Proposed allowed IPv4 ranges');
+   await page.locator('#addLimitScope').click();
+   assert(await scopes.last().locator('option[value="s0"]').isDisabled());
+   await scopes.last().selectOption('s1');
+   await ranges.last().fill('192.0.2.0/24');
+   await submit.click();await arrived;
+   await ranges.first().fill('192.0.2.1');
+   await submit.click();
+   const result=page.locator('#limitResults summary');
+   await result.waitFor({timeout:4000});
+   const late=page.waitForResponse(response=>response.url().endsWith('/scan-limit-preview'));
+   release();await (await late).finished();
+   await result.click();
+   assert.deepEqual(requests[1].scopes,[{scope_id:'s0',version:1,ranges:'192.0.2.1'},
+     {scope_id:'s1',version:2,ranges:'192.0.2.0/24'}]);
+   await checkHint(result,'Compare the saved targets');
+   assert.match(await result.innerText(),/<b>Daily<\/b> · Lab · Paused · Inside proposed limits/);
+   assert.match(await page.locator('#limitResults p').innerText(),/Existing holds still apply/);
+   assert(await page.locator('#limitPreview').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   await page.locator('#limitScopes button:visible').click();
+   assert.equal(await result.count(),0);
+   await submit.click();
+   await page.locator('#limitStatus').filter({hasText:'No saved schedules'}).waitFor({timeout:4000});
+   admin=false;await page.reload();
+   await page.locator('#status').filter({hasText:'read-only'}).waitFor({timeout:4000});
+   assert.equal(await summary.isVisible(),false);
+   assert.equal(requests.length,3);
+   console.log('Scan limit preview, stale reply, pause and reader visibility passed',width);
+ }finally{
+   release();await page.goto('about:blank');
+   for(const [url,handler] of routes)await page.unroute(url,handler);
+ }
+}
+
 async function checkUploadProgress(page,go,width){
   const routes=[],writes=[];
   const mock=async(url,handler)=>{await page.route(url,handler);routes.push([url,handler])};
@@ -4752,6 +4823,7 @@ if(guide){
  assert.match(await page.innerText('#nct-guide-description'),/Viewer.*Analyst.*Administrator/);
 }
 await checkOsExport(page,go,width);
+await checkLimitPreview(page,go,width);
 await checkUploadProgress(page,go,width);
 await checkUploadScope(page,go,width);
 await checkMapModes(page,width,guide);

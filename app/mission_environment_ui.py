@@ -11,6 +11,12 @@ def mission_environment_page() -> HTMLResponse:
 .observed-table .inventory-review{display:inline-block;max-width:100%;padding-block:4px;overflow-wrap:anywhere}
 .limit-list{margin:4px 0;padding-left:18px}.basis{font-size:12px;text-transform:capitalize}.section-note{margin-top:10px;font-size:13px}.role-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.role-form .wide{grid-column:1/-1}.role-addresses{display:grid;gap:8px}.role-address{padding:9px;border:1px solid var(--line);border-radius:7px;background:color-mix(in srgb,var(--panel) 72%,var(--bg))}.role-address-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.role-address .actions{margin-top:7px}.role-status{font-weight:800}.role-status.evidence_consistent{color:var(--good)}.role-status.some_supporting_evidence{color:var(--accent)}.role-status.insufficient_evidence,.role-status.not_assessed{color:var(--warn)}.role-catalog{margin:14px 0;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--panel) 78%,var(--bg))}.role-catalog>summary{cursor:pointer;padding:13px 15px;font-weight:800;color:var(--text)}.role-catalog-body{padding:0 15px 15px}.role-catalog-grid{display:grid;grid-template-columns:repeat(3,minmax(240px,1fr));gap:10px}.role-catalog-card{display:grid;align-content:start;gap:7px;padding:13px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--panel) 72%,var(--bg))}.role-catalog-card.selected{outline:2px solid var(--accent)}.role-catalog-card p,.role-catalog-card small{margin:0}.role-catalog-card button{margin-top:auto}.role-catalog-evidence{border-top:1px solid var(--line);padding-top:6px}.role-catalog-evidence summary{cursor:pointer;color:var(--accent)}.role-catalog-match{padding:6px 0;border-top:1px dotted var(--line)}.role-draft{margin:12px 0;padding:10px 12px;border-left:4px solid var(--warn);background:color-mix(in srgb,var(--warn) 8%,var(--panel))}.role-table{min-width:1024px;table-layout:fixed}.role-table :is(th,td){overflow-wrap:anywhere}.role-table button{max-width:100%;white-space:normal}.role-table th:nth-child(1){width:13%}.role-table th:nth-child(2),.role-table th:nth-child(5){width:14%}.role-table th:nth-child(3),.role-table th:nth-child(6){width:14%}.role-table th:nth-child(4),.role-table th:nth-child(7){width:16%}.role-cell-list{display:grid;gap:9px}.role-cell-card{min-height:72px;padding:8px;border:1px solid var(--line);border-radius:7px;background:color-mix(in srgb,var(--panel) 75%,var(--bg));overflow-wrap:anywhere}.role-cell-card code,.role-cell-card strong{display:block;margin-bottom:4px}.role-empty{color:var(--muted);font-style:italic}.source-links{display:grid;gap:4px}.source-links a{overflow-wrap:anywhere}body.nct-guide-open .tool-grid{grid-template-columns:repeat(2,minmax(220px,1fr))}body.nct-guide-open .role-form,body.nct-guide-open .role-catalog-grid{grid-template-columns:1fr}@media(max-width:1050px){.tool-grid{grid-template-columns:repeat(2,minmax(220px,1fr))}.role-catalog-grid{grid-template-columns:repeat(2,minmax(220px,1fr))}}@media(max-width:700px){main{padding:20px 12px}.tool-grid,body.nct-guide-open .tool-grid,.grid,.checks,.role-form,.role-catalog-grid{grid-template-columns:1fr}}</style>
 <style>
+#limitPreview{margin-top:12px;overflow-wrap:anywhere}
+#limitPreview summary{cursor:pointer;padding:10px 0}
+#limitPreview .grid{align-items:end;margin:12px 0}
+#limitPreview label,#limitPreview select,#limitPreview textarea{min-width:0;max-width:100%;box-sizing:border-box}
+#limitResults{max-height:45vh;overflow:auto}
+#limitResults details{border-top:1px solid var(--line)}
 #roleReview .role-address{min-width:0;overflow-wrap:anywhere;padding:12px}
 #roleReview .role-address-head{margin-bottom:4px}
 #roleReview .role-address-head strong:first-child,#specialDeviceRolesPanel a,#roleReview summary{color:var(--accent)}
@@ -54,7 +60,17 @@ def mission_environment_page() -> HTMLResponse:
 <div class="editor"><div class="actions"><h3>Registered Network Scopes</h3><label><span><input id="showArchivedScopes" type="checkbox"> Show archived</span></label></div><div id="scopeIdentityList" class="scope-list"><p>Loading scopes…</p></div><ol id="scopeIdentityHistory" class="history"><li>Select a scope to inspect its history.</li></ol></div></section>
 <section class="panel" id="noStrikePanel"><div class="step">Step 2</div><h2>Global No-Strike and collection review</h2><p data-guide-heading="Exclusion formats" data-guide-note="IPv4 addresses and CIDR ranges NCT must not contact during active collection. Enter one item per line. Broad ranges such as 10.0.0.0/8 are supported. Review this complete list together with the active Network Scope before NCT plans active contact.">Enter one IPv4 address or CIDR per line. These exclusions apply to all active collections.</p>
 <div id="noStrikeScopeContext" class="readonly"></div><p><a href="/settings/mission-environment#missionScopePanel">Review Network Scope</a></p>
-<label>Add addresses or CIDRs<textarea id="safetyEntries" placeholder="10.0.0.0/8&#10;192.0.2.25"></textarea></label><button id="safetyAdd" type="button">Add exclusions</button><div id="safetyNoStrikeList"></div><div id="safetyReadiness" class="readiness">Loading collection planning readiness…</div><label id="safetyEmptyRow" class="empty-review" hidden><input id="safetyEmpty" type="checkbox"><span>For this review, I confirm that no Global No-Strike exclusions are currently required.</span></label><label>Reason for this review<textarea id="safetyReason" maxlength="500" placeholder="Example: Initial review for this environment"></textarea></label><div class="actions"><button class="primary" id="safetyRecord" type="button">Record Mission Environment review</button></div><p id="safetyStatus" role="status" aria-live="polite"></p></section><section class="panel" id="toolPanel"><h2>Available tools and access</h2><p data-guide-heading="Automatic tool checks" data-guide-note="NCT automatically reports the installed Nmap version and its own bundled Device Configuration capability. Availability never means an active scan is authorized. Record access-path notes for these and the reviewed availability and versions of external tools without entering passwords, tokens, or keys.">Review detected tools and record any additional tools available to the team.</p><div id="tools" class="tool-grid"><p>Loading…</p></div>
+<label>Add addresses or CIDRs<textarea id="safetyEntries" placeholder="10.0.0.0/8&#10;192.0.2.25"></textarea></label><button id="safetyAdd" type="button">Add exclusions</button><div id="safetyNoStrikeList"></div><div id="safetyReadiness" class="readiness">Loading collection planning readiness…</div><label id="safetyEmptyRow" class="empty-review" hidden><input id="safetyEmpty" type="checkbox"><span>For this review, I confirm that no Global No-Strike exclusions are currently required.</span></label><label>Reason for this review<textarea id="safetyReason" maxlength="500" placeholder="Example: Initial review for this environment"></textarea></label><div class="actions"><button class="primary" id="safetyRecord" type="button">Record Mission Environment review</button></div><p id="safetyStatus" role="status" aria-live="polite"></p>
+<details class="setup-card" id="limitPreview" data-guide-context hidden>
+<summary data-guide-heading="Preview scan limits" data-guide-note="Before upgrading, compare proposed IPv4 ranges against the saved queue. Nothing here changes a limit or starts work.">Preview scan limits before upgrade</summary>
+<p>Enter proposed allowed ranges by scope. This comparison changes nothing.</p>
+<form id="limitForm">
+<div id="limitScopes"></div>
+<div class="actions"><button type="button" id="addLimitScope">Add another scope</button><button type="submit" id="compareLimits">Compare saved work</button></div>
+</form>
+<p id="limitStatus" role="status" aria-live="polite"></p><div id="limitResults"></div>
+</details>
+</section><section class="panel" id="toolPanel"><h2>Available tools and access</h2><p data-guide-heading="Automatic tool checks" data-guide-note="NCT automatically reports the installed Nmap version and its own bundled Device Configuration capability. Availability never means an active scan is authorized. Record access-path notes for these and the reviewed availability and versions of external tools without entering passwords, tokens, or keys.">Review detected tools and record any additional tools available to the team.</p><div id="tools" class="tool-grid"><p>Loading…</p></div>
 <div id="toolEditor" class="editor" hidden><h3 id="toolTitle">Edit tool</h3><p id="toolRuntimeStatus" class="readonly" hidden></p><form id="toolForm"><input id="toolKey" type="hidden"><input id="toolVersion" type="hidden"><div class="grid">
 <label>Availability<select id="availability"><option value="unknown">Unknown / unconfigured</option><option value="available">Available</option><option value="unavailable">Unavailable</option></select></label>
 <label>Installed or supported version<input id="versionText" maxlength="120" placeholder="Example: 4.6.0"></label>
@@ -448,7 +464,102 @@ async function openScope(item){$('scopeEditor').hidden=false;$('scopeTitle').tex
 function showProhibited(){$('prohibitedNote').hidden=$('nmapAuthorization').value!=='prohibited'}$('nmapAuthorization').onchange=showProhibited;
 function updateRoleEvidenceStatus(){$('roleEvidenceStatus').textContent='Refreshed '+new Date().toLocaleTimeString()}
 let pageRevision=0,pendingOffset=offset;
+let limitRevision=0;
+function clearLimitResults(){
+  limitRevision++;
+  $('limitResults').replaceChildren();
+  $('limitStatus').textContent='';
+  $('compareLimits').disabled=false;
+}
+function addLimitScope(){
+  clearLimitResults();
+  const row=document.createElement('div'),scope=document.createElement('select'),ranges=document.createElement('textarea');
+  row.className='grid';
+  scope.required=true;
+  scope.onchange=updateLimitOptions;
+  scope.add(new Option('Choose a scope',''));
+  for(const item of scopeRecords.filter(s=>s.active)){
+    const option=new Option(item.label,item.scope_id);
+    option.dataset.version=item.version;
+    scope.add(option);
+  }
+  ranges.required=true;
+  ranges.maxLength=8192;
+  ranges.placeholder='192.0.2.0/24';
+  for(const [field,title,note] of [
+    [scope,'Network Scope','Choose each scope once. The same address in another scope needs its own proposal.'],
+    [ranges,'Proposed allowed IPv4 ranges, one per line','Use an exact network such as 192.0.2.0/24. The whole target must fit within the ranges for this scope.']
+  ]){
+    const label=document.createElement('label');
+    field.dataset.previewTitle=title;
+    field.dataset.previewHint=note;
+    label.append(title,field);
+    row.append(label);
+  }
+  const remove=document.createElement('button');
+  remove.type='button';
+  remove.textContent='Remove from preview';
+  remove.hidden=!$('limitScopes').childElementCount;
+  remove.onclick=()=>{row.remove();updateLimitOptions();clearLimitResults();$('addLimitScope').focus()};
+  row.append(remove);
+  $('limitScopes').append(row);
+  updateLimitOptions();
+  return scope;
+}
+function updateLimitOptions(){
+  const selects=Array.from($('limitScopes').querySelectorAll('select'));
+  const used=new Set(selects.map(s=>s.value).filter(Boolean));
+  for(const select of selects){
+    for(const option of select.options)option.disabled=used.has(option.value)&&select.value!==option.value;
+  }
+  $('addLimitScope').disabled=selects.length>=Math.min(100,scopeRecords.filter(s=>s.active).length);
+}
+function setupLimitPreview(){
+  clearLimitResults();
+  $('limitScopes').replaceChildren();
+  $('limitPreview').hidden=!state.can_edit;
+  if(state.can_edit)addLimitScope();
+}
+$('addLimitScope').onclick=()=>addLimitScope().focus();
+$('limitForm').oninput=clearLimitResults;
+$('limitForm').onchange=clearLimitResults;
+$('limitForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(!state.can_edit)return;
+  clearLimitResults();
+  const revision=limitRevision;
+  const scopes=Array.from($('limitScopes').children,row=>{
+    const select=row.querySelector('select');
+    return {scope_id:select.value,version:Number(select.selectedOptions[0].dataset.version),ranges:row.querySelector('textarea').value};
+  });
+  $('compareLimits').disabled=true;
+  $('limitStatus').textContent='Comparing saved work…';
+  try{
+    const {items}=await api('/api/mission-environment/scan-limit-preview',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scopes})
+    });
+    if(revision!==limitRevision)return;
+    if(!Array.isArray(items))throw Error('Unable to compare saved work.');
+    const results=document.createDocumentFragment();
+    for(const item of items){
+      const row=document.createElement('details'),summary=document.createElement('summary'),detail=document.createElement('p');
+      summary.textContent=[item.kind,item.name||item.id,item.scope,label(item.state),item.outcome].join(' · ');
+      detail.textContent=item.reason+' · ID '+item.id;
+      row.append(summary,detail);
+      results.append(row);
+    }
+    $('limitResults').append(results);
+    $('limitStatus').textContent=items.length
+      ? 'Records checked · '+items.length+' · Address limits only. Existing holds and safety checks still apply.'
+      : 'No saved schedules, prepared runs or pending scans to compare.';
+  }catch(error){
+    if(revision===limitRevision)$('limitStatus').textContent=error.message;
+  }finally{
+    if(revision===limitRevision)$('compareLimits').disabled=false;
+  }
+};
 async function load(target=offset){
+ clearLimitResults();
  const revision=++pageRevision;
  pendingOffset=target;
  setStatus('Loading Mission Environment…');
@@ -459,7 +570,7 @@ async function load(target=offset){
    if(revision!==pageRevision)return false;
    state=page;safety=setup;scopeRecords=records;offset=target;
    // Keep the editor's original version until the operator reopens the record.
-   renderScopeIdentities();renderSafety();renderTools();renderObserved();renderOwnership();renderRoles();renderScopes();updateRoleEvidenceStatus();
+   renderScopeIdentities();renderSafety();setupLimitPreview();renderTools();renderObserved();renderOwnership();renderRoles();renderScopes();updateRoleEvidenceStatus();
    $('ownershipStatus').textContent='';
    setStatus(state.can_edit?'Mission Environment loaded. Changes require a reason.':'Mission Environment loaded read-only.');
    return true;

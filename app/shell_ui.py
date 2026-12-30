@@ -1495,6 +1495,8 @@ SHELL_SCRIPT = r"""
     }
     const controlGuidance={
       safetyAdd:['Add exclusions','Check the address or range, then check the list for errors before recording the review.','Global No-Strike exclusions apply across scopes. Changing the viewing scope does not bypass them.'],
+      compareLimits:['Compare saved work','Expand each result for its record ID and reason. A schedule and its prepared run may have different targets. Check both.','This snapshot cannot grant permission or restart work. Unlisted scopes and missing details need review.'],
+      addLimitScope:['Add another scope','Enter the ranges for one more scope. Combine all ranges for the same scope in one box.','This changes only the proposal. Leaving a scope out marks its work for review.'],
       safetyRecord:['Record the review','Check the active collection scope and the entire exclusion list. Record the review only when both are correct.','This is a shared collection decision. Viewing another scope does not change it.'],
       vaultRevoke:['Remove credential','Check the selected profile and any assignments before confirming removal.','Future collections that depend on the saved account may need a replacement. This does not change the password on the device.'],
       loadRetirementAudit:['Check a retirement decision','Load the audit and compare the saved encounter, time and reason with the decision you are tracing.','Reading the audit does not restore evidence.'],
@@ -1590,6 +1592,13 @@ SHELL_SCRIPT = r"""
       audit:['Review vault activity for the selected scope. Check who acted and when.','Activity records describe changes and do not reveal passwords.']
     };
     function actionGuideFor(control){
+      if(control.closest('#limitPreview')&&!['addLimitScope','compareLimits'].includes(control.id)){
+        const limit='Only a comparison. Existing holds, permissions and Global No-Strike still apply.';
+        if(control.dataset.previewHint)return [control.dataset.previewTitle,control.dataset.previewHint,limit];
+        if(control.closest('#limitResults'))return ['Compare the saved targets','Expand the record for its reason and ID. Check prepared runs separately because their targets can differ from the schedule.',limit];
+        if(control.matches('button'))return ['Remove from preview','Leave this scope out of the comparison. Its work will need review.',limit];
+        return ['Preview scan limits','Enter the ranges you propose allowing in each scope. Keep exclusions in the separate Global No-Strike list. Compare saved work to find exceptions before upgrading.',limit];
+      }
       if(control.matches('#reviewList .review-ip,#reviewList .review-toggle')){
         const row=control.closest('tr');
         if(row?.querySelector('[data-status="evidence"]'))return ['Review another scope','Open Details to check the source and scope beside this IP. An address can belong to different devices in different networks.','This row cannot fill a plan, use an account or transfer an approval.'];

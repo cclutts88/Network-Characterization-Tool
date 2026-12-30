@@ -4,6 +4,7 @@ from enum import Enum
 
 from app.evidence_time import scan_time
 from app.database import configure_database, connect_database
+from app.scan_limit_preview import ScanLimitProposal, preview_limits
 from app.artifacts import (
     get_artifact,
     init_artifact_storage,
@@ -3066,6 +3067,18 @@ def mission_environment_status(
     result["declaration_only"] = False
     result["collection_gate"] = "exact_saved_network_review"
     return result
+
+
+@app.post("/api/mission-environment/scan-limit-preview")
+def preview_scan_limits(request: Request, proposal: ScanLimitProposal):
+    require_mission_environment_admin(request)
+    try:
+        rows = preview_limits(DB_PATH, proposal)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Cannot read all saved work. Retry the preview.") from exc
+    return JSONResponse({"items": rows}, headers={"Cache-Control": "no-store"})
 
 
 @app.patch("/api/mission-environment/tools/{tool_key}")
