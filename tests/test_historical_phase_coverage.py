@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -13,12 +14,17 @@ from app.artifacts import register_artifact_file
 from app.comparison import coverage_warnings, representative_coverage
 from app.database import connect_database
 from app.main import app
+from app.network_scopes import create_network_scope
+from app.saved_network_scope_associations import (
+    insert_artifact_observation_scope_context,
+    insert_run_scope_context,
+)
 from app.nmap_phase_evidence import review_scan_group
 from app.retained_scan_analysis import load_prepared_scan_group
 from test_retained_scan_analysis import XML, make_run, prepare, queue_only
 
 
-def historical(db, data, key, case, **group):
+def historical(db, data, key, case, *, scope=None, **group):
     run = key * 32
     udp = XML.replace(b'"tcp"', b'"udp"').replace(b'"syn"', b'"udp"')
     if case in ("timeout", "numeric"):
@@ -64,10 +70,26 @@ def historical(db, data, key, case, **group):
             observation_key=f"nmap_scan:{run}:{local.name}",
         )
         saved["artifact_registry"]["files"].append({"filename": local.name, "sha256": artifact["sha256"]})
+    if scope:
+        saved["network_scope_context"] = {
+            "scope_id": scope["scope_id"], "scope_label": scope["label"],
+            "scope_version": scope["version"], "recorded_at": saved["created_at"],
+            "sources": [],
+        }
     text = json.dumps(saved)
     (path.parent / "manifest.json").write_text(text)
     with connect_database(db) as connection:
         connection.execute("UPDATE scan_runs SET manifest_json=? WHERE run_id=?", (text, run))
+        if scope:
+            context = saved["network_scope_context"]
+            insert_run_scope_context(connection, run, context)
+            for (observation,) in connection.execute(
+                "SELECT observation_id FROM artifact_observations WHERE source_kind='nmap_scan' AND source_ref=?",
+                (run,),
+            ).fetchall():
+                insert_artifact_observation_scope_context(
+                    connection, observation_id=observation, run_id=run, context=context,
+                )
     return saved, path
 
 
@@ -114,6 +136,79 @@ def test_old_phase_proof(tmp_path, case, monkeypatch):
         assert "unverified" in coverage_warnings({}, representative_coverage([view]))[0]
     if case not in ("clean", "single"):
         assert view["partial_results"] and "Missing results are unknown" in view["execution_note"]
+
+
+def test_identical_prepared_scans_recheck_only_their_own_phase_proof(tmp_path, monkeypatch):
+    db, data = tmp_path / "nct.db", tmp_path / "data"
+    monkeypatch.setattr("app.main.DB_PATH", db)
+    monkeypatch.setattr("app.main.DATA_DIR", data)
+    scopes, paths = {}, {}
+    for key in ("a", "b"):
+        scope = create_network_scope(db, label="Lab " + key, created_by="admin")
+        saved, path = historical(db, data, key, "clean", scope=scope)
+        run = saved["run_id"]
+        prepare(db, run, path, "prepare-" + key)
+        scopes[run] = scope["scope_id"]
+        paths[run] = path
+    first, second = paths
+    assert paths[first].read_bytes() == paths[second].read_bytes()
+
+    def no_parse(*args, **kwargs):
+        pytest.fail("Prepared results must not rerun base analysis")
+
+    monkeypatch.setattr("app.nmap_base_analysis._parse_nmap_xml", no_parse)
+
+    def view(client, run):
+        response = client.get(f"/api/scan-runs/{run}/analysis")
+        assert response.status_code == 200, response.text[:200]
+        result = response.json()
+        assert result["current_network_scope"]["scope_id"] == scopes[run]
+        child, = result["saved_result_provenance"]["children"]
+        assert child["run_id"] == run
+        return result
+
+    with TestClient(app) as client:
+        left, right = view(client, first), view(client, second)
+        for run, result in ((first, left), (second, right)):
+            proof = result["saved_result_provenance"]
+            assert set(proof["phase_sources"]) == {run}
+            phases = proof["phase_sources"][run]
+            assert set(phases) == {"TCP", "UDP"}
+            with connect_database(db, read_only=True) as connection:
+                sources = dict(connection.execute(
+                    """SELECT original_filename, observation_id FROM artifact_observations
+                       JOIN artifact_observation_scope_contexts USING (observation_id)
+                       WHERE run_id=? AND scope_id=? AND source_ref=?""",
+                    (run, scopes[run], run),
+                ))
+            assert proof["children"][0]["observation_id"] == sources["scan.xml"]
+            for protocol, source in phases.items():
+                filename = protocol.lower() + "-scan.xml"
+                assert source["original_filename"] == filename
+                assert source["observation_id"] == sources[filename]
+        a, b = [r["saved_result_provenance"]["children"][0] for r in (left, right)]
+        assert a["result_id"] == b["result_id"]
+        assert a["observation_id"] != b["observation_id"]
+
+    # Replace only the disposable run-local file. Leave every canonical copy intact.
+    local = paths[first].with_name("udp-scan.xml")
+    old = local.read_bytes()
+    stat = local.stat()
+    changed = old.replace(b'addr="192.0.2.10"', b'addr="192.0.2.11"')
+    assert old != changed and len(old) == len(changed)
+    local.unlink()
+    local.write_bytes(changed)
+    os.utime(local, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    before = originals(db, data)
+    with TestClient(app) as client:
+        affected = view(client, first)
+        coverage = affected["analysis"]["coverage"]
+        assert coverage["protocols"] == []
+        assert coverage["unverified_protocols"] == ["TCP", "UDP"]
+        assert not affected["saved_result_provenance"]["phase_sources"]
+        assert affected["saved_result_provenance"]["children"] == [a]
+        assert view(client, second) == right
+    assert originals(db, data) == before
 
 
 def test_historical_reopen_and_compare(tmp_path, monkeypatch):

@@ -50,7 +50,7 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 ## 2. Make evidence reliable across views
 
-**Current · E1** · Start with saved scans. Verify the source, encounter, scope, reuse and stale-result behavior in isolation before changing how historical records are handled.
+**Current · E1** · The [reuse checks](../tests/test_scan_analysis_derived_results.py) and [separate scope checks](../tests/test_historical_phase_coverage.py) passed in isolated Linux on 30 December. Older unregistered files can still require repeated analysis. No new network contact occurs. Next, distinguish missing and conflicting records, show file-specific registration outcomes and explain when a saved scan still needs preparation. Check freshness and dependencies for each source before treating historical processing as complete.
 
 Only close a path for the sources that have passed it. An unknown port, uncovered period or unassessed result must remain visible as such.
 

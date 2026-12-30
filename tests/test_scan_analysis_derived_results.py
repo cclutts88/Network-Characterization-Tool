@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from app.evidence_retirement import init_evidence_retirement_storage
 from app.identity_overrides import set_os_override
 from app.poc import init_poc_storage
 from app.storage_health import backfill_storage
+from scripts.generate_phase0_benchmark_corpus import generate_corpus, verify_corpus
 
 
 XML_A = b'''<nmaprun scanner="nmap" version="7.95" args="nmap -n -sS 192.0.2.10" start="100">
@@ -221,6 +223,83 @@ def test_unregistered_legacy_scan_parses_each_time_and_never_creates_evidence(
             (manifest["run_id"],),
         ).fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 1
+
+
+def test_historical_segments_reuse_only_matching_evidence(tmp_path, monkeypatch):
+    """Measure parses, not wall time, across the four 1,000-host benchmark segments."""
+    corpus = tmp_path / "corpus"
+    generate_corpus(corpus)
+    verify_corpus(corpus)
+    db = tmp_path / "nct.db"
+    runs = tmp_path / "scan-runs"
+    configure_main(monkeypatch, db, runs)
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    segments = [p.read_bytes() for p in sorted((corpus / "nmap").glob("large_segment_*.xml"))]
+    assert len(segments) == 4
+    history = [
+        create_run(db, runs, str(i) * 32, content, registered=False)[0]
+        for i, content in enumerate(segments, 1)
+    ]
+
+    def originals():
+        return {
+            path: (path.read_bytes(), path.stat().st_mtime_ns)
+            for row in history
+            for path in (runs / row["run_id"] / "scan.xml", runs / row["run_id"] / "manifest.json")
+        }
+
+    before = originals()
+    parsed = []
+
+    def count_parse(content):
+        parsed.append(hashlib.sha256(content).hexdigest())
+        return main.parse_xml(content)
+
+    monkeypatch.setattr(nmap_base, "_parse_nmap_xml", count_parse)
+
+    def read(rows, expected_parses):
+        parsed.clear()
+        results = [main._run_group_analysis([row]) for row in rows]
+        assert parsed == [hashlib.sha256(content).hexdigest() for content in expected_parses]
+        return results
+
+    initial = read(history, segments)
+    assert all(len(result["hosts"]) == 1000 for result in initial)
+    assert read(history, segments) == initial
+    backfill_storage(db)
+    assert read(history, segments) == initial
+    assert read(history, []) == initial
+
+    # A new encounter can repeat a source or supply new bytes. Never edit a retained run.
+    duplicate, _ = create_run(db, runs, "5" * 32, segments[0])
+    changed = segments[0].replace(b"benchmark-10001.", b"updated-10001.", 1)
+    assert changed != segments[0]
+    revision, _ = create_run(db, runs, "6" * 32, changed)
+    all_runs = [*history, duplicate, revision]
+    combined = read(all_runs, [changed])
+    assert combined[:-1] == [*initial, initial[0]]
+    assert combined[-1]["hosts"] == main.parse_xml(changed)["hosts"]
+    assert combined[-1]["hosts"] != initial[0]["hosts"]
+    # The corpus supplies aggregate XML only. Reuse must not certify missing phases.
+    for result in combined:
+        assert result["coverage"]["protocols"] == []
+        assert any("coverage unverified" in warning for warning in result["warnings"])
+    assert read(all_runs, []) == combined
+    assert originals() == before
+    verify_corpus(corpus)
+
+    with connect_database(db, read_only=True) as connection:
+        links = connection.execute(
+            """SELECT o.source_ref, l.result_id FROM derived_result_observation_links l
+               JOIN artifact_observations o USING (observation_id)
+               WHERE o.source_kind = 'nmap_scan' AND o.original_filename = 'scan.xml'"""
+        ).fetchall()
+        assert connection.execute("SELECT COUNT(*) FROM derived_results").fetchone()[0] == 5
+    by_run = dict(links)
+    assert len(links) == len(by_run) == 6
+    assert set(by_run) == {row["run_id"] for row in all_runs}
+    assert len(set(by_run.values())) == 5
+    assert by_run[duplicate["run_id"]] == by_run[history[0]["run_id"]]
 
 
 def test_protocol_phase_observation_is_never_borrowed_as_aggregate_scan(

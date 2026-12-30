@@ -1,7 +1,11 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 2 E1 · Started 30 December 2026 at 09:36 Chicago. Check historical evidence in isolated Linux, starting with saved scans. **ToDo** · Verify reuse, dependency changes and unknown coverage by source before changing processing. Keep VM 301 on the accepted build.
+**Current** · Phase 2 E1 · Started 30 December 2026 at 09:36 Chicago. The first saved-scan checks finished at 09:46. E1 remains open. VM 301 stays on the accepted build.
+
+**Checked in isolated Linux** · 370 tests passed with one test-library deprecation warning. Four synthetic 1,000-host files required four base analyses on each read before registration. After registration the first pass required four, the next required zero, duplicate bytes reused a result and a changed file required one. Original files and manifests stayed intact. Two scans with identical content in different scopes shared analysis but kept their own source links. A separate process reopened the data after a same-size, same-time change to one disposable UDP copy. Only that scan lost verified coverage. This tests saved results and source attribution. It does not establish user access rights or live performance. No app or Range changes.
+
+**ToDo** · Distinguish missing registration from conflicting records. Show the administrator which files were registered or need review and explain in the Guide when to prepare a saved scan. Continue dependency, freshness and coverage checks by source. Graphify at dadc465 matched the indexed application sources. Confirmed the registration paths in poc.py and device_configs.py.
 
 **Accepted** · 30 December 2026 at 09:35 Chicago. Chris approved 6f5a3f1 as the stable local demonstration build. Phase 1 is closed. This lifts the stabilization freeze for Phase 2. The full regression and Range checks still apply. Mission approval and promotion to main remain separate.
 
