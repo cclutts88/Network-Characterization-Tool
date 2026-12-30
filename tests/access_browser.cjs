@@ -460,6 +460,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('#nct-guide-steps li').count(),0);
   await click('Nmap');
   await page.locator('#scanNetwork').waitFor();
+  await page.locator('#scanNetwork').hover();
+  await page.getByText(/Ask an administrator to create or edit the network/).waitFor();
   assert.deepEqual(await page.locator('#scanNetwork option').allTextContents(),['Choose a network','Local · 192.0.2.0/28']);
   await page.locator('#scanNetwork').selectOption({index:1});
   await click('Review scan');await click('Cancel');
@@ -472,8 +474,52 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('#scope option').count(),1);
   assert.equal(await page.getByText('Saved accounts',{exact:true}).count(),0);
   await page.locator('[data-account]').check();
+  await page.locator('#plan').focus();
+  await page.getByText(/Enter a purpose and select Review plan/).waitFor();
   await page.locator('#purpose').fill('Training');await click('Review plan');
   await page.getByText('Verify your NCT account').waitFor();await click('Cancel');
+  // Finish a locked batch preview without contacting a device. A queued close
+  // from the password prompt can arrive after the same dialog has reopened.
+  await page.locator('#method').selectOption('batch');
+  let verification={},previews=0;
+  await page.route('**/api/access/unlock?*',route=>route.fulfill({json:verification}));
+  const target={address:'192.0.2.1',account:'fixture',port:22,commands:['Training']};
+  let targets=[target];
+  await page.route('**/api/access/preview?*',route=>{
+   previews++;return route.fulfill({json:{confirmation:'training',targets}})
+  });
+  await click('Review plan');
+  await page.locator('#question input[type=password]').fill('training');
+  await click('Verify and preview');
+  await page.getByText(/Session verification was not confirmed/).waitFor();
+  assert.equal(previews,0);
+  assert.match(await page.innerText('#vaultStatus'),/Vault locked/);
+  verification={verified:true};
+  await click('Review plan');
+  await page.locator('#question input[type=password]').fill('training');
+  await click('Verify and preview');
+  await page.locator('#dialog[open] #submit').filter({hasText:'Start collection'}).waitFor();
+  await page.locator('#dialog').evaluate(d=>d.dispatchEvent(new Event('close')));
+  assert.match(await page.innerText('#question'),/fixture @ 192\.0\.2\.1:22/);
+  assert.match(await page.innerText('#question'),/Training · test0/);
+  await click('Cancel');
+  assert.equal(await page.inputValue('#purpose'),'Training');
+  assert.equal(await page.inputValue('#method'),'batch');
+  assert.ok(await page.locator('[data-account]').isChecked());
+  for(const selector of ['#question','#question [data-target]']){
+   await click('Review plan');
+   await page.locator('#question .line').waitFor();
+   await page.locator(selector).evaluate(q=>q.replaceChildren());
+   await click('Start collection');
+   await page.locator('#dialog').waitFor({state:'hidden'});
+   assert.ok(!restrictedRequests.includes('/api/access/start'));
+  }
+  targets=[];
+  await click('Review plan');
+  await page.getByText(/Incomplete collection preview/).waitFor();
+  assert.ok(!await page.locator('#dialog').isVisible());
+  await page.unroute('**/api/access/unlock?*');
+  await page.unroute('**/api/access/preview?*');
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);

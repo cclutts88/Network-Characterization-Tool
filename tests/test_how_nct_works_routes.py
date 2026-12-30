@@ -18,6 +18,8 @@ def test_help_starts_with_available_actions():
     for text in (assigned, full):
         assert text.count("Scoped Nmap · Review one Saved Network") == 1
         assert "Verify your own NCT password" in text and "__WORKSPACE_STEPS__" not in text
+        assert "Cancel if the preview is empty" in text
+        assert "Complete means the pull finished" in text
     for text in ("Device password required", "Check the SSH request", "Cancel and close SSH", "Check stop status"):
         assert text in full and text in SHELL_SCRIPT
 

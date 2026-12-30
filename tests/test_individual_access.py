@@ -174,7 +174,12 @@ def test_policy(lab):
         assert "token" in result and "files" not in result, result
         assert c.get(target+"&filename=config.txt").status_code == 403
         assert lab.admin.post(lab.edit,json=dict(lab.body,independent=True)).status_code == 200
-        assert "token" not in c.get(target).json()
+        blocked = c.get(target).json()
+        assert "token" not in blocked and "authorized reviewer" in blocked["detail"]
+        with patch.object(main, "_latest_network_evidence", return_value={"hosts": []}):
+            unsupported = c.get(target).json()
+            assert "single matching inventory row" in unsupported["detail"]
+            assert not {"token", "choices", "identity"}.intersection(unsupported)
         change = dict(token=result["token"],roles=result["choices"],confirm_unknown=True,reason="Local evidence")
         assert c.post(lab.url("publish")+"&run="+run,json=change).status_code == 403
         with pytest.raises(HTTPException) as err:

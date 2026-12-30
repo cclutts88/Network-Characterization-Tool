@@ -1573,8 +1573,15 @@ SHELL_SCRIPT = r"""
         if(firstStep)return [control.textContent.trim(),firstStep,'Following this link only opens the workspace. Return to Reach after saving the evidence.'];
       }
       if(assigned && (control.closest('#scopeScan') || control.closest('#tabs') && control.textContent==='Nmap'))
-        return ['Scoped Nmap','Choose a Saved Network in the reviewed scope. Confirm its address and interface before Start scan.','Stay signed in. Refresh for your scan status. Manual addresses and schedules are unavailable.',['If a network is missing, ask the administrator to check its scope, overlaps and Nmap authorization.','Cancel makes no contact. Start scan uses Standard and honors Global No-Strike.']];
-      if(location.pathname==='/access'&&control.closest('main'))return assigned?accessGuide:permissionGuide(control);
+        return ['Scoped Nmap','Choose a Saved Network in the reviewed scope. Confirm its address and interface before Start scan.','Stay signed in. Refresh for your scan status. Manual addresses and schedules are unavailable.',['Ask an administrator to create or edit the network. For missing networks, check scope, overlaps and Nmap authorization.','Cancel makes no contact. Start scan uses Standard and honors Global No-Strike.']];
+      if(location.pathname==='/access'&&control.closest('main')){
+        if(!assigned)return permissionGuide(control);
+        if(control.matches('[data-account],#method,#iface,#purpose,#plan')||control.closest('label')?.querySelector('[data-account]'))
+          return ['Review collection plan','Choose one assigned account per device, the method and interface. Enter a purpose and select Review plan. Verify your own NCT password if asked.','Check every destination and its commands. Cancel an incomplete preview. Only Start collection makes contact.'];
+        if(control.closest('#rows details'))
+          return ['Review batch result','Check the device, time and run against the retained report. Confirm only roles that the report supports.','Complete means the pull finished. An unsupported role stays pending. Your scope may require another reviewer.'];
+        return accessGuide;
+      }
       if(control.matches('input[type=hidden]'))return null;
       if(location.pathname==='/device-config'){
         if(control.dataset.section==='manualPlan'||control.id==='fallbackPlan')return ['Collection plan','Check the address, device account and scope. Use the report to confirm the device role.','Opening the plan makes no SSH connection.'];

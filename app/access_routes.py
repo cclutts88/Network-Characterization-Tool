@@ -323,7 +323,11 @@ def result(request: Request, scope: str, run: str, filename: str = ""):
         data = _fields(review, "address batch outcome platform detail original_roles")
         if "files" in rights:
             data["files"] = review["files"]
-        if review["eligible"] and access.publication_allowed(db, who, run, scope):
+        if not review["eligible"]:
+            return data
+        if not access.publication_allowed(db, who, run, scope):
+            data["detail"] = "An authorized reviewer must publish this result. Check the scope’s review rule and your permissions."
+        else:
             data.update(token=review["token"], choices=review["choices"],
                         identity=_fields(review["identity"], "make model"))
         return data

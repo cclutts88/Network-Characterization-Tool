@@ -1,6 +1,8 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**First-use review** · 29 December 2026 · 20:24:10–20:45:27 Chicago. Two blind Linux exercises. A delayed password-dialog close erased the batch review on 1ae2654. Development correction passed 224 focused tests, six browser widths and a fresh analyst retry. No live change. **ToDo** · Validate the corrected build on disposable Proxmox, investigate the transient review conflict, and retest linked roles, scan allowance, batch guidance, service comparisons and a policy-only scenario. [First-use report](docs/WORKSTATION_FIRST_USE.md)
+
 ## Current work and adopted delivery order
 
 **Installed on VM 301** · 29 December 2026 · Started 18:35:33 Chicago · Live verification finished 19:52:07 Chicago. Local Range only. Update and Recovery installed 1ae2654 from d106929 after a successful isolated upgrade and restore. Both live comparisons matched all 96,064 retained files, 193 registered artifacts, permissions and vault access. The collection pause cleared.

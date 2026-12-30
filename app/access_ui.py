@@ -70,7 +70,11 @@ function ask(heading,html,label,fn,area=scopeName(),cancelLabel='Cancel'){
  $('question').innerHTML=`<h2 id="questionTitle">${esc(heading)}</h2><p>${esc(area)} · Signed in as ${esc(ctx.username)}</p>${html}`;
  $('cancel').textContent=cancelLabel;
  $('submit').textContent=label;
+ const targets=all('#question [data-target] b');
  $('confirm').onsubmit=e=>{e.preventDefault();const fields=new FormData(e.target);
+  if(!$('question').querySelector('#questionTitle')||targets.some(t=>!$('question').contains(t)||!t.textContent.trim())){
+   $('dialog').close();showError(Error('Review unavailable. Open the review again.'));return
+  }
   const first=e.target.querySelector('[name="role"]');
   if(first&&!fields.has('role')){
    first.setCustomValidity('Select at least one role to publish.');first.reportValidity();
@@ -79,7 +83,8 @@ function ask(heading,html,label,fn,area=scopeName(),cancelLabel='Cancel'){
   $('dialog').close();$('question').replaceChildren();action(()=>fn(fields))};
  $('dialog').showModal()
 }
-$('dialog').onclose=()=>{$('question').replaceChildren()};
+// A close event from password verification may arrive after preview opens.
+$('dialog').onclose=()=>{if(!$('dialog').open)$('question').replaceChildren()};
 $('cancel').onclick=()=>$('dialog').close();
 window.onpageshow=e=>{if(e.persisted)location.reload()};
 function describe(a){return a.name+' · '+a.username+' @ '+a.address+':'+a.port+' · v'+a.version}
@@ -336,9 +341,13 @@ function devices(){
  const collection=methods.length&&can('use')&&available.length;
  $('content').innerHTML=`<section><div class="head"><h2>Devices in ${esc(scopeName())}</h2>
  ${methods.length&&!available.length?'<p>Cannot collect until an eligible account is assigned.</p>':''}
- ${collection?`<div class="row">${current.unlocked?'<span class="ok">Verified this session</span><button id="lock">Lock vault</button>':'Vault locked'}</div>`:''}</div>
+ ${collection?'<div class="row" id="vaultStatus"></div>':''}</div>
  <div id="rows"></div></section>`;
- if($('lock'))$('lock').onclick=()=>action(async()=>{await api('lock',{},{});await load('Vault locked.')});
+ function showVaultStatus(){
+  $('vaultStatus').innerHTML=current.unlocked?'<span class="ok">Verified this session</span><button id="lock">Lock vault</button>':'Vault locked';
+  if($('lock'))$('lock').onclick=()=>action(async()=>{await api('lock',{},{});await load('Vault locked.')});
+ }
+ if(collection)showVaultStatus();
  const ips=new Set([...available.map(a=>a.address),...Object.keys(current.devices)]);
  if(!ips.size)$('rows').textContent='No eligible assigned accounts or pending batch results.';
  for(const ip of ips){
@@ -367,7 +376,10 @@ function devices(){
    interface:$('iface').value,reason:$('purpose').value.trim()};
   const preview=async()=>{
    const data=await api('preview',{},plan);
-   ask('Confirm collection',`<p>${esc(plan.reason)} · ${esc(plan.interface)}</p>${data.targets.map(t=>`<div class="line"><b>${esc(t.account)} @ ${esc(t.address)}:${t.port}</b><details><summary>Commands</summary>${t.commands.map(esc).join('<br>')}</details></div>`).join('')}
+   if(!data?.confirmation||!Array.isArray(data.targets)||data.targets.length!==ids.length||
+      data.targets.some(t=>!t?.address||!t.account||!Number.isInteger(t.port)||t.port<1||t.port>65535||!Array.isArray(t.commands)||!t.commands.length))
+    throw Error('Incomplete collection preview. Review the plan again.');
+   ask('Confirm collection',`<p>${esc(plan.reason)} · ${esc(plan.interface)}</p>${data.targets.map(t=>`<div class="line" data-target><b>${esc(t.account)} @ ${esc(t.address)}:${t.port}</b><details><summary>Commands</summary>${t.commands.map(esc).join('<br>')}</details></div>`).join('')}
     <p>${plan.mode==='batch'?'Each result will wait for review on its device row.':'Verified results take effect immediately.'}</p>`,'Start collection',async()=>{
      notice('Collection in progress. Keep this page open.');
      const out=await api('start',{}, {...plan,confirmation:data.confirmation});
@@ -376,14 +388,16 @@ function devices(){
   };
   if(current.unlocked)return action(preview);
   ask('Verify your NCT account','<label class="field">Your NCT password<input name="password" type="password" autocomplete="current-password" required></label><p>This unlocks your session. You will confirm separately before contact.</p>','Verify and preview',async f=>{
-    await api('unlock',{}, {password:f.get('password')});await load('Session verified.');await preview()
+    const result=await api('unlock',{}, {password:f.get('password')});
+    if(result?.verified!==true)throw Error('Session verification was not confirmed. Refresh and review again.');
+    current.unlocked=true;showVaultStatus();notice('Session verified.');await preview()
   })
  }
 }
 async function reviewResult(container,run,at){
  const data=await api('result',{run});
  container.innerHTML=`<p>${esc(data.platform)} · ${esc(data.outcome)} · ${esc(data.original_roles.join(', '))}</p>${(data.files||[]).map(filename=>`<a href="${url('result',{run,filename})}">${esc(filename)}</a>`).join(' · ')}`;
- if(!data.token){container.insertAdjacentHTML('beforeend',`<p>${data.choices?'Publication unavailable.':data.outcome==='complete'?'Publication unavailable. Check review permissions and evidence.':esc(data.detail)}</p>`);return}
+ if(!data.token){container.insertAdjacentHTML('beforeend',`<p>${esc(data.detail||'Publication unavailable.')}</p>`);return}
  const button=document.createElement('button');button.textContent='Review for publication';container.append(button);
  button.onclick=()=>ask('Publish result for '+data.address,`<p>Batch ${esc(data.batch)} · ${esc(at)}<br>Run ${esc(run)}<br>Original roles · ${esc(data.original_roles.join(', '))}</p><p>${esc(data.identity.make||'Unknown make')} · ${esc(data.identity.model||'Unknown model')}</p>
   ${data.choices.map(role=>`<label><input name="role" type="checkbox" value="${esc(role)}">${esc(role)}</label>`).join('')}

@@ -16,7 +16,8 @@ def how_nct_works_page(*, assigned: bool = False, app_version: str = "developmen
 <details><summary>Device Collections · Verify, start and review</summary><div>
 <p>Select one assigned account per device, choose Single device or Reviewed batch, select the accountability interface and give a purpose. Choose Review plan. Verify your own NCT password once for this session. Review the destinations and commands. Only Start collection makes contact. Lock vault or sign out when finished.</p>
 <p>A single verified collection takes effect immediately. For a batch, expand Review batch result on the device row. Match the time, batch and run before approving. Check retained files when permitted, confirm supported roles, acknowledge unknown hardware where applicable and record a reason before publishing. If blocked, leave it for an authorized reviewer. Originals remain unchanged.</p>
-<p>After a failed sign-in, stop and have the saved account reviewed. For a changed plan or expired session, refresh, verify and review again.</p></div></details>
+<p>Cancel if the preview is empty or a target is wrong. For a changed plan or expired session, refresh, verify and review again. After a failed sign-in, stop and have the saved account reviewed.</p>
+<p>Complete means the pull finished. If the report cannot establish the platform or role, leave it pending. If a different reviewer is required, give them the scope, device and run ID.</p></div></details>
 '''
     page = r'''<!doctype html>
 <html class="nct-shell-loading" lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
