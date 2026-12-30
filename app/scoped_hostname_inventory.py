@@ -41,8 +41,10 @@ _SOURCES = _PRIMARY_CTE.replace("assignment.scope_id = ?", "assignment.scope_id 
       AND (:ip='' OR endpoint.address=:ip)
       AND NOT EXISTS (
           SELECT 1 FROM retired WHERE identity_value=source.observation_id
-            AND identity_namespace='artifact_observation:' || source.observation_id
-            AND source_family=CASE source.source_kind WHEN 'nmap_scan' THEN 'nmap_scan_run' ELSE 'nmap_import' END
+            AND ((source.source_kind='nmap_scan' AND source_family='nmap_scan_run'
+                  AND identity_namespace='artifact_observation:' || source.observation_id)
+              OR (source.source_kind='nmap_import' AND source_family='nmap_import'
+                  AND identity_namespace='encounter_id'))
       )
 ), scoped_session AS (
     SELECT session.import_id, session.receipt_id, session.source_ip, session.destination_ip,

@@ -142,6 +142,7 @@ def test_guide_distinguishes_count_units_report_coverage_and_device_comparisons(
     assert "pfSense state file cannot serve as either configuration" in guide
     assert "No paths evaluated</strong> leaves exposure unknown" in guide
     assert "SearchSploit warnings can cover other networks" in guide
+    assert "Retiring unrelated evidence leaves a verified Reach report available" in guide
     assert "Open evidence displays one collection" in guide and "Compare collections" in guide
 
 
@@ -2206,7 +2207,7 @@ def test_reachability_view_has_grouped_source_exposure_reports():
     assert 'id="exportReport"' in html
     assert "/api/reachability/exposure-reports" in html
     assert "Ports unchanged" in html
-    assert "No report yet" in html
+    assert "No active report" in html and "No report yet" not in html
     assert "out of date" in html
     assert "Retained route, policy, and NAT objects" in html
     assert "function evidenceCard(item)" in html

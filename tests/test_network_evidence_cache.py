@@ -1248,7 +1248,7 @@ def test_analyze_hunt_and_reach_share_only_the_base_model(monkeypatch):
     monkeypatch.setattr(
         main,
         "_build_latest_network_evidence",
-        lambda _groups: builds.append("base") or base,
+        lambda _groups, _imports: builds.append("base") or base,
     )
     monkeypatch.setattr(main, "reset_oui_database_cache", lambda: None)
     monkeypatch.setattr(main, "_hunting_retirement_token", lambda: "stable")
@@ -1677,7 +1677,7 @@ def test_combined_scan_companion_xml_reaches_paged_inventory(tmp_path, monkeypat
     monkeypatch.setattr(
         main,
         "_build_latest_network_evidence",
-        lambda _groups: {
+        lambda _groups, _imports: {
             "hosts": [],
             "findings": [],
             "warnings": [],

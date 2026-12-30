@@ -236,7 +236,7 @@ def test_report_readback_only_returns_the_active_matching_result(tmp_path, monke
     hunting = {"findings": [finding], "source": {"scope_summaries": [{"run_ids": [run]}]}}
     monkeypatch.setattr(main, "DB_PATH", db)
     monkeypatch.setattr(main, "_saved_network_for_report", lambda _: (target, [target]))
-    monkeypatch.setattr(main, "_latest_network_evidence", lambda: hunting)
+    monkeypatch.setattr(main, "_latest_network_evidence", lambda **kw: hunting)
     monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: [])
     monkeypatch.setattr(main, "enrich_hunting_with_searchsploit", lambda _: {})
 

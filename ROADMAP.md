@@ -1,11 +1,17 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Phase 2 E1 · Saved Reach reports** · 30 December 2026, 11:55–12:14 Chicago. Reach now checks the evidence behind each saved assessment. Retiring a verified unrelated source leaves the report, date and original links available. When a required source retires, Reach withholds the result and offers **Generate report**. The Guide and How NCT Works explain when to reassess.
+
+**Checks** · 3,762 isolated Linux tests, 27 JavaScript suites, the Chromium walkthrough, 42 novice checks and 151 disposable local Proxmox checks passed. Across an application restart, the unrelated assessment remained available and the dependent one stayed hidden. Both stored reports were unchanged. All six files, including the originals and registered copies, kept their contents and modification times. Synthetic data only. VM 301 remains on the accepted demonstration build 6f5a3f1.
+
+**Limits** · Earlier reports can lack indirect source details. Regenerate once from active evidence if Reach cannot verify them. Unknown sources, overlapping addresses, device policies, alternative routes and warnings covering the whole inventory can prevent a safe match. No automatic regeneration or changes to original files.
+
 **Phase 2 E1 · Map history** · 30 December 2026, 11:26–11:46 Chicago. Map now selects the latest usable report for each scoped device first. It considers all eligible collections together so links between devices remain visible. The former 300-record cutoff no longer applies to Map. The Device Review list retains its separate limit. Under Evidence, expand **Same configuration** to see earlier matching receipts. In compact Map choose **Open full details** first.
 
 **Checks** · 3,729 isolated Linux tests, 27 JavaScript suites, the Chromium walkthrough and 100 disposable local Proxmox checks passed. The novice reviewer opened 36 original links. Across a fresh process, 304 collections retained all their dates and links across four versions and three scoped devices. Contents and modification times matched on 610 test paths. A separate case kept 305 distinct devices visible. Synthetic data only. No deployment or changes to VM 301 (6f5a3f1).
 
-**Limits** · Matching file hashes alone cannot join different devices, scopes or uncertain identities. Each receipt keeps its own history and eligibility. Grouping saves repeated analysis and screen space. It neither deletes original files nor reduces their disk usage. Independent files still require verification. Next, check when an unrelated retirement should leave a saved Reach report available.
+**Limits** · Matching file hashes alone cannot join different devices, scopes or uncertain identities. Each receipt keeps its own history and eligibility. Grouping saves repeated analysis and screen space. It neither deletes original files nor reduces their disk usage. Independent files still require verification. The Reach review is recorded above.
 
 **Phase 2 E1** · 30 December 2026, 10:57–11:22 Chicago. Evidence dates now respect time zones and keep the original text. Scan comparisons require a known order. A gap cannot establish that a host or port disappeared. Reach distinguishes unchanged ports from a fresh assessment. The Guide, tutorial and How NCT Works explain those limits.
 
@@ -13,7 +19,7 @@ Foundational Redesign and Governing Roadmap
 
 **Earlier experiment** · Before this fix one busy device occupied all 300 places in a 304-collection Map test. A trial grouped the 304 receipts into four versions across three scoped identities. The first change only corrected observation order. The Map history work above supersedes that limit.
 
-**Follow-up** · Reach can still withhold a saved report after an unrelated retirement. Check dependencies before narrowing that protection. At 900 pixels the tutorial badge can obscure part of the refresh interval. Refresh and tutorial controls remain usable.
+**Follow-up** · At 900 pixels the tutorial badge can obscure part of the refresh interval. Refresh and tutorial controls remain usable.
 
 **Verified** · 30 December 2026, 10:30–10:44 Chicago. Withdrawing a superseded collection no longer rebuilds or interrupts the current device view. NCT checks the selected records again after verifying files. A selected retirement during verification can stop that read. Reopening shows the eligible fallback or removes the device if none remains. The Guide, tutorial, Map help and preview explain retirement more accurately.
 

@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import sqlite3
 import json
 from pathlib import Path
+from urllib.parse import unquote
+
+from app.evidence_retirement_sources import (
+    ARKIME_SESSIONS_IMPORT, ARKIME_SUMMARY_IMPORT, DEVICE_COLLECTION,
+    HOSTNAME_EVIDENCE_UPLOAD, NMAP_IMPORT, NMAP_SCAN_RUN,
+)
+from app.retirement_guard import RetirementGuardError, _event_receipts
 
 from app.database import connect_database, initialize_once_per_database
 from app.evidence_retirement import (
     RetiredEvidenceDependency,
     require_active_encounter,
-    require_retirement_authority,
+    EvidenceRetirementError,
     require_retirement_authority_token,
     retirement_authority_token,
 )
@@ -74,6 +83,162 @@ def snapshot_changes(previous: list[str], current: list[str]) -> dict:
     }
 
 
+def topology_sources(topology: dict, imports: dict) -> dict:
+    """Index Map's actual source links by address, including aliases and conflicts.
+
+    Only the private network cache carries these IDs. Import URLs identify bytes,
+    so bind them to the observation chosen in the same verified snapshot.
+    """
+    result = {}
+    for node in topology.get("nodes") or []:
+        refs = set()
+        sources = list(node.get("sources") or [])
+        sources.extend({"url": item.get("source_url")} for item in node.get("mac_observations") or [])
+        for source in sources:
+            if source.get("kind") in {"saved_network", "mission_role_declaration"}:
+                continue
+            if source.get("kind") == "analyst_host_identity":
+                name = node.get("analyst_hostname") or {}
+                if (source.get("ip") == node.get("ip") and source.get("url")
+                        and source["url"] == name.get("review_url") and name.get("decision_id")):
+                    refs.add(("decision", name["decision_id"]))
+                    continue
+            parts = str(source.get("url") or "").split("/")
+            if len(parts) < 4 or parts[:2] != ["", "api"]:
+                refs.add(("", ""))
+                continue
+            kind, key = parts[2], unquote(parts[3])
+            if kind == "imports":
+                refs.add((NMAP_IMPORT, imports.get(key) or ""))
+            elif kind == "scan-runs":
+                refs.add((NMAP_SCAN_RUN, key))
+            elif kind == "device-configs":
+                refs.add((DEVICE_COLLECTION, key))
+            else:
+                refs.add(("", ""))
+        for address in (node.get("ip"), *(node.get("addresses") or [])):
+            if address and refs:
+                result.setdefault(address, set()).update(refs)
+    return {key: sorted(values) for key, values in result.items()}
+
+
+def report_dependencies(hunting: dict, devices: list[dict], report: dict,
+                        port_snapshot: list[str]) -> tuple[list[dict], bool]:
+    """Freeze identities used by this report, never just IPs or content hashes."""
+    topology = hunting.get("_reach_sources")
+    complete = topology is not None
+    # Alternative routes, exclusions, policy and NAT may depend on any device
+    # evaluated, even one that did not win the final path selection.
+    identities = {(DEVICE_COLLECTION, device.get("run_id") or "") for device in devices}
+    runs = {
+        run for group in (hunting.get("source") or {}).get("scope_summaries") or []
+        for run in group.get("run_ids") or [] if run
+    }
+    # The port comparison can include observations that are not evaluable
+    # services (for example, port zero). Never omit them from retirement.
+    addresses = {row.split("|", 1)[0] for row in port_snapshot}
+    addresses.update(item["ip"] for item in report["services"])
+    # A scan with only closed ports can supply the only coverage for this
+    # network. Its retirement must not leave a device-only baseline.
+    target = report["target"]
+    subnet = ipaddress.ip_network(target["cidr"])
+    for host in hunting.get("hosts") or []:
+        if not host.get("scan_coverages") or (target.get("scope_id") and host.get("scope_id") != target["scope_id"]):
+            continue
+        try:
+            if ipaddress.ip_address(host["ip"]) in subnet:
+                addresses.add(host["ip"])
+        except (KeyError, ValueError):
+            complete = False
+    for source in report["sources"]:
+        for path in source["results"]:
+            translated = path["query"].get("effective_destination")
+            if translated:
+                addresses.add(translated)
+    # Reach rejects ambiguous addresses anywhere in a source subnet.
+    if report["services"]:
+        from app.reachability import _overlapping_scope_addresses
+
+        networks = [ipaddress.ip_network(s["cidr"], strict=False)
+                    for s in report["sources"] if s.get("cidr")]
+        addresses.update(ip for ip in _overlapping_scope_addresses(hunting)
+                         if any(ipaddress.ip_address(ip) in net for net in networks))
+    decisions = {
+        (service["ip"], service["analyst_hostname"]["decision_id"])
+        for service in report["services"] if (service.get("analyst_hostname") or {}).get("decision_id")
+    }
+    for ip in addresses:
+        for family, source in (topology or {}).get(ip, []):
+            if family == "decision":
+                if (ip, source) not in decisions:
+                    complete = False
+            else:
+                identities.add((family, source))
+    # Scan groups may contribute coverage, host fields or warnings even when
+    # the rendered path itself has no scan link.
+    # An unavailable provider reports only its own state. Other warnings
+    # may summarize inventory-wide query limits or failed lookups.
+    lookup = report["searchsploit"]
+    all_runs = bool(lookup["warnings"]) and lookup["status"] != "searchsploit_unavailable"
+    for bucket in ("hosts", "findings"):
+        for item in hunting.get(bucket) or []:
+            if item.get("ip") not in addresses or item.get("evidence_kind") == "device_configuration":
+                continue
+            refs = item.get("source_refs") or []
+            if not refs:
+                all_runs = True
+            for ref in refs:
+                if ref.get("kind") in {"device_configuration", "configuration_output"}:
+                    continue  # Map links above cover these.
+                if ref.get("run_id") not in runs:
+                    all_runs = True
+                else:
+                    identities.add((NMAP_SCAN_RUN, ref["run_id"]))
+    if all_runs:
+        identities.update((NMAP_SCAN_RUN, run) for run in runs)
+    if not any(family == NMAP_SCAN_RUN for family, _ in identities):
+        complete = False
+    if any(not family or not key for family, key in identities):
+        complete = False
+    return [
+        {"source_family": family, "encounter_id": key}
+        for family, key in sorted(identities) if family and key
+    ], complete
+
+
+def matches_network(record: dict, network: dict) -> bool:
+    target = record["report"].get("target") or {}
+    return (
+        target.get("saved_network_id") == network["saved_network_id"]
+        and target.get("scope_id") == network.get("scope_id")
+        and target.get("cidr") == str(ipaddress.ip_network(network["cidr"], strict=False))
+    )
+
+
+def require_current_target(db, target):
+    """Route targets always carry the reviewed association, even when unset."""
+    from app.saved_networks import get_saved_network_on_connection
+    from app.saved_network_scope_associations import current_scope_association_in_transaction
+
+    if "network_scope_association" not in target:
+        return  # Standalone storage callers do not resolve a live network.
+    key = target["saved_network_id"]
+    network = get_saved_network_on_connection(db, key)
+    association = current_scope_association_in_transaction(db, key) or {}
+    if (not network or not network["active"] or network["cidr"] != target["cidr"]
+            or association.get("scope_id") != target.get("scope_id")
+            or association.get("association_id") != (target["network_scope_association"] or {}).get("association_id")):
+        raise RetiredEvidenceDependency("Saved Network changed while checking the report")
+
+
+def _binding_digest(stored, snapshot):
+    # Detect loss or substitution of a source list, including a partial list.
+    return hashlib.sha256(json.dumps(
+        [stored.get(key) for key in ("contract", "retirement_authority", "source_dependencies", "report")] + [snapshot],
+        sort_keys=True, separators=(",", ":"),
+    ).encode()).hexdigest()
+
+
 def save_exposure_report(
     db_path: Path,
     *,
@@ -83,6 +248,7 @@ def save_exposure_report(
     report: dict,
     source_dependencies: list[dict] | None = None,
     authority_token: dict | None = None,
+    complete: bool = False,
 ) -> None:
     init_exposure_report_storage(db_path)
     with connect_database(db_path) as db:
@@ -92,6 +258,7 @@ def save_exposure_report(
                 "a saved exposure report requires an exact retirement authority token"
             )
         require_retirement_authority_token(db, authority_token)
+        require_current_target(db, saved_network)
         dependencies = source_dependencies or []
         for dependency in dependencies:
             require_active_encounter(
@@ -100,11 +267,13 @@ def save_exposure_report(
                 encounter_id=str(dependency["encounter_id"]),
             )
         stored_report = {
-            "contract": "nct-reach-exposure-report-v2",
+            "contract": "nct-reach-exposure-report-v3" if complete else "nct-reach-exposure-report-v2",
             "report": report,
             "retirement_authority": authority_token,
             "source_dependencies": dependencies,
         }
+        if complete:
+            stored_report["binding_digest"] = _binding_digest(stored_report, port_snapshot)
         db.execute(
             """
             INSERT INTO reach_exposure_reports (
@@ -137,48 +306,123 @@ def _row_to_record(row: tuple) -> dict:
     stored = json.loads(row[6])
     protected = (
         stored if isinstance(stored, dict)
-        and stored.get("contract") == "nct-reach-exposure-report-v2"
+        and stored.get("contract") in ("nct-reach-exposure-report-v2", "nct-reach-exposure-report-v3")
         else None
     )
+    complete = bool(protected and protected["contract"] == "nct-reach-exposure-report-v3")
+    snapshot = json.loads(row[5])
+    valid = protected and (not complete or stored.get("binding_digest") == _binding_digest(stored, snapshot))
     return {
+        "complete": complete,
         "saved_network_id": row[0],
         "target_name": row[1],
         "target_cidr": row[2],
         "generated_at": row[3],
         "generated_by": row[4],
-        "port_snapshot": json.loads(row[5]),
+        "port_snapshot": snapshot,
         "report": protected.get("report") if protected else stored,
-        "source_dependencies": protected.get("source_dependencies") if protected else None,
+        "source_dependencies": protected.get("source_dependencies") if valid else None,
         "retirement_authority": protected.get("retirement_authority") if protected else None,
     }
 
 
-def _active_report(db, record: dict) -> bool:
-    require_retirement_authority(db)
-    dependencies = record.get("source_dependencies")
-    # Older reports did not freeze their exact source encounters. Keep the saved
-    # row for audit, but never expose its embedded evidence after retirement
-    # becomes authoritative because safe dependency filtering is impossible.
-    if dependencies is None:
-        return False
-    if record.get("retirement_authority") != retirement_authority_token(db):
-        return False
-    for dependency in dependencies:
-        try:
-            require_active_encounter(
-                db,
-                source_family=str(dependency["source_family"]),
-                encounter_id=str(dependency["encounter_id"]),
-            )
-        except RetiredEvidenceDependency:
+def _names_still_supported(db, db_path, report):
+    from app.scoped_hostnames import current_hostname_selection
+
+    db.row_factory = sqlite3.Row
+    verified = set()
+    for service in report.get("services") or []:
+        name = service.get("analyst_hostname")
+        if not name:
+            continue
+        if not isinstance(name, dict) or not name.get("decision_id"):
             return False
+        identity = (name["decision_id"], service.get("scope_id"), service.get("ip"), name.get("hostname"))
+        if identity in verified:
+            continue
+        cursor = db.execute(
+            """SELECT * FROM scoped_hostname_decisions
+               WHERE decision_id=? AND scope_id=? AND ip=? AND action='approved'""",
+            identity[:3],
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return False
+        selected = current_hostname_selection(db, db_path, row)
+        if selected["status"] != "approved" or selected["hostname"] != name.get("hostname"):
+            return False
+        verified.add(identity)
     return True
+
+
+def _active_reports(db, db_path, records):
+    """Use one read snapshot and one verified history for the entire catalog."""
+    current = retirement_authority_token(db)
+    history = None
+    for key, record in records.items():
+        saved = record["retirement_authority"]
+        deps = record["source_dependencies"]
+        if not isinstance(record["report"], dict) or not isinstance(deps, list) or not isinstance(saved, dict):
+            continue
+        revision = saved.get("revision")
+        if (type(revision) is not int or not 0 <= revision <= current["revision"]
+                or saved.get("lineage_id") != current["lineage_id"]):
+            continue
+        if not all(isinstance(item, dict)
+                   and item.get("source_family") in (NMAP_SCAN_RUN, DEVICE_COLLECTION, NMAP_IMPORT)
+                   and isinstance(item.get("encounter_id"), str)
+                   and item["encounter_id"] and item["encounter_id"].strip() == item["encounter_id"]
+                   for item in deps):
+            continue
+        if current == saved:
+            try:
+                for item in deps:
+                    require_active_encounter(db, source_family=item["source_family"],
+                                             encounter_id=item["encounter_id"])
+            except RetiredEvidenceDependency:
+                continue
+        else:
+            if not deps or revision == current["revision"]:
+                continue
+            if history is None:
+                try:
+                    lineage, events = _event_receipts(db)
+                except RetirementGuardError as exc:
+                    raise EvidenceRetirementError("Cannot verify retirement history") from exc
+                history = {0: "root"}
+                retired = set()
+                # Old reports omitted indirect identities. Only Arkime summaries
+                # are known to have no contribution to those reports.
+                last_indirect = last_unknown = 0
+                for event in events:
+                    family = event["source_family"]
+                    history[event["revision"]] = event["event_digest"]
+                    retired.add((family, event["encounter_id"]))
+                    if family != ARKIME_SUMMARY_IMPORT:
+                        last_indirect = event["revision"]
+                    if family not in (NMAP_SCAN_RUN, DEVICE_COLLECTION, NMAP_IMPORT,
+                                      HOSTNAME_EVIDENCE_UPLOAD, ARKIME_SESSIONS_IMPORT, ARKIME_SUMMARY_IMPORT):
+                        last_unknown = event["revision"]
+            if (lineage != saved["lineage_id"] or revision not in history
+                    or saved.get("event_digest") != history[revision]
+                    or revision < last_unknown
+                    or (not record["complete"] and revision < last_indirect)
+                    or any((item["source_family"], item["encounter_id"]) in retired for item in deps)):
+                continue
+            if record["complete"]:
+                try:
+                    if not _names_still_supported(db, db_path, record["report"]):
+                        continue
+                except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
+                    continue
+        yield key, record
 
 
 def get_exposure_report(
     db_path: Path, saved_network_id: str, *, active_only: bool = False,
 ) -> dict | None:
-    with connect_database(db_path) as db:
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
         row = db.execute(
             """
             SELECT saved_network_id, target_name, target_cidr, generated_at,
@@ -190,15 +434,16 @@ def get_exposure_report(
             (saved_network_id,),
         ).fetchone()
         record = _row_to_record(row) if row else None
-        if active_only and record is not None and not _active_report(db, record):
-            return None
+        if active_only and record is not None:
+            return dict(_active_reports(db, db_path, {saved_network_id: record})).get(saved_network_id)
     return record
 
 
 def _all_exposure_reports(
     db_path: Path, *, active_only: bool = False,
 ) -> dict[str, dict]:
-    with connect_database(db_path) as db:
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
         rows = db.execute(
             """
             SELECT saved_network_id, target_name, target_cidr, generated_at,
@@ -209,10 +454,7 @@ def _all_exposure_reports(
         ).fetchall()
         records = {row[0]: _row_to_record(row) for row in rows}
         if active_only:
-            records = {
-                key: record for key, record in records.items()
-                if _active_report(db, record)
-            }
+            records = dict(_active_reports(db, db_path, records))
     return records
 
 
@@ -261,7 +503,7 @@ def list_exposure_report_summaries(
             },
         }
         record = retained_reports.get(saved_network_id)
-        if record:
+        if record and (not active_only or matches_network(record, network)):
             current = exposure_port_snapshot(hunting, str(network.get("cidr") or ""), network.get("scope_id"))
             base.update(exposure_report_status(record, current))
         summaries.append(base)

@@ -416,6 +416,10 @@ from app.reachability import (
 from app.reachability_ui import reachability_page
 from app.saved_networks import list_saved_networks
 from app.exposure_reports import (
+    matches_network,
+    report_dependencies,
+    require_current_target,
+    topology_sources,
     exposure_port_snapshot,
     exposure_report_status,
     get_exposure_report,
@@ -5626,7 +5630,7 @@ def _capture_network_evidence_snapshot():
     )
 
 
-def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
+def _build_latest_network_evidence(groups: list[list[dict]], imports: dict | None = None) -> dict:
     from app.network_map import build_topology
     from app.scoped_hostnames import approved_scoped_names
 
@@ -5674,6 +5678,7 @@ def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
             "subnets": scope_subnets,
             "run_ids": description.get("run_ids") or [],
         })
+    topology = build_topology()
     result = correlate_hunting_identity(merge_hunting_analyses(
         analyses,
         source={
@@ -5686,22 +5691,27 @@ def _build_latest_network_evidence(groups: list[list[dict]]) -> dict:
             "scope_summaries": scope_summaries,
             "evidence": {"label": "Latest network evidence", "sources": sources},
         },
-    ), build_topology(), include_configuration_devices=True)
+    ), topology, include_configuration_devices=True)
+    if imports is not None:
+        result["_reach_sources"] = topology_sources(topology, imports)
     return result
 
 
-def _latest_network_evidence() -> dict:
+def _latest_network_evidence(*, for_report: bool = False) -> dict:
     def build(context: dict) -> dict:
         # The descriptor carries an exact OUI identity. A miss after that identity
         # changes must not reuse the loader's older process-local lookup table.
         reset_oui_database_cache()
-        result = _build_latest_network_evidence(context["groups"])
+        result = _build_latest_network_evidence(context["groups"], context.get("reach_imports"))
         if context.get("source_revision"):
             result["source_revision"] = context["source_revision"]
         return result
 
     try:
-        return _NETWORK_EVIDENCE_CACHE.get(_capture_network_evidence_snapshot, build)
+        result = _NETWORK_EVIDENCE_CACHE.get(_capture_network_evidence_snapshot, build)
+        if not for_report:
+            result.pop("_reach_sources", None)
+        return result
     except EvidenceRetirementError as exc:
         raise HTTPException(
             status_code=503,
@@ -7512,25 +7522,22 @@ def generate_source_exposure_report() -> dict:
     return result
 
 
-def _exposure_report_dependencies(
-    hunting: dict, device_analyses: list[dict],
-) -> list[dict]:
-    """Freeze the exact encounter identities that make a saved report readable."""
-    identities = {
-        (NMAP_SCAN_RUN, str(run_id))
-        for scope in (hunting.get("source") or {}).get("scope_summaries") or []
-        for run_id in scope.get("run_ids") or []
-        if run_id
-    }
-    identities.update({
-        (DEVICE_COLLECTION, str(item.get("run_id")))
-        for item in device_analyses
-        if item.get("run_id")
-    })
-    return [
-        {"source_family": family, "encounter_id": encounter_id}
-        for family, encounter_id in sorted(identities)
-    ]
+def _report_authority(targets=()) -> dict:
+    try:
+        with connect_database(DB_PATH, read_only=True) as db:
+            db.execute("BEGIN")
+            for target in targets:
+                require_current_target(db, target)
+            return retirement_authority_token(db)
+    except RetiredEvidenceDependency as exc:
+        raise HTTPException(status_code=409, detail="Saved Network changed. Refresh the report list.") from exc
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify retirement history.") from exc
+
+
+def _check_report_authority(expected: dict, targets) -> None:
+    if _report_authority(targets) != expected:
+        raise HTTPException(status_code=409, detail="Retained evidence changed. Refresh the report list.")
 
 
 def _saved_network_for_report(saved_network_id: str) -> tuple[dict, list[dict]]:
@@ -7554,44 +7561,47 @@ def _report_networks_with_scope(networks: list[dict]) -> list[dict]:
 
 @app.get("/api/reachability/exposure-reports")
 def list_retained_exposure_reports() -> dict:
-    retirement_token = _hunting_retirement_token()
+    retirement_token = _report_authority()
     hunting = _latest_network_evidence()
     networks = _report_networks_with_scope(list_saved_networks(DB_PATH))
+    try:
+        reports = list_exposure_report_summaries(DB_PATH, networks, hunting, active_only=True)
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify retirement history.") from exc
     result = {
         "status": "exposure_report_catalog_complete",
-        "reports": list_exposure_report_summaries(
-            DB_PATH, networks, hunting, active_only=True,
-        ),
+        "reports": reports,
         "disclaimer": "Freshness compares retained observed ports and sends no network traffic.",
     }
-    _require_stable_hunting_retirement_token(retirement_token, operation="Reach")
+    _check_report_authority(retirement_token, networks)
     return result
 
 
 @app.get("/api/reachability/exposure-reports/{saved_network_id}")
 def get_retained_exposure_report(saved_network_id: str) -> dict:
-    retirement_token = _hunting_retirement_token()
+    retirement_token = _report_authority()
     network, _ = _saved_network_for_report(saved_network_id)
-    record = get_exposure_report(DB_PATH, saved_network_id, active_only=True)
-    if record is None:
-        raise HTTPException(status_code=404, detail="No exposure report has been generated for this Saved Network")
+    try:
+        record = get_exposure_report(DB_PATH, saved_network_id, active_only=True)
+    except (EvidenceRetirementError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify retirement history.") from exc
+    if record is None or not matches_network(record, network):
+        raise HTTPException(status_code=404, detail="No active exposure report is available for this Saved Network")
     current = exposure_port_snapshot(_latest_network_evidence(), network["cidr"], network.get("scope_id"))
     result = {
         "status": "retained_exposure_report_complete",
         "summary": exposure_report_status(record, current),
         "report": record["report"],
     }
-    _require_stable_hunting_retirement_token(retirement_token, operation="Reach")
+    _check_report_authority(retirement_token, [network])
     return result
 
 
 @app.post("/api/reachability/exposure-reports/{saved_network_id}")
 def generate_retained_exposure_report(saved_network_id: str, request: Request) -> dict:
     target, networks = _saved_network_for_report(saved_network_id)
-    with connect_database(DB_PATH, read_only=True) as retirement_db:
-        retirement_db.execute("BEGIN")
-        report_authority_token = retirement_authority_token(retirement_db)
-    hunting = _latest_network_evidence()
+    report_authority_token = _report_authority()
+    hunting = _latest_network_evidence(for_report=True)
     device_analyses = _latest_device_reachability_evidence()
     try:
         report = build_source_exposure_report(
@@ -7606,7 +7616,7 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
     analyst = request.state.analyst
     generated_by = analyst["username"] if analyst else "local operator"
     snapshot = exposure_port_snapshot(hunting, target["cidr"], target.get("scope_id"))
-    dependencies = _exposure_report_dependencies(hunting, device_analyses)
+    dependencies, complete = report_dependencies(hunting, device_analyses, report, snapshot)
     try:
         save_exposure_report(
             DB_PATH,
@@ -7615,6 +7625,7 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
             port_snapshot=snapshot,
             report=report,
             source_dependencies=dependencies,
+            complete=complete,
             authority_token=report_authority_token,
         )
         saved = get_exposure_report(DB_PATH, saved_network_id, active_only=True)
@@ -7623,7 +7634,9 @@ def generate_retained_exposure_report(saved_network_id: str, request: Request) -
             status_code=409,
             detail="Retained evidence changed while this report was built. Retry the request.",
         ) from exc
-    if (not saved or saved["report"] != report or saved["generated_by"] != generated_by
+    _check_report_authority(report_authority_token, [target])
+    if (not saved or saved["retirement_authority"] != report_authority_token or saved["complete"] != complete
+            or saved["report"] != report or saved["generated_by"] != generated_by
             or saved["port_snapshot"] != snapshot or saved["source_dependencies"] != dependencies):
         raise HTTPException(status_code=409, detail="Saved report changed. Refresh and check the latest report.")
     return {

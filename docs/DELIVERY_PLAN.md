@@ -58,7 +58,7 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 [Map history by device and scope](../tests/test_map_configuration_versions.py) passed in isolated Linux and on disposable Proxmox. Map considers the full set together to preserve relationships across devices, including the 305-device test. It uses the newest usable report per scoped device first and groups earlier matching inputs by their file hashes and collection details. A return to a previous version retains the intervening change. Retirement affects the individual receipt. No original was removed. Separate files still require verification and the Device Review list retains its own limit.
 
-**Next · E1** · Check whether a saved Reach report can remain available after retirement of an unrelated source. Keep withholding results when dependencies are missing or uncertain.
+[Saved Reach reports](../tests/test_reach_retirement.py) passed in isolated Linux and on disposable Proxmox. Each new assessment records the sources used for observations, coverage and path decisions. Verified unrelated retirements preserve the saved result. A retired dependency or uncertain history keeps it out of active use. Older reports may need regeneration because they did not track indirect sources. The test preserved both saved rows and every original across a restart.
 
 Only close a path for the sources that have passed it. An unknown port, uncovered period or unassessed result must remain visible as such.
 

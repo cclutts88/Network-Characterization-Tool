@@ -475,7 +475,7 @@ def select_map_import_rows(db: sqlite3.Connection, limit: int = 200) -> dict:
                 SELECT sha256,count(*) encounter_count
                   FROM registered GROUP BY sha256
             )
-            SELECT i.rowid,{','.join(selected)}
+            SELECT i.rowid,{','.join(selected)},active.observation_id
               FROM imports i
               LEFT JOIN active_ranked active
                 ON active.sha256=i.sha256 AND active.active_rank=1
@@ -487,7 +487,7 @@ def select_map_import_rows(db: sqlite3.Connection, limit: int = 200) -> dict:
              LIMIT ?""",
         (NMAP_IMPORT, NMAP_IMPORT, int(limit)),
     ).fetchall()
-    return {"columns": ["rowid", *columns], "rows": [list(row) for row in rows]}
+    return {"columns": ["rowid", *columns, "selected_observation_id"], "rows": [list(row) for row in rows]}
 
 
 def _scan_artifact_rows(db: sqlite3.Connection, run_ids: set[str]) -> list[list]:
@@ -1010,6 +1010,7 @@ def capture_network_evidence_snapshot(
         "groups": groups,
         "oui": oui_identity,
         "source_revision": revision,
+        "reach_imports": {row[import_sha]: row[-1] for row in imports["rows"]},
         "retirement_token": retirement_token,
     }
     return NetworkEvidenceSnapshot(revision, context)

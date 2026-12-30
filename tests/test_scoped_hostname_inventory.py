@@ -203,3 +203,34 @@ def test_version_12_manual_context_migration_resumes_after_interruption(saved_sc
     assert retry.attempt == 2
     schema.complete_schema_migration(db, retry)
     assert schema.schema_state(db)["schema_version"] == 12
+
+
+def test_saved_reach_rechecks_original_manual_name_after_retirement(saved_scans):
+    from app.exposure_reports import get_exposure_report, init_exposure_report_storage, save_exposure_report
+    from app.evidence_retirement import retirement_authority_token
+    from app.evidence_retirement_sources import ARKIME_SUMMARY_IMPORT, NMAP_SCAN_RUN, NMAP_IMPORT
+    from test_network_evidence_cache import _simple_retire
+
+    db, left, _, anchor, _ = saved_scans
+    add_name(db, left, review_manual_hostname(db, left, IP)["review_token"])
+    name = approved_scoped_names(db)[left, IP]
+    init_exposure_report_storage(db)
+    with connect_database(db, read_only=True) as conn:
+        token = retirement_authority_token(conn)
+    report = {"generated_at":"2026-12-30T11:55:00-06:00",
+              "services":[{"ip":IP, "scope_id":left, "analyst_hostname":name}]}
+    save_exposure_report(
+        db, saved_network={"saved_network_id":"sample", "cidr":"192.0.2.0/24"},
+        generated_by="tester", port_snapshot=[], report=report, complete=True,
+        source_dependencies=[{"source_family":NMAP_SCAN_RUN, "encounter_id":"a"*32}],
+        authority_token=token,
+    )
+    _simple_retire(db, ARKIME_SUMMARY_IMPORT, "b"*32)
+    assert get_exposure_report(db, "sample", active_only=True)["report"] == report
+    from app.evidence_retirement import retire_evidence
+    from app.evidence_retirement_sources import nmap_import_adapter
+    retire_evidence(db, source_family=NMAP_IMPORT, encounter_id=anchor["observation_id"],
+                    actor="tester", reason="withdraw the original", adapter=nmap_import_adapter())
+    assert (left, IP) not in approved_scoped_names(db)
+    assert get_exposure_report(db, "sample", active_only=True) is None
+    assert get_exposure_report(db, "sample")["report"] == report

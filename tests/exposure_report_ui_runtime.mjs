@@ -169,6 +169,15 @@ await eval(`(async () => {
   requests[4].resolve({ok:true,data:{reports:[{has_report:true,freshness:'current',saved_network_id:'A',name:'Network A',cidr:'10.0.0.0/24'}]}});
   await secondGeneration;
   assert.equal(button.disabled,false,'second regeneration must also release the button');
+  const stale=loadExposureReport('A',rowA);
+  requests[5].resolve({ok:false,status:404,data:{detail:'Unavailable'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests[6].url,'/api/reachability/exposure-reports');
+  requests[6].resolve({ok:true,data:{reports:[{has_report:false,saved_network_id:'A',name:'Network A'}]}});
+  await stale;
+  assert.match($('reportCatalog').innerHTML,/No active report/);
+  assert.doesNotMatch($('reportCatalog').innerHTML,/Ports unchanged/);
+  assert.equal(exposureReport,null);
 })()`);
 
 await eval(`(() => {
