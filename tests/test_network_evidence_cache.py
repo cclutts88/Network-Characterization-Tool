@@ -6,6 +6,7 @@ import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -257,6 +258,43 @@ def test_identical_threads_share_one_build():
     assert build_count == 1
     assert all(result == results[0] for result in results)
     assert len({id(result) for result in results}) == len(results)
+
+
+def test_owner_finishes_as_second_reader_leaves_cache_lookup():
+    cache = NetworkEvidenceCache()
+    entered = threading.Event()
+    release = threading.Event()
+    builds = []
+
+    def snapshot():
+        return NetworkEvidenceSnapshot("same", {})
+
+    def build(_context):
+        builds.append(1)
+        entered.set()
+        assert release.wait(5)
+        return {"hosts": [{"ip": "192.0.2.1"}]}
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(cache.get, snapshot, build)
+        assert entered.wait(5)
+        lock = cache._lock
+
+        @contextmanager
+        def finish_after_lookup():
+            with lock:
+                yield
+            # The owner publishes before this reader can take another lock.
+            cache._lock = lock
+            release.set()
+            first.result(timeout=5)
+
+        cache._lock = finish_after_lookup()
+        second = cache.get(snapshot, build)
+        assert second == first.result()
+        assert second is not first.result()
+    assert len(builds) == 1
+    assert cache.status()["in_flight"] == 0
 
 
 def test_changed_source_during_build_is_discarded_and_retried():

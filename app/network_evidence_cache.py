@@ -297,6 +297,22 @@ class NetworkEvidenceCache:
                     and self._entry_json is not None
                     else None
                 )
+                # Join or reserve the build before another reader can publish
+                # and remove its flight between our miss and registration.
+                if cached is None:
+                    flight = self._flights.get(snapshot.key)
+                    owner = flight is None
+                    if owner:
+                        if (
+                            self._max_in_flight is not None
+                            and len(self._flights) >= self._max_in_flight
+                        ):
+                            raise NetworkEvidenceCacheLimitExceeded(
+                                "Too many different current views are building at once"
+                            )
+                        flight = _Flight(threading.Event())
+                        self._flights[snapshot.key] = flight
+                        self._misses += 1
             if cached is not None:
                 after = self._snapshot(snapshot_provider)
                 if after.key != snapshot.key:
@@ -309,22 +325,6 @@ class NetworkEvidenceCache:
                 with self._lock:
                     self._hits += 1
                 return json.loads(cached)
-            with self._lock:
-                flight = self._flights.get(snapshot.key)
-                if flight is None:
-                    if (
-                        self._max_in_flight is not None
-                        and len(self._flights) >= self._max_in_flight
-                    ):
-                        raise NetworkEvidenceCacheLimitExceeded(
-                            "Too many different current views are building at once"
-                        )
-                    flight = _Flight(threading.Event())
-                    self._flights[snapshot.key] = flight
-                    owner = True
-                    self._misses += 1
-                else:
-                    owner = False
 
             if not owner:
                 with self._lock:

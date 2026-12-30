@@ -1,6 +1,8 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Phase 1 R2 · Development verification** · 30 December 2026 · Started 02:18:42 Chicago. A [GitHub failure](https://github.com/cclutts88/Network-Characterization-Tool/actions/runs/52633389619) exposed duplicate work. Two requests for the same saved network view could both build it if one finished between lookup and registration by the other reader. The lookup and decision to join a build now happen together. Evidence checks, reader isolation and limits remain in place. The new test failed before the change. All 54 focused Linux checks passed after it. Independent review reproduced the failure 100 times before and confirmed 100 passes after. No change to controls, stored data or the Guide. **ToDo** · Finish full regression and verify simultaneous reads on disposable Proxmox data before Range acceptance. VM 301 remains on 45ee6c6.
+
 **Phase 1 remains open** · [Remaining stabilization checks](#phase-1-stabilization-checklist)
 
 **Installed and verified on local VM 301** · Phase 1 · 30 December 2026 · Qualification 01:26:19–01:53:35 Chicago. Live installation and verification 01:56:13–02:10:07. Update and Recovery installed 45ee6c6 from 846240a. Both comparisons matched 96,064 files, existing permissions and vault access. Live guidance and reviewer controls checked. No batch awaited approval on 301. The two-person Chrome rehearsal on the same build verified both confirmations and all 12 downloads in isolation. Independent review CLEAR. Local Range only. [Verification](docs/PHASE1_WORKSTATIONS.md#vm-301-installation-on-30-december-2026)
