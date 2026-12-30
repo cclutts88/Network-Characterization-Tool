@@ -1,7 +1,7 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
-**Current** · Phase 1 · Started 29 December 2026 22:42:19 Chicago. VM 301 on 1ae2654. Application 846240a needs a separately qualified Recovery helper for database version 19. The helper correction passed 284 Linux checks. The exact package is under rehearsal on disposable data. Live access and installation pending.
+**Qualified · Live installation pending** · Phase 1 · 29 December 2026 · Started 22:42:19 Chicago. VM 301 remains on 1ae2654. Application 846240a and Recovery host 88a8273 passed the populated update and restore rehearsal on 301 with 48,025 test files. Verified read-only baseline of 96,064 saved files, 193 registered artifacts and 141 tables. **ToDo** · Confirm protected vault access transfer, install through Update and Recovery and verify stabilization, accounts and evidence.
 
 **Verified in isolation** · Phase 1 · 29 December 2026 · 20:50:24–21:46:54 Chicago. Workstation stabilization through 846240a. Fresh walkthroughs completed. Linux passed 370 checks. Disposable Proxmox passed 210 checks, six browser widths and 12 role layouts. Instructor handoffs remain. Graphify refreshed at 846240a. VM 301 stays on 1ae2654. **ToDo** · Check managed Chrome original downloads and independent review handoff, and identify the device in each approval message. [Walkthrough and verification](docs/PHASE1_WORKSTATIONS.md)
 
