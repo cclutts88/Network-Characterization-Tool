@@ -1869,3 +1869,34 @@ def test_assigned_upload_identity_uses_reported_interface_and_keeps_peer_separat
                          reason="Corrected context", whole_collection_confirmed=True)
     assert not compare(old, "192.0.2.1").direct and not compare(old, "192.0.2.2").peers
     assert compare(new, "192.0.2.1").direct[0]["run"] == run_id
+
+
+def test_queue_context_tracks_correction_and_retirement_without_contact_scope(tmp_path, monkeypatch):
+    from app.device_review import queue
+    path, run = _complete_summary(tmp_path, monkeypatch, "===== show version =====\nCisco IOS XE Software\n")
+    from app.device_collection_profiles import init_device_collection_profile_storage
+    init_device_collection_profile_storage(path)
+    old = _scope(path, "Old")["scope_id"]
+    new = _scope(path, "New")["scope_id"]
+    root = tmp_path / "device-configs"
+    def snapshot():
+        return {f.name: (f.read_bytes(), f.stat().st_mtime_ns) for f in (root / run).iterdir() if f.is_file()}
+    before = snapshot()
+    def check(context):
+        result = queue(path, root, include_context=True)
+        assert not result["scope"] and not result["enabled"]
+        row, = result["rows"]
+        assert row["scope_id"] == context and row["status"] == "evidence"
+        assert row["reports"][0]["source"]["run"] == run
+        assert not row.get("fingerprint") and not row["profiles"]
+    assigned = assign_device_scope(path, run_id=run, scope_id=old, actor="analyst",
+                                   reason="First context", whole_collection_confirmed=True)
+    check(old)
+    correct_device_scope(path, expected_assignment_id=assigned["assignment_id"],
+                         destination_scope_id=new, actor="analyst",
+                         reason="Corrected context", whole_collection_confirmed=True)
+    check(new)
+    retire_evidence(path, source_family=DEVICE_COLLECTION, encounter_id=run,
+                    actor="analyst", reason="Wrong device", adapter=adapter_for_source(DEVICE_COLLECTION))
+    assert not queue(path, root, include_context=True)["rows"]
+    assert snapshot() == before

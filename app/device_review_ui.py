@@ -80,6 +80,15 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
   #reviewTable th:first-child {width:136px}
   #reviewTable th:last-child {width:78px}
 }
+#reviewList .compact-pull {display:none}
+@container (max-width:580px) {
+  #reviewTable {min-width:0}
+  #reviewTable th:first-child {width:29%}
+  #reviewTable th:last-child {width:76px}
+  #reviewTable th:nth-child(5),#reviewList .review-row>td:nth-child(5) {width:0;max-width:0;overflow:hidden;padding:0;visibility:hidden;white-space:nowrap}
+  #reviewList .review-toggle {padding-inline:4px;white-space:nowrap}
+  #reviewList .compact-pull {display:block}
+}
 #reviewList [data-status] {font-weight:650;border-left:3px solid var(--muted);padding-left:9px}
 #reviewList [data-status="approved"] {border-color:var(--good)}
 #reviewList [data-status="review"] {border-color:var(--accent)}
@@ -99,12 +108,12 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
  <button type="button" id="reviewClose" aria-controls="planPanel" aria-expanded="false">Enter device manually</button></div></div>
  <p id="reviewTotals" role="status"></p>
  <p class="review-steps"><b>1</b> Choose a device and account &nbsp; &rsaquo; &nbsp; <b>2</b> Review the plan &nbsp; &rsaquo; &nbsp; <b>3</b> Start one collection</p>
- <div class="hint" data-guide-heading="Device identity" data-guide-note="Open Details to review hardware, software and roles from retained reports. Select an IP to fill the plan. For blocked devices or new neighbors, select Details to see the reason or review the evidence.">Select an IP to fill the plan. Open Details for evidence, approvals or reasons a device is blocked.</div>
+ <div class="hint" data-guide-heading="Device identity" data-guide-note="Open Details to review hardware, software and roles from retained reports. Match the IP and scope. An Evidence only row opens the source without changing your collection plan.">Select a known or approved IP to fill the plan. Open Details for evidence and restrictions.</div>
  <p id="reviewPolicy" class="meta"></p>
  <button type="button" class="secondary" id="reviewAccess" hidden>Manage boundary and credentials</button>
  <div class="review-tools">
- <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, name, account or platform"></label>
- <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option></select></label>
+ <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, scope, name, account or platform"></label>
+ <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option><option value="evidence">Evidence only</option></select></label>
  <label>Show<select id="reviewSource"><option value="">All devices</option><option value="peer">Reported neighbors</option><option value="direct">Device reports</option><option value="profile">Saved profiles</option><option value="missing">No profile</option><option value="failed">Last pull failed</option><option value="complete">Last pull completed</option></select></label>
  </div>
  <p id="reviewMessage" role="status"></p><div id="reviewResults"><div id="reviewScroll">
@@ -122,12 +131,13 @@ REVIEW_SCRIPT = r'''
 const deviceReview=(()=>{
   const dialog=$('deviceReview'),list=$('reviewList'),msg=$('reviewMessage');
   const api='/api/device-configs/review-queue',size=10;
-  const status={review:'Needs review',approved:'Approved for planning',blocked:'Blocked',known:'Known'};
+  const status={review:'Needs review',approved:'Approved for planning',blocked:'Blocked',known:'Known',evidence:'Evidence only'};
   let data=null,offset=0,serial=0,busy=false;
   const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
   const action=(parent,label,fn)=>{
     const b=add(parent,'button',label);b.type='button';b.className='secondary';b.onclick=fn;return b;
   };
+  const hasProfile=row=>row.profiles.length||row.profile_labels?.length;
   const direct=o=>['Upload','Collection'].includes(o.kind);
   function lock(value){
     busy=value;
@@ -154,7 +164,7 @@ const deviceReview=(()=>{
   const platforms=row=>[...new Set([...row.platforms,...row.profiles.map(p=>p.vendor),
     ...row.reports.map(o=>o.declared)].filter(Boolean).map(v=>v.toLowerCase()))];
   const roles=row=>[...new Set(row.reports.flatMap(o=>o.roles).filter(Boolean).map(v=>v.toLowerCase()))];
-  const eligible=row=>row.address&&!row.conflict&&activeCollectionEnabled&&['approved','known'].includes(row.status);
+  const eligible=row=>row.fingerprint&&row.address&&!row.conflict&&activeCollectionEnabled&&['approved','known'].includes(row.status);
   function clearSelection(){
     selection=null;
     $('reviewAccountPanel').hidden=true;
@@ -309,7 +319,7 @@ const deviceReview=(()=>{
   function details(box,row){
     const info=add(box,'div','');info.className='review-info';
     add(info,'p',row.reason+(row.conflict?' · Resolve conflicting identity evidence.':''));
-    identityReview(info,row);
+    if(row.status!=='evidence')identityReview(info,row);
     if(row.decision)add(info,'p',(row.decision.approved?'Approved':'Withdrawn')+' by '+row.decision.actor+' · '+row.decision.time);
     for(const report of row.reports){
       const src=report.source,line=add(info,'p','');
@@ -327,6 +337,10 @@ const deviceReview=(()=>{
           h.port?'port '+h.port:'',h.version?'profile v'+h.version:'',h.time].filter(Boolean).join(' · '));
       }
     }
+    if(row.status==='evidence'){
+      for(const profile of row.profile_labels||[])add(info,'p','Profile label · '+[profile.label,profile.vendor].filter(Boolean).join(' · '));
+      return;
+    }
     if(!row.profiles.length)add(info,'p','No assigned profile for this scope and IP.');
     for(const p of row.profiles){
       add(info,'p','Profile · '+p.name+' v'+p.version+' · '+p.vendor+' · '+p.account+' · port '+p.port);
@@ -340,16 +354,18 @@ const deviceReview=(()=>{
     const rows=(data?.rows||[]).filter(row=>{
       if(filter&&filter!==row.status)return false;
       if(source==='failed'&&row.history?.[0]?.status!=='Failed'||source==='complete'&&row.history?.[0]?.status!=='Completed')return false;
-      if(source==='peer'&&!row.peer||source==='profile'&&!row.profiles.length||source==='missing'&&row.profiles.length||
+      if(source==='peer'&&!row.peer||source==='profile'&&!hasProfile(row)||source==='missing'&&hasProfile(row)||
          source==='direct'&&!row.reports.some(direct))return false;
-      return !query||[row.address,row.name,...row.platforms,...row.profiles.flatMap(p=>[p.name,p.vendor,p.label,p.account]),
+      return !query||[row.address,row.scope_label,row.name,...row.platforms,...(row.profile_labels||[]).flatMap(p=>[p.label,p.vendor]),...row.profiles.flatMap(p=>[p.name,p.vendor,p.label,p.account]),
         ...row.reports.flatMap(o=>[o.name,o.declared,o.source.reporter,...o.roles])].join(' ').toLowerCase().includes(query);
     });
     offset=Math.min(offset,Math.max(0,Math.floor((rows.length-1)/size)*size));
     for(const row of rows.slice(offset,offset+size)){
       const tr=add(list,'tr',''),ip=add(tr,'td',''),name=add(tr,'td',''),identity=add(tr,'td','');
-      tr.className='review-row';tr.dataset.key=row.fingerprint;
-      tr.classList.toggle('selected',selection?.row.fingerprint===row.fingerprint);
+      const evidence=row.status==='evidence',context=row.scope_label?' · '+row.scope_label:'';
+      tr.className='review-row';
+      if(row.fingerprint)tr.dataset.key=row.fingerprint;
+      tr.classList.toggle('selected',!!row.fingerprint&&selection?.row.fingerprint===row.fingerprint);
       const accounts=add(tr,'td',''),pull=add(tr,'td',''),planning=add(tr,'td',''),more=add(tr,'td','');
       const lower=add(list,'tr',''),box=add(lower,'td','');box.colSpan=7;
       lower.id='review-detail-'+list.childElementCount;lower.hidden=true;
@@ -361,31 +377,35 @@ const deviceReview=(()=>{
       });
       toggle.classList.add('review-toggle');
       toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',lower.id);
-      toggle.setAttribute('aria-label','Details for '+(row.address||row.name||'unknown device'));
+      toggle.setAttribute('aria-label','Details for '+(row.address||row.name||'unknown device')+context);
       if(row.address){
         const ready=eligible(row);
         const link=action(ip,row.address,()=>ready?prefill(row,link):toggle.click());
+        link.dataset.fillPlan=String(!!ready);
         link.className='review-ip';link.title=ready?'Fill the next plan':row.reason;
+        if(context)link.setAttribute('aria-label',row.address+context+(ready?' · Fill plan':' · Details'));
       }else ip.textContent='No IPv4';
+      if(context)add(ip,'small',row.scope_label);
       const label=row.name&&row.name!==row.address?row.name:'Unnamed';
       name.className=accounts.className='extra';
       add(name,'strong',label);
       add(ip,'small',label).className='compact';
       add(name,'small',[...new Set(row.reports.map(o=>o.kind))].join(' · '));
-      const hints=platforms(row);
+      const hints=[...new Set([...platforms(row),...(row.profile_labels||[]).map(p=>p.vendor?.toLowerCase()).filter(Boolean)])];
       identity.textContent=row.platforms.join(' / ')||(hints.length?hints.map(h=>[...$('vendor').options].find(o=>o.value===h)?.textContent||h).join(' / ')+' (label)':'Unknown');
       const assessment=row.assessment;
       if(assessment)add(identity,'small',(assessment.decision?'Reviewed: ':'Suggested: ')+
         ((assessment.decision?.roles||Object.keys(assessment.indicators)).join(' + ')||'Unknown'));
       if(roles(row).length)add(identity,'small','Labels: '+roles(row).join(' + '));
       const users=[...new Set(row.profiles.map(p=>p.account))];
-      accounts.textContent=users.slice(0,2).join(', ')+(users.length>2?' +'+(users.length-2):'')||'None assigned';
-      add(identity,'small',users.length?'User · '+accounts.textContent:'No account').className='compact';
+      accounts.textContent=evidence?'—':users.slice(0,2).join(', ')+(users.length>2?' +'+(users.length-2):'')||'None assigned';
+      if(!evidence)add(identity,'small',users.length?'User · '+accounts.textContent:'No account').className='compact';
       const last=row.history?.[0];
-      add(pull,'span',last?.status||'No pull').className=last?.status==='Failed'?'review-failure':'';
+      add(pull,'span',evidence?'—':last?.status||'No pull').className=last?.status==='Failed'?'review-failure':'';
       if(last)add(pull,'small',last.authentication_failed?'Authentication failed':last.time?.slice(0,10)||last.account||'');
       const badge=add(planning,'div',status[row.status]);badge.dataset.status=row.status;
       if(row.status==='blocked')add(badge,'small',row.reason);
+      if(last)add(planning,'small','Last pull · '+[last.status,last.authentication_failed?'Authentication failed':last.time?.slice(0,10)].filter(Boolean).join(' · ')).className='compact-pull';
       if(row.conflict&&row.reason!=='Conflicting identity evidence')add(badge,'small','Identity conflict');
     }
     $('reviewPrev').disabled=!offset;$('reviewNext').disabled=offset+size>=rows.length;
@@ -403,8 +423,8 @@ const deviceReview=(()=>{
       $('reviewAccess').hidden=currentAnalystRole!=='admin'||$('deviceAccess').hidden;
       $('reviewAccess').textContent=next.enabled?'Manage profile credentials':'Review collection boundary';
       const count=k=>data.rows.filter(row=>row.status===k).length;
-      const summary=(data.scope||'No reviewed scope')+' · '+data.rows.length+' listed · '+count('review')+' need review · '+
-        count('approved')+' approved · '+count('blocked')+' blocked';
+      const summary=(data.scope?'Collection scope · '+data.scope:'No reviewed scope')+' · '+data.rows.length+' listed · '+count('review')+' need review · '+
+        count('approved')+' approved · '+count('blocked')+' blocked'+(count('evidence')?' · '+count('evidence')+' evidence only':'');
       $('reviewTotals').textContent=summary;
       $('reviewPolicy').textContent=[...data.warnings,!data.enabled&&data.scope?'An administrator must enable the device boundary for planning approvals.':'',
         !activeCollectionEnabled?'Analysis only. Live collection disabled.':''].filter(Boolean).join(' ');

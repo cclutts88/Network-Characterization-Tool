@@ -3944,7 +3944,11 @@ def device_review_queue(request: Request):
     from fastapi.responses import JSONResponse
     _device_profile_actor(request)
     try:
-        result = device_review.queue(DB_PATH, CONFIG_DIR)
+        analyst = getattr(request.state, "analyst", None) or {}
+        signed_in = auth_enabled()
+        if signed_in and analyst.get("role") not in {"analyst", "admin"}:
+            raise HTTPException(403, "Analyst or administrator role required")
+        result = device_review.queue(DB_PATH, CONFIG_DIR, include_context=signed_in)
     except EvidenceRetirementError as exc:
         raise HTTPException(503, "Device evidence authority unavailable.") from exc
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

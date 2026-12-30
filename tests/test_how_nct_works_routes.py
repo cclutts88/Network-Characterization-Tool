@@ -246,6 +246,7 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "unlock it for each matching prompt" in html
     assert "Reported neighbors are for review only" in html
     assert "Device review queue" in html
+    assert "These rows cannot transfer approvals or accounts." in html
     assert "Approval never initiates contact" in html
     assert "NCT never tries the next account automatically" in html
     assert "queues a new local calculation from the retained source" in html

@@ -559,6 +559,8 @@ def map_configuration_record_is_stable(manifest: dict) -> bool:
     """Return whether a device record may contribute to the stable network model."""
     operation = manifest.get("operation")
     legacy_pull = operation is None and manifest.get("vendor") and manifest.get("device_type")
+    if operation is not None and not isinstance(operation, str):
+        return False
     if operation not in MAP_CONFIGURATION_OPERATIONS and not legacy_pull:
         return False
     return str(manifest.get("status") or "").casefold() in MAP_CONFIGURATION_STABLE_STATES
@@ -567,6 +569,7 @@ def map_configuration_record_is_stable(manifest: dict) -> bool:
 def select_map_configuration_records(
     config_dir: Path, limit: int | None = None,
     *, retired_run_ids: frozenset[str] = frozenset(),
+    on_invalid_state: Callable[[str, dict], None] | None = None,
 ) -> tuple[list[tuple[Path, dict]], str | None]:
     """Map reads the full ordered set. Other consumers may request a bounded prefix."""
     if not config_dir.exists():
@@ -592,6 +595,13 @@ def select_map_configuration_records(
             )
             continue
         if manifest_run_id in retired_run_ids:
+            continue
+        if any(value.get(key) is not None and not isinstance(value[key], str)
+               for key in ("operation", "status")):
+            if on_invalid_state is None:
+                error = error or "A device manifest has an unreadable operation or status."
+            else:
+                on_invalid_state(directory_run_id, value)
             continue
         if not map_configuration_record_is_stable(value):
             continue

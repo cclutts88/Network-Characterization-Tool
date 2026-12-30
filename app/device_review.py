@@ -20,7 +20,7 @@ from app.device_collection_authority import (
     collected_device_manifest_semantics, COLLECTED_DEVICE_SELECTION_CONTRACT,
     MANUAL_UPLOAD_SELECTION_CONTRACT,
 )
-from app.device_collection_profiles import _select_sql, _snapshot
+from app.device_collection_profiles import _select_sql, _snapshot, _validated_settings_payload
 from app.evidence_retirement import (
     retired_encounter_ids, retirement_cache_token_for_sources_on_connection,
 )
@@ -120,17 +120,36 @@ def identify(text, *, include_assessment=False, observations=None):
     return (*result, assess(sections, result[0], observations=observations)) if include_assessment else result
 
 
-def reports(db, path, root, scope, warnings, *, correlation=None):
-    from app.device_configs import RUN_ID_RE, _configuration_source_names
+def _valid_report_labels(manifest):
+    # Older files may lack fields. Never serialize nested values as device labels.
+    fields = ("device_name", "device_address", "vendor", "device_type", "created_at", "completed_at")
+    roles = manifest.get("device_types")
+    return (all(manifest.get(k) is None or isinstance(manifest[k], str) for k in fields)
+            and (roles is None or isinstance(roles, list) and all(isinstance(r, str) for r in roles)))
+
+
+def _report_context(db, assignments, run, manifest):
     from app.device_observations import _current_assignment
-    retired = retired_encounter_ids(db, source_family=DEVICE_COLLECTION)
-    records, issue = select_map_configuration_records(root, limit=301, retired_run_ids=retired)
-    if issue or len(records) > 300:
-        warnings.add("Coverage is partial. Only the newest 300 readable Map records are considered.")
-    assignments = db.execute("SELECT 1 FROM sqlite_master WHERE name='device_scope_assignments'").fetchone()
-    budget = 48 * 1024 * 1024
-    seen = set()
-    for file, m in records[:300]:
+    assignment = _current_assignment(db, run) if assignments else None
+    if assignment:
+        return assignment, assignment["scope_id"]
+    return None, _collection_scope(manifest)
+
+
+def _collection_scope(manifest):
+    setup = manifest.get("collection_safety_setup")
+    if setup is None:
+        return None
+    if not isinstance(setup, dict) or not isinstance(setup.get("scope_id"), (str, type(None))):
+        raise ValueError("Invalid collection scope")
+    return setup.get("scope_id")
+
+
+def _ordered_reports(db, records, assignments, scope, other_scopes, warnings):
+    """Use the shared read budget for the active queue first, then other evidence."""
+    from app.device_configs import RUN_ID_RE
+    deferred = []
+    for file, m in records:
         run = file.parent.name
         if not RUN_ID_RE.fullmatch(run) or file.is_symlink() or file.parent.is_symlink():
             continue
@@ -138,27 +157,64 @@ def reports(db, path, root, scope, warnings, *, correlation=None):
             "configuration_pull", "interactive_configuration_pull", "manual_upload",
         }:
             continue
-        assignment = _current_assignment(db, run) if assignments else None
-        sid = assignment["scope_id"] if assignment else (m.get("collection_safety_setup") or {}).get("scope_id")
-        if sid != scope:
+        try:
+            assignment, sid = _report_context(db, assignments, run, m)
+        except ValueError:
+            warnings.add("A device report has unreadable scope information. The list is partial.")
             continue
+        if sid and sid == scope:
+            yield file, m, assignment, sid
+        elif isinstance(sid, str) and sid in other_scopes:
+            deferred.append((file, m, assignment, sid))
+    yield from deferred
+
+
+def reports(db, path, root, scope, warnings, *, correlation=None, other_scopes=(), extra_warnings=None):
+    from app.device_configs import _configuration_source_names
+    retired = retired_encounter_ids(db, source_family=DEVICE_COLLECTION)
+    assignments = db.execute("SELECT 1 FROM sqlite_master WHERE name='device_scope_assignments'").fetchone()
+
+    def invalid_state(run, manifest):
+        try:
+            _, sid = _report_context(db, assignments, run, manifest)
+        except ValueError:
+            sid = None
+        if not sid or sid == scope or not db.execute(
+                "SELECT 1 FROM network_scopes WHERE scope_id = ?", (sid,)).fetchone():
+            warnings.add("Coverage is partial. Some device records could not be read.")
+        elif sid in other_scopes and extra_warnings is not None:
+            extra_warnings.add("Some reports from other scopes could not be verified. The list is partial.")
+
+    records, issue = select_map_configuration_records(
+        root, limit=301, retired_run_ids=retired, on_invalid_state=invalid_state)
+    if issue:
+        warnings.add("Coverage is partial. Some device records could not be read.")
+    if len(records) > 300:
+        warnings.add("Coverage is partial. Only the newest 300 readable Map records are considered.")
+    budget = 48 * 1024 * 1024
+    seen = set()
+    for file, m, assignment, sid in _ordered_reports(db, records[:300], assignments, scope, other_scopes, warnings):
+        run = file.parent.name
         address = ip(m.get("device_address"))
-        older = address and address in seen
+        older = address and (sid, address) in seen
         if older and correlation is None:
             continue
         try:
-            if m.get("output_truncated") or m.get("output_complete") is False:
+            if not _valid_report_labels(m) or m.get("output_truncated") or m.get("output_complete") is False:
                 raise ValueError
+            contact_scope = _collection_scope(m)
             identity = None
             authority = require_available_collection(path, run, manifest=m)
             if authority:
                 stored = json.loads(authority["semantic_manifest_json"])
+                if not isinstance(stored, dict):
+                    raise ValueError
                 if authority["selection_contract"] == COLLECTED_DEVICE_SELECTION_CONTRACT:
                     observed = collected_device_manifest_semantics(m)
                     identity = stored.get("device_identity")
                     if (not observed["output_complete"] or observed["command_history_truncated"]
                             or (identity and identity["scope_id"] and
-                                identity["scope_id"] != (m.get("collection_safety_setup") or {}).get("scope_id"))):
+                                identity["scope_id"] != contact_scope)):
                         raise ValueError
                 elif authority["selection_contract"] == MANUAL_UPLOAD_SELECTION_CONTRACT and m["operation"] == "manual_upload":
                     observed = manual_upload_manifest_semantics(m, history_exists=False)
@@ -184,10 +240,13 @@ def reports(db, path, root, scope, warnings, *, correlation=None):
                               or fingerprint != authority["artifact_sha256"]):
                 raise ValueError
         except (OSError, StopIteration, KeyError, TypeError, ValueError):
-            warnings.add("Some collections were unavailable, oversized or failed verification.")
+            if sid == scope or extra_warnings is None:
+                warnings.add("Some collections were unavailable, oversized or failed verification.")
+            else:
+                extra_warnings.add("Some reports from other scopes could not be verified. The list is partial.")
             continue
         if address:
-            seen.add(address)
+            seen.add((sid, address))
         details = {} if correlation is not None else None
         if details is not None and assignment and m["operation"] == "manual_upload":
             details["check_interface"] = correlation.address
@@ -215,15 +274,16 @@ def reports(db, path, root, scope, warnings, *, correlation=None):
                       reporter=m.get("device_name") or m.get("device_address") or "Unnamed device",
                       address=address, digest=fingerprint,
                       assignment=assignment["assignment_id"] if assignment else None)
-        yield dict(address=address, name=m.get("device_name") or m.get("device_address"),
+        context = {} if sid == scope else {"evidence_scope_id": sid}
+        yield dict(**context, address=address, name=m.get("device_name") or m.get("device_address"),
                    platform=facts, roles=m.get("device_types") or [m.get("device_type") or ""],
                    declared=m.get("vendor"), kind="Upload" if m["operation"] == "manual_upload" else "Collection",
                    source=source, assessment=assessment)
         for peer in neighbors:
-            yield dict(peer, source=source)
+            yield dict(peer, **context, source=source)
 
 
-def outcomes(db, scope):
+def outcomes(db, scope, warnings):
     """Read the final collection state without returning requests, errors or secrets."""
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "device_contact_runs" not in tables:
@@ -238,17 +298,29 @@ def outcomes(db, scope):
             ORDER BY completed_at DESC,run_id DESC LIMIT 1000"""):
         if run in retired:
             continue
-        m = json.loads(payload)
-        if m.get("run_id") != run:
+        assignment = _current_assignment(db, run) if "device_scope_assignments" in tables else None
+        if assignment and assignment["scope_id"] != scope:
+            continue
+        try:
+            m = json.loads(payload)
+            if not isinstance(m, dict):
+                raise ValueError
+            contact_scope = _collection_scope(m)
+        except (TypeError, ValueError):
+            warnings.add("Some collection history could not be verified. The list is partial.")
+            continue
+        if m.get("run_id") != run or contact_scope != scope:
             continue
         if "device_collection_authority" in tables:
             record = db.execute("SELECT state FROM device_collection_authority WHERE run_id=?", (run,)).fetchone()
             if record and record[0] != "active":
                 continue
-        assignment = _current_assignment(db, run) if "device_scope_assignments" in tables else None
-        if assignment and assignment["scope_id"] != scope:
-            continue
-        if (m.get("collection_safety_setup") or {}).get("scope_id") != scope:
+        if not _valid_report_labels(m) or any(
+            m.get(key) is not None and not isinstance(m[key], expected)
+            for key, expected in (("username", str), ("ssh_port", int),
+                                  ("collection_profile_id", str), ("collection_profile_version", int))
+        ):
+            warnings.add("Some collection history could not be verified. The list is partial.")
             continue
         address = ip(m.get("device_address"))
         if not address:
@@ -264,51 +336,80 @@ def outcomes(db, scope):
     return history
 
 
-def build(db, path, root, *, correlation=None):
+def build(db, path, root, *, correlation=None, include_context=False):
     db.row_factory = sqlite3.Row
     setup = collection_safety_status_on_connection(db)
     scope = setup.get("scope")
     if not scope or not scope["active"]:
-        return dict(scope=None, rows=[], warnings=["Review the active Network Scope in Mission Environment."])
-    sid = scope["scope_id"]
+        if not include_context:
+            return dict(scope=None, rows=[], warnings=["Review the active Network Scope in Mission Environment."])
+        scope = None
+    sid = scope["scope_id"] if scope else None
+    other_scopes = {}
+    if include_context:
+        other_scopes = {key: label for key, label in db.execute(
+            "SELECT scope_id, label FROM network_scopes WHERE active = 1") if key != sid}
+    extra_warnings = set()
     boundary = current(db)
-    enabled = bool(boundary and boundary["enabled"])
+    enabled = bool(scope and boundary and boundary["enabled"])
     warnings = set(setup["missing_checks"])
     groups = {}
-    def group(address, key):
-        return groups.setdefault(address or key, dict(address=address, reports=[], profiles=[]))
+    def group(context, address, key):
+        return groups.setdefault((context, address or key), dict(address=address, reports=[], profiles=[]))
 
-    for i, observation in enumerate(reports(db, path, root, sid, warnings, correlation=correlation)):
+    observations = reports(db, path, root, sid, warnings, correlation=correlation,
+                           other_scopes=other_scopes, extra_warnings=extra_warnings)
+    for i, observation in enumerate(observations):
+        context = observation.pop("evidence_scope_id", sid)
         if i >= 5000:
             if correlation is not None:
                 correlation.incomplete = True
-            warnings.add("Only the first 5,000 observations are included. Review the source reports.")
+            (warnings if context == sid else extra_warnings).add(
+                "Only the first 5,000 observations are included. Review the source reports.")
             break
-        group(observation["address"], str(i))["reports"].append(observation)
+        group(context, observation["address"], str(i))["reports"].append(observation)
     for record in db.execute(_select_sql("v.version = r.active_version") +
                              " WHERE r.archived_at IS NULL ORDER BY r.active_name"):
-        profile = _snapshot(record)
-        s = profile["settings"]
-        if s.get("preferred_scope_id") != sid:
+        context = None
+        try:
+            profile = _snapshot(record)
+            s = profile["settings"]
+            if not isinstance(s, dict) or not isinstance(s.get("preferred_scope_id"), (str, type(None))):
+                raise ValueError
+            context = s.get("preferred_scope_id")
+            if not context or (context != sid and context not in other_scopes):
+                continue
+            # Stored snapshots also have a display label. Always use the scope registry.
+            s.pop("preferred_scope_label", None)
+            s = _validated_settings_payload(s)
+        except (ValueError, TypeError, KeyError):
+            target_warnings = extra_warnings if context in other_scopes else warnings
+            target_warnings.add("A saved device profile needs review. The list is partial.")
+            continue
+        if context != sid:
+            # A profile is a label, never an account choice outside the reviewed context.
+            row = group(context, ip(s["device_address"]), profile["profile_id"])
+            row.setdefault("profile_labels", []).append(dict(
+                label=s.get("device_name") or s.get("device_address"), vendor=s.get("vendor")))
             continue
         # Keep comparison inputs out of the planning and approval fingerprints.
         if correlation is not None and s["device_address"] == correlation.address:
             correlation.constraints.append(dict(
                 id=profile["profile_id"], version=profile["version"], name=profile["name"],
                 family=s["vendor"], roles=s.get("device_types") or []))
-        group(ip(s["device_address"]), profile["profile_id"])["profiles"].append(dict(
+        group(sid, ip(s["device_address"]), profile["profile_id"])["profiles"].append(dict(
             id=profile["profile_id"], version=profile["version"], name=profile["name"],
             vendor=s["vendor"], account=s["username"], port=s["ssh_port"], label=s.get("device_name") or s.get("device_address")))
     if correlation is not None and warnings - set(setup["missing_checks"]):
         correlation.incomplete = True
-    activity = outcomes(db, sid)
+    activity = outcomes(db, sid, warnings) if sid else {}
     lineage = retirement_cache_token_for_sources_on_connection(db, (DEVICE_COLLECTION,))
     for address in activity:
-        group(address, address)
+        group(sid, address, address)
     blocked = [ipaddress.ip_network(v, strict=False) for v in setup["no_strike"]["entries"]]
     allowed = [ipaddress.ip_network(v) for v in boundary["entries"]] if enabled else []
     rows = []
-    for row in groups.values():
+    for (context, _), row in groups.items():
         address, observations, profiles = row["address"], row["reports"], row["profiles"]
         peer = any(o["kind"] in ("LLDP", "CDP") for o in observations)
         names = [o["name"] for o in observations if o["name"]]
@@ -317,6 +418,15 @@ def build(db, path, root, *, correlation=None):
         expected.update(str(o["declared"]).lower() for o in observations if o.get("declared"))
         conflict = len(expected | {p.lower() for p in facts}) > 1 or len({
             o["chassis"].casefold() for o in observations if o.get("chassis")}) > 1
+        if context != sid:
+            for observation in observations:
+                observation.pop("assessment", None)
+            labels = row.get("profile_labels", [])
+            rows.append(dict(**row, name=next(iter(names), None) or (labels[0]["label"] if labels else None),
+                             peer=peer, platforms=facts, conflict=conflict, history=[],
+                             scope_id=context, scope_label=other_scopes[context], status="evidence",
+                             reason="Evidence only. No account or approval carries over from this scope."))
+            continue
         target = ipaddress.IPv4Address(address) if address else None
         if not setup["ready"]:
             status, reason = "blocked", "Mission Environment needs review"
@@ -362,12 +472,19 @@ def build(db, path, root, *, correlation=None):
         rows.append(dict(**row, assessment=assessment, name=name, peer=peer, platforms=facts, conflict=conflict,
                          history=activity.get(address, []),
                          fingerprint=stamp, decision=decision, status=status, reason=reason))
-    rows.sort(key=lambda r: (["review", "approved", "known", "blocked"].index(r["status"]),
+    rows.sort(key=lambda r: (["review", "approved", "known", "blocked", "evidence"].index(r["status"]),
                              int(ipaddress.IPv4Address(r["address"])) if r["address"] else 2**32))
-    return dict(scope=scope["label"], scope_id=sid, rows=rows, warnings=sorted(warnings), enabled=enabled)
+    if include_context:
+        for row in rows:
+            if row["status"] != "evidence":
+                row.update(scope_id=sid, scope_label=scope["label"])
+        if not scope:
+            extra_warnings.add("Review Mission Environment before planning a collection.")
+    return dict(scope=scope["label"] if scope else None, scope_id=sid, rows=rows,
+                warnings=sorted(warnings | extra_warnings), enabled=enabled)
 
 
-def queue(path, root, *, change=None, actor=None):
+def queue(path, root, *, change=None, actor=None, include_context=False):
     with connect_database(path, read_only=change is None) as db:
         # Keep file checks and parsing outside the writer transaction. Compare
         # data_version on the same connection, as in inventory_review.record.
@@ -375,7 +492,9 @@ def queue(path, root, *, change=None, actor=None):
             version = db.execute("PRAGMA data_version").fetchone()[0]
         else:
             db.execute("BEGIN")
-        data = build(db, path, root)
+        # Decisions and inventory consumers always use the original, single-scope read.
+        data = (build(db, path, root, include_context=True) if include_context and change is None
+                else build(db, path, root))
         if change:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("PRAGMA data_version").fetchone()[0] != version:

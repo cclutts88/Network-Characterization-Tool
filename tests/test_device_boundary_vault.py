@@ -430,3 +430,176 @@ def test_scoped_outcomes_preserve_success_failure_and_account(reviewed):
     assert [h["status"] for h in row["history"]]==["Failed","Completed"]
     assert row["history"][0]["authentication_failed"] and row["history"][0]["account"]=="operator"
     assert "sensitive" not in json.dumps(row)
+
+
+def test_queue_context_keeps_overlaps_and_approvals_separate(reviewed, lab, monkeypatch):
+    import json
+    from app.device_review import queue, ReviewDecision
+    path, root, sid, add, report = reviewed
+    allow(path, sid, entries=("192.0.2.0/24",))
+    peer = queue(path, root)["rows"][0]
+    approve = ReviewDecision(fingerprint=peer["fingerprint"], revision=0, approve=True)
+    queue(path, root, change=approve, actor="analyst")
+    before = queue(path, root)
+    other = create_network_scope(path, label="Training", created_by="admin")["scope_id"]
+    add("d", other, "192.0.2.1", report.replace("switch1", "second"))
+    add("e", other, "192.0.2.3", report.replace("IP address: 192.0.2.7", ""))
+    settings = dict(lab[3], preferred_scope_id=other, username="private-account", device_name="Other edge")
+    create_device_collection_profile(path, name="private-profile", description="", created_by="admin",
+                                     settings=settings)
+    monkeypatch.setattr(dc, "auth_enabled", lambda: True)
+    monkeypatch.setattr(dc, "DB_PATH", path)
+    monkeypatch.setattr(dc, "CONFIG_DIR", root)
+    req = Request({"type":"http", "scheme":"https", "state":{}})
+    for role in ("admin", "analyst"):
+        req.state.analyst = dict(role=role, username="reviewer")
+        response = dc.device_review_queue(req)
+        assert response.headers["cache-control"] == "no-store"
+        result = json.loads(response.body)
+        current = [row for row in result["rows"] if row["scope_id"] == sid]
+        extra = [row for row in result["rows"] if row["scope_id"] == other]
+        assert len(current) == 2 and len(extra) == 4
+        assert current[0]["decision"]["approved"] and current[0]["fingerprint"] == peer["fingerprint"]
+        assert all(row["scope_label"] == "Training" and row["status"] == "evidence" for row in extra)
+        assert all(not row["profiles"] and not row.get("fingerprint") and not row.get("decision")
+                   and not row.get("assessment") for row in extra)
+        assert "private-" not in json.dumps(extra) and "unrelated" not in json.dumps(result)
+        second, = [row for row in extra if row["address"] == peer["address"]]
+        assert second["name"] == "second" and second["reports"][0]["source"]["run"] == "d"*32
+        assert extra[0]["profile_labels"] == [{"label":"Other edge","vendor":"vyos"}]
+        assert queue(path, root) == before
+    for role in ("viewer", "individual"):
+        req.state.analyst = dict(role=role, username="restricted")
+        req.state.managed_plan = ("other",)
+        with pytest.raises(HTTPException) as denied:
+            dc.device_review_queue(req)
+        assert denied.value.status_code == 403
+    from app.network_scopes import archive_network_scope
+    archive_network_scope(path, other, expected_version=1, archived_by="admin", reason="End exercise")
+    assert len(queue(path, root, include_context=True)["rows"]) == 2
+
+
+@pytest.mark.parametrize('field,value', [
+    ('device_name', {'username':'private-field'}), ('device_types', [{'account':'private-field'}]),
+    ('vendor', ['private-field']), ('device_type', {'value':'private-field'}),
+    ('operation', ['private-field']), ('collection_safety_setup', ['private-field']),
+    ('completed_at', {'invalid':'private-field'}), ('status', {'detail':'private-field'}),
+])
+def test_queue_context_skips_damaged_metadata(reviewed, field, value):
+    import json
+    from app.device_review import queue, ReviewDecision
+    path, root, sid, add, report = reviewed
+    allow(path, sid, entries=("192.0.2.0/24",))
+    peer = queue(path, root)["rows"][0]
+    approve = ReviewDecision(fingerprint=peer["fingerprint"], revision=0, approve=True)
+    queue(path, root, change=approve, actor="analyst")
+    approved = queue(path, root)
+    assert approved["rows"][0]["status"] == "approved"
+    visible = queue(path, root, include_context=True)["rows"]
+    other = create_network_scope(path, label="Training", created_by="admin")["scope_id"]
+    add("d", other, "192.0.2.33", report)
+    manifest = root / ("d"*32) / "manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), field:value}))
+    before = manifest.read_bytes()
+    result = queue(path, root, include_context=True)
+    assert result["warnings"] and "private-field" not in json.dumps(result)
+    assert len(result["rows"]) == 2 and all(row["scope_id"] == sid for row in result["rows"])
+    if field == "collection_safety_setup":
+        assert all(row["status"] == "blocked" for row in result["rows"])
+    else:
+        assert queue(path, root) == approved
+        assert result["rows"] == visible
+    if field in ("operation", "status"):
+        from app.network_evidence_cache import select_map_configuration_records
+        assert select_map_configuration_records(root)[1]
+    assert manifest.read_bytes() == before
+
+
+def test_queue_context_damaged_history_is_partial(reviewed):
+    import json
+    import sqlite3
+    from app.device_review import queue
+    path, root, sid, *_ = reviewed
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE device_contact_runs(run_id,state,completed_at,terminal_manifest_json,operation_kind)")
+        for i, payload in enumerate(("{", '[]', '{"collection_safety_setup":[1]}',
+                                     '{"username":{"other":"private-field"}}')):
+            db.execute("INSERT INTO device_contact_runs VALUES(?,?,?,?,?)",
+                       (str(i)*32, "failed", str(i), payload, "interactive_configuration_pull"))
+    result = queue(path, root, include_context=True)
+    assert len(result["rows"]) == 2 and all(not row["history"] for row in result["rows"])
+    assert any("history" in warning for warning in result["warnings"])
+    assert "private-field" not in json.dumps(result)
+
+
+def test_queue_context_malformed_other_scope_does_not_block_approval(reviewed, lab, monkeypatch):
+    import sqlite3
+    import json
+    from app import device_review as dr
+    path, root, sid, *_ = reviewed
+    allow(path, sid, entries=("192.0.2.0/24",))
+    peer = dr.queue(path, root)["rows"][0]
+    approve = dr.ReviewDecision(fingerprint=peer["fingerprint"], revision=0, approve=True)
+    dr.queue(path, root, change=approve, actor="reviewer")
+    baseline = dr.queue(path, root)
+    other = create_network_scope(path, label="Other", created_by="admin")["scope_id"]
+    create_device_collection_profile(path, name="Held", description="", created_by="admin",
+                                     settings=dict(lab[3], preferred_scope_id=other))
+    original = dr._snapshot
+    def damaged(record):
+        profile = original(record)
+        if profile["settings"]["preferred_scope_id"] == other:
+            profile["settings"]["device_name"] = {"account": "never-output"}
+        return profile
+    monkeypatch.setattr(dr, "_snapshot", damaged)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE device_contact_runs(run_id,state,completed_at,terminal_manifest_json,operation_kind)")
+        run = "0"*32
+        payload = dict(run_id=run, device_address=peer["address"], username={"private":"never-output"},
+                       collection_safety_setup={"scope_id":other})
+        db.execute("INSERT INTO device_contact_runs VALUES(?,?,?,?,?)",
+                   (run, "failed", "2026-12-01", json.dumps(payload), "interactive_configuration_pull"))
+    assert dr.queue(path, root) == baseline
+    combined = dr.queue(path, root, include_context=True)
+    assert combined["warnings"] and "never-output" not in json.dumps(combined)
+    approved = combined["rows"][0]
+    assert approved["status"] == "approved" and approved["fingerprint"] == peer["fingerprint"]
+    assert approved["decision"] == baseline["rows"][0]["decision"]
+
+    from app import device_observations
+    device_observations.init_device_observation_storage(path)
+    monkeypatch.setattr(device_observations, "_current_assignment",
+                        lambda db, key: {"scope_id": other} if key == run else None)
+    with sqlite3.connect(path) as db:
+        broken = dict(payload, collection_safety_setup=[sid])
+        db.execute("UPDATE device_contact_runs SET terminal_manifest_json=? WHERE run_id=?",
+                   (json.dumps(broken), run))
+    assert dr.queue(path, root) == baseline
+    assert dr.queue(path, root, include_context=True) == combined
+
+
+@pytest.mark.parametrize("in_active_scope", [False, True])
+def test_queue_context_damaged_original_scope_uses_current_assignment(reviewed, monkeypatch, in_active_scope):
+    import json
+    from app import device_observations, device_review
+    path, root, sid, add, report = reviewed
+    allow(path, sid, entries=("192.0.2.0/24",))
+    other = create_network_scope(path, label="Training", created_by="admin")["scope_id"]
+    device_observations.init_device_observation_storage(path)
+    before = device_review.queue(path, root)
+    assigned = sid if in_active_scope else other
+    add("d", other, "192.0.2.33", report)
+    manifest = root / ("d"*32) / "manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()),
+                                    "collection_safety_setup": ["private-field"]}))
+    data = manifest.read_bytes()
+    monkeypatch.setattr(device_observations, "_current_assignment", lambda db, run:
+                        {"scope_id": assigned, "authority_revision": 1} if run == "d"*32 else None)
+    result = device_review.queue(path, root, include_context=True)
+    assert result["warnings"] and "private-field" not in json.dumps(result)
+    assert len(result["rows"]) == 2
+    if in_active_scope:
+        assert all(row["status"] == "blocked" for row in result["rows"])
+    else:
+        assert device_review.queue(path, root) == before
+    assert manifest.read_bytes() == data

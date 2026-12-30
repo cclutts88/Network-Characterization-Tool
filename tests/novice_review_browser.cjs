@@ -1014,6 +1014,60 @@ async function checkDeviceTutorials(page,width){
  for(const [path,fn] of mocks)await page.unroute(path,fn);
  console.log('Analyst and administrator tutorial tracks passed',width);
 }
+async function checkDeviceContexts(page,width){
+ const api='**/api/device-configs/review-queue',auth='**/api/auth/me';
+ const authMock=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role:'analyst',username:'reviewer'},active_collection:{enabled:true}}});
+ const base={address:'192.0.2.1',platforms:['VyOS'],history:[],profiles:[],reports:[]};
+ const active={...base,scope_id:'lab',scope_label:'Lab',name:'Lab edge',status:'known',fingerprint:'d'.repeat(64)};
+ const second={...base,scope_id:'west',scope_label:'West',name:'West edge',status:'evidence',
+   reason:'Evidence only',reports:[{kind:'Collection',roles:['Router'],platform:['VyOS'],source:{run:'c'.repeat(32),reporter:'West gateway'}}]};
+ const writes=[];
+ const watch=r=>{if(r.method()!=='GET')writes.push(r.url())};
+ const queue=r=>r.fulfill({json:{scope:'Lab',scope_id:'lab',enabled:true,warnings:[],rows:[active,second]}});
+ await page.route(auth,authMock);await page.route(api,queue);
+ try{
+   await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#collectionPlan');
+   await page.locator('#reviewTotals').filter({hasText:'1 evidence only'}).waitFor();
+   await page.click('#reviewClose');await page.fill('#deviceName','Do not replace');await page.click('#planBack');
+   page.on('request',watch);
+   const rows=page.locator('#reviewList .review-row');
+   await page.fill('#reviewSearch',base.address);
+   assert.equal(await rows.count(),2);
+   assert.equal(await page.locator('#reviewList .selected').count(),0);
+   const west=page.getByRole('button',{name:'192.0.2.1 · West · Details',exact:true});
+   if(await page.locator('#nct-guide-title').isVisible()){
+     await page.focus('#reviewFilter');
+     await page.focus('#reviewSearch');
+     await page.locator('#nct-guide-description').filter({hasText:/scope, name, platform/}).waitFor({timeout:3000});
+     await west.focus();
+     await page.locator('#nct-guide-title').filter({hasText:/Review another scope/i}).waitFor({timeout:3000});
+   }
+   await west.click();
+   const box=page.locator('#reviewList .review-info:visible');
+   assert.equal(await box.locator('button').count(),0);
+   assert.ok(await page.locator('#reviewTable').evaluate(e=>e.offsetWidth-e.querySelector('th:last-child').getBoundingClientRect().right+e.getBoundingClientRect().left<4));
+   assert.ok(await page.locator('#reviewScroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1),
+     'Scope, planning and Details should fit without scrolling sideways');
+   assert.equal(await box.getByRole('link',{name:'Collection · West gateway'}).getAttribute('href'),
+      '/evidence-library?device='+'c'.repeat(32));
+   assert.ok(await page.isHidden('#planPanel'));
+   assert.equal(await page.inputValue('#deviceName'),'Do not replace');
+   await page.fill('#reviewSearch','West');
+   assert.equal(await rows.count(),1);
+   await page.selectOption('#reviewFilter','known');
+   assert.equal(await rows.count(),0);
+   await page.fill('#reviewSearch','');
+   assert.equal(await rows.count(),1);
+   assert.match(await rows.innerText(),/Lab/);
+   await page.selectOption('#reviewFilter','evidence');
+   assert.equal(await rows.count(),1);
+   assert.match(await rows.innerText(),/West/);
+   assert.ok(await rows.evaluate(el=>[...el.cells].filter(c=>c.offsetWidth>0&&getComputedStyle(c).visibility==='visible')
+      .every(c=>c.scrollWidth<=c.clientWidth+1)));
+   assert.deepEqual(writes,[]);
+   console.log('Device evidence separated across scopes, exact source, existing draft and no contact passed',width);
+ }finally{page.off('request',watch);await page.unroute(auth,authMock);await page.unroute(api,queue)}
+}
 async function checkDeviceReview(page,width){
  const api='**/api/device-configs/review-queue',auth='**/api/auth/me';
  const authMock=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role:'analyst',username:'reviewer'},active_collection:{enabled:true}}});
@@ -4646,6 +4700,7 @@ await checkTechnical(page,width,guide);
 await checkOverlayDiscard(page,width,guide);
 await checkEndpointTypes(page,width,guide);
 await checkLinkReviews(page,width);
+await checkDeviceContexts(page,width);
 await checkDeviceReview(page,width);
 await checkDeviceTutorials(page,width);
 await page.goto('about:blank');await checkDeviceVault(page,width);
