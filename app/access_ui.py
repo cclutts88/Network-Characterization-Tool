@@ -445,8 +445,10 @@ async function reviewResult(container,run,at){
   ${data.choices.map(role=>`<label><input name="role" type="checkbox" value="${esc(role)}">${esc(role)}</label>`).join('')}
   ${data.identity.make&&data.identity.model?'':'<label><input type="checkbox" name="unknown" required>Accept incomplete hardware identification</label>'}
   <label class="field">Reason for approval<input name="reason" required maxlength="200"></label>`,'Approve and publish',async f=>{
-    await api('publish',{run},{token:data.token,roles:f.getAll('role'),reason:f.get('reason'),confirm_unknown:f.has('unknown')});
-    await load('Approved and published. The retained original is unchanged.')
+    const saved=await api('publish',{run},{token:data.token,roles:f.getAll('role'),reason:f.get('reason'),confirm_unknown:f.has('unknown')});
+    if(saved?.published!==true)throw Error('Publication was not confirmed. Refresh and check the result before trying again.');
+    try{await load('Approved and published. The retained original is unchanged.')}
+    catch{showError(Error('Approved and published. The workspace could not reload. Choose Refresh. Do not approve again.'))}
   })
 }
 __CUSTOM_ROLE_EDITOR__

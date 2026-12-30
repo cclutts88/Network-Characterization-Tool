@@ -185,8 +185,20 @@ def _fields(row, names):
     return {k: row[k] for k in names.split() if k in row}
 
 
+def _fresh_read(read, *args):
+    # Reopen the snapshot and repeat authorization once. Never replay a write.
+    try:
+        return read(*args)
+    except access.ConcurrentRead:
+        return read(*args)
+
+
 @router.get("/api/access/workspace")
 def summary(request: Request, scope: str):
+    return _fresh_read(_read_workspace, request, scope)
+
+
+def _read_workspace(request, scope):
     with transaction(request) as (db, who):
         g = grant(db, who["username"], scope)
         rights = set(g["rights"]) if who["role"] != "admin" else set(access.GROUPS["Vault management"])
@@ -319,11 +331,7 @@ def _result(db, who, scope, run, right):
 
 @router.get("/api/access/result")
 def result(request: Request, scope: str, run: str, filename: str = ""):
-    try:
-        return _read_result(request, scope, run, filename)
-    except access.ConcurrentRead:
-        # Restart the complete read once, including access and source validation.
-        return _read_result(request, scope, run, filename)
+    return _fresh_read(_read_result, request, scope, run, filename)
 
 
 def _read_result(request, scope, run, filename):

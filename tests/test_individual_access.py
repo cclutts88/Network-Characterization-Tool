@@ -588,7 +588,9 @@ def test_access_guide_and_restricted_navigation(lab):
 
 
 @pytest.mark.parametrize("mode", ["unrelated", "repeated", "revoked", "ordinary"])
-def test_result_read_retry(lab, mode):
+@pytest.mark.parametrize("view", ["result", "workspace"])
+def test_result_read_retry(lab, mode, view):
+    from app import access_routes
     from app import device_publication
     from app.database import connect_database
     from mass_result_asgi import seed
@@ -606,8 +608,9 @@ def test_result_read_retry(lab, mode):
                 else:
                     db.execute("UPDATE analyst_users SET display_name=display_name||'x' WHERE username='legacy'")
         return dict(eligible=False, detail="Verified read")
-    with patch.object(device_publication, "review", side_effect=observe) as mocked:
-        r = c.get(lab.url("result")+"&run="+run)
+    target = (device_publication, "review") if view == "result" else (access_routes, "_pending")
+    with patch.object(*target, side_effect=observe) as mocked:
+        r = c.get(lab.url(view)+("&run="+run if view == "result" else ""))
         assert mocked.call_count == (2 if mode in ("unrelated", "repeated") else 1)
         assert r.status_code == (200 if mode == "unrelated" else 409)
         assert ("Verified read" in r.text) == (mode == "unrelated")

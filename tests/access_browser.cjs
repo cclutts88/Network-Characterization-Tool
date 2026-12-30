@@ -573,7 +573,8 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.route('**/api/access/result?*',async route=>{
    const filename=new URL(route.request().url()).searchParams.get('filename');
    if(filename){await route.abort('blockedbyclient');confirmAttempt(filename);return}
-   await route.fulfill({json:{files:['router-config.txt'],platform:'Test',outcome:'complete',original_roles:['router']}});
+   await route.fulfill({json:{files:['router-config.txt'],platform:'Test',outcome:'complete',original_roles:['router'],
+    token:'sample',address:'192.0.2.1',batch:'training',choices:['router'],identity:{make:'Training',model:'Sample'}}});
   });
   await page.locator('#rows details summary').click();
   await page.locator('#rows a[download]').click();
@@ -581,6 +582,19 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(page.url(),here);
   assert.ok(await page.locator('#rows a[download]').isVisible());
   await page.unroute('**/api/access/result?*');
+  // Publishing succeeded even if a later refresh encountered competing writes.
+  let publishes=0;
+  await page.route('**/api/access/publish?*',route=>{publishes++;return route.fulfill({json:{published:true}})});
+  await page.route('**/api/access/workspace?*',route=>route.fulfill({status:409,json:{detail:'Review again'}}));
+  await click('Review for publication');
+  await page.locator('#question [name=role]').check();
+  await page.fill('#question [name=reason]','Training');
+  await click('Approve and publish');
+  await page.getByText(/Approved and published.*Do not approve again/).waitFor();
+  await page.unroute('**/api/access/workspace?*');
+  await click('Refresh');
+  await page.locator('#rows details summary').waitFor();
+  assert.equal(publishes,1);
   await theme('graphite_soc');
   await page.locator('#nct-sidebar a[href^="/help/"]').click();
   await page.waitForFunction(()=>window.NCTShell);
