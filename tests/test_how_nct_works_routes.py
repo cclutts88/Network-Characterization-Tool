@@ -8,6 +8,9 @@ def test_help_starts_with_available_actions():
     assigned = how_nct_works_page(assigned=True).body.decode()
     full = how_nct_works_page().body.decode()
     assert assigned.index("Start in My workspace") < assigned.index("Viewing evidence")
+    assert "expand Same configuration" in full and "newest 300" not in full
+    assert "Expand Same configuration" in SHELL_SCRIPT
+    assert "Open full details" in full and "Under Evidence, expand Same configuration" in SHELL_SCRIPT
     assert "Guided Setup" not in assigned and "Manage custom roles" not in assigned
     username = SHELL_SCRIPT.split("id:'device-username'", 1)[1].split("dataUse:", 1)[0]
     assert "Preview requires a username but no password" in username and "Cancel and close SSH" in username

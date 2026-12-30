@@ -1744,7 +1744,7 @@ def test_map_boundary_selectors_share_deterministic_limits(tmp_path):
         (run_dir / "uploaded-z.txt").write_text("z")
         (run_dir / "uploaded-a.txt").write_text("a")
         (run_dir / "uploaded-A.txt").write_text("A")
-    records, error = select_map_configuration_records(config_dir)
+    records, error = select_map_configuration_records(config_dir, limit=300)
     assert error is None and len(records) == 300
     assert records[0][1]["run_id"] == f"{301:032x}"
     assert records[-1][1]["run_id"] == f"{2:032x}"

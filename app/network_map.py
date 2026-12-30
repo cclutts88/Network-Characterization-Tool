@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import ipaddress
 import json
@@ -34,13 +35,12 @@ from app.network_ownership import annotate_map_ownership
 from app.pfsense_interfaces import prefix_from_netmask
 from app.mission_environment import list_active_special_device_roles
 from app.network_evidence_cache import (
+    map_configuration_versions,
+    map_configuration_inputs,
     MAX_MAP_CONFIG_BYTES,
     NetworkEvidenceCache,
     NetworkEvidenceSourceChanged,
     capture_network_evidence_snapshot,
-    map_configuration_record_is_stable,
-    select_map_configuration_file,
-    select_map_configuration_records,
     select_map_import_rows,
     select_map_scan_rows,
 )
@@ -1655,14 +1655,18 @@ def merge_device_alias(nodes: dict[str, dict], edges: dict[tuple[str, str, str],
     replace_edge_node(edges, alias_id, device["id"])
 
 
-def config_result_text(run_dir: Path, manifest: dict) -> tuple[str, str | None]:
-    path = select_map_configuration_file(run_dir)
-    if path is not None:
-        try:
-            return path.read_text(encoding="utf-8", errors="replace"), path.name
-        except OSError:
-            pass
-    return "", None
+def config_result_text(run_dir: Path, descriptor: dict) -> tuple[str, str]:
+    from app.device_observations import _safe_bytes
+
+    selected = descriptor["selected_evidence"][0]
+    path = Path(selected["path"])
+    try:
+        content = _safe_bytes(run_dir / path.name, root=run_dir, label="Map report", maximum=MAX_MAP_CONFIG_BYTES)
+    except (ValueError, OSError) as exc:
+        raise NetworkEvidenceSourceChanged("Device report changed. Refresh Map.") from exc
+    if hashlib.sha256(content).hexdigest() != selected["sha256"]:
+        raise NetworkEvidenceSourceChanged("Device report changed. Refresh Map.")
+    return content.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"), path.name
 
 
 def configuration_identity_node(
@@ -1748,23 +1752,13 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
         retired_run_ids = retired_encounter_ids(
             db, source_family=DEVICE_COLLECTION,
         )
-    manifests, selection_error = select_map_configuration_records(
-        CONFIG_DIR, retired_run_ids=retired_run_ids,
-    )
+        manifests, selection_error, _ = map_configuration_inputs(db, CONFIG_DIR, retired_run_ids)
     if selection_error:
         warnings.append(selection_error)
     parsed_devices: set[str] = set()
     scoped_aliases: dict[str | None, dict[str, str]] = {}
     count = 0
-    for path, manifest in manifests:
-        operation = manifest.get("operation")
-        legacy_pull = operation is None and manifest.get("vendor") and manifest.get("device_type")
-        if operation not in {
-            "configuration_pull", "interactive_configuration_pull", "manual_upload",
-        } and not legacy_pull:
-            continue
-        if not map_configuration_record_is_stable(manifest):
-            continue
+    for path, manifest, descriptor, repeats in map_configuration_versions(manifests):
         device_address = str(manifest.get("device_address") or "").strip()
         ip = valid_ip(device_address)
         run_id = manifest.get("run_id") or path.parent.name
@@ -1774,11 +1768,15 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             manifest.get("completed_at") or manifest.get("created_at"),
             f"/api/device-configs/{run_id}/files/manifest.json",
         )
-        setup = manifest.get("collection_safety_setup")
-        collection_scope = setup.get("scope_id") if isinstance(setup, dict) else None
-        if collection_scope:
-            source.update(scope_id=collection_scope, scope_label=setup.get("scope_label"))
-        aliases = scoped_aliases.setdefault(collection_scope, {})
+        setup = manifest.get("collection_safety_setup") or {}
+        evidence_scope = descriptor["assigned_scope"] or setup.get("scope_id")
+        if evidence_scope:
+            source["scope_id"] = evidence_scope
+            if evidence_scope == setup.get("scope_id"):
+                source["scope_label"] = setup.get("scope_label")
+        if repeats:
+            source["configuration_version"] = run_id
+        aliases = scoped_aliases.setdefault(evidence_scope, {})
         text: str | None = None
         filename: str | None = None
         interfaces: list[dict] | None = None
@@ -1805,10 +1803,10 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 nodes,
                 manifest.get("device_name"),
                 device_address,
-                scope_id=collection_scope,
+                scope_id=evidence_scope,
             )
             if node is None:
-                text, filename = config_result_text(path.parent, manifest)
+                text, filename = config_result_text(path.parent, descriptor)
                 if text:
                     interfaces, routes, switch_detail = map_configuration_details(
                         text, manifest.get("commands")
@@ -1816,7 +1814,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 interface_ips = configuration_interface_ips(interfaces or [])
                 for interface_ip in interface_ips:
                     alias_id = aliases.get(interface_ip)
-                    candidate = nodes.get(alias_id or _scoped_node_id("ip", interface_ip, collection_scope))
+                    candidate = nodes.get(alias_id or _scoped_node_id("ip", interface_ip, evidence_scope))
                     if candidate and candidate.get("kind") in {"host", "device", "gateway"}:
                         node = candidate
                         break
@@ -1849,12 +1847,21 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             node["hostname"] = manifest["device_name"]
             node["label"] = manifest["device_name"]
         # Configuration sources also appear on next hops. Record their owner separately.
-        node.setdefault("device_configuration_run_ids", []).append(run_id)
-        count += 1
+        owners = node.setdefault("device_configuration_run_ids", [])
+        owners.append(run_id)
+        # Each run directory occurs once. Repeats own their links, never the current interface proof.
+        for prior, receipt in repeats:
+            owners.append(prior.parent.name)
+            previous = dict(source, timestamp=receipt.get("completed_at") or receipt.get("created_at"),
+                            url=f"/api/device-configs/{prior.parent.name}/files/manifest.json")
+            if "scope_label" in source:
+                previous["scope_label"] = receipt["collection_safety_setup"].get("scope_label")
+            node["sources"].append(previous)
+        count += 1 + len(repeats)
         if node["id"] in parsed_devices:
             continue
         if text is None:
-            text, filename = config_result_text(path.parent, manifest)
+            text, filename = config_result_text(path.parent, descriptor)
         if not text:
             continue
         if manifest.get("status") == "failed" and node.get("state") in {None, "failed"}:
@@ -1902,12 +1909,12 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             proof = report_proof(manifest, text, filename)
             if proof:
                 node["interface_report"] = proof
-            if (collection_scope and node.get("scope_id") == collection_scope
+            if (evidence_scope and node.get("scope_id") == evidence_scope
                     and manifest.get("status") in ("completed", "uploaded")):
                 vlan_ports = map_vlan_ports(text)
                 if vlan_ports:
                     node["vlan_context"] = {
-                        "scope_id": collection_scope, "source": output_source, "ports": vlan_ports,
+                        "scope_id": evidence_scope, "source": output_source, "ports": vlan_ports,
                     }
         for interface in interfaces:
             address = valid_interface_address(interface.get("address"))
@@ -1947,8 +1954,9 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             if interface_node["interface"] == name and evidence_url:
                 interface_node["detail_source"] = output_source
                 interface_node["link_details"] = interface.get("link_details") or {}
-                if collection_scope:
-                    interface_node["collection_scope_id"] = collection_scope
+                # Placement is a review decision. Only the recorded contact can prove a transit link.
+                if setup.get("scope_id") and manifest.get("operation") != "manual_upload":
+                    interface_node["collection_scope_id"] = setup["scope_id"]
             if interface.get("zone"):
                 interface_node["zone"] = interface["zone"]
             if interface.get("mac"):
@@ -1983,8 +1991,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             source["timestamp"],
             evidence_url,
         )
-        if collection_scope:
-            neighbor_source.update(scope_id=collection_scope, scope_label=source.get("scope_label"))
+        if evidence_scope:
+            neighbor_source.update(scope_id=evidence_scope, scope_label=source.get("scope_label"))
         for observation in neighbors:
             observation_ip = observation["ip"]
             if observation_ip in aliases and aliases[observation_ip] in nodes:
@@ -2020,8 +2028,8 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
             source["timestamp"],
             evidence_url,
         )
-        if collection_scope:
-            topology_source.update(scope_id=collection_scope, scope_label=source.get("scope_label"))
+        if evidence_scope:
+            topology_source.update(scope_id=evidence_scope, scope_label=source.get("scope_label"))
         for observation in topology_neighbors:
             local_interface = observation.get("local_interface")
             origin = interface_nodes.get(local_interface)
@@ -2102,7 +2110,7 @@ def configuration_devices(nodes: dict[str, dict], edges: dict[tuple[str, str, st
                 continue
             candidates = []
             for candidate in nodes.values():
-                if candidate.get("scope_id") != collection_scope:
+                if candidate.get("scope_id") != evidence_scope:
                     continue
                 if candidate["id"] == node["id"] or candidate.get("kind") in {"interface", "subnet"}:
                     continue
@@ -2347,7 +2355,12 @@ def add_point_to_point_edges(
         )
         first, second = valid_endpoints
         scopes = [nodes[item["interface_id"]].get("collection_scope_id") for item in (first, second)]
-        if first["address"] == second["address"] or not all(scopes) or scopes[0] != scopes[1]:
+        conflicting_scope = any(
+            nodes[item["interface_id"]].get("scope_id") not in (None, scope)
+            for item, scope in zip((first, second), scopes)
+        )
+        if (first["address"] == second["address"] or not all(scopes)
+                or scopes[0] != scopes[1] or conflicting_scope):
             warnings.append(
                 f"Point-to-point segment {network} has overlapping addresses or lacks a "
                 "matching recorded collection scope; no direct link was inferred."

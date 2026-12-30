@@ -56,7 +56,9 @@ Accepted on the local Range on 30 December 2026. Continue to track unexplained f
 
 [Observation time and coverage](../tests/test_evidence_time.py) passed in isolated Linux and on disposable Proxmox. Dates are ordered by the instant shown in the source. Ambiguous comparisons remain unassessed. The artifact registry and existing source lookups supply dates without rewriting originals. First and last observations describe the available source history, never continuous network coverage.
 
-**Next · E1** · Address the separate Map limit of 300 device collections. In a synthetic run, repeated collections from one device crowded out two other scoped identities. Test latest eligible evidence per device and scope, paging above 300 devices and file hash reuse for unchanged inputs. Changing ancillary evidence, returning to a previous configuration or retiring one receipt must preserve independent history and permissions. Never merge devices by file hash or IP alone.
+[Map history by device and scope](../tests/test_map_configuration_versions.py) passed in isolated Linux and on disposable Proxmox. Map considers the full set together to preserve relationships across devices, including the 305-device test. It uses the newest usable report per scoped device first and groups earlier matching inputs by their file hashes and collection details. A return to a previous version retains the intervening change. Retirement affects the individual receipt. No original was removed. Separate files still require verification and the Device Review list retains its own limit.
+
+**Next · E1** · Check whether a saved Reach report can remain available after retirement of an unrelated source. Keep withholding results when dependencies are missing or uncertain.
 
 Only close a path for the sources that have passed it. An unknown port, uncovered period or unassessed result must remain visible as such.
 

@@ -954,4 +954,14 @@ await eval(`(() => {
   endpointTypes.set(host.id,{...manual,kind:"constructor"});
   assert.equal(symbol(host),"endpoint");
 }
+{
+  const render = new Function("esc", handler("formatSource",false,true)+"\n"+
+    handler("formatMapEvidence",false,true)+"\nreturn formatMapEvidence;")(String);
+  const receipt = (id, version) => ({kind:"device_configuration",label:id,url:"/run/"+id,configuration_version:version});
+  const html = render([receipt("new","v1"),receipt("change"),receipt("old","v1"),receipt("other")]);
+  assert.equal((html.match(/Same configuration · 1 more/g)||[]).length,1);
+  assert.equal((html.match(/href=/g)||[]).length,4);
+  assert.match(html,/new[\s\S]*<details[\s\S]*old[\s\S]*<\/details>[\s\S]*change/);
+  assert.doesNotMatch(render([receipt("one"),receipt("two")]), /<details/);
+}
 console.log("Network Map layout, movement, expanded spacing and endpoint type runtime regressions passed");

@@ -697,6 +697,23 @@ def require_available_collection(
                 "This device upload expects verified authority, but its lifecycle record is missing"
             )
         return None
+    return _validate_available_authority(authority, manifest)
+
+
+def available_map_collection(db: sqlite3.Connection, run_id: str, manifest: dict, *, has_authority: bool):
+    """Apply the same lifecycle checks inside Map's read transaction, including batch publication."""
+    from app.device_publication import check_release
+
+    check_release(db, run_id, manifest)
+    authority = _authority_record(_authority_row(db, run_id)) if has_authority else None
+    if authority is None:
+        if AUTHORITY_MARKER in manifest or "mass_publication" in manifest:
+            raise DeviceCollectionIntegrityError("Missing collection authority")
+        return None
+    return _validate_available_authority(authority, manifest)
+
+
+def _validate_available_authority(authority: dict, manifest: dict | None) -> dict:
     if authority["state"] == "deleted":
         raise DeviceCollectionDeleted("Device collection was deleted")
     if authority["state"] == "preparing":

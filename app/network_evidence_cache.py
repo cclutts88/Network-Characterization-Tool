@@ -38,7 +38,7 @@ from app.host_identities import retained_nmap_import_scopes, retained_nmap_run_s
 from app.scoped_hostnames import approved_scoped_names
 
 
-NETWORK_MODEL_CONTRACT_VERSION = 4
+NETWORK_MODEL_CONTRACT_VERSION = 5
 MAX_MAP_CONFIG_BYTES = 100 * 1024 * 1024
 MAP_CONFIGURATION_OPERATIONS = frozenset({
     "configuration_pull",
@@ -542,17 +542,21 @@ def map_configuration_record_is_stable(manifest: dict) -> bool:
 
 
 def select_map_configuration_records(
-    config_dir: Path, limit: int = 300,
+    config_dir: Path, limit: int | None = None,
     *, retired_run_ids: frozenset[str] = frozenset(),
 ) -> tuple[list[tuple[Path, dict]], str | None]:
-    """Select Map manifests with one deterministic order shared by build and cache."""
+    """Map reads the full ordered set. Other consumers may request a bounded prefix."""
     if not config_dir.exists():
         return [], None
     records: list[tuple[Path, dict]] = []
     error: str | None = None
     for path in config_dir.glob("*/manifest.json"):
         try:
+            if path.parent.is_symlink() or path.is_symlink():
+                raise ValueError("Linked collection path")
             value = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                raise ValueError("Invalid collection manifest")
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             error = error or f"Device manifest is not stable and readable: {exc}"
             continue
@@ -580,34 +584,164 @@ def select_map_configuration_records(
     return records[:limit], error
 
 
-def _configuration_inputs(
-    config_dir: Path, retired_run_ids: frozenset[str],
-) -> tuple[list[dict], str | None, str | None]:
-    selected, warning = select_map_configuration_records(
-        config_dir, retired_run_ids=retired_run_ids,
-    )
-    records: list[tuple[Path, dict, dict]] = []
-    for path, value in selected:
-        try:
+def _configuration_fingerprints(directory: Path, reuse: dict) -> list[dict]:
+    """Fingerprint selected output and companion configurations. Reuse hard links only within this read."""
+    primary = select_map_configuration_file(directory)
+    if primary is None:
+        return []
+    companions = set(directory.glob("uploaded-*")) | set(directory.glob("*-config.txt"))
+    if (directory / "command-history.txt").exists():
+        companions.add(directory / "command-history.txt")
+    files = [primary, *sorted(companions - {primary})]
+    result = []
+    for path in files:
+        stat = path.stat()
+        if path.is_symlink() or not path.is_file() or stat.st_size > MAX_MAP_CONFIG_BYTES:
+            raise OSError(f"Stable regular file is unavailable or too large: {path}")
+        key = _file_stamp(stat)
+        linked = stat.st_nlink > 1 and stat.st_ino != 0
+        if linked and key in reuse:
+            identity = dict(reuse[key], path=str(path.resolve(strict=True)))
+        else:
             identity = stable_file_identity(path)
-        except OSError as exc:
-            return [], warning, f"Device manifest is not stable and readable: {exc}"
-        records.append((path, value, identity))
-    described: list[dict] = []
-    for path, manifest, manifest_identity in records:
-        evidence_path = select_map_configuration_file(path.parent)
-        if evidence_path is None:
-            return [], warning, f"Device collection {path.parent.name} has no stable selected evidence"
+            if linked and key == _file_stamp(path.stat()):
+                reuse[key] = identity
+        result.append(identity)
+    return result
+
+
+def _file_stamp(stat) -> tuple:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _verify_map_inputs(db, run, manifest, authority, files, tables):
+    from app.device_evidence_catalog import _canonical_json, _digest_text
+    from app.device_collection_authority import (
+        COLLECTED_DEVICE_SELECTION_CONTRACT, MANUAL_UPLOAD_SELECTION_CONTRACT,
+        _authority_input_rows, collected_device_manifest_semantics, manual_upload_manifest_semantics,
+    )
+    if not authority:
+        return
+    if "device_evidence_catalog" in tables:
+        indexed = db.execute(
+            "SELECT manifest_sha256 FROM device_evidence_catalog WHERE run_id=?", (run,),
+        ).fetchone()
+        if indexed and indexed[0] != _digest_text(_canonical_json(manifest)):
+            raise ValueError("Indexed collection changed")
+    stored = json.loads(authority["semantic_manifest_json"])
+    primary = Path(files[0]["path"]).name
+    hashes = {Path(f["path"]).name: f["sha256"] for f in files}
+    if (manifest.get("run_id") != run or hashes.get(authority["retained_filename"]) != authority["artifact_sha256"]):
+        raise ValueError("Configuration changed")
+    if authority["selection_contract"] == MANUAL_UPLOAD_SELECTION_CONTRACT:
+        if (manifest.get("operation") != "manual_upload" or manifest.get("status") != "uploaded"
+                or manifest.get("collection_safety_setup")
+                or any(manifest.get(key) != authority[key] for key in (
+                    "artifact_sha256", "artifact_observation_id", "retained_filename"))
+                or primary != authority["retained_filename"]
+                or manual_upload_manifest_semantics(manifest, history_exists=False) != stored):
+            raise ValueError("Upload changed")
+        registration = db.execute(
+            """SELECT observed_at, metadata_json FROM artifact_observations WHERE observation_id=?
+               AND sha256=? AND source_ref=? AND source_kind='device_config_upload'""",
+            (authority["artifact_observation_id"], authority["artifact_sha256"], run),
+        ).fetchone()
+        if not registration:
+            raise ValueError("Missing upload receipt")
+        metadata = json.loads(registration[1])
+        if not isinstance(metadata, dict) or any(
+            key in metadata and metadata[key] != manifest.get(key)
+            for key in ("device_address", "device_name", "vendor", "device_type")
+        ):
+            raise ValueError("Upload identity changed")
+        # Current upload receipts register the original completion time alongside the address.
+        if "device_address" in metadata and registration[0] != manifest.get("completed_at"):
+            raise ValueError("Upload time changed")
+    elif authority["selection_contract"] == COLLECTED_DEVICE_SELECTION_CONTRACT:
+        if manifest.get("status") != "completed" or collected_device_manifest_semantics(manifest) != stored:
+            raise ValueError("Collection changed")
+        inputs = _authority_input_rows(db, run)
+        expected = {i["filename"]: i["sha256"] for i in inputs if i["source_kind"] == "artifact_file"}
+        if hashes != expected or not any(i["role"] == "raw_output" and i["filename"] == primary for i in inputs):
+            raise ValueError("Collection files changed")
+        identity = stored.get("device_identity") or {}
+        if identity and (identity.get("device_address") != manifest.get("device_address")
+                         or identity.get("scope_id") != (manifest.get("collection_safety_setup") or {}).get("scope_id")):
+            raise ValueError("Contact identity changed")
+    else:
+        raise ValueError("Unknown device evidence")
+
+
+def map_configuration_inputs(db, config_dir: Path, retired_run_ids: frozenset[str]):
+    """Use identical eligibility and exact file checks on a cold build and on every cache read."""
+    from app.device_collection_authority import available_map_collection
+    from app.device_observations import _current_assignment
+
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    selected, warning = select_map_configuration_records(config_dir, retired_run_ids=retired_run_ids)
+    records, reuse = [], {}
+    problem = None
+    for path, manifest in selected:
+        run = path.parent.name
         try:
-            selected_identity = stable_file_identity(evidence_path)
-        except OSError as exc:
-            return [], warning, str(exc)
-        described.append({
-            "manifest": manifest_identity,
-            "eligible": True,
-            "selected_evidence": selected_identity,
-        })
-    return described, warning, None
+            authority = available_map_collection(
+                db, run, manifest, has_authority="device_collection_authority" in tables,
+            )
+            assignment = _current_assignment(db, run) if "device_scope_assignments" in tables else None
+            if assignment and (not authority or authority["revision"] != assignment["authority_revision"]):
+                raise ValueError("Collection assignment changed")
+            setup = manifest.get("collection_safety_setup") or {}
+            if not isinstance(setup, dict) or not isinstance(setup.get("scope_id") or "", str):
+                raise ValueError("Invalid collection scope")
+            files = _configuration_fingerprints(path.parent, reuse)
+            if not files or not files[0]["size"]:
+                raise ValueError("Missing selected output")
+            _verify_map_inputs(db, run, manifest, authority, files, tables)
+            descriptor = {
+                "manifest": stable_file_identity(path),
+                "selected_evidence": files,
+                "assigned_scope": assignment["scope_id"] if assignment else None,
+            }
+            records.append((path, manifest, descriptor))
+        except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
+            warning = warning or "Some device reports could not be verified. Check Collection History."
+            if isinstance(exc, OSError):
+                problem = "Stable regular file is unavailable for device evidence"
+    return records, warning, problem
+
+
+def map_configuration_versions(records):
+    """Schedule current devices first. Only fold equivalent inputs with the same scoped identity."""
+    versions, seen = {}, set()
+    latest, history = [], []
+    for path, manifest, descriptor in records:
+        contact = (manifest.get("collection_safety_setup") or {}).get("scope_id")
+        scope = descriptor["assigned_scope"] or contact
+        address = str(manifest.get("device_address") or "").strip().casefold()
+        name = str(manifest.get("device_name") or "").strip().casefold()
+        # Scheduling by address is not proof of identity. Never fold unnamed or unscoped reports.
+        device = (scope, address or name or path.parent.name)
+        files = descriptor["selected_evidence"]
+        version = None
+        if scope and address and name and name != address:
+            # Generated filenames include a run ID. Compare content by input role instead.
+            inputs = [(("output" if index == 0 else "history" if Path(f["path"]).name == "command-history.txt"
+                        else "configuration"), f["sha256"]) for index, f in enumerate(files)]
+            settings = {field: manifest.get(field) for field in (
+                "vendor", "device_type", "device_types", "operation", "status", "commands",
+                "output_complete", "output_truncated",
+            )}
+            version = _digest_json([device, name, contact, settings, inputs])
+        if version and version in versions:
+            versions[version].append((path, manifest))
+            continue
+        repeats = []
+        if version:
+            versions[version] = repeats
+        (history if device in seen else latest).append((path, manifest, descriptor, repeats))
+        seen.add(device)
+    yield from latest
+    yield from history
 
 
 def capture_network_evidence_snapshot(
@@ -796,9 +930,10 @@ def capture_network_evidence_snapshot(
             "registry": rows,
         })
 
-    configuration_inputs, config_warning, config_error = _configuration_inputs(
-        config_dir, retired_device_run_ids,
-    )
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        records, config_warning, config_error = map_configuration_inputs(db, config_dir, retired_device_run_ids)
+    configuration_inputs = [descriptor for _, _, descriptor in records]
     if config_error:
         return _uncacheable_snapshot(
             groups, config_error, retirement_token=retirement_token,

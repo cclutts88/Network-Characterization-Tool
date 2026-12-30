@@ -78,7 +78,7 @@ def test_map_orders_by_instant_before_applying_limit(tmp_path):
         return {p: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
                 for p in tmp_path.glob("*/manifest.json")}
     before = originals()
-    rows, error = select_map_configuration_records(tmp_path)
+    rows, error = select_map_configuration_records(tmp_path, limit=300)
     assert not error and len(rows) == 300
     assert rows[0][1]["created_at"] == LATE and rows[-1][1]["created_at"] == MID
     assert originals() == before

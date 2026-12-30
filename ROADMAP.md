@@ -1,11 +1,17 @@
 # NCT — Network Correlation & Triage
 Foundational Redesign and Governing Roadmap
 
+**Phase 2 E1 · Map history** · 30 December 2026, 11:26–11:46 Chicago. Map now selects the latest usable report for each scoped device first. It considers all eligible collections together so links between devices remain visible. The former 300-record cutoff no longer applies to Map. The Device Review list retains its separate limit. Under Evidence, expand **Same configuration** to see earlier matching receipts. In compact Map choose **Open full details** first.
+
+**Checks** · 3,729 isolated Linux tests, 27 JavaScript suites, the Chromium walkthrough and 100 disposable local Proxmox checks passed. The novice reviewer opened 36 original links. Across a fresh process, 304 collections retained all their dates and links across four versions and three scoped devices. Contents and modification times matched on 610 test paths. A separate case kept 305 distinct devices visible. Synthetic data only. No deployment or changes to VM 301 (6f5a3f1).
+
+**Limits** · Matching file hashes alone cannot join different devices, scopes or uncertain identities. Each receipt keeps its own history and eligibility. Grouping saves repeated analysis and screen space. It neither deletes original files nor reduces their disk usage. Independent files still require verification. Next, check when an unrelated retirement should leave a saved Reach report available.
+
 **Phase 2 E1** · 30 December 2026, 10:57–11:22 Chicago. Evidence dates now respect time zones and keep the original text. Scan comparisons require a known order. A gap cannot establish that a host or port disappeared. Reach distinguishes unchanged ports from a fresh assessment. The Guide, tutorial and How NCT Works explain those limits.
 
 **Checks** · 3,695 isolated Linux tests across six groups, 27 browser script suites, a Chromium walkthrough, 32 novice checks and 39 disposable Proxmox checks passed. One historical timeout test originally gave both samples the same time. Only the test data changed before repeating its group. The test library still warns about an older interface. Proxmox reopened 4,000 saved hosts in 104 ms (median) with no repeat parsing. A separate process verified all 610 files in the duplicate test had unchanged contents and modification times. These measurements use synthetic data. No live change to demonstration VM 301 (6f5a3f1).
 
-**ToDo** · Map currently selects up to 300 device collections. One busy device occupied all 300 in a 304-collection test. Try the latest eligible record per verified device and scope first, page across devices, then group older versions by hashes of the relevant files. Preserve each observation, scope, approval, time, retirement and source link. The experiment retained 304 receipts across four versions in three scoped identities. Map now orders by observation time before applying the 300-record limit. Grouping and automatic deletion remain outside this change.
+**Earlier experiment** · Before this fix one busy device occupied all 300 places in a 304-collection Map test. A trial grouped the 304 receipts into four versions across three scoped identities. The first change only corrected observation order. The Map history work above supersedes that limit.
 
 **Follow-up** · Reach can still withhold a saved report after an unrelated retirement. Check dependencies before narrowing that protection. At 900 pixels the tutorial badge can obscure part of the refresh interval. Refresh and tutorial controls remain usable.
 
