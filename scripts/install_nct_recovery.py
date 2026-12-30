@@ -341,6 +341,7 @@ def install(args):
     config_path = trusted / "config.json"
     host = Host(config, engine, initialize_state=False)
     host.target(expected_id=original["Id"])
+    host.guard_for_install(original)
     if dict(item.split("=", 1) for item in original["Config"].get("Env", [])).get("NCT_AUTH_MODE") != "local":
         raise ValueError("Enable local NCT accounts before installing GUI recovery")
     tls = []

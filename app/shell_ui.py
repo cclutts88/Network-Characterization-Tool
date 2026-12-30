@@ -1566,7 +1566,7 @@ SHELL_SCRIPT = r"""
     for(const [ids,hint] of fieldGuidance[location.pathname]||[]){
       for(const id of ids.split(' '))pageFields.set(id,hint);
     }
-    const recoveryHint=['Updates and recovery','Open the workspace to check status, update or restore. Opening it installs nothing. For an approved update, upload the trusted file, check validation, then apply and verify sign-in.','A verified backup protects accounts and evidence. Collection pauses during verification. Restore returns to the shown backup time and preserves later evidence separately.'];
+    const recoveryHint=['Updates and recovery','Open the workspace to check status, update or restore. Opening it installs nothing. For an approved update, upload the trusted file, check validation, then apply and verify sign-in.','Collection pauses during verification. Restore returns to the backup time and keeps later evidence separately. If retirement history differs, stop. Keep the NCT and Recovery retirement folders intact for the host administrator. See How NCT Works for startup and recovery checks.'];
     const assignedViews={
       inventory:['Compare addresses and observation dates within this scope. The same IP can belong to different machines in other scopes.','This list shows saved observations. Ask a reviewer with original access to verify a source.'],
       map:['Group this page of addresses by saved network. Check the selected scope before comparing addresses.','This overview only reads saved data. Overlapping networks can leave a group unresolved.'],

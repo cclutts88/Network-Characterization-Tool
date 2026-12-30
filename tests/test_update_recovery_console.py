@@ -579,6 +579,11 @@ class Engine:
 
 class StorageHost(host_module.Host):
     """Real cold backup/restore, simulated Docker process state."""
+    def restore_history(self, state, original, current, protected):
+        # This adapter has no application process. The mounted fixture below
+        # executes the real read-only check against actual retirement records.
+        return None
+
     def helper(self, image, mode, *, root=None, immutable=True, progress=None):
         root = Path(root or self.data)
         if mode == "active":
@@ -835,6 +840,260 @@ def test_candidate_replacement_always_receives_required_protected_guard(tmp_path
     )
 
 
+def _protected_source(tmp_path, *, custom=False):
+    import subprocess
+    import sys
+
+    class MountedEngine(Engine):
+        def command(self, *args, **kwargs):
+            if args[:2] != ("exec", "old"):
+                return super().command(*args, **kwargs)
+            assert args[2:5] == ("python", "-B", "-c")
+            command = [sys.executable, *args[3:6], str(folder), str(data), *args[8:]]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            if result.returncode:
+                raise host_module.HostCommandFailed(args, result.returncode)
+            return result.stdout
+
+    config = configuration(tmp_path)
+    config["state_dir"] = str(tmp_path / ("other" if custom else "deployment") / "recovery-console")
+    data = Path(config["data_dir"])
+    folder = tmp_path / "retirement-guard"
+    engine = MountedEngine(config)
+    host = host_module.Host(config, engine, initialize_state=False)
+    target = engine.items["old"]
+    target["Config"]["Env"] += [
+        "NCT_RETIREMENT_GUARD_MODE=required",
+        "NCT_RETIREMENT_GUARD_DIR=/run/nct-retirement-guard",
+        "NCT_RETIREMENT_DATA_IDENTITY=" + host.retirement_data_identity,
+    ]
+    target["Mounts"].append({
+        "Destination": "/run/nct-retirement-guard", "Source": str(folder), "Type": "bind", "RW": True,
+    })
+    target["HostConfig"]["Binds"].append(f"{folder}:/run/nct-retirement-guard:rw")
+    db = data / "analyzer.db"
+    init_evidence_retirement_storage(db)
+    provision_retirement_guard(folder, installation_id="nct", data_identity=host.retirement_data_identity)
+    guard = dict(data_dir=data, guard_dir=folder, data_identity=host.retirement_data_identity)
+    assert check_retirement_guard(db, **guard).ready
+    from app.evidence_retirement import EvidenceRetirementAdapter
+    retire_evidence(
+        db, source_family=NMAP_IMPORT, encounter_id="example", actor="reviewer",
+        reason="test retirement before update",
+        adapter=EvidenceRetirementAdapter(
+            resolve_identities=lambda _db, key: {"encounter_id": key, "observation_id": "sample"},
+            active_work_detail=lambda *_args: None,
+        ),
+    )
+    assert check_retirement_guard(db, **guard).revision == 1
+    return host, target, folder
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_install_pins_application_history_before_first_update(tmp_path, custom):
+    host, target, folder = _protected_source(tmp_path, custom=custom)
+    fallback = host.retirement_guard
+    with pytest.raises(ValueError, match="one verified"):
+        host.verify_guard_source(target)
+    host.guard_for_install(target)
+    assert host.config["retirement_guard_dir"] == str(folder)
+    installed = host_module.Host(host.config, host.engine, initialize_state=False)
+    assert installed.verify_guard_source(target).st_ino == folder.stat().st_ino
+    assert not fallback.exists() and not installed.root.exists()
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "wrong_source", "duplicate", "identity", "link", "split", "hold",
+    "high_water", "event", "missing_bind", "permissions", "intent", "incomplete",
+    "nested", "overlay", "extra_bind", "tmpfs", "mount_spec", "stripped",
+])
+def test_update_does_not_repair_or_replace_uncertain_guard(tmp_path, fault):
+    host, target, folder = _protected_source(tmp_path)
+    fallback = host.retirement_guard
+    host.guard_for_install(target)
+    if fault == "missing":
+        folder.rename(tmp_path / "held")
+    elif fault == "wrong_source":
+        target["Mounts"][-1]["Source"] = str(fallback)
+    elif fault == "duplicate":
+        target["Mounts"].append(target["Mounts"][-1])
+    elif fault == "identity":
+        target["Config"]["Env"][-1] += "-other"
+    elif fault == "link":
+        folder.rename(tmp_path / "held")
+        folder.symlink_to(tmp_path / "held", target_is_directory=True)
+    elif fault == "split":
+        fallback.parent.mkdir()
+        import shutil
+        shutil.copytree(folder, fallback)
+    elif fault == "hold":
+        (folder / HOLD_FILE).touch()
+    elif fault == "high_water":
+        (folder / HIGH_WATER_FILE).unlink()
+    elif fault == "intent":
+        (folder / guard_module.INITIAL_BIND_FILE).write_bytes(b"bad")
+    elif fault == "incomplete":
+        (folder / guard_module.INITIAL_BIND_COMPLETE_FILE).unlink()
+    elif fault == "event":
+        next((folder / "events").glob("*.json")).unlink()
+    elif fault == "missing_bind":
+        target["Mounts"].pop()
+    elif fault == "permissions":
+        folder.chmod(0o755)
+    elif fault == "stripped":
+        target["Config"]["Env"] = []
+        target["Mounts"].pop()
+        target["HostConfig"]["Binds"].pop()
+        folder.rename(tmp_path / "held")
+        folder.mkdir(mode=0o700)
+    elif fault == "mount_spec":
+        target["HostConfig"]["Binds"].pop()
+        target["HostConfig"]["Mounts"] = [{
+            "Type": "bind", "Source": str(folder), "Target": "/run/nct-retirement-guard",
+        }]
+    elif fault == "extra_bind":
+        target["HostConfig"]["Binds"].append("/tmp:/run/nct-retirement-guard/events:rw")
+    elif fault == "tmpfs":
+        target["HostConfig"]["Tmpfs"] = {"/run/nct-retirement-guard/events": "rw"}
+    elif fault in {"nested", "overlay"}:
+        target["Mounts"].append({"Destination": "/run/nct-retirement-guard/events"
+                                 if fault == "nested" else "/run"})
+
+    def records():
+        return {p: (p.lstat().st_mode, p.read_bytes() if p.is_file() else None)
+                for p in tmp_path.rglob("*") if p.suffix != ".db" and not p.name.endswith(("-wal", "-shm"))}
+
+    before = records()
+    with pytest.raises(ValueError, match="one verified"):
+        host.verify_guard_source(target)
+    assert records() == before
+    assert target["State"]["Running"]
+
+
+def _retained_restore(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    host, original, folder = _protected_source(tmp_path)
+    host.guard_for_install(original)
+    original.update(Name="/nct-rollback-original", State={"Running": False, "Status": "exited"})
+    state = {"id": "9" * 32, "original": copy.deepcopy(original), "candidate_may_have_written": True}
+    current = copy.deepcopy(original)
+    current.update(Name="/nct", Id="candidate", State={"Running": True, "Status": "running"})
+    current["Config"]["Labels"]["org.nct.update-operation"] = state["id"]
+    host.engine.items["candidate"] = current
+    host = host_module.Host(host.config, host.engine)
+    host.phase(state, "complete")
+    mounted = folder
+
+    def run_helper(image, options, command):
+        assert image == original["Image"]
+        assert options == ["--read-only", "--mount", f"type=bind,src={folder},dst=/retirement-guard,readonly"]
+        process = subprocess.run([sys.executable, *command[:3], str(folder), *command[4:]],
+                                 capture_output=True, text=True, timeout=15)
+        if process.returncode:
+            raise ValueError(process.stderr)
+        return process.stdout
+
+    real_command = host.engine.command
+
+    def command(*args, **kwargs):
+        if args[:2] == ("exec", "candidate"):
+            if mounted != folder:
+                return json.dumps([mounted.stat().st_dev, mounted.stat().st_ino])
+            return real_command("exec", "old", *args[2:])
+        return real_command(*args, **kwargs)
+
+    def replace_directory():
+        nonlocal mounted
+        import shutil
+        mounted = folder.rename(tmp_path / "still-mounted")
+        shutil.copytree(mounted, folder)
+
+    monkeypatch.setattr(host, "run_helper", run_helper)
+    monkeypatch.setattr(host.engine, "command", command)
+    return host, original, current, folder, replace_directory
+
+
+@pytest.mark.parametrize("fault", ["inode", PROVISIONING_FILE, BINDING_FILE, HIGH_WATER_FILE, "mirror", "foreign"])
+def test_retained_rollback_checks_history_on_every_attempt(tmp_path, monkeypatch, fault):
+    host, original, current, folder, replace_directory = _retained_restore(tmp_path, monkeypatch)
+    assert host.check_restore_guards(host.read(), original, current)
+    if fault == "inode":
+        replace_directory()
+    else:
+        current["State"]["Running"] = False
+        if fault == "mirror":
+            next((folder / "events").glob("*.json")).unlink()
+        elif fault == "foreign":
+            guard_module.mark_retirement_restore_hold(folder, data_identity=host.retirement_data_identity,
+                                                     operation_id="other", detail="other restore")
+        else:
+            (folder / fault).unlink()
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    writers = copy.deepcopy(host.engine.items)
+    for _ in range(2):
+        with pytest.raises(ValueError, match="one verified"):
+            host.rollback("analyst")
+        assert host.public()["recovery_guidance"] == "guard_review"
+        assert not host.read().get("swap") and host.engine.items == writers
+        assert before == {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def test_stopped_rollback_allows_own_restore_hold_without_opening_database(tmp_path, monkeypatch):
+    host, original, current, folder, _ = _retained_restore(tmp_path, monkeypatch)
+    state = host.read()
+    current["State"]["Running"] = False
+    guard_module.mark_retirement_restore_hold(folder, data_identity=host.retirement_data_identity,
+                                             operation_id=state["id"], detail="restore")
+    host.data.rename(tmp_path / "parked")
+    assert host.check_restore_guards(state, original, current).st_ino == folder.stat().st_ino
+
+
+@pytest.mark.parametrize("fault", ["saved", "original", "candidate", "other_history"])
+def test_guard_drift_blocks_retained_restore_before_stopping_either_writer(tmp_path, fault):
+    host, engine = planned_host(tmp_path)
+    host.apply("d" * 64, "analyst")
+    state = host.read()
+    if fault == "other_history":
+        (tmp_path / "deployment" / "retirement-guard").mkdir(parents=True)
+    else:
+        target = {"saved": state["original"], "original": engine.items["old"],
+                  "candidate": engine.items["new"]}[fault]
+        target["Mounts"].append({"Destination": "/run/nct-retirement-guard/events"})
+    host.phase(state, "complete")
+    before = copy.deepcopy(engine.items)
+    with pytest.raises(ValueError, match="one verified"):
+        host.rollback("analyst")
+    assert engine.items == before and engine.inspect("new")["State"]["Running"]
+    assert not (host.retirement_guard / HOLD_FILE).exists()
+    assert not host.read().get("swap")
+    assert not host.read().get("compatible_recovery")
+
+
+def test_other_mount_with_similar_name_is_preserved(tmp_path):
+    host, engine = planned_host(tmp_path)
+    state = host.read()
+    item = "/safe:/run/nct-retirement-guard-notes:ro"
+    state["original"]["HostConfig"]["Binds"].append(item)
+    assert not host.guard_declared(state["original"])
+    assert item in host.replacement(state)["HostConfig"]["Binds"]
+
+
+def test_guard_drift_blocks_apply_before_stopping_the_original(tmp_path):
+    host, engine = planned_host(tmp_path)
+    original = engine.items["old"]
+    original["Config"]["Env"].append("NCT_RETIREMENT_GUARD_MODE=required")
+    state = host.read()
+    state["original"] = engine.inspect("old")
+    host.phase(state, "validated")
+    with pytest.raises(ValueError, match="one verified"):
+        host.apply(state["plan_digest"], "admin")
+    assert engine.inspect("old")["State"]["Running"]
+    assert host.read()["phase"] == "validated"
+    assert not host.retirement_guard.exists()
+
+
 def test_runtime_guard_support_requires_exact_host_bind_source_type_and_mode(tmp_path):
     host, _engine = planned_host(tmp_path)
     target = {
@@ -925,6 +1184,17 @@ def test_first_v8_upgrade_create_failure_restarts_without_binding_virgin_guard(
     assert not (host.retirement_guard / HIGH_WATER_FILE).exists()
     assert not (host.retirement_guard / HOLD_FILE).exists()
     assert not state.get("quarantine_path")
+    receipt = host.retirement_guard / PROVISIONING_FILE
+    original = receipt.read_bytes()
+    assert host.verify_guard_source(engine.inspect("old")) is None
+    assert receipt.read_bytes() == original
+    receipt.write_bytes(original.replace(b"nct-retirement", b"bad-retirement"))
+    with pytest.raises(ValueError, match="one verified"):
+        host.verify_guard_source(engine.inspect("old"))
+    receipt.write_bytes(original)
+    (host.retirement_guard / "events" / "unexpected").touch()
+    with pytest.raises(ValueError, match="one verified"):
+        host.verify_guard_source(engine.inspect("old"))
 
 
 def test_first_v8_upgrade_early_start_failure_recovers_virgin_guard_and_stays_fenced(

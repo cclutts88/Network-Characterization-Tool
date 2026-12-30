@@ -1,6 +1,28 @@
 # Phase 1 stabilization rehearsal · 30 December 2026
 
-See [revised build 39e4f8a](#revised-build-39e4f8a) and the separate [Recovery migration](#native-recovery-migration-rehearsal) for the latest results. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
+**Deployment held.** The [revised build 39e4f8a](#revised-build-39e4f8a) and separate [Recovery migration](#native-recovery-migration-rehearsal) passed narrower tests before the combined restore exposed a storage mismatch. The first candidate was `86b377651ae8b4419a450e5c9cc10ef83eaa6df0` on `foundation/evidence-engine-v2`. VM 301 remains on `45ee6c6` with Recovery host `88a8273`. All exercises used disposable data. No live update, vault transfer, network collection or change to main.
+
+## Combined retirement history
+
+The original application kept its retirement records beside the evidence directory.
+Recovery inferred a different location beside its own state directory. A populated
+test with matching paths could not expose the problem. The combined Linux
+rehearsal of 39e4f8a created a second location and required compatible recovery.
+No conclusion about actual VM 301 storage follows from this fixture.
+
+An interim helper refused the mismatch. With a verified single location in the
+disposable guest, the original application returned after restore. Retirement
+receipts from before the backup and after the restart matched byte for byte.
+Two original downloads matched. Later work remained separate. This exercised
+an interim helper in a test copy and does not qualify a release.
+
+- Update and retained restore must reject competing paths, nested mounts,
+  missing records and a replaced directory before stopping a healthy writer.
+- Preserve a genuine first-upgrade retry and a stopped restore with its own hold.
+  A refusal must direct the operator to the host administrator.
+- Repeat fresh setup, populated update, boot and rollback on the exact replacement
+  in Linux and disposable Proxmox. Check the actual host read-only before any
+  live work. Never merge, reset or copy competing histories as a shortcut.
 
 ## What changed
 

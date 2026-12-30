@@ -493,6 +493,22 @@ for(const phase of ['backup_verified','replace_intent']){
 }
 state.operation={phase:'interrupted',backup_verified:true};await vm.runInContext('refresh()',context);assert.match(element('nextAction').textContent,/administrator/);
 assert.doesNotMatch(element('activityMeasurement').textContent,/Waiting for the next installation update/);
+state.operation.recovery_guidance='guard_review';await vm.runInContext('refresh()',context);
+assert.match(element('nextAction').textContent,/Stop here.*host administrator/);
+assert.doesNotMatch(element('nextAction').textContent,/Restore the verified|Resume the original/);
+assert.match(element('rollback').textContent,/Retry recovery after administrator review/);
+{
+  const originalFetch=context.fetch, prompts=[], calls=[];
+  context.confirm=message=>{prompts.push(message);return false};
+  context.fetch=async url=>{calls.push(url);return originalFetch(url)};
+  await element('rollback').onclick();
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0],/administrator verifies.*stop NCT.*resume the original.*backup time.*later evidence separately.*Start recovery now/);
+  assert.doesNotMatch(prompts[0],/unknown/);
+  assert.deepEqual(calls,[]);
+  context.fetch=originalFetch;
+  delete context.confirm;
+}
 state.operation.recovery_guidance='original_reconciliation';await vm.runInContext('refresh()',context);assert.equal(element('rollback').textContent,'Resume original NCT');
 state.runtime={available:true,running:false};await vm.runInContext('refresh()',context);assert.match(element('nctObservation').textContent,/stopped/);
 

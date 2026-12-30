@@ -524,6 +524,55 @@ class SliceReader:
         return block
 
 
+# Run against the *installed* application's receipts and schema. Startup and normal
+# health checks may advance a mirror or persist a hold. This check must do neither.
+RETIREMENT_AUDIT = """
+import json, os, sqlite3, sys
+from pathlib import Path
+from app import retirement_guard as guard
+root, data, identity, owner, *restore = sys.argv[1:]
+root = Path(root)
+guard._secure_directory(root)
+guard._secure_directory(root / "audit")
+if os.path.lexists(root / guard.HOLD_FILE):
+    hold = guard._read_receipt(root / guard.HOLD_FILE)
+    if not restore or hold.get("operation_id") != restore[0] or hold.get("reason") != "restore requires retirement reconciliation":
+        raise ValueError("Retirement protection is on hold")
+provisioning = guard._provisioning(root, identity)
+binding = guard._read_binding(root, provisioning)
+water = guard._read_high_water(root, provisioning)
+if provisioning["installation_id"] != owner or not binding or not water:
+    raise ValueError("Incomplete retirement protection")
+if restore:
+    # The application can be stopped, broken, or midway through a journaled swap.
+    # Only the external history is authoritative here. Do not open the database.
+    lineage, events, previous = binding["lineage_id"], [], "root"
+    for path in guard._mirrored_event_paths(root):
+        item = guard._read_receipt(path)
+        if item.get("lineage_id") != lineage or item.get("previous_event_digest") != previous:
+            raise ValueError("Retirement event chain differs")
+        previous = item["event_digest"]
+        events.append(item)
+else:
+    db = sqlite3.connect((Path(data) / "analyzer.db").as_uri() + "?mode=ro", uri=True)
+    try:
+        db.execute("BEGIN")
+        lineage, events = guard._event_receipts(db)
+    finally:
+        db.close()
+head = guard._head(lineage, events)
+intent = guard._read_initial_binding_intent(root, provisioning)
+complete = guard._read_initial_binding_completion(root, provisioning)
+restored = guard._read_virgin_restore_intent(root, provisioning)
+if intent and not complete and not (restored and restored["lineage_id"] == lineage):
+    raise ValueError("Incomplete initial retirement binding")
+if binding["lineage_id"] != lineage or any(water[key] != value for key, value in head.items()):
+    raise ValueError("Retirement history differs")
+guard._validate_mirrored_events(root, events, head["revision"])
+print(json.dumps([root.stat().st_dev, root.stat().st_ino]))
+"""
+
+
 class Host:
     def __init__(self, config, engine=None, *, reconcile=False, initialize_state=True):
         self.config = config
@@ -872,8 +921,113 @@ class Host:
                 self.engine.command("rm", helper["Id"])
             save(receipt, {"name": name, "image": image, "phase": "stopped"})
 
-    def ensure_retirement_guard_storage(self):
+    def guard_for_install(self, target):
+        """Pin only a recognized, already protected application bind at setup."""
+        path = self.data.parent / "retirement-guard"
+        if any(m.get("Destination") == "/run/nct-retirement-guard"
+               and m.get("Source") == str(path) for m in target["Mounts"]):
+            self.retirement_guard = path
+        if self.verify_guard_source(target):
+            self.config["retirement_guard_dir"] = str(self.retirement_guard)
+            self.config["retirement_guard_required"] = True
+
+    def unused_guard(self):
+        """A legacy retry may have provisioned storage but never started a writer."""
+        folder = self.retirement_guard
+        if not os.path.lexists(folder):
+            return True
+        self.ensure_retirement_guard_storage(create=False)
+        names = {p.name for p in folder.iterdir()}
+        if not names:
+            return True
+        if names != {"audit", "events", "provisioning.json"}:
+            return False
+        for name in ("audit", "events"):
+            path = folder / name
+            info = path.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077 or any(path.iterdir())):
+                return False
+        receipt = folder / "provisioning.json"
+        info = receipt.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            return False
+        body = json.loads(receipt.read_bytes())
+        return (isinstance(body, dict)
+                and body.pop("receipt_sha256", None) == hashlib.sha256(canonical(body)).hexdigest()
+                and body.get("contract") == "nct-retirement-guard-v1"
+                and body.get("admission") == "host-provisioned-fresh-or-pre-retirement"
+                and body.get("data_identity") == self.retirement_data_identity
+                and body.get("installation_id") == self.config["container"])
+
+    def guard_declared(self, target, *, required=False):
+        """Check saved or inspected declarations even when a runtime cannot start."""
+        root = "/run/nct-retirement-guard"
+
+        def overlaps(destination):
+            path = os.path.normpath("/" + destination.lstrip("/"))
+            return path == root or path.startswith(root + "/") or root.startswith(path.rstrip("/") + "/")
+
+        settings = [v for v in target["Config"].get("Env", []) if v.startswith("NCT_RETIREMENT_")]
+        mounts = [m for m in target["Mounts"] if overlaps(m["Destination"])]
+        host = target["HostConfig"]
+        binds = [item.split(":") for item in host.get("Binds") or []]
+        binds = [parts for parts in binds if overlaps(parts[1] if len(parts) > 1 else parts[0])]
+        known = {root / "retirement-guard" for root in (
+            self.root.parent, self.data.parent, self.data.parent / "deployment",
+        )}
+        message = ("NCT and Recovery must use one verified retirement history. "
+                   "Keep both locations intact and review the protected storage before updating.")
+        for path in known - {self.retirement_guard}:
+            if os.path.lexists(path):
+                raise ValueError(message)
+        if (any(overlaps(m["Target"]) for m in host.get("Mounts") or [])
+                or any(overlaps(path) for path in host.get("Tmpfs") or {})):
+            raise ValueError(message)
+        if not settings and not mounts and not binds:
+            # Legacy fixtures may name unused custom storage. A pinned standard
+            # location, however, is a commitment to keep the existing authority.
+            if (required or self.config.get("retirement_guard_required")
+                    or ("retirement_guard_dir" in self.config and self.retirement_guard in known)):
+                raise ValueError(message)
+            return False
+        if (len(settings) != 3 or len(mounts) != 1 or len(binds) != 1
+                or binds[0][:2] != [str(self.retirement_guard), root]
+                or binds[0][2:] not in ([], ["rw"])
+                or mounts[0].get("Source") != str(self.retirement_guard)
+                or not self._guard_binding_matches(target)):
+            raise ValueError(message)
+        return True
+
+    def verify_guard_source(self, target):
+        """Reject partial or split protection before a new transfer or stop."""
+        message = ("NCT and Recovery must use one verified retirement history. "
+                   "Keep both locations intact and review the protected storage before updating.")
+        if not self.guard_declared(target):
+            if not self.unused_guard():
+                raise ValueError(message)
+            return None
+        try:
+            self.ensure_retirement_guard_storage(create=False)
+            info = self.retirement_guard.stat()
+            observed = self.engine.command(
+                "exec", target["Id"], "python", "-B", "-c", RETIREMENT_AUDIT,
+                "/run/nct-retirement-guard", "/data", self.retirement_data_identity,
+                self.config["container"],
+            )
+            if json.loads(observed) != [info.st_dev, info.st_ino]:
+                raise ValueError(message)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(message) from exc
+        return info
+
+    def ensure_retirement_guard_storage(self, *, create=True):
         protected_root = self.root.parent.absolute()
+        if (self.retirement_guard == self.data.parent / "retirement-guard"
+                and self.retirement_guard.parent != protected_root):
+            protected_root = self.data.parent
+            create = False
         if self.retirement_guard.parent != protected_root:
             raise ValueError(
                 "Retirement guard storage must be a direct child of the recovery root"
@@ -887,7 +1041,8 @@ class Host:
             or protected_root.resolve(strict=True) != protected_root
         ):
             raise ValueError("Recovery root is not owner-protected storage")
-        data_path = self.data.resolve(strict=True)
+        # The evidence directory can be between two journaled renames on restore.
+        data_path = self.data.resolve(strict=os.path.lexists(self.data))
         guard_path = self.retirement_guard.resolve(strict=False)
         if (
             guard_path == data_path
@@ -896,11 +1051,12 @@ class Host:
         ):
             raise ValueError("Retirement guard storage must remain outside evidence data")
         created = False
-        try:
-            os.mkdir(self.retirement_guard, mode=0o700)
-            created = True
-        except FileExistsError:
-            pass
+        if create:
+            try:
+                os.mkdir(self.retirement_guard, mode=0o700)
+                created = True
+            except FileExistsError:
+                pass
         guard_info = self.retirement_guard.lstat()
         if (
             stat.S_ISLNK(guard_info.st_mode)
@@ -1003,6 +1159,9 @@ class Host:
         return status
 
     def runtime_supports_retirement_guard(self, target):
+        return self._guard_binding_matches(target)
+
+    def _guard_binding_matches(self, target):
         env = dict(
             item.split("=", 1) for item in target["Config"].get("Env", [])
             if "=" in item
@@ -1045,6 +1204,8 @@ class Host:
                 value["apply_rejection"] = {key: rejected[key] for key in ("attempt", "detail")}
         marker = state.get("candidate_may_have_written")
         value["recovery_guidance"] = "backup_restore" if marker is True else "original_reconciliation" if marker is False else "unknown"
+        if state.get("guard_review"):
+            value["recovery_guidance"] = "guard_review"
         value["installed_build_id"] = state.get("original_build", {}).get("build_id")
         return value
 
@@ -1397,6 +1558,7 @@ class Host:
             if not docker_root.is_absolute() or not docker_root.is_dir() or shutil.disk_usage(docker_root).free < 2 * expanded + 1024**3:
                 raise ValueError("Insufficient or unverified space in the local Docker image store")
             target = self.target()
+            self.verify_guard_source(target)
             original_build = json.loads(self.engine.command("exec", target["Id"], "python", "-c",
                 "import json; from app.build_info import BUILD_ID,BUILD_COMMIT; print(json.dumps({'build_id':BUILD_ID,'build_commit':BUILD_COMMIT}))"))
             if original_build not in manifest["source_builds"]:
@@ -1890,7 +2052,7 @@ class Host:
         host["OomKillDisable"] = bool(host.get("OomKillDisable"))
         binds = [
             item for item in (host.get("Binds") or [])
-            if ":/run/nct-retirement-guard" not in item
+            if item.split(":")[1:2] != ["/run/nct-retirement-guard"]
         ]
         binds.append(f"{self.retirement_guard}:/run/nct-retirement-guard:rw")
         host["Binds"] = binds
@@ -1969,6 +2131,7 @@ class Host:
                 raise ValueError("NCT stopped after validation; investigate before applying this update")
             if digest_file(self.root / state["id"] / "release" / "image.tar") != state["manifest"]["image_sha256"]:
                 raise ValueError("Staged image changed after validation")
+            existing_guard = self.verify_guard_source(current)
             self.replacement(state)  # Refuse unsupported deployments before stopping.
             state["actor"] = actor
             self.phase(state, "fence_intent", detail="Stopping the original writer before checking and backing up evidence.")
@@ -1988,7 +2151,12 @@ class Host:
                 # changing the live database. The candidate performs the exact
                 # schema migration and binds that authority only after the verified
                 # cold backup exists.
-                self.provision_retirement_guard(state["candidate_image_id"])
+                if existing_guard is None:
+                    self.provision_retirement_guard(state["candidate_image_id"])
+                else:
+                    self.ensure_retirement_guard_storage(create=False)
+                    if not os.path.samestat(existing_guard, self.retirement_guard.stat()):
+                        raise ValueError("Retirement storage changed while preparing the backup")
                 self.backup(state)
                 self.phase(state, "backup_verified", detail="Cold backup was independently restored and matched. Replacing NCT.")
                 # Creating a stopped container cannot touch the retained data bind.
@@ -2032,6 +2200,44 @@ class Host:
                 if lock is not None:
                     os.close(lock)
 
+    def restore_history(self, state, original, current, protected):
+        if (current and current["State"]["Running"] and not state.get("swap")
+                and not state.get("apply_failure") and (protected or current["Id"] != original["Id"])):
+            return self.verify_guard_source(current)
+        if protected:
+            self.ensure_retirement_guard_storage(create=False)
+            info = self.retirement_guard.stat()
+            observed = self.run_helper(original["Image"], [
+                "--read-only", "--mount",
+                f"type=bind,src={self.retirement_guard},dst=/retirement-guard,readonly",
+            ], ["-B", "-c", RETIREMENT_AUDIT, "/retirement-guard", "-", self.retirement_data_identity,
+                self.config["container"], state["id"]])
+            if json.loads(observed) != [info.st_dev, info.st_ino]:
+                raise ValueError("Retirement history location changed")
+            return info
+
+    def check_restore_guards(self, state, original, current, *, stopped=False, previous=None):
+        try:
+            protected = self.check_restore_declarations(state, original, current)
+            if not stopped:
+                previous = self.restore_history(state, original, current, protected)
+            if previous is not None and not os.path.samestat(previous, self.retirement_guard.stat()):
+                raise ValueError("Retirement directory changed")
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            state["guard_review"] = True
+            raise ValueError("NCT and Recovery need one verified retirement history. Stop and keep the "
+                             "NCT and Recovery retirement folders intact for the host administrator.") from exc
+        state.pop("guard_review", None)
+        return previous
+
+    def check_restore_declarations(self, state, original, current):
+        protected = self.guard_declared(state["original"])
+        if self.guard_declared(original, required=protected) != protected:
+            raise ValueError("Original retirement guard configuration changed before restore")
+        if current and current["Id"] != original["Id"]:
+            self.guard_declared(current, required=True)
+        return protected
+
     def restore(self, state, actor):
         original = self.engine.inspect(state["original"]["Id"])
         if original["Image"] != state["original"]["Image"]:
@@ -2040,9 +2246,12 @@ class Host:
         if current and current["Id"] != original["Id"]:
             if current["Config"].get("Labels", {}).get("org.nct.update-operation") != state["id"]:
                 raise ValueError("An unrelated replacement occupies the NCT name; restore halted")
+        history = self.check_restore_guards(state, original, current)
+        if current and current["Id"] != original["Id"]:
             self.stop_exact(current)
         self.stop_exact(original)
-        self.target_by_original(state)
+        self.check_restore_guards(state, self.target_by_original(state), self.engine.exists(self.config["container"]),
+                                  stopped=True, previous=history)
         lock = [self.writer_lock() if self.data.exists() else None]
         try:
             return self.restore_locked(state, actor, original, current, lock)
@@ -2152,6 +2361,7 @@ class Host:
     def _compatible_recovery_container(self, state):
         proof = self.compatible_recovery_proof(state)
         original = self.engine.inspect(state["original"]["Id"])
+        self.check_restore_guards(state, original, self.engine.exists(self.config["container"]))
         self.stop_exact(original)
         original_name = original["Name"].lstrip("/")
         parked_name = "nct-restored-original-" + state["id"]

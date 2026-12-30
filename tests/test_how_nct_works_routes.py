@@ -143,6 +143,8 @@ def test_built_in_readme_explains_pipeline_storage_and_current_limits():
     assert "preserves the original before replacing a matching file" in html
     assert "An application update alone cannot replace the host helper" in html
     assert "Recovery can wait up to 15 minutes" in html
+    assert "Retirement history mismatch" in html
+    assert "Do not copy, merge or reset it" in html
     assert "check the service and unfinished work" in html
     assert "Genuinely older interrupted schedules are converted once and paused for review" in html
     assert "Uncertain network contact never resumes automatically" in html

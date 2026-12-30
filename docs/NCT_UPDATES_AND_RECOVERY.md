@@ -285,6 +285,9 @@ proof that no unfinished work exists.
 
 ### Phase 1 administrator rehearsal for 45ee6c6
 
+**On hold.** The earlier rehearsal missed a possible mismatch in retirement storage.
+Keep the instructions below for isolated testing only. Do not apply this package to VM 301.
+
 This separate package changes Recovery and its startup service. It leaves NCT running.
 Use only on the reviewed 45ee6c6 installation with the retained 1ae2654 console,
 88a8273 helper, protected vault and three matching earlier Recovery records.
@@ -313,6 +316,20 @@ protected record, earlier receipts, containers and backups private. Use the same
 | Already rolled back | Stop. Check sign-in and preservation. Run the checks again before a retry. |
 | Completed, with original NCT, vault approval and operation unchanged | If a reversal is required, close Recovery and append `--revert`. Verify the original setup before resuming work. |
 | Application changed, unknown record, unexpected pause or missing backup | Stop and review. Never reset the journal or use the generic helper command. An application restore does not reverse a service migration. |
+
+### Verify retirement history before an update
+
+NCT keeps evidence retirement decisions outside the backup. Recovery must use the same
+protected directory. Fresh setup records the verified application location. An existing
+installation may have a different location recorded. Preserve it if the application and
+Recovery agree and the records verify.
+
+If the check fails, stop before applying. Keep the original application and both locations
+intact. Compare the application's mounted directory, the Recovery configuration, installation
+identity, database history and protected receipts without writing to either location. A
+missing or conflicting history needs separate administrator review. Do not create an empty
+replacement, copy records between folders or change an existing installation receipt.
+A compatible recovery option after a restore does not resolve conflicting histories.
 
 ### Check Recovery after a planned boot
 
