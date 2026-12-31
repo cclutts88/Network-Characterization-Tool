@@ -31,6 +31,12 @@ def test_help_starts_with_available_actions():
     assert "each reviewed name against the scans for that service" in full
     assert "reviewed name belongs to a different scan" in SHELL_SCRIPT
     assert "My workspace help" in SHELL_SCRIPT
+    for text in (assigned, full):
+        assert "Export this page saves the displayed hosts" in text
+        assert "Protect copies already saved" in text
+        assert "receipt ID" in text and "even when no name has been approved" in text
+    assert "Save the original Arkime response" in SHELL_SCRIPT
+    assert "Save just this page as JSON" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned
     assert "Follow the outlined control. Minimize the tutorial panel" in full
     assert full.index("Find a walkthrough") < full.index("Manage custom roles")

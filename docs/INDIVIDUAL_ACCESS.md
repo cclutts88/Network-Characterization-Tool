@@ -18,6 +18,12 @@ Access opens the current collection scope if permitted. Otherwise it opens the f
 
 Keep **Use assigned accounts** to retain each scope's existing assignments. Clearing it requires confirmation before assignments are removed. Saved passwords are untouched. A bulk collection permission without an eligible assigned account cannot start a collection. Assign accounts separately in each scope. Scope-wide independent review rules stay in place and can override self-approval.
 
+## Restricted downloads
+
+Approved hostnames includes addresses in the selected scope even without a confirmed name. A row marked “No approved hostname” has no accepted name. Host Inventory and Approved hostnames have separate permissions. Export this page checks that the current page still matches the list you saw. If it changed, refresh and review before saving again.
+
+For an Arkime original, match the receipt ID as well as the capture window. Download exact source includes the ID in the filename. If the source was retired or cannot be verified, refresh or ask an administrator to check it. The server rechecks access before returning the file. Removing access cannot recall copies already delivered.
+
 ## Deployment prerequisites
 
 - Upgrade only with a recovery runtime qualified for schema 17. Rehearse populated upgrade, sign-in, restart and explicit restore. To roll back, restore the same pre-update backup and original image together. Older images must refuse the newer database.
@@ -29,7 +35,7 @@ Keep **Use assigned accounts** to retain each scope's existing assignments. Clea
 
 ## Test evidence
 
-Run tests/test_individual_access.py in isolated Linux. For the browser checks run node tests/access_browser.cjs with the isolated Python executable and PYTHONPATH including the project and tests. The browser talks only to the synthetic fixture over a local pipe. See the NCT Hub report for results and pending release gates.
+Run tests/test_individual_access.py and tests/test_assigned_reads.py in isolated Linux. Set NCT_READS_ONLY=1 for the signed-in download walkthrough. Unset it for the regular Accounts checks. For the browser checks run node tests/access_browser.cjs with the isolated Python executable and PYTHONPATH including the project and tests. The browser talks only to the synthetic fixture over a local pipe. See the NCT Hub report for results and pending release gates.
 
 ## Recovery and protected device trust
 

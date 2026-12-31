@@ -19,6 +19,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
  const browser=await chromium.launch({...(process.env.NCT_BUNDLED_CHROMIUM?{}:{channel:'chrome'}),headless:true});
  try{
   const page=await browser.newPage(),errors=[];
+  let capture;
   let user='lead',adminOnly=false,renamed=false;
   const restrictedRequests=[];
   const scope=page.locator('#scope'),every='All active scopes (2)';
@@ -42,7 +43,9 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    if(user!=='lead')restrictedRequests.push(url.pathname);
    proc.stdin.write(JSON.stringify({user,path:url.pathname+url.search,method:req.method(),data:req.postData()})+'\n');
    const response=JSON.parse((await replies.next()).value);
-   if(!process.env.NCT_ROLES_ONLY&&user==='alex'&&url.pathname==='/api/access/workspace'){
+   if(process.env.NCT_READS_ONLY&&url.pathname==='/api/access/original'&&response.status===200)
+    capture=Buffer.from(response.body);
+   if(!process.env.NCT_READS_ONLY&&!process.env.NCT_ROLES_ONLY&&user==='alex'&&url.pathname==='/api/access/workspace'){
     const data=JSON.parse(response.body);
     data.devices['192.0.2.1']=[{run:'sample',at:'now'}];
     response.body=JSON.stringify(data);
@@ -87,6 +90,74 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await click('Apply and Save');
    await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
   };
+  if(process.env.NCT_READS_ONLY){
+   const fs=require('node:fs/promises');
+   user='alex';
+   const downloads=[];
+   page.on('download',d=>downloads.push(d));
+   const save=async control=>{
+    const pending=page.waitForEvent('download');
+    await control.click();
+    const download=await pending;
+    return fs.readFile(await download.path());
+   };
+   const content=page.locator('#content');
+   const checkGuide=async(control,pattern)=>{
+    await control.hover();
+    assert.match(await page.innerText('#nct-guide-description'),pattern);
+    await control.focus();
+    assert.match(await page.innerText('#nct-guide-description'),pattern);
+   };
+   for(const width of [900,1024,1440]){
+    await page.setViewportSize({width,height:820});
+    await page.goto(origin+'/access');
+    await content.getByText(/alpha\.test/).waitFor();
+    await page.evaluate(()=>window.NCTGuide.setGuideEnabled(true));
+    const hosts=content.getByRole('button',{name:'Export this page',exact:true});
+    await checkGuide(hosts,/just this page/);
+    const items=JSON.parse((await save(hosts)).toString());
+    assert.equal(items[0].name,'alpha.test');
+    assert.ok(!JSON.stringify(items).includes('beta'));
+    await choose('Restricted');
+    await content.getByText(/beta\.test/).waitFor();
+    assert.doesNotMatch(await content.innerText(),/alpha/);
+    assert.equal(await hosts.count(),0);
+    await click('Arkime');
+    await content.locator('code').first().waitFor();
+    const sources=content.getByRole('button',{name:'Download exact source',exact:true});
+    assert.equal(await sources.count(),0);
+    await choose('Training');
+    const source=sources.first();
+    await source.waitFor();
+    await checkGuide(source,/compare receipt IDs/);
+    const ids=await content.locator('code').allTextContents();
+    assert.equal(new Set(ids).size,2);
+    assert.doesNotMatch(await content.innerText(),/1 sessions/);
+    const captures=[];
+    for(const [index,id] of ids.entries()){
+     const raw=await save(sources.nth(index));
+     assert.ok(raw.equals(capture),'The downloaded bytes must match the original receipt response');
+     assert.ok(downloads.at(-1).suggestedFilename().includes(id));
+     captures.push(raw);
+    }
+    assert.ok(!captures[0].equals(captures[1]));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    // Simulate a retired link after the list loaded. The real route is tested separately.
+    await page.route('**/api/access/original?*',r=>r.fulfill({status:404,json:{detail:'Source unavailable. Refresh the Arkime list.'}}),{times:1});
+    await source.click();
+    await page.locator('#notice').filter({hasText:'Source unavailable'}).waitFor();
+    assert.ok(await page.locator('#nct-export-status').isHidden());
+    await click('Host Inventory');
+    await hosts.waitFor();
+    await page.route('**/api/access/hosts?*',r=>r.fulfill({json:[],headers:{'Content-Disposition':'attachment; filename="hosts-page.json"'}}),{times:1});
+    await hosts.click();
+    await page.locator('#notice').filter({hasText:'This page changed'}).waitFor();
+    assert.equal(downloads.length,3*([900,1024,1440].indexOf(width)+1));
+    assert.deepEqual(errors,[]);
+    console.log('Assigned hosts, scopes, Guide, downloads, stale page and unavailable source passed',width);
+   }
+   return;
+  }
   if(process.env.NCT_ROLES_ONLY){
    await page.goto(origin+'/access');
    await page.waitForFunction(()=>window.NCTShell);

@@ -1,5 +1,6 @@
 """Pipe a synthetic authenticated app to an isolated browser. No listening socket."""
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,7 +17,14 @@ def run():
     ):
         setup = lab.__wrapped__(mp, Path(temp))
         fixture = next(setup)
-        mp.setattr("app.scoped_hostname_inventory.page_scoped_hostnames",lambda *a,**k:dict(items=[],has_more=False))
+        if os.environ.get("NCT_READS_ONLY"):
+            from test_assigned_reads import allow, populate, retained
+            populate(fixture)
+            retained(fixture, fixture.scope, "second")
+            allow(fixture, "inventory", "names", "export", "arkime", "originals")
+            allow(fixture, "inventory", "names", "arkime", scope=fixture.other)
+        else:
+            mp.setattr("app.scoped_hostname_inventory.page_scoped_hostnames",lambda *a,**k:dict(items=[],has_more=False))
         from app import poc
         from test_scoped_nmap import authorize, network
         mp.setenv("NCT_ACTIVE_COLLECTION_MODE", "enabled")
@@ -41,6 +49,7 @@ def run():
                         db.execute("""UPDATE scan_runs SET status='completed',
                             manifest_json=json_set(manifest_json,'$.partial_results',1,'$.status','completed')""")
                 print(json.dumps(dict(status=response.status_code,contentType=response.headers["content-type"],
+                                      headers={k: v for k, v in response.headers.items() if k == "content-disposition"},
                                       body=response.text)),flush=True)
         finally:
             setup.close()

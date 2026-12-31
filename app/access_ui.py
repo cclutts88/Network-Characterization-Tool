@@ -54,12 +54,17 @@ let sourceScope='';
 const scopeName=()=>$('scope')?.selectedOptions[0]?.text||'';
 const url=(name,params={})=>'/api/access/'+name+'?'+new URLSearchParams({scope:sourceScope,...params});
 let ctx,current,tab='',version=0,busy=false,dirty=false;
-async function api(name,params={},body){
- const r=await fetch(url(name,params),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function checkedResponse(target,body){
+ const r=await fetch(target,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(r.status===401){location.replace('/login?next=/access');throw Error('Sign in again.')}
- const data=await r.json().catch(()=>({}));
- if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'This action could not be completed. Refresh and check your access.');
- return data;
+ if(!r.ok){
+  const data=await r.json().catch(()=>({}));
+  throw Error(typeof data.detail==='string'?data.detail:'This action could not be completed. Refresh and check your access.');
+ }
+ return r;
+}
+async function api(name,params={},body){
+ return (await checkedResponse(url(name,params),body)).json();
 }
 function showError(e){notice(e.message,true);$('notice').scrollIntoView({block:'nearest'})}
 async function action(fn){
@@ -376,13 +381,28 @@ async function page(offset,v){
  const node=r=>`<span class="line"><b>${esc(r.ip)}</b> ${esc(r.name||(tab==='names'?'No approved hostname':''))} <small>${esc(r.seen)}</small></span>`;
  const rows=tab==='map'?Object.entries(data.items.reduce((by,r)=>{(by[r.network]??=[]).push(r);return by},Object.create(null))).map(([network,items])=>
   `<section><h3>${esc(network)}</h3><div class="nodes">${items.map(node).join('')}</div></section>`).join(''):
- data.items.map(r=>library?`<div class="line">${esc(r.kind.replaceAll('_',' '))} · ${esc(r.saved_at)}</div>`:ark?`<div class="line">${esc(r.query_start)} – ${esc(r.query_end)} · ${esc(r.returned_count)} sessions
- ${can('originals')?`<a download href="${url('original',{receipt:r.import_id})}">Download exact source</a>`:''}</div>`:
+ data.items.map(r=>library?`<div class="line">${esc(r.kind.replaceAll('_',' '))} · ${esc(r.saved_at)}</div>`:ark?`<div class="line">${esc(r.query_start)} – ${esc(r.query_end)} · ${esc(r.returned_count)} ${r.returned_count===1?'session':'sessions'}
+ <div class="row"><small>Receipt <code>${esc(r.import_id)}</code></small>
+ ${can('originals')?`<button type="button" data-assigned-download="original" data-receipt="${esc(r.import_id)}">Download exact source</button>`:''}</div></div>`:
  node(r)).join('');
  $('content').innerHTML=`<section><h2>${esc(scopeName())} · ${esc(document.querySelector('#tabs [aria-current=true]').textContent)}</h2>
- ${tab==='inventory'&&can('export')?`<a href="${url('hosts',{...params,download:true})}">Export this page</a>`:''}
+ ${tab==='inventory'&&can('export')?`<button type="button" data-assigned-download="hosts">Export this page</button>`:''}
  <div class="${tab==='map'?'nodes':'field'}">${rows||'No retained records in this scope.'}</div>
  <div class="row line"><button id="prev" ${offset?'':'disabled'}>Previous</button>Page ${1+offset/50}<button id="next" ${data.more?'':'disabled'}>Next</button></div></section>`;
+ for(const button of all('#content [data-assigned-download]')){
+  button.onclick=()=>action(async()=>{
+    notice('');
+    $('nct-export-status')?.setAttribute('hidden','');
+    const receipt=button.dataset.receipt;
+    const response=await checkedResponse(ark?url('original',{receipt}):url('hosts',{...params,download:true}));
+    if(!response.headers.get('Content-Disposition')?.startsWith('attachment;'))
+     throw Error('Download unavailable. Refresh and check your access.');
+    const file=await response.blob();
+    if(!ark&&JSON.stringify(JSON.parse(await file.text()))!==JSON.stringify(data.items))
+     throw Error('This page changed. Refresh and review the hosts before exporting again.');
+    if(v===version&&button.isConnected)window.NCTExport.download(ark?receipt+'-original':'hosts-page','json',file);
+  })
+ }
  $('prev').onclick=()=>action(()=>page(offset-50,v));$('next').onclick=()=>action(()=>page(offset+50,v))
 }
 function devices(){

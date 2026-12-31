@@ -26,7 +26,7 @@ EXPLANATIONS = {
     "nmap": "Start Standard scans of selected Saved Networks or all current and future eligible networks in this scope. Limit a person under Scan access. Role grants alone cover the scope. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
     "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
     "map": "Group hosts on the current page by saved network. This overview cannot edit the full Map.",
-    "names": "Read approved hostnames. This does not allow changing or approving a name.",
+    "names": "Read addresses in this scope, including those without an approved hostname. This does not allow changing or approving a name.",
     "devices": "View devices and pending batch results. Collecting, opening files and publishing are separate choices.",
     "arkime": "Read saved receipt IDs, capture windows and counts. Live pulls and original files are separate.",
     "library": "View evidence types and saved dates for this scope. File contents stay hidden.",

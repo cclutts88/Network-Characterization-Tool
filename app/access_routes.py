@@ -310,13 +310,19 @@ def receipts(request: Request, scope: str, offset: int = 0):
 
 @router.get("/api/access/original")
 def original(request: Request, scope: str, receipt: str):
-    from app.arkime_evidence import read_verified_arkime_source
+    from app.arkime_evidence import ArkimeEvidenceError, read_verified_arkime_source
+    from app.evidence_retirement import RetiredEvidenceDependency
     with transaction(request) as (db, who):
         require(db, who, scope, "originals")
         if not db.execute("SELECT 1 FROM arkime_imports WHERE import_id=? AND scope_id=?",
                           (receipt, scope)).fetchone():
             deny()
-        _, raw = read_verified_arkime_source(path(), receipt)
+        try:
+            _, raw = read_verified_arkime_source(path(), receipt)
+        except (RetiredEvidenceDependency, KeyError):
+            raise HTTPException(404, "This source is no longer available. Refresh the Arkime list.") from None
+        except ArkimeEvidenceError:
+            raise HTTPException(409, "NCT could not verify the original. Ask an administrator to check it.") from None
         return Response(raw, media_type="application/octet-stream",
                         headers={"Content-Disposition": 'attachment; filename="arkime-original.json"'})
 

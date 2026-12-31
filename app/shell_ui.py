@@ -1584,7 +1584,7 @@ SHELL_SCRIPT = r"""
     const assignedViews={
       inventory:['Compare addresses and observation dates within this scope. The same IP can belong to different machines in other scopes.','This list shows saved observations. Ask a reviewer with original access to verify a source.'],
       map:['Group this page of addresses by saved network. Check the selected scope before comparing addresses.','This overview only reads saved data. Overlapping networks can leave a group unresolved.'],
-      names:['Read approved names for the selected scope. A blank name means no approval is available.','Confirm the scope and address with a reviewer before using a name elsewhere.'],
+      names:['Read addresses and approved names in this scope. Addresses without an approved name also appear.','Confirm the scope and address with a reviewer before using a name elsewhere.'],
       library:['Compare evidence types and saved dates in this scope. These rows are summaries.','To check an original, give an authorized reviewer the scope, date, type and address if known. Several records can share a timestamp.'],
       arkime:['Compare saved capture windows and session counts. Look for Download exact source if permitted.','Viewing receipts starts no new pull. Ask an administrator about a missing window.'],
       devices:['Find the device by address. Expand a pending report to check its run ID, evidence and proposed role.','Opening this view makes no contact. Only Start collection contacts devices.'],
@@ -1615,6 +1615,10 @@ SHELL_SCRIPT = r"""
         if(control.matches('.assignment-form [type=checkbox]'))return ['Confirm every address','Check the selected scope against the original file. A matching subnet or filename alone is insufficient.','If the scope changes, refresh observations and confirm the reviewed choice again.'];
         if(control.matches('.assignment-form [type=submit]'))return ['Save the evidence scope','Check the upload, scope and reason before saving. Verify the new entry in the history below.','A correction adds a decision and keeps the earlier one. NCT processes the saved file locally.'];
       }
+      if(assigned&&control.dataset.assignedDownload==='original')
+        return ['Download exact source','Check the scope and capture window. For matching windows, compare receipt IDs. Save the original Arkime response and match the receipt in the filename.','Requires original file access. Refresh an unavailable row. Ask an administrator about failed verification.'];
+      if(assigned&&control.dataset.assignedDownload==='hosts')
+        return ['Export this page','Check the scope and visible hosts. Save just this page as JSON. Refresh and review again if the list changes.','Requires export access. A saved copy stays on this computer after access changes.'];
       const view=assigned&&control.dataset.assignedView;
       if(view==='nmap'||(assigned&&control.closest('#scopeScan')))
         return ['Scoped Nmap','Choose a Saved Network in the reviewed scope. Confirm its address and interface before Start scan.','Stay signed in. Refresh for your scan status. Manual addresses and schedules are unavailable.',['Ask an administrator to create or edit the network. For missing networks, check scope, overlaps and Nmap authorization.','Cancel makes no contact. Start scan uses Standard and honors Global No-Strike.']];
