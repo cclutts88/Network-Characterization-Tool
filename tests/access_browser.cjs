@@ -691,6 +691,12 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   assert.equal(await page.locator('main h2').first().textContent(),'Start in My workspace');
   assert.doesNotMatch(await page.innerText('main'),/Guided Setup|Manage custom roles/);
   assert.ok(await page.isHidden('#nct-tutorial-menu'));
+  const helpDevices=page.getByText('Device Collections · Verify, start and review',{exact:true});
+  if(!await page.locator('#nct-operator-guide').isVisible())await page.locator('#nct-guide-toggle').click();
+  await helpDevices.focus();
+  assert.match(await page.innerText('#nct-guide-description'),/In My workspace.*verify again/);
+  await helpDevices.click();
+  assert.doesNotMatch(await page.innerText('#nct-guide-description'),/Collection History|Network Devices/);
   await page.getByText('Scoped Nmap · Review one Saved Network').click();
   await page.getByText(/A phase already running/).waitFor();
   await page.locator('main a[href="/access"]').click();

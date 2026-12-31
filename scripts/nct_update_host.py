@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import copy
 import ctypes
+from decimal import Decimal
 import fcntl
 import hashlib
 import gzip
@@ -229,6 +230,27 @@ def sync_directory(path):
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def archive_mtime(ns):
+    # TarInfo.mtime uses float seconds. Keep the original nanoseconds in PAX.
+    seconds, fraction = divmod(abs(ns), 1_000_000_000)
+    return f"{'-' if ns < 0 else ''}{seconds}.{fraction:09d}"
+
+
+def restore_mtime(path, member):
+    # Older backups may only have whole seconds or a rounded decimal timestamp.
+    value = member.pax_headers.get("mtime", str(member.mtime))
+    if not re.fullmatch(r"-?[0-9]{1,12}(?:\.[0-9]{1,20})?(?:[eE][+-]?[0-9]{1,2})?", value):
+        raise ValueError("Invalid file modification time in backup")
+    ns = round(Decimal(value) * 1_000_000_000)
+    try:
+        os.utime(path, ns=(path.stat().st_atime_ns, ns))
+    except (OverflowError, OSError, ValueError) as error:
+        raise ValueError("Could not restore file modification time") from error
+    if path.stat().st_mtime_ns != ns:
+        raise ValueError("Restored file modification time differs from the backup")
+    return ns
 
 
 def sync_restored_filesystem(path):
@@ -1728,11 +1750,13 @@ class Host:
         with tarfile.open(archive, "w:gz", dereference=True) as output:
             # Reject links and special files before adding anything.
             for path in sorted(self.data.rglob("*")):
-                mode = path.lstat().st_mode
+                details = path.lstat()
+                mode = details.st_mode
                 if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                     raise ValueError("Evidence contains a link or special file; backup refused")
                 info = output.gettarinfo(str(path), arcname=path.relative_to(self.data).as_posix())
                 if info.isfile():
+                    info.pax_headers["mtime"] = archive_mtime(details.st_mtime_ns)
                     with path.open("rb") as source:
                         output.addfile(info, Reader(source))
                 else:
@@ -1818,6 +1842,9 @@ class Host:
                             self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None, total=total, unit="bytes")
                     os.chmod(target, member.mode & 0o777)
                     os.chown(target, member.uid, member.gid)
+                    recorded_ns = restore_mtime(target, member)
+                    if name == "backup-verification" and (self.data / path).lstat().st_mtime_ns != recorded_ns:
+                        raise ValueError("Backup file modification time differs from the original")
         metadata = state.get("data_metadata", {"uid": 0, "gid": 0, "mode": 0o700})
         os.chmod(destination, metadata["mode"])
         os.chown(destination, metadata["uid"], metadata["gid"])

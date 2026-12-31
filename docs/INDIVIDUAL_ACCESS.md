@@ -65,6 +65,15 @@ any outstanding Recovery operation. Never rotate or overwrite an existing key
 when recovering. Recover the matching protected copy. A second protected copy
 on the same machine does not cover machine loss.
 
+For a replacement machine, keep the verified data backup and the separately
+protected key available through independent recovery arrangements. Restore the
+paired private vault with the data. Check that the operator still has the same
+assignment, reverify device identities independently, then verify the operator
+session and review a fresh plan. A recovered account alone grants no authority
+to contact a device. The [offline rehearsal](../tests/test_replacement_vault.py)
+uses generated values, two temporary roots and a simulated process change.
+It cannot certify custody of a live key or the identity of a physical device.
+
 The managed workflow checks the complete target list before starting. OpenSSH
 checks the actual identity again before any password is sent. Device approval,
 account assignment, collection permission and explicit start remain separate.

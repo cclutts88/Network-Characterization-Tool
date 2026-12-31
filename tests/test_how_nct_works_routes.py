@@ -34,7 +34,12 @@ def test_help_starts_with_available_actions():
     for text in (assigned, full):
         assert "Export this page saves the displayed hosts" in text
         assert "Protect copies already saved" in text
+        assert "After a restart or restore, verify again" in text
+        assert "<summary>Access · Who handles each step?</summary><div>" in text
         assert "receipt ID" in text and "even when no name has been approved" in text
+    assert "After a restore" in full and "File modification time" in full
+    assert "matching protected key from outside" in full and "matching protected key" not in assigned
+    assert "After a restore in How NCT Works" in SHELL_SCRIPT
     assert "Save the original Arkime response" in SHELL_SCRIPT
     assert "Save just this page as JSON" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned

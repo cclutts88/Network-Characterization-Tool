@@ -14,6 +14,14 @@ failure detail. Recovery still stops the worker and requires verification
 before processing can resume. An application-only upload cannot upgrade
 the installed host helper.
 
+### File times during a restore
+
+The Phase 2 host helper records the modification time of each regular file in the cold backup, including fractional seconds. It compares the extracted time with the archive and checks the verification copy against the stopped source. A mismatch stops the operation before replacement. Older archives can only reproduce the precision they recorded. Directory dates, access times and file creation times are outside this check.
+
+If a file time cannot be restored, leave collection paused. Ask the host administrator to check filesystem precision and permissions, then retry the interrupted restore from the same verified backup. Keep the original and any later data. Never correct an observation date using the time a file was restored. Use its receipt and source data.
+
+The replacement-host exercise uses synthetic accounts and a simulated service. It qualifies the archive and extraction paths only. A separately qualified helper upgrade and rollback are required before live use. See [recovery and device trust](INDIVIDUAL_ACCESS.md#recovery-and-protected-device-trust) for independent key custody.
+
 ## Normal operator workflow
 
 ### Guided progress in the newer helper and console

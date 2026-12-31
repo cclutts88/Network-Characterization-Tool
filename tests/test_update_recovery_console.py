@@ -2068,6 +2068,95 @@ def test_small_extraction_only_syncs_a_copy_that_can_become_live(tmp_path, monke
     assert synced == ([restored] if purpose == "restored" else [])
 
 
+@pytest.mark.parametrize(("value", "expected"), [
+    ("1798677549.817525403", 1798677549817525403),
+    ("1700000000.1234567", 1700000000123456700),
+    ("1e-06", 1000),
+    ("-0.123456789", -123456789),
+    (None, 1700000000000000000),
+])
+def test_restore_recorded_file_time(tmp_path, value, expected):
+    file = tmp_path / "sample"
+    file.write_bytes(b"original")
+    member = tarfile.TarInfo("sample")
+    member.mtime = 1700000000
+    if value is not None:
+        member.pax_headers["mtime"] = value
+    host_module.restore_mtime(file, member)
+    assert file.stat().st_mtime_ns == expected
+    assert file.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("bad", ["NaN", "inf", "1e+99", "?", ""])
+def test_invalid_file_time_is_rejected(tmp_path, bad):
+    file = tmp_path / "sample"
+    file.touch()
+    member = tarfile.TarInfo("sample")
+    member.pax_headers["mtime"] = bad
+    with pytest.raises(ValueError, match="modification time"):
+        host_module.restore_mtime(file, member)
+
+
+def test_older_archive_restores_available_time_precision(tmp_path):
+    host, _ = planned_host(tmp_path)
+    state = host.read()
+    archive = host.root / state["id"] / "backup.tar.gz"
+    with tarfile.open(archive, "w:gz") as output:
+        for filename, timestamp in (("whole", 1700000000), ("fraction", 1700000000.1234567)):
+            info = tarfile.TarInfo(filename)
+            info.mtime = timestamp
+            info.uid, info.gid = os.geteuid(), os.getegid()
+            info.size = 3
+            output.addfile(info, io.BytesIO(b"old"))
+    state["backup_sha256"] = host_module.digest_file(archive)
+    state["data_metadata"] = dict(uid=os.geteuid(), gid=os.getegid(), mode=0o700)
+    restored = host.extract_backup(state, "restored")
+    for name, ns in (("whole", 1700000000000000000), ("fraction", 1700000000123456700)):
+        assert (restored / name).read_bytes() == b"old"
+        assert (restored / name).stat().st_mtime_ns == ns
+
+
+def test_inexact_backup_time_is_rejected(tmp_path, monkeypatch):
+    host, _ = planned_host(tmp_path)
+    original = host.data / "evidence.xml"
+    before = original.stat().st_mtime_ns
+    monkeypatch.setattr(host_module, "archive_mtime", lambda ns: "123.000000001")
+    state = host.read()
+    with pytest.raises(ValueError, match="differs from the original"):
+        host.backup(state)
+    assert not state.get("backup_verified")
+    assert original.stat().st_mtime_ns == before
+
+
+def test_rounded_restore_time_stops_before_swap_and_retries(tmp_path, monkeypatch):
+    host, engine = planned_host(tmp_path)
+    source = host.data / "evidence.xml"
+    original_ns = 1798677549817525403
+    os.utime(source, ns=(original_ns, original_ns))
+    host.apply("d" * 64, "analyst")
+    source.write_text("post-update bytes")
+    new_ns = source.stat().st_mtime_ns
+    set_time = os.utime
+
+    def coarse_storage(path, *, ns):
+        set_time(path, ns=(ns[0], ns[1] // 10**9 * 10**9))
+
+    with monkeypatch.context() as p:
+        p.setattr(host_module.os, "utime", coarse_storage)
+        with pytest.raises(ValueError, match="differs from the backup"):
+            host.rollback("analyst")
+    state = host.read()
+    assert state["phase"] == "interrupted" and "swap" not in state
+    assert source.read_text() == "post-update bytes"
+    assert source.stat().st_mtime_ns == new_ns
+    resumed = StorageHost(host.config, engine, reconcile=True)
+    resumed.rollback("analyst")
+    assert resumed.read()["phase"] == "awaiting_restore_sign_in"
+    assert source.read_text() == "original exact bytes"
+    assert source.stat().st_mtime_ns == original_ns
+    assert Path(resumed.read()["quarantine_path"], "evidence.xml").read_text() == "post-update bytes"
+
+
 def test_failed_restore_sync_keeps_live_data_and_retries_extraction(tmp_path, monkeypatch):
     host, engine = planned_host(tmp_path)
     host.apply("d" * 64, "analyst")
