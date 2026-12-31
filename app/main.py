@@ -4,7 +4,10 @@ from enum import Enum
 
 from app.evidence_time import scan_time
 from app.database import configure_database, connect_database
-from app.scan_limit_preview import ScanLimitProposal, preview_limits
+from app.scan_limit_preview import (
+    ChangedReview, SaveLimitReview, ScanLimitProposal, latest_limit_review,
+    preview_limits, save_limit_review,
+)
 from app.artifacts import (
     get_artifact,
     init_artifact_storage,
@@ -3069,16 +3072,36 @@ def mission_environment_status(
     return result
 
 
-@app.post("/api/mission-environment/scan-limit-preview")
-def preview_scan_limits(request: Request, proposal: ScanLimitProposal):
-    require_mission_environment_admin(request)
+def _limit_response(request, action):
+    actor = require_mission_environment_admin(request)
     try:
-        rows = preview_limits(DB_PATH, proposal)
+        data = action(actor)
+    except ChangedReview as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail="Administrator role required") from exc
     except sqlite3.Error as exc:
-        raise HTTPException(status_code=503, detail="Cannot read all saved work. Retry the preview.") from exc
-    return JSONResponse({"items": rows}, headers={"Cache-Control": "no-store"})
+        raise HTTPException(status_code=503, detail="Cannot verify saved work. Retry the comparison.") from exc
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/mission-environment/scan-limit-preview")
+def preview_scan_limits(request: Request, proposal: ScanLimitProposal):
+    return _limit_response(request, lambda actor: preview_limits(DB_PATH, proposal, actor))
+
+
+@app.get("/api/mission-environment/scan-limit-review")
+def read_scan_limit_review(request: Request):
+    return _limit_response(request, lambda _: {"review": latest_limit_review(DB_PATH)})
+
+
+@app.post("/api/mission-environment/scan-limit-review")
+def record_scan_limit_review(request: Request, change: SaveLimitReview):
+    return _limit_response(request, lambda actor: save_limit_review(
+        DB_PATH, change, actor, authenticated=auth_enabled(),
+    ))
 
 
 @app.patch("/api/mission-environment/tools/{tool_key}")

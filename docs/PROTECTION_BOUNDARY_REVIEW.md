@@ -9,7 +9,13 @@
 
 ## Administrator preview · 30 December 2026
 
-Mission Environment → Preview scan limits before upgrade compares proposed allowed IPv4 ranges in each selected scope. It is a read-only snapshot of the current installation. The administrator can compare another proposal without saving anything. The preview does not inspect a separate upgrade package or set policy.
+Mission Environment → Preview scan limits before upgrade compares proposed allowed IPv4 ranges in each selected scope. Comparing is read-only. The administrator can try another proposal without saving anything. The preview does not inspect a separate upgrade package or set policy.
+
+**Save comparison only** rechecks the proposal and saved work before adding a dated record. The signed-in administrator, previous review, active scope versions, saved plans, unfinished portions, linked network ranges and assignments, and collection setup must still match. Another save or a changed comparison requires a fresh preview. A damaged record needs review. An unreadable collection setup can prevent saving. Nothing here clears a pause or changes the originals.
+
+**Check latest saved review** compares the saved proposal again. Expand the result for its reviewer, date, proposed ranges and exceptions. Expand an exception for its reason, available targets and record ID. The result describes the last check. A matching review does not authorize contact.
+
+**Upgrade boundary** · Existing Recovery checks still refuse queued scans, unfinished scheduled runs and active leases. A saved comparison cannot bypass that refusal. Before activating limits, qualify how an older installation obtains the preview, how waiting work is distinguished from interrupted contact and how rollback restores a compatible backup under a collection pause. Older software must never run against adopted limits it cannot enforce.
 
 - A schedule and a run already prepared from it can have different targets. Check each separately. Prepared runs use only unfinished portions of their saved plan. A queued scan can also appear individually. Counts refer to records, not unique contacts.
 - Full coverage within one scope is required. A changed or inactive scope, a moved Saved Network, missing original review or inconsistent plan requires review. Existing pauses and independent holds remain in place.

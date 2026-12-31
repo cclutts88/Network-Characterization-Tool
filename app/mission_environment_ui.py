@@ -15,7 +15,7 @@ def mission_environment_page() -> HTMLResponse:
 #limitPreview summary{cursor:pointer;padding:10px 0}
 #limitPreview .grid{align-items:end;margin:12px 0}
 #limitPreview label,#limitPreview select,#limitPreview textarea{min-width:0;max-width:100%;box-sizing:border-box}
-#limitResults{max-height:45vh;overflow:auto}
+#limitResults,#savedLimitReview{max-height:45vh;overflow:auto}
 #limitResults details{border-top:1px solid var(--line)}
 #roleReview .role-address{min-width:0;overflow-wrap:anywhere;padding:12px}
 #roleReview .role-address-head{margin-bottom:4px}
@@ -69,6 +69,9 @@ def mission_environment_page() -> HTMLResponse:
 <div class="actions"><button type="button" id="addLimitScope">Add another scope</button><button type="submit" id="compareLimits">Compare saved work</button></div>
 </form>
 <p id="limitStatus" role="status" aria-live="polite"></p><div id="limitResults"></div>
+<div class="actions"><button type="button" id="saveLimitReview" hidden>Save comparison only</button>
+<button type="button" id="readLimitReview">Check latest saved review</button></div>
+<div id="savedLimitReview" role="status" aria-live="polite"></div>
 </details>
 </section><section class="panel" id="toolPanel"><h2>Available tools and access</h2><p data-guide-heading="Automatic tool checks" data-guide-note="NCT automatically reports the installed Nmap version and its own bundled Device Configuration capability. Availability never means an active scan is authorized. Record access-path notes for these and the reviewed availability and versions of external tools without entering passwords, tokens, or keys.">Review detected tools and record any additional tools available to the team.</p><div id="tools" class="tool-grid"><p>Loading…</p></div>
 <div id="toolEditor" class="editor" hidden><h3 id="toolTitle">Edit tool</h3><p id="toolRuntimeStatus" class="readonly" hidden></p><form id="toolForm"><input id="toolKey" type="hidden"><input id="toolVersion" type="hidden"><div class="grid">
@@ -464,9 +467,88 @@ async function openScope(item){$('scopeEditor').hidden=false;$('scopeTitle').tex
 function showProhibited(){$('prohibitedNote').hidden=$('nmapAuthorization').value!=='prohibited'}$('nmapAuthorization').onchange=showProhibited;
 function updateRoleEvidenceStatus(){$('roleEvidenceStatus').textContent='Refreshed '+new Date().toLocaleTimeString()}
 let pageRevision=0,pendingOffset=offset;
+const reviewUrl='/api/mission-environment/scan-limit-review';
+let savedRevision=0;
+function resetSavedReview(){
+  savedRevision++;
+  $('savedLimitReview').replaceChildren();
+  $('readLimitReview').disabled=false;
+}
+function limitResult(item){
+  const row=document.createElement('details'),summary=document.createElement('summary'),detail=document.createElement('p');
+  const name=item.name&&item.name!==item.kind?item.name:'';
+  summary.textContent=[item.kind,name,item.scope,label(item.state),item.outcome].filter(Boolean).join(' · ');
+  const rangeText=(item.ranges||[]).join(', ')+(item.range_count>item.ranges?.length?' … ('+item.range_count+' ranges)':'');
+  detail.textContent=[item.reason,rangeText,'ID '+item.id].filter(Boolean).join(' · ');
+  row.append(summary,detail);
+  return row;
+}
+function showSavedReview(saved){
+  const root=$('savedLimitReview');
+  root.replaceChildren();
+  if(!saved){root.textContent='No comparison saved yet.';return}
+  const heading=document.createElement('summary');
+  heading.textContent='Review '+saved.revision+' · '+(saved.current?'Matched at last check':'Outdated · compare again')+' · No limits applied';
+  const record=document.createElement('details'),note=document.createElement('p');
+  note.textContent=saved.actor+' · '+saved.recorded_at+' · '+saved.holds.length+' exceptions at review';
+  record.append(heading,note);
+  for(const scope of saved.proposal.scopes){
+    const p=document.createElement('p');
+    const name=scopeRecords.find(item=>item.scope_id===scope.scope_id&&item.version===scope.version)?.label;
+    p.textContent=(name||scope.scope_id)+' · version '+scope.version+' · '+scope.ranges.trim().split(/\r?\n/).filter(s=>s.trim()).join(', ');
+    record.append(p);
+  }
+  for(const hold of saved.holds)record.append(limitResult(hold));
+  root.append(record);
+}
+$('readLimitReview').onclick=async()=>{
+  resetSavedReview();
+  const revision=savedRevision;
+  $('readLimitReview').disabled=true;
+  $('savedLimitReview').textContent='Checking the saved review…';
+  try{
+    const {review}=await api(reviewUrl);
+    if(revision===savedRevision)showSavedReview(review);
+  }catch(error){
+    if(revision===savedRevision)$('savedLimitReview').textContent=error.message;
+  }finally{
+    if(revision===savedRevision)$('readLimitReview').disabled=false;
+  }
+};
+async function saveLimitReview(body){
+  const revision=limitRevision;
+  resetSavedReview();
+  $('limitForm').inert=true;
+  $('saveLimitReview').disabled=true;
+  $('readLimitReview').disabled=true;
+  $('compareLimits').disabled=true;
+  $('limitStatus').textContent='Rechecking the comparison…';
+  try{
+    const saved=await api(reviewUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(revision!==limitRevision)return;
+    showSavedReview(saved);
+    $('limitStatus').textContent='Review '+saved.revision+' saved. No limits applied or work resumed.';
+  }catch(error){
+    if(revision===limitRevision){
+      $('limitResults').replaceChildren();
+      $('limitStatus').textContent=error.message+' Check the latest saved review before retrying.';
+    }
+  }finally{
+    if(revision===limitRevision){
+      $('limitForm').inert=false;
+      $('compareLimits').disabled=false;
+      $('saveLimitReview').hidden=true;
+      $('readLimitReview').disabled=false;
+    }
+  }
+}
 let limitRevision=0;
 function clearLimitResults(){
   limitRevision++;
+  $('limitForm').inert=false;
+  resetSavedReview();
+  $('saveLimitReview').hidden=true;
+  $('saveLimitReview').onclick=null;
   $('limitResults').replaceChildren();
   $('limitStatus').textContent='';
   $('compareLimits').disabled=false;
@@ -535,23 +617,24 @@ $('limitForm').onsubmit=async event=>{
   $('compareLimits').disabled=true;
   $('limitStatus').textContent='Comparing saved work…';
   try{
-    const {items}=await api('/api/mission-environment/scan-limit-preview',{
+    const {items,comparison,previous_revision}=await api('/api/mission-environment/scan-limit-preview',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scopes})
     });
     if(revision!==limitRevision)return;
     if(!Array.isArray(items))throw Error('Unable to compare saved work.');
     const results=document.createDocumentFragment();
-    for(const item of items){
-      const row=document.createElement('details'),summary=document.createElement('summary'),detail=document.createElement('p');
-      summary.textContent=[item.kind,item.name||item.id,item.scope,label(item.state),item.outcome].join(' · ');
-      detail.textContent=item.reason+' · ID '+item.id;
-      row.append(summary,detail);
-      results.append(row);
-    }
+    for(const item of items)results.append(limitResult(item));
     $('limitResults').append(results);
     $('limitStatus').textContent=items.length
       ? 'Records checked · '+items.length+' · Address limits only. Existing holds and safety checks still apply.'
       : 'No saved schedules, prepared runs or pending scans to compare.';
+    if(comparison){
+      const exceptions=items.filter(row=>row.outcome!=='Inside proposed limits').length;
+      $('limitStatus').textContent+=' Exceptions · '+exceptions+'.'+(previous_revision?' Saving adds a review after revision '+previous_revision+'.':'');
+      $('saveLimitReview').hidden=false;
+      $('saveLimitReview').disabled=false;
+      $('saveLimitReview').onclick=()=>saveLimitReview({proposal:{scopes},comparison});
+    }
   }catch(error){
     if(revision===limitRevision)$('limitStatus').textContent=error.message;
   }finally{

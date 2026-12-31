@@ -1,5 +1,6 @@
-"""Compare stored scan destinations with an unsaved proposal. Never admit work."""
+"""Compare stored destinations and record administrator reviews. Never admit work."""
 from contextlib import closing
+from datetime import datetime, timezone
 from ipaddress import IPv4Network, collapse_addresses
 import json
 import sqlite3
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.collection_safety_setup import REVIEW_KEY_PREFIX
+from app.collection_safety_setup import REVIEW_KEY_PREFIX, collection_safety_status_on_connection
 from app.database import connect_database
 from app.saved_network_scope_associations import (
     current_scope_association_in_transaction,
@@ -16,6 +17,9 @@ from app.saved_networks import get_saved_network_on_connection
 from app.scheduled_work import (
     OCCURRENCE_OPEN_STATES, canonical_json, content_digest, definition_identity,
 )
+
+
+INSIDE = "Inside proposed limits"
 
 
 class ProposedScope(BaseModel):
@@ -114,14 +118,16 @@ def _work(db):
     )
     yield from db.execute(
         """SELECT 'Prepared run' kind, occurrence_id id, state status, frozen_json payload,
+                  started_at, completed_at, status_reason, skipped_due_count,
                   schedule_id, frozen_digest, definition_version, definition_digest
            FROM scan_schedule_occurrences WHERE state IN (?,?,?,?) ORDER BY occurrence_id""",
         OCCURRENCE_OPEN_STATES,
     )
     yield from db.execute(
         """SELECT 'Scan' kind, r.run_id id, r.status, r.manifest_json payload,
-                  c.scope_id, c.scope_version
+                  c.scope_id, c.scope_version, r.rowid queue_position, x.cancellation_requested_at
            FROM scan_runs r LEFT JOIN scan_run_scope_contexts c USING(run_id)
+           LEFT JOIN scan_run_control x USING(run_id)
            WHERE r.status IN ('queued','dispatching','running','awaiting_fallback_approval') ORDER BY r.run_id"""
     )
 
@@ -172,16 +178,30 @@ def _selection_matches(db, record, is_scan):
             and _within(targets, _networks(definition["targets"])))
 
 
-def _current_networks(db, record):
+def _capture_networks(db, record, networks):
+    # Bind every referenced selection even when a different one already failed.
+    for item in record["saved_networks"]:
+        key = item["saved_network_id"]
+        if not isinstance(key, str):
+            raise ValueError
+        if key not in networks:
+            current = get_saved_network_on_connection(db, key)
+            link = current_scope_association_in_transaction(db, key)
+            networks[key] = {
+                "active": current and current["active"], "cidr": current and current["cidr"],
+                "link": link and {k: link[k] for k in ("association_id", "revision", "scope_id")},
+            }
+
+
+def _current_networks(record, networks):
     scope_id, _ = _scope(record)
     reviews = []
     for item in record["saved_networks"]:
-        key = item["saved_network_id"]
-        current = get_saved_network_on_connection(db, key)
-        if not current or not current["active"] or current["cidr"] != item["cidr"]:
+        current = networks[item["saved_network_id"]]
+        if not current["active"] or current["cidr"] != item["cidr"]:
             return False
         # Check each association even when the selection also has manual targets.
-        link = current_scope_association_in_transaction(db, key)
+        link = current["link"]
         if link:
             if link["scope_id"] not in (None, scope_id):
                 return False
@@ -192,12 +212,13 @@ def _current_networks(db, record):
     return sorted(reviews) == sorted((r["association_id"], r["revision"]) for r in submitted)
 
 
-def _compare(db, row, scopes, limits):
+def _compare(db, row, scopes, limits, networks):
     result = {"kind": row["kind"], "id": row["id"], "state": row["status"],
               "scope": "Unverified", "outcome": "Needs review",
               "reason": "Missing or inconsistent saved details"}
     try:
         record = json.loads(row["payload"])
+        _capture_networks(db, record["definition"] if row["kind"] == "Prepared run" else record, networks)
         if row["kind"] == "Schedule":
             status = record.get("batch_status")
             enabled = record["enabled"]
@@ -249,26 +270,144 @@ def _compare(db, row, scopes, limits):
         result["scope"] = scopes[key][0]
         if not _selection_matches(db, record, row["kind"] == "Scan"):
             return result
-        if not _current_networks(db, record):
+        result["ranges"] = [str(target) for target in targets[:8]]
+        result["range_count"] = len(targets)
+        if not _current_networks(record, networks):
             result["reason"] = "Saved Network or its scope changed"
         elif key not in limits:
             result["reason"] = "No proposal for this scope"
         elif _within(targets, limits[key]):
-            result.update(outcome="Inside proposed limits", reason="Address match only. Existing holds still apply")
+            result.update(outcome=INSIDE, reason="Address match only. Existing holds still apply")
         else:
-            result.update(outcome="Outside proposed limits", reason="Review before resuming")
+            result.update(outcome="Outside proposed limits", reason="The proposed ranges do not cover every target")
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError, OverflowError, sqlite3.ProgrammingError):
         # A damaged record must remain visible without exposing its payload.
         pass
     return result
 
 
-def preview_limits(db_path: Path, proposal: ScanLimitProposal) -> list[dict]:
+class SaveLimitReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    proposal: ScanLimitProposal
+    comparison: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ChangedReview(ValueError):
+    pass
+
+
+_REVIEW_PREFIX = "scan_limit_comparison:"
+
+
+def _latest(db):
+    row = db.execute(
+        "SELECT key, value_json FROM app_settings WHERE key GLOB ? ORDER BY key DESC LIMIT 1",
+        (_REVIEW_PREFIX + "*",),
+    ).fetchone()
+    if not row:
+        return None
+    try:
+        saved = json.loads(row[1])
+        revision = saved["revision"]
+        if (type(revision) is int and revision > 0 and row[0] == f"{_REVIEW_PREFIX}{revision:020d}"
+                and saved["checksum"] == content_digest({k: v for k, v in saved.items() if k != "checksum"})):
+            return saved
+    except (KeyError, ValueError, TypeError, RecursionError):
+        pass
+    raise ChangedReview("Cannot verify the saved comparison. No work was changed.")
+
+
+def _row_digest(row):
+    # SQLite can return a damaged text field as bytes. Keep the comparison
+    # sensitive to its contents without trying to display or repair them.
+    return content_digest({k: {"blob": v.hex()} if isinstance(v, bytes) else v
+                           for k, v in dict(row).items()})
+
+
+def _snapshot(db, proposal):
+    """Bind the review to the original plan and mutable state, never just the visible labels."""
+    scopes = {key: (label, version) for key, label, version in db.execute(
+        "SELECT scope_id, label, version FROM network_scopes WHERE active=1"
+    )}
+    limits = _limits(proposal, scopes)
+    items, work, networks = [], [], {}
+    for row in _work(db):
+        items.append(_compare(db, row, scopes, limits, networks))
+        work.append(_row_digest(row))
+    # State changes may leave the same collapsed target set and display text.
+    chunks = db.execute(
+        """SELECT c.* FROM scan_schedule_chunks c JOIN scan_schedule_occurrences o
+           USING(occurrence_id) WHERE o.state IN (?,?,?,?) ORDER BY occurrence_id,chunk_number""",
+        OCCURRENCE_OPEN_STATES,
+    )
+    try:
+        snapshot = content_digest({
+            "proposal": proposal.model_dump(), "scopes": scopes, "work": work, "items": items,
+            "chunks": [_row_digest(chunk) for chunk in chunks], "networks": networks,
+            "safety": collection_safety_status_on_connection(db),
+        })
+    except (TypeError, ValueError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
+        raise ChangedReview("Cannot verify saved work or collection checks. No work was changed.") from exc
+    return items, snapshot
+
+
+def _comparison(actor, prior, snapshot):
+    return content_digest([actor, prior["checksum"] if prior else None, snapshot])
+
+
+def preview_limits(db_path: Path, proposal: ScanLimitProposal, actor: str) -> dict:
     with closing(connect_database(db_path, read_only=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
-        scopes = {key: (label, version) for key, label, version in db.execute(
-            "SELECT scope_id, label, version FROM network_scopes WHERE active=1"
-        )}
-        limits = _limits(proposal, scopes)
-        return [_compare(db, row, scopes, limits) for row in _work(db)]
+        prior = _latest(db)
+        items, snapshot = _snapshot(db, proposal)
+        return {"items": items, "comparison": _comparison(actor, prior, snapshot),
+                "previous_revision": prior["revision"] if prior else 0}
+
+
+def _summary(saved, current):
+    return {**{key: saved[key] for key in ("revision", "actor", "recorded_at", "proposal", "holds")},
+            "current": current}
+
+
+def latest_limit_review(db_path: Path):
+    with closing(connect_database(db_path, read_only=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        saved = _latest(db)
+        if not saved:
+            return None
+        try:
+            _, snapshot = _snapshot(db, ScanLimitProposal.model_validate(saved["proposal"]))
+        except ValueError:
+            # A changed or archived scope invalidates this proposal, not its history.
+            snapshot = None
+        return _summary(saved, snapshot == saved["snapshot"])
+
+
+def save_limit_review(db_path: Path, change: SaveLimitReview, actor: str, *, authenticated: bool):
+    """Append an administrator's review only. No worker consumes this as authorization."""
+    with connect_database(db_path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        if authenticated and not db.execute(
+            "SELECT 1 FROM analyst_users WHERE username=? AND role='admin' AND disabled=0", (actor,)
+        ).fetchone():
+            raise PermissionError
+        prior = _latest(db)
+        items, snapshot = _snapshot(db, change.proposal)
+        if change.comparison != _comparison(actor, prior, snapshot):
+            raise ChangedReview("The proposal, saved work or prior review changed. Compare saved work again.")
+        revision = prior["revision"] + 1 if prior else 1
+        now = datetime.now(timezone.utc).isoformat()
+        saved = {
+            "revision": revision, "actor": actor, "recorded_at": now,
+            "proposal": change.proposal.model_dump(), "snapshot": snapshot,
+            "holds": [row for row in items if row["outcome"] != INSIDE],
+        }
+        saved["checksum"] = content_digest(saved)
+        db.execute(
+            "INSERT INTO app_settings(key, value_json, updated_at, updated_by) VALUES(?,?,?,?)",
+            (f"{_REVIEW_PREFIX}{revision:020d}", canonical_json(saved), now, actor),
+        )
+        return _summary(saved, True)

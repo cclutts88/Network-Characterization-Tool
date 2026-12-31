@@ -1592,6 +1592,8 @@ SHELL_SCRIPT = r"""
       audit:['Review vault activity for the selected scope. Check who acted and when.','Activity records describe changes and do not reveal passwords.']
     };
     function actionGuideFor(control){
+      if(control.id==='saveLimitReview')return ['Save comparison only','Check each exception first. Save a dated review of this proposal. If work changed, compare it again.','This adds a record only. No limits take effect and no work starts or resumes.'];
+      if(control.id==='readLimitReview'||control.closest('#savedLimitReview'))return ['Check the latest review','Expand the result to see the proposed ranges, reviewer, date and exceptions. Compare again if outdated.','A match describes the last check only. The saved review cannot approve contact or release a hold.'];
       if(control.closest('#limitPreview')&&!['addLimitScope','compareLimits'].includes(control.id)){
         const limit='Only a comparison. Existing holds, permissions and Global No-Strike still apply.';
         if(control.dataset.previewHint)return [control.dataset.previewTitle,control.dataset.previewHint,limit];
@@ -1931,8 +1933,8 @@ SHELL_SCRIPT = r"""
         limit||'Check the affected scope and resulting status. A click alone does not establish success.',stage);
       showGuideShortcut(control);
     }
-    // Account edits and Help jumps can scroll a new target under a stationary pointer.
-    if(document.body.dataset.accessMode||location.pathname==='/help/how-nct-works'){
+    // Keyboard edits and Help jumps can scroll a new target under a stationary pointer.
+    if(document.body.dataset.accessMode||location.pathname==='/help/how-nct-works'||location.pathname==='/settings/mission-environment'){
       main?.addEventListener('pointermove',event=>{
         if(event.target!==guideContextTarget)contextualGuide(event);
       });

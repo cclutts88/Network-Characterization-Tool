@@ -111,7 +111,7 @@ def test_authenticated_preview(lab):
         assert lab.client(role).post(URL, json=request).status_code == 403
     response = lab.admin.post(URL, json=request)
     assert response.status_code == 200, response.text
-    assert response.json() == {"items": []}
+    assert response.json()["items"] == [] and response.json()["comparison"]
 
 
 def test_schedule_hold_and_completed_work(work):
@@ -161,11 +161,24 @@ def test_moved_network_requires_review(work):
     payload = {"scopes": [proposal(scope), proposal(other)]}
     rows = client.post(URL, json=payload).json()["items"]
     assert [row["outcome"] for row in rows] == ["Inside proposed limits"] * 6
-    assign(path, network, other, link)
+    third = client.post("/api/network-scopes", json={"label": "Third"}).json()
+    second = assign(path, network, other, link)
     rows = client.post(URL, json=payload).json()["items"]
     changed = [row for row in rows if row["outcome"] == "Needs review"]
     assert [row["kind"] for row in changed] == ["Schedule", "Prepared run", "Scan"]
     assert {row["reason"] for row in changed} == {"Saved Network or its scope changed"}
+    assert client.post(REVIEW, json=compare(client, scope)).status_code == 200
+    pending = compare(client, scope)
+    assign(path, network, third, second)
+    assert client.get(REVIEW).json()["review"]["current"] is False
+    assert client.post(REVIEW, json=pending).status_code == 409
+    assert client.post(REVIEW, json=compare(client, scope)).status_code == 200
+    pending = compare(client, scope)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE saved_networks SET cidr='198.51.100.0/28' WHERE saved_network_id=?",
+                   (network["saved_network_id"],))
+    assert client.get(REVIEW).json()["review"]["current"] is False
+    assert client.post(REVIEW, json=pending).status_code == 409
 
 
 @pytest.mark.parametrize("case", ["different", "missing", "wrong_scope", "selection_only"])
@@ -227,3 +240,90 @@ def test_admin_required_before_read(work, monkeypatch):
     monkeypatch.setattr(main, "auth_enabled", lambda: True)
     monkeypatch.setattr(main, "preview_limits", lambda *args: pytest.fail("read"))
     assert client.post(URL, json={"scopes": [proposal(scope)]}).status_code in (401, 403)
+
+
+REVIEW = "/api/mission-environment/scan-limit-review"
+
+
+def compare(client, scope, ranges="192.0.2.0/29"):
+    payload = {"scopes": [proposal(scope, ranges)]}
+    result = client.post(URL, json=payload)
+    assert result.status_code == 200, result.text
+    return {"proposal": payload, "comparison": result.json()["comparison"]}
+
+
+def test_record_only_and_verify_on_reopen(work):
+    from app.scan_limit_preview import latest_limit_review
+    client, path, scope = work
+    change = compare(client, scope)
+    assert client.get(REVIEW).json() == {"review": None}
+    before = snapshot(path)
+    response = client.post(REVIEW, json=change)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    saved = response.json()
+    assert saved["current"] and saved["revision"] == 1
+    assert saved["actor"] == "local-operator"
+    assert [item["kind"] for item in saved["holds"]] == ["Schedule", "Prepared run", "Scan"]
+    assert saved["holds"][0]["scope"] == scope["label"]
+    assert saved["holds"][0]["name"] == "Saved test"
+    assert saved["holds"][0]["ranges"] == ["192.0.2.0/28"]
+    assert {item["outcome"] for item in saved["holds"]} == {"Outside proposed limits"}
+    assert client.get(REVIEW).json()["review"] == latest_limit_review(path) == saved
+    assert client.post(REVIEW, json=change).status_code == 409
+    second = client.post(REVIEW, json=compare(client, scope, "192.0.2.0/24")).json()
+    assert second["revision"] == 2 and second["holds"] == []
+    after = snapshot(path)
+    reviews = [s for s in after if "scan_limit_comparison:" in s]
+    assert len(reviews) == 2 and all("analyst.one" not in s and "eth0" not in s for s in reviews)
+    assert [s for s in after if s not in reviews] == before
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE scan_runs SET manifest_json=x'80'",
+    "UPDATE app_settings SET value_json=json_set(value_json,'$.scope_version',json('[1]')) WHERE key GLOB 'collection_safety_setup_review:*'",
+    "UPDATE scan_runs SET manifest_json=json_set(manifest_json,'$.reason','Revised')",
+    "UPDATE scan_schedules SET definition_json=json_set(definition_json,'$.enabled',json('false'))",
+    "UPDATE scan_schedule_chunks SET state='preparing'",
+    "UPDATE app_settings SET value_json=json_set(value_json,'$.reason','Changed') WHERE key GLOB 'collection_safety_setup_review:*'",
+    "INSERT INTO scan_run_control(run_id,cancellation_requested_at,cancellation_requested_by,cancellation_cause) SELECT run_id,'now','test','requested' FROM scan_runs",
+    "UPDATE network_scopes SET version=version+1",
+])
+def test_changed_work_rejects_confirmation_and_marks_saved_review_stale(work, sql):
+    client, path, scope = work
+    assert client.post(REVIEW, json=compare(client, scope)).status_code == 200
+    next_review = compare(client, scope)
+    with sqlite3.connect(path) as db:
+        db.execute(sql)
+    before = snapshot(path)
+    assert client.post(REVIEW, json=next_review).status_code in (409, 422)
+    assert client.get(REVIEW).json()["review"]["current"] is False
+    assert snapshot(path) == before
+
+
+def test_conflicting_reviews_and_proposal_substitution(work):
+    from concurrent.futures import ThreadPoolExecutor
+    client, path, scope = work
+    change = compare(client, scope)
+    other = compare(client, scope, "192.0.2.0/24")
+    assert client.post(REVIEW, json=dict(change, proposal=other["proposal"])).status_code == 409
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(lambda body: client.post(REVIEW, json=body).status_code, [change, other]))
+    assert sorted(replies) == [200, 409]
+    assert client.get(REVIEW).json()["review"]["revision"] == 1
+
+
+def test_review_restricted_to_admin(lab):
+    from app import poc
+    from app.scan_limit_preview import SaveLimitReview, save_limit_review
+    poc.init_poc_storage(lab.path)
+    change = compare(lab.admin, {"scope_id": lab.scope, "version": 1})
+    for user in ("alex", "legacy"):
+        assert lab.client(user).post(REVIEW, json=change).status_code == 403
+        assert lab.client(user).get(REVIEW).status_code == 403
+    with pytest.raises(PermissionError):
+        save_limit_review(lab.path, SaveLimitReview(**change), "alex", authenticated=True)
+    result = lab.admin.post(REVIEW, json=change)
+    assert result.status_code == 200, result.text
+    assert result.json()["actor"] == "lead"
+    assert lab.admin.get(REVIEW).json()["review"] == result.json()

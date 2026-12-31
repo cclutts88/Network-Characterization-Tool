@@ -85,7 +85,9 @@ async function auditGuide(page,go,pages,root){
         let total=0;
         for(const el of document.querySelectorAll('main :is(button,input,select,textarea,a,summary)')){
           if(!el.getClientRects().length)continue;
-          el.dispatchEvent(new PointerEvent((document.body.dataset.accessMode||location.pathname==='/help/how-nct-works')?'pointermove':'pointerover',{bubbles:true}));
+          // Simulate moving onto a control without hard-coding how each page listens.
+          for(const event of ['pointerover','pointermove'])
+            el.dispatchEvent(new PointerEvent(event,{bubbles:true,pointerType:'mouse'}));
           const [title,text]=read();
           if(el.id==='openPresets'&&!text.includes('Choose Close'))throw Error('Check the Map presets button label');
           if(el.matches('#terms > summary')&&!text.includes('an observation and an assessment'))throw Error('Check parent topic text');
@@ -120,12 +122,24 @@ async function checkLimitPreview(page,go,width){
    requests.push(route.request().postDataJSON());
    const n=requests.length;
    if(n===1){started();await hold}
-   return route.fulfill({json:{items:n===3?[]:[{
+   return route.fulfill({json:{comparison:'f'.repeat(64),previous_revision:n===3?1:0,items:n===3?[]:[{
      kind:'Schedule',id:'x'.repeat(54),name:n===1?'Stale':'<b>Daily</b>',state:'Paused',
      scope:'Lab',outcome:'Inside proposed limits',reason:'Address match only. Existing holds still apply'
    }]}});
  });
  try{
+   const saves=[];
+   let saved=null;
+   await mock('**/api/mission-environment/scan-limit-review',async route=>{
+     if(route.request().method()==='GET')return route.fulfill({json:{review:saved&&{...saved,current:false}}});
+     const body=route.request().postDataJSON();
+     saves.push(body);
+     if(saves.length>1)return route.fulfill({status:409,json:{detail:'Work changed. Compare again.'}});
+     saved={actor:'<b>Owner</b>',recorded_at:'2026-12-30T23:55:11Z',revision:1,proposal:body.proposal,current:true,holds:[
+       {kind:'Schedule',id:'s',name:'Daily',scope:'Lab',state:'Paused',outcome:'Outside proposed limits',ranges:['192.0.2.0/28'],range_count:1,reason:'The proposed ranges do not cover every target'}
+     ]};
+     return route.fulfill({json:saved});
+   });
    await go(path);
    const summary=page.locator('#limitPreview > summary'),submit=page.locator('#compareLimits');
    await summary.click({timeout:5000});
@@ -137,6 +151,7 @@ async function checkLimitPreview(page,go,width){
    const checkHint=async (field,title)=>{
      if(await page.locator('#nct-guide-title').isVisible()){
        await field.focus();
+       await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
        await page.locator('#nct-guide-title').filter({hasText:title}).waitFor({timeout:3000});
      }
    };
@@ -160,19 +175,42 @@ async function checkLimitPreview(page,go,width){
    assert.match(await result.innerText(),/<b>Daily<\/b> · Lab · Paused · Inside proposed limits/);
    assert.match(await page.locator('#limitResults p').innerText(),/Existing holds still apply/);
    assert(await page.locator('#limitPreview').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   const record=page.locator('#saveLimitReview'),latest=page.locator('#readLimitReview');
+   assert.equal(saves.length,0);
+   await checkHint(record,'Save comparison only');
+   await record.click();
+   await page.locator('#limitStatus').filter({hasText:'No limits applied or work resumed'}).waitFor({timeout:4000});
+   assert.deepEqual(saves,[{proposal:requests[1],comparison:'f'.repeat(64)}]);
+   assert.equal(await record.isVisible(),false);
+   await checkHint(latest,'Check the latest review');
+   await latest.click();
+   const stored=page.locator('#savedLimitReview');
+   await stored.locator('summary').filter({hasText:'Outdated'}).click({timeout:4000});
+   assert.match(await stored.innerText(),/<b>Owner<\/b>/);
+   assert.match(await stored.innerText(),/Transit · version 2/);
+   await stored.locator('details details summary').filter({hasText:'Daily · Lab · Paused · Outside proposed limits'}).click();
+   assert.match(await stored.innerText(),/192\.0\.2\.0\/28 · ID s/);
+   assert.equal(await stored.locator('b').count(),0);
+   assert.equal(await ranges.first().inputValue(),'192.0.2.1');
    await page.locator('#limitScopes button:visible').click();
    assert.equal(await result.count(),0);
    await submit.click();
    await page.locator('#limitStatus').filter({hasText:'No saved schedules'}).waitFor({timeout:4000});
+   await record.click();
+   await page.locator('#limitStatus').filter({hasText:'Work changed'}).waitFor({timeout:4000});
+   assert.equal(await record.isVisible(),false);
+   assert.equal(await ranges.first().inputValue(),'192.0.2.1');
+   assert.equal(saves.length,2);
    admin=false;await page.reload();
    await page.locator('#status').filter({hasText:'read-only'}).waitFor({timeout:4000});
    assert.equal(await summary.isVisible(),false);
    assert.equal(requests.length,3);
    console.log('Scan limit preview, stale reply, pause and reader visibility passed',width);
  }finally{
-   release();await page.goto('about:blank');
+   release();
    for(const [url,handler] of routes)await page.unroute(url,handler);
  }
+ await page.goto('about:blank');
 }
 
 async function checkUploadProgress(page,go,width){
