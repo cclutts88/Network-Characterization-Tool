@@ -81,7 +81,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await toggle.click();
    await panel.waitFor();
   };
-  const part=i=>page.locator('[data-part="'+i+'"]');
+  const part=name=>page.locator('#content [data-part]').filter({has:page.locator('h3').filter({hasText:new RegExp('^'+name+'\\s','i')})});
   const mark=async(i,on=true)=>part(i).getByText(on?'Grant all in this section':'Clear section').click();
   const theme=async preset=>{
    await page.locator('#nct-account-toggle').click();
@@ -90,6 +90,45 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await click('Apply and Save');
    await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
   };
+  if(process.env.NCT_PROTECTION_ONLY){
+   await page.goto(origin+'/access');
+   await sharedGuide();
+   const field=key=>page.locator('input[data-id="'+key+'"]');
+   await field('protect_receipt').waitFor();
+   assert.ok(!await field('release_receipt').isChecked());
+   await page.fill('#reason','Verify staged receipt access');
+   await field('release_receipt').check();
+   assert.ok(await page.locator('#review').isDisabled());
+   await field('arkime').check();
+   assert.ok(await page.locator('#review').isEnabled());
+   await field('release_receipt').focus();
+   await page.waitForFunction(()=>document.querySelector('#nct-guide-description')?.innerText.includes('both permissions'));
+   for(const width of [900,1024,1600]){
+    await page.setViewportSize({width,height:900});
+    await field('release_receipt').scrollIntoViewIfNeeded();
+    await shot('grants-'+width);
+    await field('release_receipt').click({trial:true});
+   }
+   await click('Review changes');
+   await click('Apply changes');
+   await page.getByText(/Access updated for/).waitFor();
+   assert.ok(await field('release_receipt').isChecked());
+   assert.ok(!await field('protect_receipt').isChecked());
+   await click('Custom roles');
+   await click('Create role');
+   await page.locator('#roleForm [data-id=protect_receipt]').check();
+   assert.ok(!await page.locator('#roleForm [data-id=release_receipt]').isChecked());
+   await page.fill('#roleName','Receipt reviewer');
+   await page.fill('#roleReason','Preview scoped permissions');
+   await click('Preview changes');
+   await page.locator('#notice').getByText(/Select Arkime under Visible pages/).waitFor();
+   await page.locator('#roleForm [data-id=arkime]').check();
+   await click('Preview changes');
+   await page.getByText(/People 0 · Current assignments 0/).waitFor();
+   assert.deepEqual(errors,[]);
+   console.log('PASS: separate staged rights, Guide, dependencies and role choices');
+   return;
+  }
   if(process.env.NCT_RETENTION_ONLY){
    let requests=0;
    page.on('request',req=>{if(req.url().includes('/arkime-retention?'))requests++});
@@ -554,7 +593,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.waitForSelector('#coverage');
   assert.equal(await page.locator('#content [data-id]:checked').count(),2);
   await choose(every);
-  await mark(0,false);
+  await mark('Visible pages',false);
   await page.locator('#reason').fill('Remove training overview');
   await click('Review changes');await click('Apply to all active scopes');
   await page.getByText('Access updated for alex in 2 scopes.').waitFor();
@@ -566,20 +605,20 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
   await page.locator('#submit').click();
   await page.getByText('Enrolled · eligible').waitFor();
   await click('Permissions');
-  await mark(0);
-  await mark(2);
-  assert.equal(await part(6).locator('input:checked').count(),0);
-  await mark(6);await mark(3);await mark(3,false);
+  await mark('Visible pages');
+  await mark('Collection');
+  assert.equal(await part('Approved accounts').locator('input:checked').count(),0);
+  await mark('Approved accounts');await mark('Review');await mark('Review',false);
   await choose(every);
   await destination('Training');
   assert.match(await page.innerText('#notice'),/scope-specific/);
   await page.locator('#reset').scrollIntoViewIfNeeded();
   await shot('assignment-guard');
   await page.locator('#reset').click();
-  await mark(0);await mark(2);await mark(6);
+  await mark('Visible pages');await mark('Collection');await mark('Approved accounts');
   assert.equal(await page.locator('[data-id="nmap"]').isChecked(),false);
   await page.locator('[data-id="nmap"]').check();
-  assert.equal(await part(2).locator('input:checked').count(),3);
+  assert.equal(await part('Collection').locator('input:checked').count(),3);
   assert.equal(await page.locator('#networkMode').inputValue(),'some');
   await page.locator('#networkMode').selectOption('all');
   assert.match(await page.innerText('#preview'),/All current and future eligible networks/);

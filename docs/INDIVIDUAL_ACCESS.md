@@ -10,6 +10,12 @@ Legacy roles retain their existing permissions across scopes. Conversion replace
 
 Restricted views expose only scoped summaries. Map overview groups the visible page by matching saved network. The catalog lists dates and source types. The regular combined views, shared retirement, uploads and identity changes remain inaccessible to individual users. Granting originals allows saving the complete file, which may itself mention other addresses.
 
+## Receipt protection (staged)
+
+Select Arkime under Visible pages in the chosen scope. Grant **Protect an Arkime receipt** and **Release protection** independently. Existing templates include neither. Administrators have both by default. A person needs both at release time to release their own hold. A different person only needs the release right and Arkime access.
+
+These selections prepare permissions only. They cannot change receipts, grant downloads or authorize retirement. Before the actions become available, Recovery must preserve the decision history independently of backups. Both actions will require a reason. A protected receipt will require explicit release and a new review before retirement.
+
 ## Review one person across scopes
 
 The account list, editor and assigned workspace use NCT navigation, Theme Workshop and the contextual Operator Guide. Individual users see only assigned views and Help. Their display choices stay in the browser. Use the Account administration tutorial or hover over a choice for its effect. Permissions appears once a non-administrator exists.

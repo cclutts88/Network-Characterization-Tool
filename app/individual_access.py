@@ -21,8 +21,14 @@ GROUPS = {
     "Vault management": {"add": "Enroll an account", "replace": "Replace a password",
                          "revoke": "Suspend a saved account", "audit": "View vault activity"},
     "Scoped Nmap": {"nmap": "Start a saved network scan"},
+    "Receipt protection (staged)": {
+        "protect_receipt": "Protect an Arkime receipt (staged)",
+        "release_receipt": "Release protection (staged)",
+    },
 }
 EXPLANATIONS = {
+    "protect_receipt": "Stage a scope permission to protect a saved Arkime Sessions receipt against retirement. Requires Arkime access. No protection is applied by granting access. Actions remain unavailable until Recovery safeguards are verified.",
+    "release_receipt": "Stage permission to release an Arkime protection with a reason. Requires Arkime access and both permissions to release your own hold. Release does not retire evidence. Actions remain unavailable until Recovery safeguards are verified.",
     "nmap": "Start Standard scans of selected Saved Networks or all current and future eligible networks in this scope. Limit a person under Scan access. Role grants alone cover the scope. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
     "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
     "map": "Group hosts on the current page by saved network. This overview cannot edit the full Map.",
@@ -45,7 +51,8 @@ EXPLANATIONS = {
 }
 
 RIGHTS = {k for group in GROUPS.values() for k in group}
-NEEDS = {"originals": "arkime", "export": "inventory", "files": "devices",
+NEEDS = {"protect_receipt": "arkime", "release_receipt": "arkime",
+         "originals": "arkime", "export": "inventory", "files": "devices",
          "single": "devices", "batch": "devices", "use": "devices", "publish": "devices",
          "self": "publish"}
 TEMPLATES = {
@@ -163,6 +170,31 @@ def require(db, who, scope, right):
     return g
 
 
+def require_receipt_permission(db, who, scope, *, action, protected_by=None):
+    """Use current session and receipt state from the caller's write transaction."""
+    if action not in ("protect", "release"):
+        deny()
+    try:
+        if action == "release":
+            if not isinstance(protected_by, str):
+                deny()
+            owner = auth.normalize_username(protected_by)
+        current = require(db, who, scope, "arkime")
+    except (TypeError, ValueError, RecursionError):
+        # A damaged stored grant or unrecognizable owner is never authorization.
+        deny()
+    if who["role"] == "admin":
+        return
+    rights = current["rights"]
+    if not _valid_rights(rights):
+        deny()
+    needed = {action + "_receipt"}
+    if action == "release" and owner == who["username"].casefold():
+        needed.add("protect_receipt")
+    if not needed.issubset(rights):
+        deny()
+
+
 def publication_allowed(db, who, run, scope):
     # Use the immutable work creator, never a display name or submitted operator.
     row = db.execute("SELECT created_by FROM device_contact_runs WHERE run_id=?", (run,)).fetchone()
@@ -188,11 +220,19 @@ def _target_role(db, who, username):
     return target[0]
 
 
+def _valid_rights(rights):
+    return (isinstance(rights, list)
+            and all(isinstance(key, str) and key in RIGHTS for key in rights)
+            and len(rights) == len(set(rights))
+            and all(key not in rights or parent in rights for key, parent in NEEDS.items())
+            and (not {"single", "batch"}.intersection(rights) or "use" in rights))
+
+
 def _rights(change):
     rights = sorted(set(change.rights))
-    if (not change.reason.strip() or set(rights) - RIGHTS or
-            any(k in rights and parent not in rights for k, parent in NEEDS.items()) or
-            ({"single", "batch"}.intersection(rights) and "use" not in rights)):
+    if "arkime" not in rights and {"protect_receipt", "release_receipt"}.intersection(rights):
+        raise HTTPException(422, "Select Arkime under Visible pages to use receipt protection permissions.")
+    if not change.reason.strip() or not _valid_rights(rights):
         raise HTTPException(422, "Review the permission dependencies and change reason.")
     return rights
 

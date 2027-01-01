@@ -1,0 +1,30 @@
+# Evidence protection and recovery
+
+## Available in development
+
+Administrators can prepare two separate permissions in Accounts and custom roles. Choose Arkime under Visible pages first. Protect and Release are staged. Saving a permission does not protect, release or retire evidence. Existing roles and templates receive neither permission automatically. The read-only retention preview cannot change a receipt.
+
+## Conditions for enabling actions
+
+The first supported source is an Arkime Sessions receipt. The rules below are acceptance criteria. The action buttons, decision history and recovery safeguards are still pending.
+
+1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
+2. Before committing the first hold, make the installation's minimum recovery capability durable outside the restored files. Once set, it must survive restarts, releases and older backups. Older incompatible software must never regain write access. Check ordinary updates, helper downgrade, application rollback, restore, interrupted startup, restart without a data swap and replacement-machine recovery. Verify compatibility before database initialization or migration.
+3. Keep a separate history of protection decisions tied to the installation and original receipt. Reuse the independent retirement history safeguards without counting a hold as retirement. Fail safely if an interrupted write, missing history or a different installation prevents verification. Never infer an empty history from a missing file.
+4. Read the signed-in user, current scope permission, exact receipt and current protection together when saving. Both actions require a reason. Record the actor, server time, receipt identity, scope and decision. Keep source files and their observation times unchanged. Two receipts sharing a file can have different protection.
+5. Administrators have both rights. Other users need Arkime and the relevant scope permission. Someone releasing their own hold must still have both rights. A different person needs release permission. Releasing leaves the evidence active and grants no retirement authority.
+6. Recheck protection inside the transaction that retires evidence. Reject a stale confirmation even if the receipt was protected and released after preview. A retirement that commits first prevents protection of that retired receipt. Test both orders.
+
+## Recovery checks
+
+| Situation | Expected outcome |
+| --- | --- |
+| Fallback missing, changed, untested or incompatible | First hold stays unavailable. Explain the missing prerequisite. |
+| Older backup predates a hold | A compatible build reapplies the hold before permitting retirement. |
+| Older backup shows a hold released later | The newer release wins. Both reasons and the original receipt remain visible. |
+| A receipt was created after the backup | Preserve its recorded decisions without inventing a source or applying them to another receipt. |
+| All holds released | The minimum recovery capability stays in force. Refuse incompatible rollback. |
+| History missing, inconsistent or from another installation | Stop affected actions and identify the mismatch for recovery. Do not silently reset history. |
+| Interrupted first hold or recovery | Reconcile the original operation before allowing further changes. A retry cannot duplicate a decision. |
+
+Use synthetic data to exercise these cases on isolated Linux and disposable local Proxmox. Compare originals, timestamps, permissions and existing retirement history before and after. Require independent review before activation. Automatic deletion stays off.
