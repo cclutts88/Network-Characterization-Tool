@@ -46,9 +46,10 @@ ip route 0.0.0.0 0.0.0.0 192.0.2.1
 """
 
 
-def finalized_collection(tmp_path, monkeypatch, *, run_id="1" * 32, history=True, capture=None,
+def finalized_collection(tmp_path, monkeypatch, *, db_path=None, run_id="1" * 32, history=True, capture=None,
                          config=CONFIG, raw_output="bounded response preview\n", vendor="cisco", device_type="router"):
-    db_path = tmp_path / "analyzer.db"
+    if db_path is None:
+        db_path = tmp_path / "analyzer.db"
     config_dir = tmp_path / "device-configs"
     run_dir = config_dir / run_id
     run_dir.mkdir(parents=True)

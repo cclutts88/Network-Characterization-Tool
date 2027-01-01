@@ -364,6 +364,72 @@ def test_role_preserves_personal_limit(ready):
     assert not c.get(f.listing).json()["networks"]
 
 
+def test_verified_translation_cannot_expand_collection_rights(ready, monkeypatch):
+    """A real match links two saved networks. It never delegates the translated side."""
+    from test_arkime_evidence import session_row
+    from test_collected_device_summary_authority import CONFIG, finalized_collection
+    from test_map_capture_evidence import retained_session
+    from app import map_capture_evidence as capture
+
+    f = ready
+    target = "203.0.113.10"
+    original = session_row(destination=target)
+    translated = session_row(source="198.51.100.2", destination=target)
+    translated["source.port"] = 50001
+    before = retained_session(f.path, {"scope_id": f.scope}, sensor="Inside", row=original)
+    after = retained_session(f.path, {"scope_id": f.other}, sensor="Outside", row=translated)
+
+    def side(row, scope, interface):
+        return dict(source_ip=row["source.ip"], source_port=row["source.port"],
+                    destination_ip=target, destination_port=443, scope_id=scope,
+                    attachment="fw/" + interface, interface=interface)
+
+    inside = side(original, f.scope, "GigabitEthernet0/1")
+    outside = side(translated, f.other, "GigabitEthernet0/2")
+    event = dict(transport="tcp", observed_at="2030-01-01T00:00:05Z", before=inside, after=outside)
+    record = dict(contract="nct-firewall-translation-v1", device_address="10.88.0.1", events=[event])
+    _, directory, folder, manifest = finalized_collection(
+        f.path.parent, monkeypatch, db_path=f.path, raw_output=json.dumps(record),
+        config=CONFIG + "\ninterface GigabitEthernet0/2\n ip address 198.51.100.1 255.255.255.240\n",
+    )
+    monkeypatch.setattr(capture, "CONFIG_DIR", directory)
+    run_id = manifest["run_id"]
+    for session, endpoint, saved in ((before, inside, f.local), (after, outside, f.foreign)):
+        f.admin.post("/api/network-map/capture-placements", json=dict(
+            **session.model_dump(), attachment=endpoint["attachment"], saved_network_id=saved,
+            device_run_id=run_id, device_interface=endpoint["interface"], method="span",
+            visibility="local_and_gateway", direction="both", location="Test rack",
+            nat_side="inside" if saved == f.local else "translated", capture_point=endpoint["interface"],
+            effective_from="2029-12-31T23:00:00Z",
+        )).raise_for_status()
+    scope_access = f.c.get("/api/access/context").json()["scopes"]
+    confirmation = review(f)
+    payload = dict(before=before.model_dump(), after=after.model_dump(),
+                   translation=dict(run_id=run_id, filename="stdout.txt"))
+    evidence = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir() if p.is_file()}
+    result = f.admin.post("/api/network-map/compare-captures", json=payload).raise_for_status().json()
+    assert result["status"] == "Observed translation", result.get("reason")
+    assert (result["before"]["scope_id"], result["after"]["scope_id"]) == (f.scope, f.other)
+    assert f.c.post("/api/network-map/compare-captures", json=payload).status_code == 403
+    assert f.c.get("/api/access/context").json()["scopes"] == scope_access
+    assert [item["network"] for item in f.c.get(f.listing).json()["networks"]] == [f.local]
+    assert f.c.get(f.listing.replace(f.scope, f.other)).status_code == 403
+    assert f.c.post(f.preview, json={"network": f.foreign}).status_code == 403
+    assert f.c.post(f.start, json=dict(confirmation, network=f.foreign)).status_code == 403
+    poc.dispatch_next_queued_run.assert_not_called()
+    with connect_database(f.path) as db:
+        assert db.execute("SELECT count(*) FROM scan_runs").fetchone()[0] == 0
+    accepted = f.c.post(f.start, json=review(f)).raise_for_status().json()
+    poc.dispatch_next_queued_run.assert_called_once()
+    with connect_database(f.path) as db:
+        (row,) = db.execute("SELECT run_id, manifest_json FROM scan_runs")
+    run = json.loads(row[1])
+    assert row[0] == run["run_id"] == accepted["run_id"]
+    assert run["targets"] == ["192.0.2.0/28"]
+    assert run["network_scope_context"]["scope_id"] == f.scope
+    assert all((p.read_bytes(), p.stat().st_mtime_ns) == value for p, value in evidence.items())
+
+
 def test_views_cannot_extend_individual_collection_authority(ready):
     f = ready
     before = f.admin.get("/api/collection-safety-setup")
