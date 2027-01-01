@@ -1164,7 +1164,7 @@ async function checkDeviceTutorials(page,width){
   [vault,r=>r.fulfill({json:{profiles:[],pending:[],events:[],scope:{scope_id:'lab',label:'Lab',version:1}}})],
   [api,r=>r.fulfill({json:{scope:'Lab',enabled:true,warnings:[],rows:[]}})]];
  for(const [path,fn] of mocks)await page.route(path,fn);
- for(const [role,tab,name,total] of [['analyst','collectionPlan','New Collection',19],['admin','deviceVault','Manage the Credential Vault',5]]){
+ for(const [role,tab,name,total] of [['analyst','collectionPlan','New Collection',20],['admin','deviceVault','Manage the Credential Vault',5]]){
    const identity=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role,username:'tester'},active_collection:{enabled:true}}});
    await page.route(auth,identity);
    await page.goto('about:blank');await page.goto('https://nct.invalid/device-config#'+tab);
@@ -1177,9 +1177,10 @@ async function checkDeviceTutorials(page,width){
    for(let i=1;i<=total;i++){
      await page.locator('#nct-tutorial-progress').filter({hasText:'Step '+i+' of '+total}).waitFor({timeout:4000});
      assert.ok((await page.innerText('#nct-tutorial-instruction')).length>15);
-     if(role==='analyst'&&i<=18){
-       assert.equal(await page.isVisible('#planPanel'),i>=5&&i<=17,'Plan visibility at step '+i);
-       if(i!==16)assert.ok(await page.isVisible('.nct-tutorial-target'),'Visible tutorial target '+i);
+     if(role==='analyst'&&i<=19){
+       if(i===4)assert.match(await page.innerText('#nct-tutorial-instruction'),/Management choices.*Skip for now/);
+       assert.equal(await page.isVisible('#planPanel'),i>=6&&i<=18,'Plan visibility at step '+i);
+       if(i!==17)assert.ok(await page.isVisible('.nct-tutorial-target'),'Visible tutorial target '+i);
      }
      if(i<total)await page.click('#nct-tutorial-next');
    }
@@ -1192,7 +1193,7 @@ async function checkDeviceContexts(page,width){
  const api='**/api/device-configs/review-queue',auth='**/api/auth/me';
  const authMock=r=>r.fulfill({json:{authentication_enabled:true,analyst:{role:'analyst',username:'reviewer'},active_collection:{enabled:true}}});
  const base={address:'192.0.2.1',platforms:['VyOS'],history:[],profiles:[],reports:[]};
- const active={...base,scope_id:'lab',scope_label:'Lab',name:'Lab edge',status:'known',fingerprint:'d'.repeat(64)};
+ const active={...base,scope_id:'lab',scope_label:'Lab',name:'Lab edge',status:'known',reason:'No reported neighbor link',fingerprint:'d'.repeat(64)};
  const second={...base,scope_id:'west',scope_label:'West',name:'West edge',status:'evidence',
    reason:'Evidence only',reports:[{kind:'Collection',roles:['Router'],platform:['VyOS'],source:{run:'c'.repeat(32),reporter:'West gateway'}}]};
  const writes=[];
@@ -1218,13 +1219,33 @@ async function checkDeviceContexts(page,width){
    }
    await west.click();
    const box=page.locator('#reviewList .review-info:visible');
-   assert.equal(await box.locator('button').count(),0);
+   assert.deepEqual(await box.locator('button').allTextContents(),['Choose management address']);
    assert.ok(await page.locator('#reviewTable').evaluate(e=>e.offsetWidth-e.querySelector('th:last-child').getBoundingClientRect().right+e.getBoundingClientRect().left<4));
    assert.ok(await page.locator('#reviewScroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1),
      'Scope, planning and Details should fit without scrolling sideways');
    assert.equal(await box.getByRole('link',{name:'Collection · West gateway'}).getAttribute('href'),
       '/evidence-library?device='+'c'.repeat(32));
    assert.ok(await page.isHidden('#planPanel'));
+   assert.equal(await page.inputValue('#deviceName'),'Do not replace');
+   await box.locator('.management-choose').click();
+   assert.match(await page.innerText('#managementContext'),/West.*independently in Lab/);
+   assert.equal(await rows.count(),1);
+   assert.match(await rows.innerText(),/Lab edge/);
+   assert.ok(await page.isHidden('#planPanel'));
+   assert.equal(await page.inputValue('#deviceName'),'Do not replace');
+   await rows.locator('.review-toggle').click();
+   await box.locator('.management-skip').click();
+   assert.equal(await rows.count(),0);
+   await page.click('#managementBack');
+   assert.equal(await page.inputValue('#reviewSearch'),base.address);
+   assert.equal(await box.locator('a').count(),1);
+   await page.selectOption('#reviewSource','skipped');
+   assert.equal(await rows.count(),1);
+   await rows.locator('.review-ip').click();
+   assert.ok(await page.isHidden('#planPanel'));
+   await box.getByRole('button',{name:'Undo skip'}).click();
+   assert.equal(await rows.count(),0);
+   await page.selectOption('#reviewSource','');
    assert.equal(await page.inputValue('#deviceName'),'Do not replace');
    await page.fill('#reviewSearch','West');
    assert.equal(await rows.count(),1);
@@ -1287,6 +1308,16 @@ async function checkDeviceReview(page,width){
  assert.equal(await page.inputValue('#deviceName'),'Test draft');
  await page.click('#planBack');
  assert.equal(await page.locator('#reviewList .review-row').count(),10);
+ await page.selectOption('#reviewSource','management');
+ assert.equal(await page.locator('#reviewList .review-row').count(),1);
+ const previous=other[0].fingerprint;
+ other[0].fingerprint='e'.repeat(64);
+ await page.locator('#reviewList .review-ip').click();
+ await page.locator('#reviewMessage').filter({hasText:'Choice unavailable'}).waitFor();
+ assert.equal(await page.inputValue('#deviceName'),'Test draft');
+ assert.ok(await page.isHidden('#planPanel'));
+ other[0].fingerprint=previous;
+ await page.selectOption('#reviewSource','');
  assert.ok(await page.isHidden('#reviewAccess'));
  assert.ok(await page.isHidden('#deviceAccess'));
  await page.getByRole('button',{name:'192.0.2.2',exact:true}).click();
@@ -1294,6 +1325,7 @@ async function checkDeviceReview(page,width){
  assert.match(await page.innerText('#reviewList .review-info'),/Global No-Strike/);
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'192.0.2.1',exact:true}).click();
+ await page.locator('#reviewAccountPanel').waitFor();
  assert.equal(await page.inputValue('#vendor'),'vyos');
  assert.ok(await page.isDisabled('#reviewAccount'));
  assert.equal(await page.inputValue('#username'),'');
@@ -1325,13 +1357,16 @@ async function checkDeviceReview(page,width){
  assert.match(await row.innerText(),/Completed/);
  assert.equal(await row.locator('a').getAttribute('href'),'/evidence-library?device='+'a'.repeat(32));
  assert.ok(await page.locator('#deviceReview').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
- page.once('dialog',d=>d.dismiss());await row.locator('button').click();assert.equal(changes,0);
- page.once('dialog',d=>d.accept());await row.locator('button').click();
+ const approve=row.getByRole('button',{name:'Approve IP for planning'});
+ page.once('dialog',d=>d.dismiss());await approve.click();assert.equal(changes,0);
+ page.once('dialog',d=>d.accept());await approve.click();
  await page.locator('#reviewTotals').filter({hasText:'1 approved'}).waitFor();
  await page.click('#reviewList .review-toggle');assert.match(await row.innerText(),/Approved by reviewer/);
- page.once('dialog',d=>d.dismiss());await page.click('#reviewList .review-ip');
+ const dismissed=page.waitForEvent('dialog').then(d=>d.dismiss());
+ await page.click('#reviewList .review-ip');await dismissed;
  assert.equal(await page.inputValue('#username'),'prior');
  page.once('dialog',d=>d.accept());await page.click('#reviewList .review-ip');
+ await page.locator('#planPanel').waitFor();
  assert.equal(await page.inputValue('#address'),peer.address);
  releaseSave();await page.evaluate(()=>window.pendingSave);
  await page.unroute(picker,delayedSave);
@@ -1386,6 +1421,13 @@ async function checkDeviceReview(page,width){
  await page.route(previewURL,previewFixture);
  await page.locator('#captureInterface option[value="test0"]').waitFor({state:'attached'});
  await page.fill('#reason','Verify assignment survives collection notes');
+ await page.route(previewURL,r=>r.fulfill({json:{commands:['Offline preview'],collection_scope_preview:{
+   ready:false,compatible:false,missing_checks:['Global No-Strike excludes this address']}}}),{times:1});
+ await page.click('#preview');
+ await page.locator('#preferredScopePreview').filter({hasText:'Global No-Strike'}).waitFor();
+ assert.match(await page.innerText('#planMessage'),/Collection blocked.*Global No-Strike/);
+ assert.ok(!await page.locator('#planMessage').evaluate(e=>e.classList.contains('good')));
+ assert.ok(await page.isDisabled('#startSsh'));
  await page.click('#preview');
  await page.locator('#commands').filter({hasText:'Preview example'}).waitFor({timeout:4500});
  const startURL='**/api/device-configs/interactive/start';

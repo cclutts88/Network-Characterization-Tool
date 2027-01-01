@@ -4,8 +4,14 @@
 
 ## Operator decisions
 
-1. **Which devices should be available?** On 30 December 2026 Chris chose analyst selection independent of the scan ranges. Show all devices the analyst may see. A management interface can be outside the scan subnet. Allow a deliberate login attempt or skip the pull. Identifying a device, viewing a scope or finding a route must never initiate contact. Keep overlapping addresses distinct, retain the evidence context and check permissions, account assignment, device trust and Global No-Strike independently. The earlier proposal to nest device targets inside scan ranges is superseded. The existing scope-bound device policy remains in force pending separate implementation and validation. Preserve explicit administrator limits and existing approvals during that transition.
+1. **Which devices should be available?** On 30 December 2026 Chris chose analyst selection independent of the scan ranges. Show all devices the analyst may see. A management interface can be outside the scan subnet. Allow a deliberate login attempt or skip the pull. Identifying a device, viewing a scope or finding a route must never initiate contact. Keep overlapping addresses distinct, retain the evidence context and check permissions, account assignment, device trust and Global No-Strike independently. The earlier proposal to nest device targets inside scan ranges is superseded. Existing device-specific limits and approvals remain in force.
 2. **What should an upgrade do with existing work?** On 30 December 2026 Chris chose administrator review before upgrade. Preview the proposed limits against each queued job and schedule. Recheck at upgrade and dispatch. Matching work keeps its existing state, including independent holds. Require explicit resume for work that no longer qualifies. Missing proof cannot qualify. Keep historical evidence readable and preserve existing permissions. This transition is planned. It has not been applied to any running installation.
+
+## Choosing a management address · 1 January 2027
+
+In New Collection, open Details on a device and select Choose management address when another eligible address is available. Check the source scope and the active management scope before picking an address. The same IP in another scope can belong to a different device. These choices are available plans, not proof of identity. Return to the evidence to compare, or skip the row for this review. Undo or refresh shows it again. Skipping does not cancel a job or withdraw an approval.
+
+The selected plan is checked again before filling the editor. A fixed address on Global No-Strike blocks preview even when optional device limits are off. Preview does not resolve hostnames. NCT checks resolved addresses before contact. Restricted users still need their own grants and assigned accounts. A scan range grants no device access, and choosing a management address grants no scan rights.
 
 ## Administrator preview · 30 December 2026
 

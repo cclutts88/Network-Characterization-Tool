@@ -928,6 +928,22 @@ class DeviceConfigPlan(BaseModel):
         return cleaned
 
 
+def _check_device_exclusions(setup: dict, addresses: list[str]) -> None:
+    exclusions = [
+        ipaddress.ip_network(value, strict=False)
+        for value in setup["no_strike"]["entries"]
+    ]
+    blocked = [
+        address for address in addresses
+        if any(ipaddress.ip_address(address) in network for network in exclusions)
+    ]
+    if blocked:
+        raise CollectionSafetySetupIncomplete(
+            "The device target resolves inside the Global No-Strike boundary: "
+            + ", ".join(blocked)
+        )
+
+
 def certify_device_collection_plan(
     plan: DeviceConfigPlan, db_path: Path = DB_PATH
 ) -> tuple[DeviceConfigPlan, dict]:
@@ -958,19 +974,7 @@ def certify_device_collection_plan(
             ) from exc
     if not addresses:
         raise ValueError("The device target has no usable IPv4 address")
-    exclusions = [
-        ipaddress.ip_network(value, strict=False)
-        for value in setup["no_strike"]["entries"]
-    ]
-    blocked = [
-        address for address in addresses
-        if any(ipaddress.ip_address(address) in network for network in exclusions)
-    ]
-    if blocked:
-        raise CollectionSafetySetupIncomplete(
-            "The device target resolves inside the Global No-Strike boundary: "
-            + ", ".join(blocked)
-        )
+    _check_device_exclusions(setup, addresses)
     selected = addresses[0]
     boundary = device_boundary.read_boundary(db_path)
     device_boundary.enforce(boundary, setup["scope"]["scope_id"], addresses)
@@ -4055,13 +4059,23 @@ def preview(plan: DeviceConfigPlan, request: Request) -> dict:
         "compatible": compatible,
         "source": "reviewed_mission_environment",
     }
-    if compatible and (boundary := device_boundary.read_boundary(DB_PATH)) and boundary["enabled"]:
+    if compatible:
+        # Keep preview offline. Only certification resolves a hostname and checks every result.
+        boundary = device_boundary.read_boundary(DB_PATH)
         try:
             address = ipaddress.IPv4Address(plan.device_address)
-            device_boundary.enforce(boundary, active_scope["scope_id"], [address])
-        except (ValueError, CollectionSafetySetupIncomplete):
-            hint = "Use a fixed IPv4 address inside the approved device boundary."
-            value["collection_scope_preview"].update(compatible=False, message=hint, missing_checks=[hint])
+        except ValueError:
+            address = None
+        try:
+            if address is not None:
+                _check_device_exclusions(setup, [str(address)])
+            if boundary and boundary["enabled"]:
+                if address is None:
+                    raise CollectionSafetySetupIncomplete("Use a fixed IPv4 address inside the approved device boundary.")
+                device_boundary.enforce(boundary, active_scope["scope_id"], [address])
+        except CollectionSafetySetupIncomplete as exc:
+            hint = str(exc)
+            value["collection_scope_preview"].update(ready=False, compatible=False, message=hint, missing_checks=[hint])
     value.pop("ssh_args", None)
     value.pop("remote_input", None)
     return value

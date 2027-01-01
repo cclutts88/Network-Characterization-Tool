@@ -68,6 +68,29 @@ def test_combine_exact_ranges_and_preserve_work(work):
     assert snapshot(path) == before
 
 
+def test_device_choices_leave_scheduled_prepared_and_queued_work_unchanged(work):
+    from app import device_boundary, device_review
+    from app.device_collection_profiles import create_device_collection_profile
+
+    client, path, scope = work
+    sid = scope["scope_id"]
+    device_boundary.save_boundary(path, device_boundary.BoundaryRequest(
+        scope_id=sid, enabled=True, revision=0, entries=["203.0.113.9"]), "lead")
+    for ip in ("203.0.113.9", "192.0.2.1"):
+        create_device_collection_profile(path, name=ip, description="", created_by="lead", settings=dict(
+            vendor="vyos", device_address=ip, device_type="router", device_types=["router"],
+            preferred_scope_id=sid, username="fixture", ssh_port=22, device_name=ip, additional_commands=[]))
+    before = snapshot(path)
+    for ranges in ("192.0.2.0/28", "203.0.113.0/24"):
+        view = client.post(URL, json={"scopes": [proposal(scope, ranges)]}).raise_for_status().json()
+        assert {item["kind"] for item in view["items"]} == {"Schedule", "Prepared run", "Scan"}
+        assert all((item["outcome"] == "Inside proposed limits") == (ranges == "192.0.2.0/28")
+                   for item in view["items"])
+        rows = device_review.queue(path, path.parent / "device-configs", include_context=True)["rows"]
+        assert {r["address"]: r["status"] for r in rows} == {"203.0.113.9": "known", "192.0.2.1": "blocked"}
+        assert snapshot(path) == before
+
+
 def test_partial_overlap_and_different_scope(work):
     client, _, scope = work
     other = client.post("/api/network-scopes", json={"label": "Separate"}).json()

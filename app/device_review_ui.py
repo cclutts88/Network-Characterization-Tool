@@ -112,10 +112,12 @@ body[data-nct-task="collectionPlan"] #notice:has(~ * #collectionPlan.plan-open #
  <p id="reviewPolicy" class="meta"></p>
  <button type="button" class="secondary" id="reviewAccess" hidden>Manage boundary and credentials</button>
  <div class="review-tools">
- <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, scope, name, account or platform"></label>
+ <label>Search devices<input type="search" id="reviewSearch" placeholder="IP, scope or name"></label>
  <label>Status<select id="reviewFilter"><option value="">All statuses</option><option value="review">Needs review</option><option value="approved">Approved for planning</option><option value="blocked">Blocked</option><option value="known">Known</option><option value="evidence">Evidence only</option></select></label>
- <label>Show<select id="reviewSource"><option value="">All devices</option><option value="peer">Reported neighbors</option><option value="direct">Device reports</option><option value="profile">Saved profiles</option><option value="missing">No profile</option><option value="failed">Last pull failed</option><option value="complete">Last pull completed</option></select></label>
+ <label>Show<select id="reviewSource"><option value="">All devices</option><option value="management">Management choices</option><option value="skipped">Skipped this review</option><option value="peer">Reported neighbors</option><option value="direct">Device reports</option><option value="profile">Saved profiles</option><option value="missing">No profile</option><option value="failed">Last pull failed</option><option value="complete">Last pull completed</option></select></label>
  </div>
+ <div id="managementContext" hidden><span id="managementSource"></span>
+ <button id="managementBack" type="button" class="secondary">Back to evidence</button></div>
  <p id="reviewMessage" role="status"></p><div id="reviewResults"><div id="reviewScroll">
  <table id="reviewTable" aria-labelledby="reviewTitle"><thead><tr>
  <th scope="col">IP address</th><th class="extra" scope="col">Device</th><th scope="col">Platform / role</th>
@@ -165,6 +167,29 @@ const deviceReview=(()=>{
     ...row.reports.map(o=>o.declared)].filter(Boolean).map(v=>v.toLowerCase()))];
   const roles=row=>[...new Set(row.reports.flatMap(o=>o.roles).filter(Boolean).map(v=>v.toLowerCase()))];
   const eligible=row=>row.fingerprint&&row.address&&!row.conflict&&activeCollectionEnabled&&['approved','known'].includes(row.status);
+  const skipped=new WeakSet();
+  let origin=null;
+  function showManagement(row){
+    if(busy||checking)return;
+    origin={row,offset,query:$('reviewSearch').value,filter:$('reviewFilter').value,source:$('reviewSource').value};
+    $('managementSource').textContent='Evidence · '+[row.address||row.name,row.scope_label].filter(Boolean).join(' · ')+
+      ' — Choose independently in '+data.scope+'. Verify the device before planning.';
+    $('managementContext').hidden=false;
+    $('reviewSource').value='management';
+    $('reviewFilter').value=$('reviewSearch').value='';
+    offset=0;render();
+    $('reviewSearch').focus();
+  }
+  function clearOrigin(){
+    origin=null;$('managementContext').hidden=true;$('managementSource').textContent='';
+  }
+  $('managementBack').onclick=()=>{
+    if(!origin||busy||checking)return;
+    const previous=origin;
+    clearOrigin();
+    $('reviewSearch').value=previous.query;$('reviewFilter').value=previous.filter;
+    $('reviewSource').value=previous.source;offset=previous.offset;render(previous.row);
+  };
   function clearSelection(){
     selection=null;
     $('reviewAccountPanel').hidden=true;
@@ -180,13 +205,21 @@ const deviceReview=(()=>{
     }
     picker.value='';
   }
-  function prefill(row,link){
-    if(busy||checking||!eligible(row)||!data.enabled||!$('activeDeviceContact').hidden)return;
+  async function prefill(row,link){
+    if(busy||checking||!eligible(row)||skipped.has(row)||!data.enabled||!$('activeDeviceContact').hidden)return;
+    const scope=data.scope_id,sequence=serial,revision=previewRequestRevision;
+    checking=true;
+    let ok=false;
+    try{ok=await stillEligible({row,scope})}catch{/* Keep any existing draft on failure. */}
+    finally{checking=false}
+    if(!link.isConnected||sequence!==serial||!link.getClientRects().length||revision!==previewRequestRevision||busy||skipped.has(row)||
+       currentDeviceTask()!=='collectionPlan'||!$('activeDeviceContact').hidden)return;
+    if(!ok){msg.textContent='Choice unavailable or changed. Refresh and review again. Your draft is unchanged.';return}
     if(!data.scope_id||!deviceScopeOptions.some(s=>s.scope_id===data.scope_id)){
       msg.textContent='The reviewed scope is unavailable. Reload the page and check Mission Environment.';return;
     }
     if(['address','deviceName','username','reason','additionalCommands','collectionProfileName','collectionProfileDescription']
-        .some(id=>$(id).value)&&!confirm('Replace the working plan with '+row.address+'? Unsaved device settings and notes will be cleared.'))return;
+        .some(id=>$(id).value)&&!confirm('Replace the working plan with '+row.address+' in '+data.scope+'? Unsaved device settings and notes will be cleared.'))return;
     const hints=platforms(row),vendor=hints.length===1?hints[0]:'';
     const supported=[...$('vendor').options].some(o=>o.value===vendor);
     const types=roles(row);
@@ -194,6 +227,7 @@ const deviceReview=(()=>{
       vendor:supported?vendor:'',device_types:types.includes('switch')&&types.length>1?[]:types,
       preferred_scope_id:data.scope_id},true);
     selection={row,scope:data.scope_id};
+    list.querySelector('.selected')?.classList.remove('selected');
     link.closest('tr').classList.add('selected');
     $('reviewAccountPanel').hidden=false;
     $('reviewAccountLabel').textContent=['Account for '+row.address,row.name!==row.address?row.name:'',data.scope].filter(Boolean).join(' · ');
@@ -316,9 +350,25 @@ const deviceReview=(()=>{
       await refresh(message);
     });
   }
-  function details(box,row){
+  function details(box,row,mark){
     const info=add(box,'div','');info.className='review-info';
     add(info,'p',row.reason+(row.conflict?' · Resolve conflicting identity evidence.':''));
+    if(activeCollectionEnabled&&data.enabled&&data.scope_id){
+      if(!origin&&$('reviewSource').value!=='management'&&data.rows.some(r=>r!==row&&eligible(r)&&!skipped.has(r)))
+        action(info,'Choose management address',()=>showManagement(row)).classList.add('management-choose');
+      if(eligible(row)){
+        const skip=action(info,skipped.has(row)?'Undo skip':'Skip for now',()=>{
+          if(busy||checking)return;
+          if(skipped.has(row))skipped.delete(row);else skipped.add(row);
+          const wasFiltered=['skipped','management'].includes($('reviewSource').value);
+          if(wasFiltered){render();$('reviewSource').focus()}
+          else{mark();skip.textContent=skipped.has(row)?'Undo skip':'Skip for now'}
+          msg.textContent=row.address+(skipped.has(row)?' skipped until refresh.':' restored to planning choices.')+
+            ' Existing plans and queued work are unchanged.';
+        });
+        skip.classList.add('management-skip');
+      }
+    }
     if(row.status!=='evidence')identityReview(info,row);
     if(row.decision)add(info,'p',(row.decision.approved?'Approved':'Withdrawn')+' by '+row.decision.actor+' · '+row.decision.time);
     for(const report of row.reports){
@@ -348,11 +398,13 @@ const deviceReview=(()=>{
     if(['review','approved'].includes(row.status))
       action(info,row.status==='review'?'Approve IP for planning':'Withdraw approval',()=>decide(row));
   }
-  function render(){
+  function render(reopen){
     list.replaceChildren();
     const query=$('reviewSearch').value.toLowerCase().trim(),filter=$('reviewFilter').value,source=$('reviewSource').value;
     const rows=(data?.rows||[]).filter(row=>{
       if(filter&&filter!==row.status)return false;
+      if(source==='management'&&(!data.enabled||!eligible(row)||skipped.has(row)))return false;
+      if(source==='skipped'&&!skipped.has(row))return false;
       if(source==='failed'&&row.history?.[0]?.status!=='Failed'||source==='complete'&&row.history?.[0]?.status!=='Completed')return false;
       if(source==='peer'&&!row.peer||source==='profile'&&!hasProfile(row)||source==='missing'&&hasProfile(row)||
          source==='direct'&&!row.reports.some(direct))return false;
@@ -370,7 +422,7 @@ const deviceReview=(()=>{
       const lower=add(list,'tr',''),box=add(lower,'td','');box.colSpan=7;
       lower.id='review-detail-'+list.childElementCount;lower.hidden=true;
       const toggle=action(more,'Details',()=>{
-        if(lower.hidden&&!box.childElementCount)details(box,row);
+        if(lower.hidden&&!box.childElementCount)details(box,row,mark);
         lower.hidden=!lower.hidden;
         toggle.setAttribute('aria-expanded',String(!lower.hidden));
         toggle.textContent=lower.hidden?'Details':'Hide';
@@ -378,12 +430,17 @@ const deviceReview=(()=>{
       toggle.classList.add('review-toggle');
       toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',lower.id);
       toggle.setAttribute('aria-label','Details for '+(row.address||row.name||'unknown device')+context);
-      if(row.address){
-        const ready=eligible(row);
-        const link=action(ip,row.address,()=>ready?prefill(row,link):toggle.click());
+      const mark=()=>{
+        const ready=eligible(row)&&!skipped.has(row);
         link.dataset.fillPlan=String(!!ready);
-        link.className='review-ip';link.title=ready?'Fill the next plan':row.reason;
+        link.title=ready?'Fill the next plan':skipped.has(row)?'Skipped · Open Details to undo':row.reason;
         if(context)link.setAttribute('aria-label',row.address+context+(ready?' · Fill plan':' · Details'));
+        badge.textContent=skipped.has(row)?'Skipped':status[row.status];
+      };
+      let link;
+      if(row.address){
+        link=action(ip,row.address,()=>eligible(row)&&!skipped.has(row)?prefill(row,link):toggle.click());
+        link.className='review-ip';
       }else ip.textContent='No IPv4';
       if(context)add(ip,'small',row.scope_label);
       const label=row.name&&row.name!==row.address?row.name:'Unnamed';
@@ -404,6 +461,8 @@ const deviceReview=(()=>{
       add(pull,'span',evidence?'—':last?.status||'No pull').className=last?.status==='Failed'?'review-failure':'';
       if(last)add(pull,'small',last.authentication_failed?'Authentication failed':last.time?.slice(0,10)||last.account||'');
       const badge=add(planning,'div',status[row.status]);badge.dataset.status=row.status;
+      if(link)mark();
+      if(row===reopen){toggle.click();toggle.focus()}
       if(row.status==='blocked')add(badge,'small',row.reason);
       if(last)add(planning,'small','Last pull · '+[last.status,last.authentication_failed?'Authentication failed':last.time?.slice(0,10)].filter(Boolean).join(' · ')).className='compact-pull';
       if(row.conflict&&row.reason!=='Conflicting identity evidence')add(badge,'small','Identity conflict');
@@ -414,6 +473,8 @@ const deviceReview=(()=>{
   }
   async function refresh(message=''){
     if(busy)return;
+    clearOrigin();
+    if($('reviewSource').value==='skipped')$('reviewSource').value='';
     const id=++serial;$('reviewAccess').hidden=true;
     data=null;render();msg.textContent=message;$('reviewPolicy').textContent='';$('reviewTotals').textContent='Reading retained evidence…';
     try{
@@ -502,7 +563,7 @@ const deviceReview=(()=>{
     if(window.NCTOpenTask)window.NCTOpenTask('#deviceVault');else location.hash='deviceVault';
   };
   $('reviewReload').onclick=()=>refresh();
-  for(const id of ['reviewSearch','reviewSource','reviewFilter'])$(id).oninput=()=>{offset=0;render()};
+  for(const id of ['reviewSearch','reviewSource','reviewFilter'])$(id).oninput=()=>{if(id==='reviewSource')clearOrigin();offset=0;render()};
   $('reviewPrev').onclick=()=>{offset-=size;render()};$('reviewNext').onclick=()=>{offset+=size;render()};
   async function refreshAfterCollection(result){
     const after=$('reviewAfter');after.replaceChildren();

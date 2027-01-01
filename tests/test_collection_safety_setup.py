@@ -857,6 +857,38 @@ def test_device_preview_names_missing_inherited_matching_and_conflicting_scope(
         assert conflicting["collection_scope_preview"]["active_scope"]["scope_id"] == active["scope_id"]
 
 
+@pytest.mark.parametrize("limited", [False, True])
+def test_device_preview_blocks_fixed_exclusion_without_resolution(tmp_path, monkeypatch, limited):
+    from app import device_boundary
+    import socket
+
+    with client_for(tmp_path, monkeypatch) as client:
+        scope = reviewed_setup(client)
+        changed = client.post("/api/safety/no-strike", json={
+            "entries": ["192.0.2.8/30"], "changed_by": "analyst.one"}).raise_for_status().json()
+        client.post("/api/collection-safety-setup/reviews", json=dict(
+            scope_id=scope["scope_id"], expected_scope_version=scope["version"],
+            expected_no_strike_revision=changed["revision"], empty_no_strike_reviewed=False,
+            reason="Training exclusion")).raise_for_status()
+        if limited:
+            device_boundary.save_boundary(tmp_path / "analyzer.db", device_boundary.BoundaryRequest(
+                scope_id=scope["scope_id"], revision=0, enabled=True, entries=["192.0.2.0/24"]), "lead")
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: pytest.fail("Preview attempted DNS"))
+
+        def preview(target):
+            response = client.post("/api/device-configs/preview", json=dict(
+                operator="analyst.one", originating_host="nct-test", vendor="vyos",
+                device_type="router", device_types=["router"], device_address=target,
+                username="operator", accountability_interface="eth0"))
+            return response.raise_for_status().json()["collection_scope_preview"]
+
+        blocked = preview("192.0.2.10")
+        assert not blocked["ready"] and not blocked["compatible"]
+        assert "Global No-Strike" in blocked["missing_checks"][0]
+        assert preview("192.0.2.12")["compatible"]
+        assert preview("router.example.test")["compatible"] is not limited
+
+
 def test_device_hostname_checks_every_ipv4_and_inherits_active_scope(
     tmp_path, monkeypatch,
 ):

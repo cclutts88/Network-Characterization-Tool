@@ -313,6 +313,51 @@ def restrict(f):
     return dict(body, revision=2)
 
 
+@pytest.mark.parametrize("mode", ["single", "batch"])
+def test_device_management_choice_outside_scan_grant_preserves_queue(ready, mode):
+    """A management profile and a saved scan target confer no rights on each other."""
+    import os
+
+    f = ready
+    scan = network(f.path, f.scope, "Workstations", "203.0.113.0/28")
+    option, = [n for n in f.admin.get(f.edit).json()["networks"] if n["name"] == "Workstations"]
+    acct, = f.admin.get(f.edit).json()["accounts"]
+    f.admin.post(f.url("account"), json=dict(
+        profile=acct["id"], revision=0, action="add", password=os.urandom(16).hex(),
+        binding=acct["binding"])).raise_for_status()
+    acct, = f.admin.get(f.edit).json()["accounts"]
+    assigned = {acct["id"]: acct["assignment"]}
+    permissions = dict(f.body, revision=1, rights=["devices", "use", mode, "nmap"],
+                       profiles=assigned, networks=[option["key"]])
+    f.admin.post(f.edit, json=permissions).raise_for_status()
+    f.c = f.client()
+    f.choice = dict(network=scan)
+    queued = accept(f)
+    assert queued["targets"] == ["203.0.113.0/28"]
+
+    def snapshot():
+        with connect_database(f.path, read_only=True) as db:
+            return {table: list(db.execute("SELECT * FROM " + table)) for table in (
+                "individual_grants", "scan_runs", "app_settings", "network_scopes")}
+
+    before = snapshot()
+    assert f.c.get("/api/device-configs/review-queue").status_code == 403
+    reviewed = f.admin.get("/api/device-configs/review-queue").raise_for_status().json()
+    rows = {r["scope_id"]: r for r in reviewed["rows"] if r["address"] == "192.0.2.1"}
+    assert rows[f.scope]["status"] == "known" and rows[f.other]["status"] == "evidence"
+    assert rows[f.other]["profiles"] == []
+    assert [item["network"] for item in f.c.get(f.listing).json()["networks"]] == [scan]
+    assert f.c.post(f.preview, json=dict(network=f.local)).status_code == 403
+    f.c.post(f.url("unlock"), json=dict(password=f.password)).raise_for_status()
+    plan = dict(mode=mode, accounts=assigned, interface="test0", reason="Independent management")
+    result = f.c.post(f.url("preview"), json=plan).raise_for_status().json()
+    assert [t["address"] for t in result["targets"]] == ["192.0.2.1"]
+    assert f.c.post(f.url("preview").replace(f.scope, f.other), json=plan).status_code == 403
+    assert f.c.post(f.url("preview"), json=dict(plan, accounts={"unassigned": "unknown"})).status_code == 403
+    assert snapshot() == before
+    poc.dispatch_next_queued_run.assert_called_once()
+
+
 def test_personal_network_selection(ready):
     f = ready
     body = restrict(f)
