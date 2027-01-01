@@ -101,6 +101,17 @@ The two offline tests used the same application and Recovery code under differen
 
 Linux and local Proxmox each completed all five installation boots and three replacement boots. Both packages read the same four decisions. Recovery refused an incompatible start after the last release in both rehearsals. The trial used synthetic installation identities, four users, three grants, three receipts across two scopes and two original files. The separate source trial restored and released a hold using an earlier compatible reader. The synthetic key recovery checks used temporary keys and blocked use without matching trust. Neither the test records nor a verified machine backup can qualify a live installation on their own.
 
+### Populated transition before enrollment
+
+The disconnected rehearsal starts with the older test console and a synthetic installation. The earlier check of the field console is separate. Never use the rehearsal option on an installed system.
+
+1. Confirm the original downloads, permissions, vault access and first retirement. Interrupt the Recovery change, return to the previous version, retry and check the earlier records.
+2. From 6f5a3f1, install 6da6c9937, then 0c71a6b46 through Recovery. Sign in and check both downloads, the original retirement, selected user and role records, managed accounts, trust and the archive after each change.
+3. Record another retirement and create a file after the backup. Roll back to 6da6c9937. Confirm both retirements still apply, the later file stays in separate recovery storage and the two downloads still match. Repeat after restarting.
+4. Verify a distinct boot, successful result and shutdown for each step. Identify test disks by their permanent identifiers. If console output is incomplete, inspect the powered-off guest's own log. Stop if the result is missing.
+
+This checks a populated transition before the first hold. The test uses one archived copy. It cannot approve the live host, replace the comparison of both pairs of history folders or establish independent key custody.
+
 ### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
