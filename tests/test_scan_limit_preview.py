@@ -276,8 +276,19 @@ def compare(client, scope, ranges="192.0.2.0/29"):
 
 
 def test_record_only_and_verify_on_reopen(work):
+    from pathlib import Path
+    import runpy
+
     from app.scan_limit_preview import latest_limit_review
+
     client, path, scope = work
+    script = Path(__file__).resolve().parents[1] / "scripts" / "nct-range-data-check.py"
+    active_work = runpy.run_path(str(script))["active_work"]
+    # A saved comparison cannot clear Recovery's independent unfinished-work checks.
+    blockers = active_work(path.parent)
+    assert {"scan_runs", "scan_schedule_occurrences", "scan_schedule_chunks"} <= {
+        item.get("table") for item in blockers
+    }
     change = compare(client, scope)
     assert client.get(REVIEW).json() == {"review": None}
     before = snapshot(path)
@@ -293,9 +304,11 @@ def test_record_only_and_verify_on_reopen(work):
     assert saved["holds"][0]["ranges"] == ["192.0.2.0/28"]
     assert {item["outcome"] for item in saved["holds"]} == {"Outside proposed limits"}
     assert client.get(REVIEW).json()["review"] == latest_limit_review(path) == saved
+    assert active_work(path.parent) == blockers
     assert client.post(REVIEW, json=change).status_code == 409
     second = client.post(REVIEW, json=compare(client, scope, "192.0.2.0/24")).json()
     assert second["revision"] == 2 and second["holds"] == []
+    assert active_work(path.parent) == blockers
     after = snapshot(path)
     reviews = [s for s in after if "scan_limit_comparison:" in s]
     assert len(reviews) == 2 and all("analyst.one" not in s and "eth0" not in s for s in reviews)
