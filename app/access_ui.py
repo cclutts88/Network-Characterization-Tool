@@ -139,7 +139,7 @@ function changeScope(previous){
  confirmDiscard(()=>{
   sourceScope=next;
   // Keep read-only views only if the new workspace still grants them.
-  if(ctx.admin||!['inventory','map','names','library','arkime'].includes(tab))tab='';
+  if((ctx.admin&&tab!=='arkime')||!['inventory','map','names','library','arkime'].includes(tab))tab='';
   return load()
  })
 }
@@ -150,7 +150,7 @@ async function load(message=''){
  $('scope').onchange=()=>changeScope(sourceScope);
  dirty=false;notice(message);$('content').replaceChildren();$('tabs').replaceChildren();
  current=await api('workspace');
- const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',roles:'Custom roles',audit:'Activity'}:
+ const pages=ctx.admin?{...(ctx.users.length?{edit:'Permissions'}:{}),vault:'Saved accounts',roles:'Custom roles',audit:'Activity',arkime:'Arkime receipts'}:
  Object.fromEntries(Object.entries({inventory:'Host Inventory',map:'Map overview',names:'Approved hostnames',devices:'Device Collections',arkime:'Arkime',library:'Evidence Library',nmap:'Nmap',vault:'Saved accounts',audit:'Activity'})
  .filter(([k])=>k==='vault'?['add','replace','revoke'].some(can):can(k)));
  if(!Object.hasOwn(pages,tab))tab=Object.keys(pages)[0];
@@ -383,12 +383,29 @@ async function page(offset,v){
   `<section><h3>${esc(network)}</h3><div class="nodes">${items.map(node).join('')}</div></section>`).join(''):
  data.items.map(r=>library?`<div class="line">${esc(r.kind.replaceAll('_',' '))} · ${esc(r.saved_at)}</div>`:ark?`<div class="line">${esc(r.query_start)} – ${esc(r.query_end)} · ${esc(r.returned_count)} ${r.returned_count===1?'session':'sessions'}
  <div class="row"><small>Receipt <code>${esc(r.import_id)}</code></small>
+ ${ctx.admin||can('protect_receipt')||can('release_receipt')?`<button type="button" data-review-hold="${esc(r.import_id)}" data-guide-heading="Receipt protection" data-guide-note="Review the action for this receipt. A hold blocks retirement. Release removes that block and keeps the evidence active. Each action needs a reason.">Review protection</button>`:''}
  ${can('originals')?`<button type="button" data-assigned-download="original" data-receipt="${esc(r.import_id)}">Download exact source</button>`:''}</div></div>`:
  node(r)).join('');
  $('content').innerHTML=`<section><h2>${esc(scopeName())} · ${esc(document.querySelector('#tabs [aria-current=true]').textContent)}</h2>
  ${tab==='inventory'&&can('export')?`<button type="button" data-assigned-download="hosts">Export this page</button>`:''}
  <div class="${tab==='map'?'nodes':'field'}">${rows||'No retained records in this scope.'}</div>
  <div class="row line"><button id="prev" ${offset?'':'disabled'}>Previous</button>Page ${1+offset/50}<button id="next" ${data.more?'':'disabled'}>Next</button></div></section>`;
+ for(const button of all('#content [data-review-hold]')){
+  button.onclick=()=>action(async()=>{
+   notice('');
+   const receipt=button.dataset.reviewHold,selection=sourceScope;
+   const plan=await api('arkime/protection',{receipt});
+   if(v!==version||selection!==sourceScope)return;
+   const hold=plan.action==='protect',label=hold?'Protect receipt':'Release protection';
+   ask(label,`<p>Receipt <code>${esc(receipt)}</code></p>
+    <p>${hold?'Block retirement until protection is released.':'Allow a separate retirement review. The original stays active.'}</p>
+    <label>Reason<textarea required maxlength="500" name="receiptReason"></textarea></label>`,label,async fields=>{
+     if(v!==version||selection!==sourceScope)throw Error('Review the receipt again.');
+     await api('arkime/protection',{}, {...plan,receipt,reason:fields.get('receiptReason').trim()});
+     notice(hold?'Receipt protected.':'Protection released. Evidence remains active.');
+    });
+  });
+ }
  for(const button of all('#content [data-assigned-download]')){
   button.onclick=()=>action(async()=>{
     notice('');

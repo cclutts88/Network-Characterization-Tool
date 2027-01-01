@@ -145,16 +145,17 @@ def _separate_paths(data_dir: Path, guard_dir: Path) -> tuple[Path, Path]:
 
 
 @contextmanager
-def _guard_lock(guard_dir: Path) -> Iterator[None]:
+def _guard_lock(guard_dir: Path, *, create=True) -> Iterator[None]:
     lock_path = guard_dir / ".retirement-guard.lock"
     descriptor = os.open(
         lock_path,
-        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+        os.O_RDWR | (os.O_CREAT if create else 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
         0o600,
     )
     lock_status = os.fstat(descriptor)
     if (
         (hasattr(os, "geteuid") and lock_status.st_uid != os.geteuid())
+        or not stat.S_ISREG(lock_status.st_mode) or lock_status.st_nlink != 1
         or lock_status.st_mode & 0o077
     ):
         os.close(descriptor)
@@ -1195,7 +1196,7 @@ def check_retirement_guard_head(
     try:
         _, guard = _separate_paths(data_dir, guard_dir)
         _secure_directory(guard)
-        with _guard_lock(guard):
+        with _guard_lock(guard, create=False):
             provisioning = _current_provisioning(guard, data_identity)
             _secure_directory(guard / "events")
             _secure_directory(guard / "audit")
@@ -1277,7 +1278,7 @@ def check_retirement_guard_head(
         try:
             if authority_validated:
                 _secure_directory(guard)
-                with _guard_lock(guard):
+                with _guard_lock(guard, create=False):
                     return _hold_locked(
                         guard,
                         reason="retirement guard head validation failed",

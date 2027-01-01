@@ -545,3 +545,15 @@ def test_first_reader_topics_and_accurate_boundaries():
     assert "This field defines how the current task" not in SHELL_SCRIPT
     assert "panel.querySelectorAll('.hint,.meta')" not in SHELL_SCRIPT
     assert "Array.isArray(steps)" in SHELL_SCRIPT
+
+
+def test_admin_review_distinct_from_scan_permissions():
+    from app.update_ui import updates_page
+    setup = updates_page(admin=True).body.decode()
+    assert "Scans use their existing permissions" in setup
+    assert "Review protection" not in updates_page().body.decode()
+    assert "Enable protection and release" in setup
+    assert "scope" in setup and "older incompatible builds" in setup
+    assert "Review evidence protection" in SHELL_SCRIPT and "Review receipt protection" in SHELL_SCRIPT
+    assert "existing grants" in SHELL_SCRIPT.lower()
+    assert "Scans need no additional approval" in how_nct_works_page().body.decode()

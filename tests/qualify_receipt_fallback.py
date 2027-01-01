@@ -76,6 +76,19 @@ def exercise(action):
         state = guard.check_retirement_guard(db, **args)
         assert state.ready and state.revision == 0
         session = auth.create_session(db, "lead")[0]
+        def drill_decision(path, token, receipt, *, action, reason, expected_revision, initial_checkpoint=None):
+            if not hasattr(policy, "_commit"):
+                extra = {"initial_checkpoint": initial_checkpoint} if initial_checkpoint is not None else {}
+                return policy.decide(path, token, receipt, action=action, reason=reason,
+                                     expected_revision=expected_revision, **extra)
+            from app import receipt_checkpoint
+            def check(root, p, head, events, retired, who, actual):
+                policy._ensure(actual == receipt, "Receipt changed. Review again.")
+                if not events:
+                    return receipt_checkpoint.require_match(initial_checkpoint, root, p, head, events)
+            return policy._commit(path, token, receipt["import_id"], action=action, reason=reason,
+                                  expected_revision=expected_revision, authorize=check)
+
         def decide(kind, rev):
             options = {}
             if kind == "protect":
@@ -83,7 +96,7 @@ def exercise(action):
                     installation_id="trial", data_identity=identity, lineage_id=lineage,
                     fallback_sha256=os.environ["NCT_TRIAL_DIGEST"], decisions=0,
                     decision_head="uninitialized", retirement_revision=0, retirement_head="root")
-            return policy.decide(db, session, receipt, action=kind, reason="trial " + kind,
+            return drill_decision(db, session, receipt, action=kind, reason="trial " + kind,
                                  expected_revision=rev, **options)
         if action == "hold":
             # Issued inside this disposable installation only after testing the exact archive.

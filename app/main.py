@@ -2226,7 +2226,8 @@ def offline_exploit_references_page(request: Request) -> HTMLResponse:
 @app.get("/settings/updates", response_class=HTMLResponse)
 def updates_workspace(request: Request):
     from app.update_ui import updates_page
-    return updates_page()
+    return updates_page(admin=(request.state.analyst or {}).get("role") == "admin"
+                        and request.url.scheme == "https")
 
 
 @app.get("/evidence-library", response_class=HTMLResponse)

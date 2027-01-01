@@ -3,11 +3,69 @@ from fastapi.responses import HTMLResponse
 from .workflow_progress import PROGRESS_CSS
 
 
-def updates_page():
+APPROVAL = r'''
+<section class="panel" id="receiptSetup" data-guide-heading="Evidence protection" data-guide-note="Choose Review protection to check this installation. Compare the build and fallback with the host review. Check every listed person and scope before enabling. Stop if a detail differs. This does not start a scan or protect a receipt.">
+<h2>Evidence protection</h2>
+<p>Enable holds and releases for saved Arkime Sessions receipts. Scans use their existing permissions and safety checks.</p>
+<button type="button" id="reviewProtection">Review protection</button>
+<p role="status" id="protectionStatus"></p>
+<div hidden id="protectionPlan" style="overflow-wrap:anywhere">
+<h3 id="protectionHeading"></h3>
+<div id="protectionDetails"></div>
+<p>Administrators have both actions. Other people need separate scope permissions. No permissions change.</p>
+<ul id="protectionPeople"></ul>
+<p>After the first hold, Recovery blocks older incompatible builds even after every hold is released.</p>
+<form id="protectionConfirm" hidden>
+<label>Reason for enabling protection<br><textarea id="protectionReason" required maxlength="500" rows="2" style="width:100%;max-width:42rem;color:inherit;background:var(--bg);padding:.6rem"></textarea></label>
+<p><button type="button" id="cancelProtection">Cancel</button>
+<button type="submit" id="enableProtection">Enable protection and release</button></p>
+</form></div></section>
+<script>
+(()=>{
+ const get=id=>document.getElementById(id), start=get('reviewProtection'), plan=get('protectionPlan'),
+ form=get('protectionConfirm'), reason=get('protectionReason'), status=get('protectionStatus');
+ let review=null;
+ function reset(){review=null;plan.hidden=form.hidden=true;reason.value='';reason.setCustomValidity('')}
+ function add(parent,tag,value){const item=document.createElement(tag);item.textContent=value;parent.append(item)}
+ async function check(body){
+  if(start.disabled)return;
+  reset();start.disabled=true;status.textContent='Checking this installation and its recovery files…';
+  try{
+   const r=await fetch('/api/access/protection',{method:body?'POST':'GET',cache:'no-store',
+    headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error'});
+   const data=await r.json();
+   if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Sign in as an administrator and review again.');
+   const details=get('protectionDetails'),people=get('protectionPeople');
+   details.replaceChildren();people.replaceChildren();
+   get('protectionHeading').textContent=data.installation+' · '+data.build;
+   add(details,'p','Verified fallback · SHA-256 '+data.fallback);
+   add(details,'p','Host-reviewed Recovery helper · SHA-256 '+data.helper);
+   add(details,'p',[ [data.holds,'active hold'],[data.decisions,'decision'],[data.retirements,'retirement'] ].map(([n,label])=>n+' '+label+(n===1?'':'s')).join(' · '));
+   for(const row of data.assigned)add(people,'li',row.username+' · '+row.scope+' · '+row.actions.join(' and '));
+   if(!data.assigned.length)add(people,'li','No other users have these permissions.');
+   status.textContent=data.enabled?'Enabled by '+data.actor+' · '+data.time+'. Open Arkime receipts in Access and saved accounts.':
+     'Host record and histories match. Review who can use these actions.';
+   review=data.review;plan.hidden=false;form.hidden=data.enabled||!review;
+  }catch(e){status.textContent=e.message||'Review again to check whether approval was saved.'}
+  finally{start.disabled=false}
+ }
+ start.onclick=()=>check();
+ get('cancelProtection').onclick=()=>{reset();status.textContent='Review cancelled. Nothing changed.';start.focus()};
+ reason.oninput=()=>reason.setCustomValidity('');
+ form.onsubmit=e=>{e.preventDefault();if(!review)return;
+  if(!reason.value.trim()){reason.setCustomValidity('Enter a reason.');reason.reportValidity();return}
+  check({review,reason:reason.value.trim()})};
+ window.addEventListener('pageshow',e=>{if(e.persisted){reset();status.textContent='Review again.'}});
+})();
+</script>
+'''
+
+
+def updates_page(*, admin=False):
     return HTMLResponse(r'''<!doctype html><html lang="en" class="nct-shell-loading"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NCT · Updates and Recovery</title><style id="nct-shell-bootstrap">html.nct-shell-loading body{visibility:hidden}</style>
-<style>:root{--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--blue:#74c7ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui}header{padding:20px 4vw}main{max-width:1100px;margin:auto;padding:32px 24px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px;margin:20px 0}h1{font-size:28px}h2{font-size:20px}p,li{color:var(--muted)}button{background:var(--panel);color:var(--text);border:1px solid var(--blue);border-radius:7px;padding:12px 18px;cursor:pointer}button:disabled{opacity:.6;cursor:wait}[hidden]{display:none!important}progress{width:100%}</style><script src="/assets/nct-session.js"></script></head><body><header>NCT · Network Correlation &amp; Triage</header><main><h1>Updates and Recovery</h1>
+<style>:root{--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--blue:#74c7ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui}header{padding:20px 4vw}main{max-width:1100px;margin:auto;padding:32px 24px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:24px;margin:20px 0}h1{font-size:28px}h2{font-size:20px}p,li{color:var(--muted)}button{background:var(--panel);color:var(--text);border:1px solid var(--blue);border-radius:7px;padding:12px 18px;cursor:pointer}button:disabled{opacity:.6;cursor:wait}[hidden]{display:none!important}progress{width:100%}</style><script src="/assets/nct-session.js"></script></head><body data-updates-workspace><header>NCT · Network Correlation &amp; Triage</header><main><h1>Updates and Recovery</h1>
 <section class="panel" data-guide-context="nct-updates"><h2>Open the recovery workspace</h2><p data-guide-heading="Recovery workspace" data-guide-note="Use the independent recovery workspace to upload an offline NCT update, review its checks, install it, or restore the saved pre-update version. It stays available while NCT restarts.">Use the separate recovery workspace for offline updates, repairs or restore.</p><ol><li>Open the workspace while signed in. NCT starts it and verifies that it is ready.</li><li>Upload the single NCT update <code>.tar.gz</code> file and review the exact release and source-build checks. Validation does not replace NCT.</li><li>Choose Apply after current scan and collection work has finished. The helper checks the stopped data, independently verifies a cold backup, and then replaces NCT.</li><li data-guide-heading="Final sign-in" data-guide-note="For updates, repairs and restored installations, verify an existing NCT account in the workspace. A proven new empty installation uses its first normal Administrator sign-in instead. Return to NCT after the build, health, sign-in and retained-evidence checks pass.">Verify an existing NCT account after restart. Return only when all checks pass.</li></ol><p>If an update fails, the workspace keeps the result and offers Restore saved backup. Restore returns to the backup time and preserves evidence collected after the backup separately.</p><button id="openRecovery" type="button">Open update and recovery workspace</button><progress id="launchProgress" hidden aria-label="Starting recovery workspace"></progress><p id="updateStatus" role="status" aria-live="polite"></p></section>
-<section class="panel"><h2>Deployment support</h2><p data-guide-heading="Recovery prerequisites" data-guide-note="The trusted recovery helper must be installed once on the NCT host. The application does not receive Docker control. If NCT cannot start, use the host recovery launcher to open the same workspace with a short-lived access code.">An administrator must install the recovery helper on the host before use.</p><p data-guide-heading="Supported installations" data-guide-note="Updates support one Docker or Docker Compose NCT container with a dedicated bind-mounted evidence directory. Kubernetes updates remain unavailable until the separate controller and storage acceptance checks are completed.">Updates support a single Docker or Compose installation. Kubernetes updates are unavailable.</p></section></main><script>
+<section class="panel"><h2>Deployment support</h2><p data-guide-heading="Recovery prerequisites" data-guide-note="The trusted recovery helper must be installed once on the NCT host. The application does not receive Docker control. If NCT cannot start, use the host recovery launcher to open the same workspace with a short-lived access code.">An administrator must install the recovery helper on the host before use.</p><p data-guide-heading="Supported installations" data-guide-note="Updates support one Docker or Docker Compose NCT container with a dedicated bind-mounted evidence directory. Kubernetes updates remain unavailable until the separate controller and storage acceptance checks are completed.">Updates support a single Docker or Compose installation. Kubernetes updates are unavailable.</p></section>''' + (APPROVAL if admin else "") + r'''</main><script>
 async function requestWorkspace(){
   const response=await fetch('/api/updates/launch',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error'});
   const value=await response.json();
@@ -47,7 +105,7 @@ document.getElementById('openRecovery').onclick=async()=>{
     location.assign(url.href+'&palette='+encodeURIComponent(JSON.stringify(palette)));
   }catch(error){status.textContent=error.message;button.disabled=false;progress.hidden=true}
 };
-</script></body></html>''')
+</script></body></html>''', headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
 
 def console_page():

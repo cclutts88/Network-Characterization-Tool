@@ -296,6 +296,61 @@ def library(request: Request, scope: str, offset: int = 0):
                            if row.get("scope_id") == scope], more=bool(page["next_cursor"]))
 
 
+class Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    review: str = Field(pattern=r"^[a-f0-9]{64}$")
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+class ReceiptAction(Approval):
+    receipt: str = Field(min_length=1, max_length=200)
+    action: Literal["protect", "release"]
+    revision: int = Field(ge=0)
+
+
+def _protection(request, function, *args, admin=False):
+    import sqlite3
+    from app.receipt_protection import Error
+    from app.retirement_runtime import RetirementRuntimeError
+    if admin and request.state.analyst["role"] != "admin":
+        deny()
+    try:
+        return function(path(), request.cookies.get(auth.SESSION_COOKIE), *args)
+    except (Error, RetirementRuntimeError, OSError, ValueError, TypeError, KeyError,
+            RecursionError, sqlite3.Error):
+        text = ("Approval unavailable. Check the host review, build, fallback, latest histories and scope permissions. "
+                "If another operation is running, wait and review again." if admin else
+                "Receipt action unavailable. Refresh and check the receipt, access and installation approval.")
+        raise HTTPException(409, text) from None
+
+
+@router.get("/api/access/protection")
+def protection_review(request: Request):
+    from app.receipt_approval import installation
+    return _protection(request, installation, admin=True)
+
+
+@router.post("/api/access/protection")
+@guarded_evidence_mutation(path)
+def protection_approve(request: Request, change: Approval):
+    from app.receipt_approval import installation
+    return _protection(request, installation, change, admin=True)
+
+
+@router.get("/api/access/arkime/protection")
+def receipt_review(request: Request, scope: str, receipt: str):
+    from app.receipt_approval import preview
+    return _protection(request, preview, scope, receipt)
+
+
+@router.post("/api/access/arkime/protection")
+@guarded_evidence_mutation(path)
+def receipt_decision(request: Request, scope: str, change: ReceiptAction):
+    from app.receipt_protection import decide
+    event = _protection(request, decide, scope, change)
+    return _fields(event, "revision action time")
+
+
 @router.get("/api/access/arkime")
 def receipts(request: Request, scope: str, offset: int = 0):
     from app.arkime_evidence import list_arkime_imports

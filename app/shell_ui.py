@@ -255,24 +255,25 @@ SHELL_SCRIPT = r"""
       body.nct-tutorial-active #nct-operator-guide{display:none!important}
       /* Keep the helper outside the scrolling workspace, including narrow inventory and Reach. */
       body.nct-shell.nct-guide-stacked:is(.nct-tutorial-active,:has(>#nct-operator-guide:not([hidden]))):has(#networkOverview:not(.hidden),#exposureReportPanel),
-      body:is([data-access-mode], [data-storage-workspace]).nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden]))){
+      body:is([data-access-mode], [data-storage-workspace], [data-updates-workspace]).nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden]))){
         display:flex;flex-direction:column;height:100dvh;overflow:hidden;box-sizing:border-box
       }
       body.nct-shell.nct-guide-stacked:is(.nct-tutorial-active,:has(>#nct-operator-guide:not([hidden]))):has(#networkOverview:not(.hidden),#exposureReportPanel)>main,
-      body:is([data-access-mode], [data-storage-workspace]).nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden])))>main{
+      body:is([data-access-mode], [data-storage-workspace], [data-updates-workspace]).nct-shell:is(:has(>main#accessWorkspace),.nct-tutorial-active,.nct-guide-stacked:has(>#nct-operator-guide:not([hidden])))>main{
         flex:1 1 auto;min-height:0;overflow:auto;margin-block:10px!important;padding:4px 8px 16px;scroll-padding:14px
       }
       body.nct-shell.nct-guide-stacked:has(#networkOverview:not(.hidden),#exposureReportPanel)>header,
-      body:is([data-access-mode], [data-storage-workspace]).nct-shell>header{flex:none}
+      body:is([data-access-mode], [data-storage-workspace], [data-updates-workspace]).nct-shell>header{flex:none}
       #nct-tutorial-panel #nct-tutorial-next{background:var(--nct-panel)!important;color:var(--nct-text)!important;border:2px solid var(--nct-accent)!important;font-weight:700}
       #nct-tutorial-panel .nct-tutorial-head button,#nct-tutorial-panel button.secondary{color:var(--nct-text)!important;background:var(--nct-panel)!important;border:1px solid var(--nct-line)!important}
       body.nct-shell.nct-guide-stacked:has(#networkOverview:not(.hidden),#exposureReportPanel) #nct-operator-guide,
-      body:is([data-access-mode], [data-storage-workspace]).nct-guide-stacked #nct-operator-guide{flex:none;height:min(36dvh,360px);margin-block:8px}
+      body:is([data-access-mode], [data-storage-workspace], [data-updates-workspace]).nct-guide-stacked #nct-operator-guide{flex:none;height:min(36dvh,360px);margin-block:8px}
       body.nct-shell.nct-guide-stacked.nct-tutorial-active:has(#networkOverview:not(.hidden),#exposureReportPanel) #nct-tutorial-panel,
-      body:is([data-access-mode], [data-storage-workspace]).nct-tutorial-active #nct-tutorial-panel{
+      body:is([data-access-mode], [data-storage-workspace], [data-updates-workspace]).nct-tutorial-active #nct-tutorial-panel{
         flex:none;order:5;position:relative;inset:auto;width:auto;max-height:44dvh;margin:8px 32px
       }
       body.nct-shell.nct-guide-stacked.nct-tutorial-active:has(#networkOverview:not(.hidden),#exposureReportPanel) #nct-tutorial-panel{max-height:min(50dvh,460px)}
+      body[data-updates-workspace].nct-shell.nct-tutorial-active #nct-tutorial-panel{max-height:48dvh}
       body[data-access-mode].nct-guide-stacked #notice,body[data-access-mode].nct-tutorial-active #notice{top:0}
       body[data-access-mode].nct-guide-stacked #content .permission-grid{display:block}
       body[data-access-mode].nct-guide-stacked #content aside{position:static}
@@ -708,6 +709,7 @@ SHELL_SCRIPT = r"""
       ]},
       recovery_handoff:{title:'Open Updates & Recovery',audience:'Administrator maintenance',summary:'Find where to apply an update, restore the local backup or manage staged files.',steps:[
         {id:'review',path:'/settings/updates',hash:'',selector:'main ol',title:'Review the update steps',instruction:'Read the steps for validating the package, applying it and verifying your existing account after the restart.',dataUse:'Recovery stays available while NCT restarts. It verifies a local rollback copy before replacing NCT. This does not create an external backup.'},
+        {id:'protection',path:'/settings/updates',hash:'',selector:'#reviewProtection',title:'Check evidence protection separately',instruction:'Choose Review protection. Check the installation, fallback and people against the host review. Cancel for practice.',dataUse:'Enabling requires a reason. The first hold blocks incompatible rollback even after release.'},
         {id:'handoff',path:'/settings/updates',hash:'',selector:'#openRecovery',title:'Finish this tutorial, then open recovery',instruction:'Choose Open update and recovery workspace after finishing. If the workspace cannot be reached, NCT retries opening it once. The workspace has numbered update steps and a Staging cleanup guide for archiving and deletion.',dataUse:'The workspace reports the active step and preserves the recovery operation history.'}
       ]}
     };
@@ -1598,6 +1600,14 @@ SHELL_SCRIPT = r"""
       audit:['Review vault activity for the selected scope. Check who acted and when.','Activity records describe changes and do not reveal passwords.']
     };
     function actionGuideFor(control){
+      if(control.closest('#receiptSetup')){
+        if(control.id==='cancelProtection')return ['Cancel review','Close the preview without enabling receipt actions.','No permissions or receipts change.'];
+        if(control.id==='protectionReason')return ['Reason for enabling protection','Explain why this installation is ready. Do not include passwords or keys.','NCT saves the reason with your account and the system time outside the evidence backup.'];
+        if(control.id==='enableProtection')return ['Enable protection and release','Check the listed people and scopes, then confirm only if the fallback matches the host review.','Existing grants become usable. This does not place a hold or change scan permissions.'];
+        return ['Review evidence protection','Compare this installation and fallback with the independent host review. Check every person and scope. Cancel for practice.','An administrator enables the installation once. After the first hold, incompatible rollback stays blocked even after release.'];
+      }
+      if(control.hasAttribute('data-review-hold')||control.closest('#dialog')?.querySelector('[name="receiptReason"]'))
+        return ['Review receipt protection','Check the scope, capture window and receipt ID. Choose Protect receipt to block retirement or Release protection to remove the block. Enter a reason or cancel.','Each action requires its own permission. Releasing your own hold requires both. The original stays active and scan access does not change.'];
       if(control.id==='saveLimitReview')return ['Save comparison only','Check each exception first. Save a dated review of this proposal. If work changed, compare it again.','This adds a record only. No limits take effect and no work starts or resumes.'];
       if(control.id==='readLimitReview'||control.closest('#savedLimitReview'))return ['Check the latest review','Expand the result to see the proposed ranges, reviewer, date and exceptions. Compare again if outdated.','A match describes the last check only. The saved review cannot approve contact or release a hold.'];
       if(control.closest('#limitPreview')&&!['addLimitScope','compareLimits'].includes(control.id)){

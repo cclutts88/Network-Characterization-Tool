@@ -2,11 +2,26 @@
 
 ## Available in development
 
-Administrators can prepare two separate permissions in Accounts and custom roles. Choose Arkime under Visible pages first. Protect and Release are staged. Saving a permission does not protect, release or retire evidence. Existing roles and templates receive neither permission automatically. The read-only retention preview cannot change a receipt.
+Administrators can prepare two separate permissions in Accounts and custom roles. Choose Arkime under Visible pages first. Protect and Release apply to Arkime Sessions receipts in the selected scope once an administrator enables the reviewed installation. Administrators have both rights by default. Saving a permission does not protect, release or retire evidence. Existing roles and templates receive neither permission automatically. The read-only retention preview cannot change a receipt.
 
 ## Conditions for enabling actions
 
-Arkime Sessions receipts are the first supported source. The decision service and Recovery checks are available for isolated trials. The live action buttons remain disabled. Before rollout, qualify the exact packaged application, separately retained fallback and Recovery helper against the intended storage and replacement machine.
+Arkime Sessions receipts are the first supported source. The approval workflow is available for isolated trials. VM 301 remains on the demonstration build with live actions disabled. Before rollout, qualify the exact packaged application, separately retained fallback and Recovery helper against the intended storage and replacement machine.
+
+### Administrator review
+
+1. Complete the installation checks below. A host administrator must separately verify the running build, installed helper, fallback and current independent history. The application cannot inspect the running host helper. Do not proceed from a browser preview alone.
+2. In Updates and Recovery, choose **Review protection**. Compare the installation, build, helper and fallback with the independent record. Check the decision and retirement counts, active holds and each listed person's actions and scopes. Cancel if anything differs. Fix grants separately in Accounts.
+3. Give a reason and choose **Enable protection and release**. A changed review requires a new preview. A missing or mismatched host record, an interrupted decision or a Recovery pause blocks changes. Approval records the administrator, time, reason and the reviewed list. It grants no rights and places no holds.
+4. In **Arkime receipts** under Access and saved accounts or in the individual Arkime workspace, review the specific receipt and give a separate reason to protect or release it. NCT checks current permissions again. Release leaves the original intact. Retirement needs a fresh review.
+
+Approval covers the reviewed installation and build. Analysts do not request it for each scan. A different build or a changed history before the first hold requires a fresh host review. Later decisions must extend the enrolled history. Existing holds still apply if new actions are unavailable.
+
+### Independent host record
+
+The host stages `receipt-enrollment.json` under the protected independent history directory using the same owner-only receipt format as the guard. The payload contains `contract` set to `nct-receipt-enrollment-v1`, a fresh `review_id` of 32 lowercase hexadecimal characters, `build_id`, the full 40-character `build_commit`, the verified `helper_sha256` and the eight-field `checkpoint` below. The receipt checksum detects corruption. It cannot establish who reviewed the installation. Never accept this record from the browser or use a rehearsal receipt for live enrollment.
+
+Preserve each `receipt-approved-<review_id>.json` with that history. Only the matching host record can use its approval. Verify the host procedure and exact packages independently before rollout.
 
 ### Routine use and recovery
 
@@ -70,7 +85,7 @@ docker exec -i "$NCT_CONTAINER" python -B -c "$(cat app/receipt_checkpoint.py)" 
 | `decisions`, `decision_head` | Total protected and released decisions and the latest decision receipt checksum. Only a never-initialized installation uses 0 and `uninitialized`. An initialized history at zero uses its minimum-record checksum. |
 | `retirement_revision`, `retirement_head` | Latest retirement revision and event digest. Use 0 and `root` only for independently verified empty retirement history. |
 
-Use integers for counts and revisions. All other values are exact strings. The retirement count can be smaller than the latest revision when numbering skips a value. An old copy that agrees with its own old checkpoint can pass. Independent custody and freshness are essential. The check does not validate a new release, establish who issued the trusted record or replace the full evidence comparison. This offline verifier also rejects duplicate JSON keys. The staged decision service repeats the comparison with the host's independently approved record under the history and database locks before the first hold. Never derive this input from the live files during the decision or accept it from an analyst. If setup was interrupted after establishing the compatibility minimum, verify the initialized history and use a newly approved record before retrying. Later decisions use the established history.
+Use integers for counts and revisions. All other values are exact strings. The retirement count can be smaller than the latest revision when numbering skips a value. An old copy that agrees with its own old checkpoint can pass. Independent custody and freshness are essential. The check does not validate a new release, establish who issued the trusted record or replace the full evidence comparison. This offline verifier also rejects duplicate JSON keys. The decision service repeats the comparison with the host's independently approved record under the history and database locks before the first hold. Never derive this input from the live files during the decision or accept it from an analyst. If setup was interrupted after establishing the compatibility minimum, verify the initialized history and use a newly approved record before retrying. Later decisions use the established history.
 
 ### Full installation and rollback rehearsal
 

@@ -57,11 +57,24 @@ def environment(lab, tmp_path, monkeypatch):
                        decision_head="uninitialized", retirement_revision=0, retirement_head="root")
     # The source drill also exercises an earlier compatible reader.
     from inspect import signature
-    lab.options = {"initial_checkpoint": lab.initial} if "initial_checkpoint" in signature(policy.decide).parameters else {}
+    def drill_decision(path, token, receipt, *, action, reason, expected_revision, initial_checkpoint=None):
+        if not hasattr(policy, "_commit"):
+            extra = {"initial_checkpoint": initial_checkpoint} if initial_checkpoint is not None else {}
+            return policy.decide(path, token, receipt, action=action, reason=reason,
+                                 expected_revision=expected_revision, **extra)
+        from app import receipt_checkpoint
+        def check(root, p, head, events, retired, who, actual):
+            policy._ensure(actual == receipt, "Receipt changed. Review again.")
+            if not events:
+                return receipt_checkpoint.require_match(initial_checkpoint, root, p, head, events)
+        return policy._commit(path, token, receipt["import_id"], action=action, reason=reason,
+                              expected_revision=expected_revision, authorize=check)
+
+    lab.options = {"initial_checkpoint": lab.initial} if (hasattr(policy, "_commit") or "initial_checkpoint" in signature(policy.decide).parameters) else {}
     monkeypatch.setenv("NCT_RETIREMENT_GUARD_DIR", str(root))
     monkeypatch.setenv("NCT_RETIREMENT_DATA_IDENTITY", "training")
     monkeypatch.setenv("NCT_RETIREMENT_GUARD_MODE", "required")
-    lab.decide = lambda action="protect", revision=0, reason="investigation", token=None: policy.decide(
+    lab.decide = lambda action="protect", revision=0, reason="investigation", token=None: drill_decision(
         lab.path, token or lab.session, lab.receipt,
         action=action, reason=reason, expected_revision=revision, **lab.options,
     )

@@ -1680,7 +1680,7 @@ def test_latest_reachability_evidence_rejects_repeated_selection_change(monkeypa
     assert "changed repeatedly" in raised.value.detail
 
 
-def test_reach_follows_each_retained_next_hop_without_inventing_devices():
+def retained_two_hop_path():
     edge = {
         "run_id": "edge",
         "device": {"name": "edge-wan-rtr", "address": "10.0.0.1", "type": "router"},
@@ -1709,9 +1709,13 @@ def test_reach_follows_each_retained_next_hop_without_inventing_devices():
         "policy": {"firewall_acl": []},
     }
 
+    return [edge, distribution]
+
+
+def test_reach_follows_each_retained_next_hop_without_inventing_devices():
     result = assess(
         source_text="Internet",
-        device_analyses=[edge, distribution],
+        device_analyses=retained_two_hop_path(),
     )
 
     assert [item["device"] for item in result["retained_objects"]["selected_path_routes"]] == [

@@ -66,12 +66,25 @@ def inside(action):
             originals.append([sha, path, f.stat().st_mtime_ns, f.stat().st_size])
     assert len(accounts) == 4 and len(rights) == 3 and len(originals) == 2 and len(records) == 3
     assert records[0]["sha256"] == records[1]["sha256"] and records[0]["scope_id"] != records[1]["scope_id"]
+    def drill_decision(path, token, receipt, *, action, reason, expected_revision, initial_checkpoint=None):
+        if not hasattr(policy, "_commit"):
+            extra = {"initial_checkpoint": initial_checkpoint} if initial_checkpoint is not None else {}
+            return policy.decide(path, token, receipt, action=action, reason=reason,
+                                 expected_revision=expected_revision, **extra)
+        from app import receipt_checkpoint
+        def check(root, p, head, events, retired, who, actual):
+            policy._ensure(actual == receipt, "Receipt changed. Review again.")
+            if not events:
+                return receipt_checkpoint.require_match(initial_checkpoint, root, p, head, events)
+        return policy._commit(path, token, receipt["import_id"], action=action, reason=reason,
+                              expected_revision=expected_revision, authorize=check)
+
     def decide(i, actor, kind="protect", rev=0):
         from inspect import signature
         options = {}
-        if action in ("early", "hold") and i == 0 and "initial_checkpoint" in signature(policy.decide).parameters:
+        if action in ("early", "hold") and i == 0 and (hasattr(policy, "_commit") or "initial_checkpoint" in signature(policy.decide).parameters):
             options["initial_checkpoint"] = json.loads(os.environ["NCT_E5_INITIAL"])
-        return policy.decide(db, auth.create_session(db, actor)[0], records[i], action=kind,
+        return drill_decision(db, auth.create_session(db, actor)[0], records[i], action=kind,
                              reason=f"drill {kind} {i}", expected_revision=rev, **options)
 
     if action == "qualify":

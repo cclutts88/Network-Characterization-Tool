@@ -1,6 +1,6 @@
 """Receipt decisions live in the independent host guard, never inside a data backup.
 
-Only the offline qualification path calls decide. No HTTP mutation is exposed.
+Signed-in decisions require administrator approval. Offline tests exercise the internal writer.
 The host installs the independently checked fallback proof and artifact.
 """
 from __future__ import annotations
@@ -114,6 +114,7 @@ def _read(root, identity, *, finish=False, inspect_pending=False):
     files = set(folder.glob("*.json")) - {folder / "minimum.json"}
     count = p.get("decisions")
     pending = p.get("pending")
+    _ensure("pending" not in p or isinstance(pending, dict), "Invalid pending receipt decision")
     _ensure(type(count) is int and 0 <= count <= len(files) <= count + int(pending is not None))
     latest, events, previous = {}, [], guard._digest(anchor)
     for index in range(1, count+1):
@@ -227,8 +228,23 @@ def retirement_revision(db, encounter):
     return None
 
 
-def decide(db_path, session, receipt, *, action, reason, expected_revision, initial_checkpoint=None):
-    """Internal service. Caller supplies a previously reviewed immutable receipt identity."""
+def decide(db_path, session, scope, change):
+    """A browser can confirm a review, never supply a checkpoint or a receipt identity."""
+    from app.receipt_approval import authorize
+    from app.scan_work_recovery import storage_maintenance_paused
+    _ensure(not storage_maintenance_paused(db_path.parent), 'Recovery is in progress')
+
+    def check(root, p, head, events, retired, who, actual):
+        _ensure(actual["scope_id"] == scope, "Receipt scope changed")
+        return authorize(root, p, head, events, retired, session, who, actual,
+                         change.action, change.revision, change.review)
+
+    return _commit(db_path, session, change.receipt, action=change.action, reason=change.reason,
+                   expected_revision=change.revision, authorize=check, scope=scope)
+
+
+def _commit(db_path, session, encounter, *, action, reason, expected_revision, authorize, scope=None):
+    """The same locked writer is exercised by offline recovery qualification."""
     from app import auth, individual_access, receipt_checkpoint
     from app.retirement_runtime import runtime_config
     cfg = runtime_config()
@@ -243,22 +259,27 @@ def decide(db_path, session, receipt, *, action, reason, expected_revision, init
         head, retired = receipt_checkpoint.retirement_history(db, root, p)
         lineage = head["lineage_id"]
         verify_database(db, p, latest)
-        encounter = receipt["import_id"]
+        who = auth.session_identity(db_path, session, connection=db)
+        _ensure(who, "A current sign-in is required")
+        if scope is not None:
+            individual_access.require(db, who, scope, "arkime")
+            if not db.execute("SELECT 1 FROM arkime_imports WHERE import_id=? AND scope_id=?",
+                              (encounter, scope)).fetchone():
+                individual_access.deny()
         actual = _identity(db, encounter)
-        _ensure(receipt == actual, "Receipt changed. Review again.")
         _ensure(not any(r["source_family"] == FAMILY and r["encounter_id"] == encounter for r in retired),
                 "The receipt is already retired")
         last = latest.get(encounter)
         _ensure(expected_revision == (last["revision"] if last else 0), "Review the current protection again")
         owner = last["actor"] if last and last["action"] == "protect" else None
         _ensure(action == ("release" if owner else "protect"), "The protection state changed")
-        who = auth.session_identity(db_path, session, connection=db)
-        _ensure(who, "A current sign-in is required")
         individual_access.require_receipt_permission(db, who, actual["scope_id"], action=action, protected_by=owner)
-        if not events:
-            # Only the host supplies this independent record. Never accept it from an analyst.
-            fallback = receipt_checkpoint.require_match(initial_checkpoint, root, p, head, events)
+        fallback = authorize(root, p, head, events, retired, who, actual)
+        _ensure(auth.session_identity(db_path, session, connection=db) == who, "Sign in again")
         _ensure(receipt_checkpoint.snapshot(root, db_path) == before, "Storage changed during verification")
+        if scope is not None:
+            from app.scan_work_recovery import storage_maintenance_paused
+            _ensure(not storage_maintenance_paused(db_path.parent), "Recovery is in progress")
         if p["contract"] != CONTRACT:
             anchor = dict(contract=CONTRACT, installation_id=p["installation_id"],
                           data_identity=cfg.data_identity, lineage_id=lineage, fallback_sha256=fallback)
@@ -268,5 +289,7 @@ def decide(db_path, session, receipt, *, action, reason, expected_revision, init
         event = dict(revision=p["decisions"]+1, previous=p["decision_head"], lineage_id=lineage,
                      receipt=actual, action=action, actor=who["username"], reason=reason.strip(), time=guard._now())
         _check_event(event, event["revision"], p["decision_head"], lineage, latest)
+        if scope is not None:
+            _ensure(not storage_maintenance_paused(db_path.parent), "Recovery is in progress")
         guard._atomic_receipt(root / guard.PROVISIONING_FILE, dict(p, pending=event))
         return read(root, cfg.data_identity, finish=True)[2][-1]

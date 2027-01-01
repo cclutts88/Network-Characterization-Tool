@@ -364,8 +364,36 @@ def test_role_preserves_personal_limit(ready):
     assert not c.get(f.listing).json()["networks"]
 
 
+@pytest.mark.parametrize("overlap", [False, True])
+def test_routed_path_does_not_authorize_network(ready, overlap):
+    from test_reachability import assess, retained_two_hop_path
+    f = ready
+    remote = network(f.path, f.other, "Remote", "10.90.0.0/24")
+    approved = review(f)
+    before = f.c.get("/api/access/context").json()
+    result = assess(source_text="Internet", device_analyses=retained_two_hop_path())
+    assert result["outcome"] == "Routed"
+    assert len(result["retained_objects"]["selected_path_routes"]) == 2
+    if overlap:
+        network(f.path, f.other, "Conflicting", "192.0.2.8/30")
+    assert f.c.get("/api/access/context").json() == before
+    assert f.c.post(f.preview, json=dict(network=remote)).status_code == 403
+    assert f.c.post(f.start, json=dict(approved, network=remote)).status_code == 403
+    if overlap:
+        assert f.c.post(f.start, json=approved).status_code == 403
+    poc.dispatch_next_queued_run.assert_not_called()
+    with connect_database(f.path) as db:
+        assert db.execute("SELECT count(*) FROM scan_runs").fetchone()[0] == 0
+    if not overlap:
+        run = accept(f)
+        assert run["targets"] == ["192.0.2.0/28"]
+        assert run["network_scope_context"]["scope_id"] == f.scope
+
+
 def test_verified_translation_cannot_expand_collection_rights(ready, monkeypatch):
     """A real match links two saved networks. It never delegates the translated side."""
+    from app import derived_jobs
+    monkeypatch.setattr(derived_jobs, "start_derived_job_worker", lambda *_args: None)
     from test_arkime_evidence import session_row
     from test_collected_device_summary_authority import CONFIG, finalized_collection
     from test_map_capture_evidence import retained_session
