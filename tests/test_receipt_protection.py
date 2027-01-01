@@ -52,12 +52,18 @@ def environment(lab, tmp_path, monkeypatch):
     state = guard.check_retirement_guard(lab.path, **lab.args)
     assert state.ready, state
     install_fixture_proof(root, state)
+    lab.initial = dict(installation_id="fixture", data_identity="training", lineage_id=state.lineage_id,
+                       fallback_sha256=hashlib.sha256(b"fixture build").hexdigest(), decisions=0,
+                       decision_head="uninitialized", retirement_revision=0, retirement_head="root")
+    # The source drill also exercises an earlier compatible reader.
+    from inspect import signature
+    lab.options = {"initial_checkpoint": lab.initial} if "initial_checkpoint" in signature(policy.decide).parameters else {}
     monkeypatch.setenv("NCT_RETIREMENT_GUARD_DIR", str(root))
     monkeypatch.setenv("NCT_RETIREMENT_DATA_IDENTITY", "training")
     monkeypatch.setenv("NCT_RETIREMENT_GUARD_MODE", "required")
     lab.decide = lambda action="protect", revision=0, reason="investigation", token=None: policy.decide(
         lab.path, token or lab.session, lab.receipt,
-        action=action, reason=reason, expected_revision=revision,
+        action=action, reason=reason, expected_revision=revision, **lab.options,
     )
     lab.review = lambda: preview_evidence_retirement(lab.path, **params(lab.one))
     lab.retire = lambda **kw: retire_evidence(lab.path, **params(lab.one), reason="retire", **kw)
@@ -158,6 +164,12 @@ def test_interruption_never_duplicates_or_lowers_floor(environment, monkeypatch,
     assert before == {p:p.read_bytes() for p in e.root.rglob("*.json")}
     policy.startup(e.path, e.path.parent)
     if step <= 3:
+        if e.options:
+            with pytest.raises(policy.Error, match="independent checkpoint"):
+                e.decide()
+            e.initial["decision_head"] = guard._digest(dict(
+                contract=policy.CONTRACT, **{k: e.initial[k] for k in
+                ("installation_id", "data_identity", "lineage_id", "fallback_sha256")}))
         e.decide()
     with pytest.raises(guard.RetirementGuardError):
         e.decide()

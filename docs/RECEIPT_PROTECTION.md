@@ -8,6 +8,12 @@ Administrators can prepare two separate permissions in Accounts and custom roles
 
 Arkime Sessions receipts are the first supported source. The decision service and Recovery checks are available for isolated trials. The live action buttons remain disabled. Before rollout, qualify the exact packaged application, separately retained fallback and Recovery helper against the intended storage and replacement machine.
 
+### Routine use and recovery
+
+NCT runs without an external backup. Docker Recovery needs space to create and verify a local rollback copy before applying an update. Its temporary verification restore stays on that machine. Losing the host can remove both. A separately stored backup, the latest independent history and separate custody of the matching vault key are needed for recovery after machine loss.
+
+An installation that predates protection needs a trusted starting record before the first hold. A newly checked copy establishes a starting point from the date of the check. It cannot prove an earlier identity that was never recorded independently. Keep that limitation and the comparison results with the record. During normal use analysts do not supply a backup or checkpoint.
+
 ### What to keep through a restore
 
 Preserve the independent retirement history alongside the installation. It holds the permanent compatibility requirement and a numbered record of protections and releases. Keep it separate from data backups. Never replace it with the copy from an older backup. Preserve the verified fallback and its qualification record separately from the restored data. A missing or damaged history requires recovery review.
@@ -64,7 +70,7 @@ docker exec -i "$NCT_CONTAINER" python -B -c "$(cat app/receipt_checkpoint.py)" 
 | `decisions`, `decision_head` | Total protected and released decisions and the latest decision receipt checksum. Only a never-initialized installation uses 0 and `uninitialized`. An initialized history at zero uses its minimum-record checksum. |
 | `retirement_revision`, `retirement_head` | Latest retirement revision and event digest. Use 0 and `root` only for independently verified empty retirement history. |
 
-Use integers for counts and revisions. All other values are exact strings. The retirement count can be smaller than the latest revision when numbering skips a value. An old copy that agrees with its own old checkpoint can pass. Independent custody and freshness are essential. The check does not validate a new release, establish who issued the trusted record or replace the full evidence comparison. This offline verifier also rejects duplicate JSON keys. The staged decision service does not replace that check.
+Use integers for counts and revisions. All other values are exact strings. The retirement count can be smaller than the latest revision when numbering skips a value. An old copy that agrees with its own old checkpoint can pass. Independent custody and freshness are essential. The check does not validate a new release, establish who issued the trusted record or replace the full evidence comparison. This offline verifier also rejects duplicate JSON keys. The staged decision service repeats the comparison with the host's independently approved record under the history and database locks before the first hold. Never derive this input from the live files during the decision or accept it from an analyst. If setup was interrupted after establishing the compatibility minimum, verify the initialized history and use a newly approved record before retrying. Later decisions use the established history.
 
 ### Full installation and rollback rehearsal
 

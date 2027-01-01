@@ -1,4 +1,5 @@
 """Read-only comparison with a separately trusted checkpoint. Never authorizes writes."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -17,8 +18,10 @@ def require(ok, message):
 
 def snapshot(root, db_path):
     # An out-of-band file replacement does not necessarily honor the application lock.
-    paths = [root, db_path, *root.glob("*.json"), root / policy.ARTIFACT,
+    paths = [root, db_path, *root.glob("*.json"),
              root / ".retirement-guard.lock", root / "events", root / "audit"]
+    if os.path.lexists(root / policy.ARTIFACT):
+        paths.append(root / policy.ARTIFACT)
     wal, shm, journal = (Path(str(db_path) + suffix) for suffix in ("-wal", "-shm", "-journal"))
     require(not os.path.lexists(journal), "Database journal needs review")
     if os.path.lexists(wal) or os.path.lexists(shm):
@@ -67,11 +70,38 @@ def retirement_history(db, root, p):
     return head, retired
 
 
-def verify(expected, db_path=Path("/data/analyzer.db")):
-    """Compare a single, stable read. No enrollment, repair or fallback registration."""
+def validate_receipts(before):
+    for path in before:
+        if path.suffix == ".json":
+            require(path.is_file(), "Invalid receipt")
+            json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
+def require_match(expected, root, p, head, decisions):
+    """Use the same independent pin for the preflight and the locked first decision."""
+    require(not {"pending", "preparing"}.intersection(p), "Interrupted decision")
+    protected = p["contract"] == policy.CONTRACT
+    if not protected:
+        require(not {"lineage_id", "decisions", "decision_head", "fallback_sha256"}.intersection(p),
+                "Unexpected protection state")
+    lineage = head["lineage_id"]
+    digest = policy._qualification(root, p, lineage)
+    require(not protected or p["fallback_sha256"] == digest, "Fallback differs from first hold")
+    actual = dict(installation_id=p["installation_id"], data_identity=p["data_identity"],
+                  lineage_id=lineage, fallback_sha256=digest, decisions=len(decisions),
+                  decision_head=p["decision_head"] if protected else "uninitialized",
+                  retirement_revision=head["revision"], retirement_head=head["event_digest"])
+    # Compare exact types too. JSON false must never stand in for revision zero.
+    require(guard._canonical(actual) == guard._canonical(expected),
+            "Installation, fallback or latest history differs from the independent checkpoint")
+    return digest
+
+
+@contextmanager
+def locked_history(cfg, db_path, *, exclusive=False):
+    """Neither the verifier nor a decision may repair missing storage."""
     import fcntl
 
-    cfg = runtime_config()
     require(cfg.mode == "required", "Independent history is required")
     _, root = guard._separate_paths(db_path.parent, cfg.guard_dir)
     guard._secure_directory(root)
@@ -84,36 +114,32 @@ def verify(expected, db_path=Path("/data/analyzer.db")):
         info = os.fstat(handle.fileno())
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
                 and info.st_nlink == 1 and not info.st_mode & 0o077, "Unsafe history lock")
-        fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        before = snapshot(root, db_path)
-        require(before[lock][:2] == (info.st_dev, info.st_ino), "History lock changed")
+        fcntl.flock(handle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH | fcntl.LOCK_NB)
         require(not os.path.lexists(root / guard.HOLD_FILE), "Recovery needs review")
-        for path in before:
-            if path.suffix == ".json":
-                require(path.is_file(), "Invalid receipt")
-                json.loads(path.read_bytes(), object_pairs_hook=unique)
+        yield root, (info.st_dev, info.st_ino)
+
+
+def checked_snapshot(root, db_path, lock_id):
+    before = snapshot(root, db_path)
+    require(before[root / ".retirement-guard.lock"][:2] == lock_id, "History lock changed")
+    validate_receipts(before)
+    return before
+
+
+def verify(expected, db_path=Path("/data/analyzer.db")):
+    """Compare a single, stable read. No enrollment, repair or fallback registration."""
+    cfg = runtime_config()
+    with locked_history(cfg, db_path) as (root, lock_id):
+        before = checked_snapshot(root, db_path, lock_id)
         p, latest, decisions = policy.read(root, cfg.data_identity)
         protected = p["contract"] == policy.CONTRACT
-        require(not {"pending", "preparing"}.intersection(p), "Interrupted decision")
-        if not protected:
-            require(not {"lineage_id", "decisions", "decision_head", "fallback_sha256"}.intersection(p),
-                    "Unexpected protection state")
         clean = Path(str(db_path) + "-wal") not in before
         with policy.connect_database(db_path, read_only=True, immutable=clean) as db:
             version = db.execute("PRAGMA data_version").fetchone()[0]
             db.execute("BEGIN")
             head, retired = retirement_history(db, root, p)
-            lineage = head['lineage_id']
             policy.verify_database(db, p, latest)
-            digest = policy._qualification(root, p, lineage)
-            require(not protected or p["fallback_sha256"] == digest, "Fallback differs from first hold")
-            actual = dict(installation_id=p["installation_id"], data_identity=cfg.data_identity,
-                          lineage_id=lineage, fallback_sha256=digest, decisions=len(decisions),
-                          decision_head=p["decision_head"] if protected else "uninitialized",
-                          retirement_revision=head["revision"], retirement_head=head["event_digest"])
-            # Compare exact types too. JSON false must never stand in for revision zero.
-            require(guard._canonical(actual) == guard._canonical(expected),
-                    "Installation, fallback or latest history differs from the independent checkpoint")
+            require_match(expected, root, p, head, decisions)
             db.commit()
             require(db.execute("PRAGMA data_version").fetchone()[0] == version,
                     "Database changed during verification")

@@ -67,15 +67,24 @@ def exercise(action):
             with connect_database(db, read_only=True) as conn:
                 receipts = [policy._identity(conn, key) for key in ids]
             assert receipts[0]["sha256"] == receipts[1]["sha256"]
-            info.write_text(json.dumps([receipts, snapshot()]))
+            initial = guard.check_retirement_guard(db, **args)
+            assert initial.ready and initial.revision == 0
+            info.write_text(json.dumps([receipts, snapshot(), initial.lineage_id]))
             return
-        (receipt, other), expected = json.loads(info.read_text())
+        (receipt, other), expected, lineage = json.loads(info.read_text())
         assert snapshot() == expected
         state = guard.check_retirement_guard(db, **args)
         assert state.ready and state.revision == 0
         session = auth.create_session(db, "lead")[0]
         def decide(kind, rev):
-            return policy.decide(db, session, receipt, action=kind, reason="trial " + kind, expected_revision=rev)
+            options = {}
+            if kind == "protect":
+                options["initial_checkpoint"] = dict(
+                    installation_id="trial", data_identity=identity, lineage_id=lineage,
+                    fallback_sha256=os.environ["NCT_TRIAL_DIGEST"], decisions=0,
+                    decision_head="uninitialized", retirement_revision=0, retirement_head="root")
+            return policy.decide(db, session, receipt, action=kind, reason="trial " + kind,
+                                 expected_revision=rev, **options)
         if action == "hold":
             # Issued inside this disposable installation only after testing the exact archive.
             archive = root / policy.ARTIFACT

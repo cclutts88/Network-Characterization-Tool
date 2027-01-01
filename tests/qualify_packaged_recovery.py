@@ -67,8 +67,12 @@ def inside(action):
     assert len(accounts) == 4 and len(rights) == 3 and len(originals) == 2 and len(records) == 3
     assert records[0]["sha256"] == records[1]["sha256"] and records[0]["scope_id"] != records[1]["scope_id"]
     def decide(i, actor, kind="protect", rev=0):
+        from inspect import signature
+        options = {}
+        if action in ("early", "hold") and i == 0 and "initial_checkpoint" in signature(policy.decide).parameters:
+            options["initial_checkpoint"] = json.loads(os.environ["NCT_E5_INITIAL"])
         return policy.decide(db, auth.create_session(db, actor)[0], records[i], action=kind,
-                             reason=f"drill {kind} {i}", expected_revision=rev)
+                             reason=f"drill {kind} {i}", expected_revision=rev, **options)
 
     if action == "qualify":
         info = guard._read_receipt(root / guard.PROVISIONING_FILE)
@@ -240,12 +244,20 @@ def drill():
                 if action == "qualify":
                     shutil.copy2(kit / "fallback.tgz", authority / "receipt-fallback.tar")
                     (authority / "receipt-fallback.tar").chmod(0o600)
-                value = json.loads(run("docker", "exec", "-i", cid, "python", "-", action,
+                options = []
+                if action == "hold":
+                    options = ["-e", "NCT_E5_INITIAL=" + (work / "starting-record.json").read_text()]
+                value = json.loads(run("docker", "exec", "-i", *options, cid, "python", "-", action,
                                        stdin=Path(__file__).read_text()))
                 if action == "qualify":
                     shutil.copyfile(kit / "fallback.tgz", authority / "receipt-fallback.tar")
                 if action == "init":
                     put(expected, value)
+                    put(work / "starting-record.json", dict(
+                        installation_id=cfg["container"], data_identity=host.retirement_data_identity,
+                        lineage_id=json.loads((authority / "lineage-binding.json").read_bytes())["lineage_id"],
+                        fallback_sha256=pins["fallback.tgz"], decisions=0, decision_head="uninitialized",
+                        retirement_revision=0, retirement_head="root"))
                 prior = json.loads(expected.read_text())
                 assert value["fixed"] == prior["fixed"]
                 events = value["history"]

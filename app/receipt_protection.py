@@ -227,22 +227,20 @@ def retirement_revision(db, encounter):
     return None
 
 
-def decide(db_path, session, receipt, *, action, reason, expected_revision):
+def decide(db_path, session, receipt, *, action, reason, expected_revision, initial_checkpoint=None):
     """Internal service. Caller supplies a previously reviewed immutable receipt identity."""
-    from app import auth, individual_access
+    from app import auth, individual_access, receipt_checkpoint
     from app.retirement_runtime import runtime_config
     cfg = runtime_config()
     _ensure(cfg.mode == "required" and auth.auth_enabled(), "Authenticated protected storage required")
     _ensure(isinstance(reason, str) and 0 < len(reason.strip()) <= 500, "Enter a reason")
     _ensure(type(expected_revision) is int and expected_revision >= 0)
-    _, root = guard._separate_paths(db_path.parent, cfg.guard_dir)
-    guard._secure_directory(root)
-    with guard._guard_lock(root), connect_database(db_path) as db:
+    with (receipt_checkpoint.locked_history(cfg, db_path, exclusive=True) as (root, lock_id),
+          connect_database(db_path, existing_only=True) as db):
         db.execute("BEGIN IMMEDIATE")
-        p, latest, _ = read(root, cfg.data_identity)
-        _ensure(not os.path.lexists(root / guard.HOLD_FILE), "Recovery is incomplete")
-        from app.receipt_checkpoint import retirement_history
-        head, retired = retirement_history(db, root, p)
+        before = receipt_checkpoint.checked_snapshot(root, db_path, lock_id)
+        p, latest, events = read(root, cfg.data_identity)
+        head, retired = receipt_checkpoint.retirement_history(db, root, p)
         lineage = head["lineage_id"]
         verify_database(db, p, latest)
         encounter = receipt["import_id"]
@@ -254,12 +252,13 @@ def decide(db_path, session, receipt, *, action, reason, expected_revision):
         _ensure(expected_revision == (last["revision"] if last else 0), "Review the current protection again")
         owner = last["actor"] if last and last["action"] == "protect" else None
         _ensure(action == ("release" if owner else "protect"), "The protection state changed")
-        if p["contract"] != CONTRACT or not p["decisions"]:
-            fallback = _qualification(root, p, lineage)
-            _ensure(p.get("fallback_sha256", fallback) == fallback)
         who = auth.session_identity(db_path, session, connection=db)
         _ensure(who, "A current sign-in is required")
         individual_access.require_receipt_permission(db, who, actual["scope_id"], action=action, protected_by=owner)
+        if not events:
+            # Only the host supplies this independent record. Never accept it from an analyst.
+            fallback = receipt_checkpoint.require_match(initial_checkpoint, root, p, head, events)
+        _ensure(receipt_checkpoint.snapshot(root, db_path) == before, "Storage changed during verification")
         if p["contract"] != CONTRACT:
             anchor = dict(contract=CONTRACT, installation_id=p["installation_id"],
                           data_identity=cfg.data_identity, lineage_id=lineage, fallback_sha256=fallback)

@@ -57,7 +57,7 @@ class DatabaseConnection(sqlite3.Connection):
 
 def connect_database(
     db_path: Path, *, read_only: bool = False,
-    immutable: bool = False,
+    immutable: bool = False, existing_only: bool = False,
     busy_timeout_ms: int = SQLITE_BUSY_TIMEOUT_MS,
 ) -> sqlite3.Connection:
     """Open an application connection with consistent lock handling."""
@@ -66,8 +66,9 @@ def connect_database(
     busy_timeout_ms = max(0, int(busy_timeout_ms))
     read_only_query = "?mode=ro&immutable=1" if immutable else "?mode=ro"
     connection = sqlite3.connect(
-        db_path.resolve().as_uri() + read_only_query if read_only else db_path,
-        uri=read_only,
+        db_path.resolve().as_uri() + (read_only_query if read_only else "?mode=rw")
+        if read_only or existing_only else db_path,
+        uri=read_only or existing_only,
         timeout=busy_timeout_ms / 1000,
         factory=DatabaseConnection,
     )

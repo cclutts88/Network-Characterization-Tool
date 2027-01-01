@@ -12,6 +12,22 @@ def test_retention_preview_is_admin_guidance():
     assert "Packet times show when the traffic was observed" in SHELL_SCRIPT
 
 
+def test_update_guide_distinguishes_rollback_from_machine_loss():
+    full = how_nct_works_page().body.decode()
+    assigned = how_nct_works_page(assigned=True).body.decode()
+    assert "verifies a local rollback copy before replacing the application" in full
+    assert "NCT can run without an external backup" in full
+    assert "protection and retirement histories against a separately held record" in full
+    assert "losing the host, you need a verified copy stored elsewhere" in full
+    assert "verifies a local rollback copy before replacing the application" not in assigned
+    hint = SHELL_SCRIPT.split("const recoveryHint=", 1)[1].splitlines()[0]
+    assert "The update backup stays on this host" in hint
+    assert "keeps later evidence separately" in hint
+    tutorial = SHELL_SCRIPT.split("recovery_handoff:{", 1)[1].split("]}", 1)[0]
+    assert "verifies a local rollback copy" in tutorial
+    assert "does not create an external backup" in tutorial
+
+
 def test_scan_limit_preview_explains_saved_work_and_holds():
     full = how_nct_works_page().body.decode()
     assert "Preview scan limits" in full and "cannot release a hold" in full

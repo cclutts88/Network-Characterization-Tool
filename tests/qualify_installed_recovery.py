@@ -194,7 +194,7 @@ def main():
     actor_plan = [("holder", "protect", 0), ("admin", "protect", 2),
                   ("reviewer", "release", 0), ("admin", "release", 2)]
 
-    def verify_checkpoint(events, *, mismatch=False):
+    def build_checkpoint(events):
         # The installer supplies the host identity. Keep the initial DB lineage on
         # the second disk and recompute the head from the observed decision trail.
         check = dict(installation_id=app, data_identity="bind:" + str(data.resolve()),
@@ -204,6 +204,10 @@ def main():
         if events:
             canonical = json.dumps(events[-1], sort_keys=True, separators=(",", ":"))
             check["decision_head"] = hashlib.sha256(canonical.encode()).hexdigest()
+        return check
+
+    def verify_checkpoint(events, *, mismatch=False):
+        check = build_checkpoint(events)
         script = (KIT / "receipt_checkpoint.py").read_text()
         def attempt(expected):
             return subprocess.run(["docker", "exec", "-i", app, "python", "-B", "-c", script],
@@ -223,7 +227,8 @@ def main():
     def inspect(action, count):
         payload = (KIT / "qualify_packaged_recovery.py").read_text()
         line = run("docker", "exec", "-i", "-e", "NCT_E5_DRILL=synthetic-only", "-e",
-                   "NCT_E5_INSTALLED=1", app, "python", "-B", "-", action, stdin=payload)
+                   "NCT_E5_INSTALLED=1", "-e", "NCT_E5_INITIAL=" + json.dumps(build_checkpoint([]) if action == "early" else None),
+                   app, "python", "-B", "-", action, stdin=payload)
         result = json.loads(line)
         fixed, history = result["fixed"], result["history"]
         assert fixed == ref.setdefault("fixed", fixed)

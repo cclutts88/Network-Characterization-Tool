@@ -36,6 +36,79 @@ def refuse(e, record):
     assert stamp(e) == before
 
 
+@pytest.mark.parametrize("change", ["missing", "both", "retirement", "duplicate", "type", "during"])
+def test_first_hold_rechecks_independent_preflight(environment, monkeypatch, change):
+    from types import SimpleNamespace
+    from app.evidence_retirement import retire_evidence
+    from test_receipt_protection import params
+    e = environment
+    assert not audit.verify(e.initial, e.path)["initialized"]
+    if change == "missing":
+        e.options.clear()
+    elif change == "both":
+        install_fixture_proof(e.root, SimpleNamespace(lineage_id=e.initial["lineage_id"]), b"replacement")
+    elif change == "retirement":
+        retire_evidence(e.path, **params(e.two), reason="unrelated receipt")
+        assert guard.check_retirement_guard(e.path, **e.args).revision == 1
+    elif change == "duplicate":
+        p = e.root / policy.PROOF
+        p.write_text('{"installation_id":"different",' + p.read_text()[1:])
+    elif change == "type":
+        e.initial["decisions"] = False
+    else:
+        original = policy._qualification
+        def substitute(*args):
+            digest = original(*args)
+            install_fixture_proof(e.root, SimpleNamespace(lineage_id=e.initial["lineage_id"]), b"replacement")
+            return digest
+        monkeypatch.setattr(policy, "_qualification", substitute)
+    before = stamp(e)
+    with pytest.raises(policy.Error, match="independent checkpoint|Duplicate checkpoint|Storage changed"):
+        e.decide()
+    after = stamp(e)
+    if change == "during":
+        for path in (e.root / policy.PROOF, e.root / policy.ARTIFACT):
+            assert before.pop(path) != after.pop(path)
+    assert before == after
+    assert not (e.root / policy.DIRECTORY).exists()
+
+
+@pytest.mark.parametrize("fault", ["pending", "preparing", "lock", "hardlink", "audit", "unsafe", "db"])
+def test_both_checks_reject_changed_storage_without_repair(environment, fault):
+    e = environment
+    assert not audit.verify(e.initial, e.path)["initialized"]
+    lock = e.root / ".retirement-guard.lock"
+    folder = e.root / "audit"
+    if fault in ("pending", "preparing"):
+        path = e.root / guard.PROVISIONING_FILE
+        guard._atomic_receipt(path, {**guard._read_receipt(path), fault: None})
+    elif fault == "lock":
+        lock.unlink()
+    elif fault == "hardlink":
+        (e.root / "extra").hardlink_to(lock)
+    elif fault == "audit":
+        folder.rename(e.root / "saved-audit")
+        folder.touch()
+    elif fault == "unsafe":
+        folder.chmod(0o770)
+    else:
+        e.path.rename(e.before.with_suffix(".detached"))
+    refuse(e, e.initial)
+    before = stamp(e)
+    with pytest.raises((policy.Error, OSError)):
+        e.decide()
+    assert before == stamp(e)
+    assert not (e.root / policy.DIRECTORY).exists()
+
+
+def test_subsequent_decisions_need_no_initial_record(environment):
+    e = environment
+    e.decide()
+    e.options.clear()
+    assert e.decide("release", 1)["revision"] == 2
+    assert e.decide("protect", 2)["revision"] == 3
+
+
 def test_preflight_and_released_receipt(environment):
     e = environment
     empty = expected(e)
@@ -204,9 +277,8 @@ def test_strict_receipts(environment, fault):
     else:
         (e.root / (guard.INITIAL_BIND_FILE if fault == "intent" else guard.INITIAL_BIND_COMPLETE_FILE)).unlink()
     refuse(e, check)
-    if fault != "duplicate":
-        with pytest.raises(policy.Error):
-            e.decide()
+    with pytest.raises(policy.Error):
+        e.decide()
 
 
 def test_cold_and_changing_wal(environment, tmp_path, monkeypatch):
