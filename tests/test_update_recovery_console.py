@@ -1040,6 +1040,32 @@ def test_retained_rollback_checks_history_on_every_attempt(tmp_path, monkeypatch
         assert before == {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize("may_have_written", [False, True])
+def test_unsupported_guard_blocks_restart_and_restore(tmp_path, monkeypatch, running, may_have_written):
+    """An older helper must refuse a valid but unsupported independent history."""
+    host, original, current, folder, _ = _retained_restore(tmp_path, monkeypatch)
+    current["State"]["Running"] = running
+    state = host.read()
+    state["candidate_may_have_written"] = may_have_written
+    host.phase(state, "interrupted")
+    assert host.check_restore_guards(host.read(), original, current)
+    path = folder / PROVISIONING_FILE
+    record = guard_module._read_receipt(path)
+    record["contract"] = "synthetic-unsupported-guard"
+    guard_module._atomic_receipt(path, record)
+    assert guard_module._read_receipt(path) == record
+    history = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    writers = copy.deepcopy(host.engine.items)
+    for _ in range(2):
+        with pytest.raises(ValueError, match="one verified"):
+            host.rollback("analyst")
+        assert host.public()["recovery_guidance"] == "guard_review"
+        assert not host.read().get("swap")
+        assert host.engine.items == writers
+        assert history == {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
 def test_stopped_rollback_allows_own_restore_hold_without_opening_database(tmp_path, monkeypatch):
     host, original, current, folder, _ = _retained_restore(tmp_path, monkeypatch)
     state = host.read()
@@ -1504,6 +1530,30 @@ def test_compatible_recovery_start_crash_is_safe_to_retry_after_helper_restart(
     restarted.resume_compatible_recovery("analyst")
     assert restarted.read()["phase"] == "awaiting_restore_sign_in"
     assert engine.inspect("nct")["State"]["Running"] is True
+
+
+@pytest.mark.parametrize("change", ["missing", "changed", "untested"])
+def test_compatible_recovery_requires_verified_proof_before_start(tmp_path, change):
+    host, engine = _prepare_v8_compatible_restore(tmp_path)
+    state = host.read()
+    assert state["phase"] == "awaiting_compatible_recovery"
+    proof = host.root / state["id"] / "compatible-recovery.json"
+    assert host.compatible_recovery_proof(state)["image_id"] == state["candidate_image_id"]
+    if change == "missing":
+        proof.rename(proof.with_suffix(".aside"))
+    elif change == "changed":
+        proof.write_bytes(proof.read_bytes() + b" ")
+    else:
+        state.pop("compatible_recovery_proof_sha256")
+        host.phase(state, "awaiting_compatible_recovery")
+    writers = copy.deepcopy(engine.items)
+    for _ in range(2):
+        with pytest.raises((ValueError, FileNotFoundError), match="Compatible recovery proof|compatible-recovery.json"):
+            host.resume_compatible_recovery("analyst")
+        assert host.read()["phase"] == "awaiting_compatible_recovery"
+        assert engine.items == writers
+        assert not any(item["State"]["Running"] for item in writers.values())
+        assert (host.data / "evidence.xml").read_bytes() == b"original exact bytes"
 
 
 @pytest.mark.parametrize("change", ["image", "mount"])
