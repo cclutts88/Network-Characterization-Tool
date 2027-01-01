@@ -829,7 +829,14 @@ def arkime_raw_source(db_path: Path, import_id: str) -> dict:
 def read_verified_arkime_source(db_path: Path, import_id: str) -> tuple[dict, bytes]:
     """Read one canonical Arkime source without following storage symlinks."""
     source = arkime_raw_source(db_path, import_id)
+    return source, verified_arkime_bytes(db_path, source)
+
+
+def verified_arkime_bytes(db_path: Path, source: dict | sqlite3.Row) -> bytes:
+    """Verify the canonical bytes for a previously authorized source record."""
     digest = source["sha256"]
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ArkimeEvidenceConflict("Invalid retained Arkime digest")
     expected = canonical_artifact_path(artifact_root_for(db_path), digest).absolute()
     stored = Path(source["canonical_path"]).absolute()
     if stored != expected:
@@ -871,7 +878,7 @@ def read_verified_arkime_source(db_path: Path, import_id: str) -> tuple[dict, by
             or hashlib.sha256(content).hexdigest() != digest
         ):
             raise ArkimeEvidenceConflict("The retained Arkime source no longer matches its SHA-256 receipt")
-        return source, content
+        return content
     except ArkimeEvidenceError:
         raise
     except OSError as exc:

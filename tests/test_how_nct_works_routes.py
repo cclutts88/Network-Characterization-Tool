@@ -4,6 +4,14 @@ from app.how_nct_works_ui import how_nct_works_page
 from app.shell_ui import SHELL_SCRIPT
 
 
+def test_retention_preview_is_admin_guidance():
+    full = how_nct_works_page().body.decode()
+    assert "Preview retention" in full and "zero days old" in full
+    assert "Preview retention" not in how_nct_works_page(assigned=True).body.decode()
+    assert "selector:'#retentionCheck'" in SHELL_SCRIPT
+    assert "Packet times show when the traffic was observed" in SHELL_SCRIPT
+
+
 def test_scan_limit_preview_explains_saved_work_and_holds():
     full = how_nct_works_page().body.decode()
     assert "Preview scan limits" in full and "cannot release a hold" in full

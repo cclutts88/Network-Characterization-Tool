@@ -90,6 +90,49 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    await click('Apply and Save');
    await page.waitForFunction(p=>document.documentElement.dataset.nctTheme===p,preset);
   };
+  if(process.env.NCT_RETENTION_ONLY){
+   let requests=0;
+   page.on('request',req=>{if(req.url().includes('/arkime-retention?'))requests++});
+   await page.goto(origin+'/settings/system-health');
+   await sharedGuide();
+   const input=page.locator('#retentionDays'),results=page.locator('#retentionResults');
+   await input.focus();
+   await page.waitForFunction(()=>document.querySelector('#nct-guide-description')?.innerText.includes('Packet times'));
+   assert.equal(requests,0);
+   await input.fill('30');
+   await click('Preview retention');
+   await results.waitFor();
+   assert.equal(await page.locator('#retentionRows tr').count(),10);
+   assert.match(await page.innerText('#retentionStatus'),/11 of 11/);
+   assert.match(await page.innerText('#retentionRows'),/Capture unknown · operator complete · row count complete/);
+   assert.match(await page.innerText('#retentionSize'),/Guaranteed savings: 0 B/);
+   await click('Next receipts');
+   await page.getByText('Page 2 of 2').waitFor();
+   assert.equal(await page.locator('#retentionRows tr').count(),1);
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'retentionStatus');
+   await page.keyboard.press('Tab');
+   assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Arkime session receipts');
+   await click('Previous receipts');
+   await page.getByText('Page 1 of 2').waitFor();
+   for(const width of [900,1024,1600]){
+    await page.setViewportSize({width,height:860});
+    await page.locator('#retentionCheck').scrollIntoViewIfNeeded();
+    await page.locator('#retentionRows tr').first().scrollIntoViewIfNeeded();
+    await shot('retention-'+width);
+    assert.ok(await results.locator('.table-wrap').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.ok(await input.isEditable());
+    await page.locator('#retentionCheck').click({trial:true});
+   }
+   await input.fill('36500');
+   assert.ok(await results.isHidden());
+   await input.press('Enter');
+   await results.waitFor();
+   assert.match(await page.innerText('#retentionStatus'),/0 of 11/);
+   assert.equal(requests,4);
+   assert.deepEqual(errors,[]);
+   console.log('PASS: administrator retention preview, Guide, three widths and both paging directions');
+   return;
+  }
   if(process.env.NCT_READS_ONLY){
    const fs=require('node:fs/promises');
    user='alex';

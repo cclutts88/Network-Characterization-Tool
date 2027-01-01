@@ -17,7 +17,12 @@ def run():
     ):
         setup = lab.__wrapped__(mp, Path(temp))
         fixture = next(setup)
-        if os.environ.get("NCT_READS_ONLY"):
+        if os.environ.get("NCT_RETENTION_ONLY"):
+            from test_assigned_reads import retained
+            with patch("app.arkime_evidence.utc_now", return_value="2020-01-01T00:00:00Z"):
+                for index in range(11):
+                    retained(fixture, fixture.scope if index % 2 else fixture.other, "shared")
+        elif os.environ.get("NCT_READS_ONLY"):
             from test_assigned_reads import allow, populate, retained
             populate(fixture)
             retained(fixture, fixture.scope, "second")

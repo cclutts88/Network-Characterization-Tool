@@ -10,6 +10,19 @@ def storage_page() -> HTMLResponse:
 <style>
 :root{color-scheme:dark;--bg:#09131c;--panel:#112330;--line:#304955;--text:#e8f2f6;--muted:#abc0cb;--accent:#62d9ba}
 #nct-page-context{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui}header{padding:20px 4vw;border-bottom:1px solid var(--line)}main{max-width:1180px;margin:auto;padding:30px 24px}h1{font-size:30px;margin:0}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:20px 0 8px}p{color:var(--muted)}.panel,.metric{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.metric strong{display:block;font-size:29px;margin-top:12px}.metric span,.metric small{color:var(--muted)}.metric small{display:block;margin-top:7px}.metric-detail{min-height:3.1em}.actions{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0}button,input,select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:11px 16px;background:#193445;color:var(--text)}button{font-weight:650;cursor:pointer}button.compact{padding:6px 10px;font-size:13px}button.primary{background:var(--accent);color:#09251d}button:disabled{opacity:.5;cursor:wait}input{width:min(100%,430px)}select{max-width:100%}dl{display:grid;grid-template-columns:1fr 1fr;gap:10px}dd{margin:0;text-align:right}dt{color:var(--muted)}.badge{display:inline-block;border:1px solid var(--accent);color:var(--accent);border-radius:30px;padding:4px 12px}.state{font-size:12px;font-weight:750;letter-spacing:.04em}.state.CURRENT{color:#75e6b8}.state.STALE{color:#ffd166}.state.UNKNOWN{color:#f5a6a6}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;min-width:760px}th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:12px;text-transform:uppercase}tr:last-child td{border-bottom:0}.runtime-table{min-width:540px}.kubernetes-table{min-width:980px}.runtime-table th:first-child,.runtime-table td:first-child{width:28%;font-weight:700}.runtime-table td:not(:first-child){font-variant-numeric:tabular-nums}.runtime-source-detail{display:block;color:var(--muted);font-size:11px;font-weight:500;margin-top:2px}.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}.pager div{display:flex;gap:8px}.panel-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.hidden{display:none}.identifier{max-width:460px;overflow-wrap:anywhere;color:var(--muted);font:12px/1.45 ui-monospace,monospace}details summary{cursor:pointer;color:var(--accent)}#issues{overflow-wrap:anywhere}#offlineExploitDb{scroll-margin-top:24px}#searchsploitStatus.good{color:#75e6b8}#searchsploitStatus.warn{color:#ffd166}#searchsploitStatus.bad{color:#f5a6a6}.process-list{color:var(--muted)}.process-list strong{color:var(--text)}a{color:var(--accent)}@media(max-width:800px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:450px){.metrics{grid-template-columns:1fr}main{padding:20px 14px}}
+#retentionResults{container-type:inline-size}
+#retentionRows td{overflow-wrap:anywhere;max-width:240px}
+#retentionRows .review{font-weight:700;color:inherit;border-left:4px solid currentColor}
+@container (max-width:940px){
+ #retentionResults table,#retentionRows{display:block;min-width:0;width:100%}
+ #retentionResults thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #retentionRows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:2px solid var(--line)}
+ #retentionRows td{min-width:0;max-width:none;border-bottom:0}
+ #retentionRows td:first-child{grid-column:1/-1}
+ #retentionRows td:before{display:block;content:attr(data-label);font-size:12px;font-weight:700;margin-bottom:4px}
+}
+@container (max-width:440px){#retentionRows tr{grid-template-columns:minmax(0,1fr)}}
+#retentionDays{width:8em}#retentionForm{flex-wrap:wrap}#retentionResults .pager,#retentionResults .pager div{flex-wrap:wrap}
 .intake-ready,.stage-completed{color:#75e6b8}.intake-waiting,.intake-processing,.intake-recovering,.intake-needs_scope,.stage-waiting,.stage-queued,.stage-running,.stage-recovering,.stage-retrying,.stage-needs_scope{color:#ffd166}.intake-needs_attention,.stage-failed,.stage-interrupted,.stage-blocked,.stage-paused,.stage-unavailable{color:#f5a6a6}.stage-list{margin:0;padding-left:18px;min-width:260px}.stage-list li{margin:0 0 7px}.intake-links{display:flex;flex-direction:column;gap:5px}
 ''' + PROGRESS_CSS + r'''
 .stage-list{list-style:none;padding-inline-start:0}
@@ -141,12 +154,90 @@ def storage_page() -> HTMLResponse:
 <div class="hidden" id="compactConfirm"><p><strong id="compactSummary"></strong> NCT will first repeat every check. If any referenced file changed, the operation stops. The completed result reports estimated file-length savings and measured free-space change. Automatic pruning remains disabled.</p><label for="compactPhrase">Type <code>REMOVE VERIFIED DUPLICATE COPIES</code> to confirm this exact reviewed plan.</label><div class="actions"><input id="compactPhrase" autocomplete="off"><button class="primary" id="compactConfirmButton">Confirm exact-content compaction</button><button id="compactCancel">Cancel</button></div></div>
 <ul id="issues"></ul><p id="compactionResult"></p></section>
 <section class="panel"><h2>Retention and coverage</h2><p>Automatic artifact pruning is disabled. All evidence is retained.</p>
-<dl><dt>Passive telemetry storage</dt><dd>Not implemented</dd><dt>Pinned evidence accounting</dt><dd>Not implemented</dd></dl>
+<h3>Arkime Sessions · retention preview</h3>
+<p>Review active receipts across all scopes. This check does not remove or protect evidence.</p>
+<form id="retentionForm" class="actions">
+<label for="retentionDays">Days since NCT received the file</label>
+<input id="retentionDays" type="number" min="1" max="36500" required value="90">
+<button id="retentionCheck" class="primary">Preview retention</button>
+</form>
+<p id="retentionStatus" tabindex="-1" role="status"></p>
+<div id="retentionResults" hidden>
+<p id="retentionSize"></p>
+<div class="table-wrap" data-nct-table-mode="static" tabindex="0" aria-label="Arkime session receipts">
+<table><thead><tr><th>Scope and sensor</th><th>Received (UTC)</th><th>Observed packets (UTC)</th><th>Coverage</th><th>Age and original</th></tr></thead>
+<tbody id="retentionRows"></tbody></table></div>
+<div class="pager"><span id="retentionPage"></span><div><button id="retentionPrevious">Previous receipts</button>
+<button id="retentionNext">Next receipts</button></div></div>
+</div>
 <p id="measurement">Figures are snapshots of file sizes. Filesystem overhead and compression are excluded.</p><p id="timestamp">No completed inspection yet.</p></section>
 <a href="/">Return to workspace</a></main>
 <script>
 const byId=id=>document.getElementById(id);
 function bytes(value){if(value==null)return '—';const units=['B','KiB','MiB','GiB','TiB'];let i=0;while(value>=1024&&i<4){value/=1024;i++;}return value.toFixed(i?1:0)+' '+units[i];}
+let retentionSnapshot=null;
+function clearRetention(){
+ retentionSnapshot=null;
+ byId('retentionRows').replaceChildren();
+ byId('retentionResults').hidden=true;
+ byId('retentionStatus').textContent='';
+}
+function retentionDate(s){return s?s.replace('T',' ').replace(/\+00:00$/,''):'Unknown';}
+function renderRetention(data){
+ const body=byId('retentionRows');
+ for(const item of data.items){
+  const row=body.insertRow();
+  const source=row.insertCell();
+  source.textContent=item.scope+' · '+item.sensor;
+  source.append(detailIdentifier(item.id,'Receipt ID'),detailIdentifier(item.scope_id,'Scope ID'));
+  row.insertCell().textContent=retentionDate(item.received);
+  const span=item.first?retentionDate(item.first)+' to '+retentionDate(item.last):item.incomplete?'Unknown':'No packets returned';
+  row.insertCell().textContent=span+(item.incomplete?' · incomplete times':'');
+  row.insertCell().textContent='Capture '+item.coverage+' · operator '+item.operator+' · row count '+item.export;
+  const status=row.insertCell();
+  status.textContent=({reached:'Age reached',recent:'Below age',review:'Review receipt date'})[item.age]
+    +(item.verified?' · original verified':' · review original');
+  if(item.age==='review'||!item.verified)status.className='review';
+  const headings=body.closest('table').tHead.rows[0].cells;
+  for(const cell of row.cells)cell.dataset.label=headings[cell.cellIndex].textContent;
+ }
+ byId('retentionStatus').textContent=data.total
+   ?data.reached+' of '+data.total+' receipts reached the age limit. '+data.review+' dates need review. Cutoff '+retentionDate(data.cutoff)+' UTC. Checked '+retentionDate(data.as_of)+' UTC.'
+   :'No active Arkime Sessions receipts.';
+ byId('retentionSize').textContent='Verified files at least this old · '+bytes(data.page_verified_bytes)+' on this page. Guaranteed savings: 0 B. Files can repeat across pages.';
+ byId('retentionPage').textContent='Page '+data.page+' of '+data.pages;
+ byId('retentionPrevious').disabled=data.page<=1;
+ byId('retentionNext').disabled=data.page>=data.pages;
+ byId('retentionResults').hidden=!data.total;
+ byId('retentionResults').querySelector('.table-wrap').scrollLeft=0;
+ retentionSnapshot=data;
+}
+async function checkRetention(step=0){
+ if(step&&!retentionSnapshot)return;
+ const params=new URLSearchParams({days:byId('retentionDays').value});
+ if(step){
+  params.set('page',retentionSnapshot.page+step);
+  params.set('revision',retentionSnapshot.revision);
+ }
+ clearRetention();
+ byId('retentionStatus').textContent='Checking receipts and original files…';
+ byId('retentionCheck').disabled=byId('retentionDays').disabled=true;
+ try{
+  const response=await fetch('/api/system/storage/arkime-retention?'+params,{cache:'no-store'});
+  const data=await response.json();
+  if(response.ok)renderRetention(data);
+  else byId('retentionStatus').textContent=typeof data.detail==='string'?data.detail:'Check the number of days and try again.';
+ }catch{
+  byId('retentionStatus').textContent='Preview unavailable. Check administrator sign-in and try again.';
+ }finally{
+  byId('retentionCheck').disabled=byId('retentionDays').disabled=false;
+  if(step && document.activeElement===document.body)byId('retentionStatus').focus();
+ }
+}
+byId('retentionForm').onsubmit=event=>{event.preventDefault();checkRetention();};
+byId('retentionDays').oninput=clearRetention;
+byId('retentionPrevious').onclick=()=>checkRetention(-1);
+byId('retentionNext').onclick=()=>checkRetention(1);
 function runtimeDuration(seconds){seconds=Number(seconds||0);if(seconds<60)return `${seconds.toFixed(0)} sec`;if(seconds<3600)return `${(seconds/60).toFixed(1)} min`;return `${(seconds/3600).toFixed(1)} hr`;}
 function runtimeTrendValue(item,key,formatter){if(!item)return 'Unavailable';if(!item.available_samples)return item.status==='warming_up'?'Warming up':'Unavailable';return formatter(item[key]);}
 function runtimeTrendCurrent(item,formatter){if(!item)return 'Unavailable';if(item.status==='warming_up')return 'Warming up';return item.current==null?'Unavailable':formatter(item.current);}

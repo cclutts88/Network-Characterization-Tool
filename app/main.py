@@ -130,6 +130,7 @@ from app.evidence_maintenance import (
     recovery_required as evidence_recovery_required,
 )
 from app.storage_ui import storage_page
+from app.retention_preview import PreviewChanged, preview_arkime_retention
 from app.exploit_references_ui import exploit_references_page
 from app.runtime_health import runtime_health_snapshot
 from app.shared_storage_contract import shared_storage_status
@@ -2469,6 +2470,25 @@ def how_nct_works_readme(request: Request) -> HTMLResponse:
         assigned=(request.state.analyst or {}).get("role") == "individual",
         app_version=APP_VERSION, build_id=BUILD_ID, build_commit=BUILD_COMMIT,
     )
+
+
+@app.get("/api/system/storage/arkime-retention")
+def arkime_retention_preview(
+    request: Request, days: int = Query(ge=1, le=36500),
+    page: int = Query(default=1, ge=1), revision: str | None = Query(default=None, max_length=64),
+):
+    if not auth_enabled():
+        raise HTTPException(status_code=403, detail="Sign in as an administrator to preview retention.")
+    administrator = require_admin(request)
+    try:
+        result = preview_arkime_retention(DB_PATH, days, page=page, revision=revision)
+        if not auth_enabled() or session_identity(DB_PATH, request.cookies.get(SESSION_COOKIE)) != administrator:
+            raise HTTPException(status_code=403, detail="Administrator access changed. Sign in again.")
+    except PreviewChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (EvidenceRetirementError, sqlite3.Error, OSError) as exc:
+        raise HTTPException(status_code=503, detail="Cannot verify receipt history. Retry the preview.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/system/storage")
