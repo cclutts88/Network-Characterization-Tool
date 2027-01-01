@@ -35,6 +35,24 @@ Run the entry point as root with assertions enabled once per boot. Require the c
 
 This test uses synthetic permissions and evidence, a trial qualification record, and controlled starts through Recovery. It does not enable live decisions, exercise automatic startup or certify a different release, machine layout or vault key transfer.
 
+### Full installation and rollback rehearsal
+
+Use `tests/qualify_installed_recovery.py` only in a disposable, disconnected guest with a blank Docker engine and Python 3.11 or later. This exercises the real offline installer and the installed Update and Recovery service using its authenticated web requests. The synthetic protection record cannot authorize a live installation.
+
+1. Verify the full fresh package at `/opt/package`. Place both rehearsal scripts (`qualify_installed_recovery.py` and `qualify_packaged_recovery.py`) in `/opt/kit`. Build `new.tgz` from the next compatible revision and `return.tgz` from the original installer image, each listing the other as an accepted source. Include the builder outputs as `new.json` and `return.json` and an incompatible control as `legacy.tgz`. Pin every kit file by name and SHA-256 in `pins.json`. Verify the entire guest image independently.
+2. Use a persistent system disk and a separate blank ext4 disk at `/dev/vdb`, mounted on `/mnt/drill`. Disconnect all external network adapters. Boot with `nct.isolated=1`. Run the installed rehearsal script as root after Docker starts, with assertions enabled. Let the installer prompt for the generated administrator password. The script answers those prompts locally.
+3. Keep both disks through five cold boots. Require `FULL_PASS` for the expected step, flush and unmount the checkpoint disk, then shut down before each restart. Never start NCT manually between boots. Keep the five logs and the latest checkpoint checksum outside the guest.
+
+| Boot | Required result |
+| --- | --- |
+| Fresh | Complete the first normal sign-in before checking automatic restart. Verify the fallback image and place one hold. |
+| Upgrade | Verify automatic startup, apply the update, verify sign-in and check the original hold. Place a second hold and release the first. |
+| Rollback | Check all three decisions on the updated build. Restore the verified backup through Recovery. Confirm the original application returns, later work remains separate and the latest decisions still apply. |
+| Restored | Check the same three decisions after automatic startup. Release the remaining hold. |
+| Released | Confirm all four decisions after another boot. The installed helper must still refuse an incompatible image. |
+
+Keep these instructions with the recovery material. Rolling back can restore older Help wording. After machine loss, compare the installation's independent history with the latest separately recorded decision count and checksum. An outdated copy can pass its own checksum. If the latest copy cannot be established, stop and preserve all copies.
+
 ### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.

@@ -27,13 +27,15 @@ def inside(action):
     root = Path(os.environ["NCT_RETIREMENT_GUARD_DIR"])
     identity = os.environ["NCT_RETIREMENT_DATA_IDENTITY"]
     assert os.environ.get("NCT_E5_DRILL") == "synthetic-only"
+    installed = os.environ.get("NCT_E5_INSTALLED") == "1"
+    admin = "admin" if installed else "lead"
     auth.PASSWORD_ROUNDS = 1000
     if action == "init":
-        scopes = [create_network_scope(db, label=label, created_by="lead")["scope_id"]
+        scopes = [create_network_scope(db, label=label, created_by=admin)["scope_id"]
                   for label in ("Alpha", "Beta")]
         for actor in ("holder", "reviewer", "viewer"):
             auth.create_user(db, username=actor, display_name=actor, role="individual",
-                             password=os.urandom(30).hex(), created_by="lead")
+                             password=os.urandom(30).hex(), created_by=admin)
         with connect_database(db) as conn:
             for actor, right in (("holder", "protect_receipt"), ("reviewer", "release_receipt"),
                                  ("viewer", None)):
@@ -52,7 +54,7 @@ def inside(action):
                 operator_sensor="sample", query_start="2029-12-31T23:00:00+00:00",
                 query_end="2030-01-01T01:00:00+00:00", bounding_mode="both",
                 operator_export_assessment="complete", capture_coverage="unknown",
-                query_expression="", actor="lead")
+                query_expression="", actor=admin)
     with connect_database(db, read_only=True) as conn:
         records = [policy._identity(conn, r[0]) for r in conn.execute("SELECT import_id FROM arkime_imports ORDER BY rowid")]
         accounts = list(map(list, conn.execute("SELECT username,role,disabled FROM analyst_users ORDER BY username")))
@@ -76,13 +78,14 @@ def inside(action):
             "data_identity": identity, "lineage_id": binding["lineage_id"],
             "artifact_sha256": digest(root / policy.ARTIFACT),
             "checks": ["hold", "release", "restore", "conflict", "rollback"]})
-    if action == "hold":
+    if action == "hold" or (installed and action == "early"):
         decide(0, "holder")
-        decide(2, "lead")
+    if action == "hold" or (installed and action == "late"):
+        decide(2, admin)
     if action == "release":
         decide(0, "reviewer", "release", 1)
     if action == "finish":
-        decide(2, "lead", "release", 2)
+        decide(2, admin, "release", 2)
     _, latest, events = policy.read(root, identity)
     if action == "qualify":
         with (root / policy.ARTIFACT).open("ab") as artifact:
@@ -97,10 +100,11 @@ def inside(action):
         assert policy.read(root, identity)[2] == []
         print(json.dumps(dict(fixed=[accounts, rights, originals, records], history=[])))
         return
+    first = latest.get(records[0]["import_id"], {})
     for i, actor, kind, rev in [(1, "holder", "protect", 0), (1, "viewer", "protect", 0),
                                (1, "reviewer", "protect", 0),
-                               (0, "viewer", "release" if len(events) == 2 else "protect",
-                                0 if not events else 1 if len(events) == 2 else 3)]:
+                               (0, "viewer", "release" if first.get("action") == "protect" else "protect",
+                                first.get("revision", 0))]:
         try:
             decide(i, actor, kind, rev)
         except HTTPException as exc:
@@ -111,7 +115,7 @@ def inside(action):
         held = latest.get(record["import_id"], {}).get("action") == "protect"
         try:
             preview_evidence_retirement(db, source_family=policy.FAMILY, encounter_id=record["import_id"],
-                                        actor="lead", adapter=adapter_for_source(policy.FAMILY))
+                                        actor=admin, adapter=adapter_for_source(policy.FAMILY))
         except EvidenceRetirementBlocked as exc:
             assert held and "protected" in str(exc)
         else:
