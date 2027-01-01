@@ -131,7 +131,9 @@ Isolated Linux passed 3,930 tests, 27 interface suites and the browser walkthrou
 
 Isolated Linux passed 3,916 tests, 27 interface suites and the browser walkthrough. Two offline boots including disposable Proxmox each passed 142 checks, four browser layouts and three interface suites. Five original files and their times and two exact approvals matched before and after. The first rehearsal image lacked the SSH client for an offline configuration check. The corrected image passed. No live deployment.
 
-**ToDo** · E3 remains open. Verify a saved multi-hop path end to end against collection limits. Separate device choices from scan ranges and preview queued work against new limits before upgrading.
+**Verified in isolation** · E3 saved multi-hop reports · 1 January 2027, 16:57–17:01 Chicago. A fresh administrator session reopened the same two-router Reach report. The restricted account could neither list, read nor regenerate the report, preview the other scope's network or queue it. Only the authorized local network could queue. A new overlap invalidated the earlier confirmation and left the queue empty. Inputs were synthetic, dispatch simulated and retained inputs unchanged. Linux passed 844 checks. Both offline guests including local Proxmox passed 196 focused checks and powered down normally. The Windows host logged a virtual interrupt warning. Backend retest and Guide review passed. Test change only. No live scans or deployments.
+
+**ToDo** · E3 remains open. Verify separate device choices, recheck queued and scheduled work against adopted limits at upgrade and dispatch, and require explicit resume for mismatches. The existing comparison is a preview only.
 
 **Preview** · E2 identity design · Started 13:01 Chicago. Six synthetic cases confirmed that a changed name can leave the older approved name first even with a conflict. A changed MAC alone can leave no conflict flag. Preview separate observations by source time and scope, keep earlier approvals in history and hold disputed periods for review. All 18 preview cases and 33 sample source checks passed. No change to identity approvals or automatic matching.
 

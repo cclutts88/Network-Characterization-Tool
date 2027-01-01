@@ -365,15 +365,41 @@ def test_role_preserves_personal_limit(ready):
 
 
 @pytest.mark.parametrize("overlap", [False, True])
-def test_routed_path_does_not_authorize_network(ready, overlap):
-    from test_reachability import assess, retained_two_hop_path
+def test_routed_path_does_not_authorize_network(ready, overlap, monkeypatch):
+    """Persist and reopen a Reach report. Only the retained inputs are synthetic."""
+    from app import main
+    from app.exposure_reports import init_exposure_report_storage
+    from test_reachability import retained_two_hop_path
     f = ready
     remote = network(f.path, f.other, "Remote", "10.90.0.0/24")
     approved = review(f)
     before = f.c.get("/api/access/context").json()
-    result = assess(source_text="Internet", device_analyses=retained_two_hop_path())
+    init_exposure_report_storage(f.path)
+    devices = retained_two_hop_path()
+    for item, key in zip(devices, ("d", "e")):
+        item["run_id"] = key * 32
+    host = dict(ip="10.90.0.8", host_key="10.90.0.8", scope_id=f.other,
+                source_refs=[dict(run_id="a" * 32)])
+    evidence = dict(hosts=[host], findings=[dict(host, protocol="tcp", port=443, state="open")],
+                    source=dict(scope_summaries=[dict(run_ids=["a" * 32])]))
+    originals = json.dumps([devices, evidence], sort_keys=True)
+    monkeypatch.setattr(main, "_latest_device_reachability_evidence", lambda: devices)
+    monkeypatch.setattr(main, "_latest_network_evidence", lambda **kw: evidence)
+    monkeypatch.setattr(main, "enrich_hunting_with_searchsploit", lambda _: {})
+    catalog = "/api/reachability/exposure-reports"
+    url = f"{catalog}/{remote}"
+    report = f.admin.post(url).raise_for_status().json()["report"]
+    assert report["target"]["scope_id"] == f.other
+    assert report["service_count"] == 1
+    (result,) = next(s["results"] for s in report["sources"] if s["kind"] == "external")
     assert result["outcome"] == "Routed"
-    assert len(result["retained_objects"]["selected_path_routes"]) == 2
+    assert [r["device"] for r in result["retained_objects"]["selected_path_routes"]] == [
+        "edge-wan-rtr", "distribution-rtr"]
+    assert f.c.get(catalog).status_code == 403
+    assert f.c.get(url).status_code == f.c.post(url).status_code == 403
+    assert f.client("lead").get(url).raise_for_status().json()["report"] == report
+    assert [n["network"] for n in f.c.get(f.listing).json()["networks"]] == [f.local]
+    assert json.dumps([devices, evidence], sort_keys=True) == originals
     if overlap:
         network(f.path, f.other, "Conflicting", "192.0.2.8/30")
     assert f.c.get("/api/access/context").json() == before
