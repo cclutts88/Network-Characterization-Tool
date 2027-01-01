@@ -52,6 +52,8 @@ def test_help_starts_with_available_actions():
     assert "latest hold or release" in recovery and "older builds" in recovery
     assert "checksum and decision count kept separately" in recovery
     assert "stop and keep both copies" in recovery
+    assert "this installation and database" in recovery and "grants no access" in recovery
+    assert "Check retirement history too" in recovery
     assert "receipt protection and saved accounts" in recovery and "receipt protection and saved accounts" in SHELL_SCRIPT
     assert "Save the original Arkime response" in SHELL_SCRIPT
     assert "Save just this page as JSON" in SHELL_SCRIPT

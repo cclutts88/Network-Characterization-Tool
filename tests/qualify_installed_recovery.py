@@ -194,6 +194,32 @@ def main():
     actor_plan = [("holder", "protect", 0), ("admin", "protect", 2),
                   ("reviewer", "release", 0), ("admin", "release", 2)]
 
+    def verify_checkpoint(events, *, mismatch=False):
+        # The installer supplies the host identity. Keep the initial DB lineage on
+        # the second disk and recompute the head from the observed decision trail.
+        check = dict(installation_id=app, data_identity="bind:" + str(data.resolve()),
+                     lineage_id=ref["lineage"], fallback_sha256=old["sha256"],
+                     retirement_revision=0, retirement_head="root", decisions=len(events),
+                     decision_head="uninitialized")
+        if events:
+            canonical = json.dumps(events[-1], sort_keys=True, separators=(",", ":"))
+            check["decision_head"] = hashlib.sha256(canonical.encode()).hexdigest()
+        script = (KIT / "receipt_checkpoint.py").read_text()
+        def attempt(expected):
+            return subprocess.run(["docker", "exec", "-i", app, "python", "-B", "-c", script],
+                                  input=json.dumps(expected), capture_output=True, text=True, timeout=90)
+        result = attempt(check)
+        assert result.returncode == 0, result.stderr[-300:]
+        assert json.loads(result.stdout) == dict(checkpoint_matches=True, decisions=len(events),
+            holds=[0, 1, 2, 1, 0][len(events)], retirements=0, initialized=bool(events))
+        if mismatch:
+            for key, value in (("lineage_id", "foreign"), ("fallback_sha256", "0"*64),
+                               ("decision_head", "a"*64), ("retirement_revision", 1)):
+                refused = attempt(dict(check, **{key: value}))
+                assert refused.returncode != 0 and refused.stderr.startswith("STOP.") and not refused.stdout
+            print("PASS refused foreign lineage, changed fallback, wrong head and retirement mismatch")
+        print("PASS independent installation checkpoint", len(events))
+
     def inspect(action, count):
         payload = (KIT / "qualify_packaged_recovery.py").read_text()
         line = run("docker", "exec", "-i", "-e", "NCT_E5_DRILL=synthetic-only", "-e",
@@ -217,11 +243,14 @@ def main():
     if step:
         assert cid == ref["runtime"]
         print("PASS automatic startup", stage, cid[:12])
+        verify_checkpoint(ref["history"], mismatch=stage == "released")
+        assert stamp(authority) == ref["stamp"]
     if stage == "fresh":
         close(request)
         assert host.read()["verification_mode"] == "fresh_normal_sign_in"
         assert host.read()["controller_sign_in_verified"]
         ref["original"] = cid
+        ref["lineage"] = json.loads((authority / "lineage-binding.json").read_bytes())["lineage_id"]
         inspect("init", 0)
         artifact = authority / "receipt-fallback.tar"
         assert not artifact.exists()
@@ -232,6 +261,9 @@ def main():
         artifact.chmod(0o600)
         inspect("qualify", 0)
         shutil.copyfile(KIT / "return.tgz", artifact)
+        before = stamp(authority)
+        verify_checkpoint([], mismatch=True)
+        assert before == stamp(authority)
         inspect("early", 1)
     elif stage == "upgrade":
         inspect("read", 1)
@@ -292,6 +324,7 @@ def main():
         inspect("read", 4)
         print("PASS incompatible image refused after final release")
     archive = SAFE / ("history-" + str(step))
+    verify_checkpoint(ref["history"])
     shutil.copytree(authority, archive)
     ref.update(boot=boot, runtime=cid, stamp=stamp(authority))
     assert stamp(archive) == ref["stamp"]

@@ -35,11 +35,34 @@ Run the entry point as root with assertions enabled once per boot. Require the c
 
 This test uses synthetic permissions and evidence, a trial qualification record, and controlled starts through Recovery. It does not enable live decisions, exercise automatic startup or certify a different release, machine layout or vault key transfer.
 
+### Verify one installation before analyst access
+
+Use the offline check for a single quiet installation. It cannot enroll a fallback, activate analyst actions or grant permissions. A match only describes the instant checked. Leave actions off if the current independent record is unavailable, if an operation is in progress or if the check fails. Preserve the original data, independent history, fallback and all recovery copies for review.
+
+1. Confirm the application and installed Recovery helper are the tested versions. Confirm the running container has the intended data and separate history mounts. Use the exact fallback package from the successful recovery rehearsal. The host must already have its protected qualification record and package. Never substitute a trial record for live qualification.
+2. Get the latest approved checkpoint from separate custody. Use a single JSON object with the fields below. Never build the expected record from the copy being evaluated. Check the trusted fallback checksum against the rehearsal report. Keep the checkpoint current after each decision or retirement. A previous matching pair cannot establish currency.
+3. From the foundation checkout on the isolated administration machine, use the verified script with the intended local application container. The command reads the trusted checkpoint from standard input. The script uses the installed application's existing history checks, reads the database with its current journal and takes the existing history lock without creating it. No password or vault key belongs in the checkpoint.
+
+```sh
+docker exec -i "$NCT_CONTAINER" python -B -c "$(cat app/receipt_checkpoint.py)" < "$TRUSTED_CHECKPOINT"
+```
+
+4. Require a successful exit, `checkpoint_matches` set to true and the expected decision, active hold and retirement counts. A busy or changing installation can stop the check. Retry only after it is quiet. An unexplained mismatch needs investigation. Do not replace the trusted record to make a check pass. Recheck after any change or restore.
+
+| Field | Independent source |
+| --- | --- |
+| `installation_id`, `data_identity`, `lineage_id` | Approved installation name, exact storage identity including the binding prefix, and original database lineage |
+| `fallback_sha256` | SHA-256 of the entire tested fallback archive |
+| `decisions`, `decision_head` | Total protected and released decisions and the latest decision receipt checksum. Only a never-initialized installation uses 0 and `uninitialized`. An initialized history at zero uses its minimum-record checksum. |
+| `retirement_revision`, `retirement_head` | Latest retirement revision and event digest. Use 0 and `root` only for independently verified empty retirement history. |
+
+Use integers for counts and revisions. All other values are exact strings. The retirement count can be smaller than the latest revision when numbering skips a value. An old copy that agrees with its own old checkpoint can pass. Independent custody and freshness are essential. The check does not validate a new release, establish who issued the trusted record or replace the full evidence comparison. This offline verifier also rejects duplicate JSON keys. The staged decision service does not replace that check.
+
 ### Full installation and rollback rehearsal
 
 Use `tests/qualify_installed_recovery.py` only in a disposable, disconnected guest with a blank Docker engine and Python 3.11 or later. This exercises the real offline installer and the installed Update and Recovery service using its authenticated web requests. The synthetic protection record cannot authorize a live installation.
 
-1. Verify the full fresh package at `/opt/package`. Place both rehearsal scripts (`qualify_installed_recovery.py` and `qualify_packaged_recovery.py`) in `/opt/kit`. Build `new.tgz` from the next compatible revision and `return.tgz` from the original installer image, each listing the other as an accepted source. Include the builder outputs as `new.json` and `return.json` and an incompatible control as `legacy.tgz`. Pin every kit file by name and SHA-256 in `pins.json`. Verify the entire guest image independently.
+1. Verify the full fresh package at `/opt/package`. Place both rehearsal scripts (`qualify_installed_recovery.py` and `qualify_packaged_recovery.py`) and `app/receipt_checkpoint.py` in `/opt/kit`. Build `new.tgz` from the next compatible revision and `return.tgz` from the original installer image, each listing the other as an accepted source. Include the builder outputs as `new.json` and `return.json` and an incompatible control as `legacy.tgz`. Pin every kit file by name and SHA-256 in `pins.json`. Verify the entire guest image independently.
 2. Use a persistent system disk and a separate blank ext4 disk at `/dev/vdb`, mounted on `/mnt/drill`. Disconnect all external network adapters. Boot with `nct.isolated=1`. Run the installed rehearsal script as root after Docker starts, with assertions enabled. Let the installer prompt for the generated administrator password. The script answers those prompts locally.
 3. Keep both disks through five cold boots. Require `FULL_PASS` for the expected step, flush and unmount the checkpoint disk, then shut down before each restart. Never start NCT manually between boots. Keep the five logs and the latest checkpoint checksum outside the guest.
 

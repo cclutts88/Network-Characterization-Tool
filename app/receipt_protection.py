@@ -241,12 +241,9 @@ def decide(db_path, session, receipt, *, action, reason, expected_revision):
         db.execute("BEGIN IMMEDIATE")
         p, latest, _ = read(root, cfg.data_identity)
         _ensure(not os.path.lexists(root / guard.HOLD_FILE), "Recovery is incomplete")
-        lineage, retired = guard._event_receipts(db)
-        water = guard._read_high_water(root, p)
-        binding = guard._read_binding(root, p)
-        _ensure(binding and binding["lineage_id"] == lineage and water
-                and all(water[k] == v for k,v in guard._head(lineage, retired).items()))
-        guard._validate_mirrored_events(root, retired, len(retired))
+        from app.receipt_checkpoint import retirement_history
+        head, retired = retirement_history(db, root, p)
+        lineage = head["lineage_id"]
         verify_database(db, p, latest)
         encounter = receipt["import_id"]
         actual = _identity(db, encounter)

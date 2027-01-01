@@ -1,5 +1,6 @@
 """Isolated decision/recovery tests. Synthetic qualification records are fixture-only."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import sqlite3
 import threading
@@ -18,7 +19,7 @@ from test_individual_access import lab
 
 
 def backup(db_path, target):
-    with sqlite3.connect(db_path) as source, sqlite3.connect(target) as dst:
+    with closing(sqlite3.connect(db_path)) as source, closing(sqlite3.connect(target)) as dst:
         source.backup(dst)
 
 
