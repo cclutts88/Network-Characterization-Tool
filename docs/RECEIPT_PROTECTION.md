@@ -18,6 +18,23 @@ A restored receipt keeps its newest decision. If the receipt is absent from an o
 
 Run `python tests/qualify_receipt_fallback.py` in a disconnected copy with two trusted source archives, each containing `app` and `scripts` at its root. Use the earlier compatible application for `fallback.tar` and the pre-protection version for `legacy.tar`. The rehearsal uses temporary data and a separate application process for each stage. It tests the fallback before recording a trial qualification and checks both older application and helper refusal. Trial records cannot authorize a live installation. Keep the tested archives and their checksums with the test results.
 
+### Packaged fallback on a replacement machine
+
+Keep the latest independent history even when the data backup is older. Whenever a decision changes, preserve a new verified copy and keep its checksum and decision count somewhere independent of the transfer disk. An old copy can still pass its own checksum and silently omit a later release. Stop if you cannot establish which copy is current. Preserve the original installation identity, data path, container name, backup record and snapshot, exact tested packages, matching Recovery helper and fallback qualification. Protect any separate vault recovery key through the established key recovery process. Never put keys in the report.
+
+For the isolated disk rehearsal, use `tests/qualify_packaged_recovery.py` as the guest entry point. Use only disposable Linux machines with no network adapter, an empty local Docker engine, Python 3.11 or later, and a separate writable transfer disk mounted at `/mnt/drill`. Check the guest and package checksums independently before boot. Set `nct.isolated=1` on each boot. Supply the following trusted files under `/opt/kit`:
+
+- `primary.tgz`, `fallback.tgz` and `legacy.tgz` are distinct packaged images. The legacy control must lack protection support.
+- `primary/scripts` holds the staged host helper and its dependencies. `legacy-host.py` is the pinned 6f5a3f1 helper. `checks.json` maps relative file names to their SHA-256 checksums.
+
+Run the entry point as root with assertions enabled once per boot. Require the correct stage's `PERSIST_PASS` before continuing. Keep the three boot logs with the test results.
+
+1. Boot with `nct.stage=source` and a blank transfer disk. Verify the trial restore succeeds and record the printed `ANCHOR` separately. Shut down and detach the source system disk.
+2. Start a clean replacement with the transfer disk, `nct.stage=replace` and `nct.anchor=<recorded checksum>`. Confirm the transferred fallback restores one active hold and one release. Missing or conflicting decisions must stop startup.
+3. Keep the installed images. Reboot that replacement with the same disks and checksum, using `nct.stage=restart`. Check both decisions before releasing the remaining test hold. Verify both releases after restarting the fallback and verify incompatible rollback still fails. Record `NEWEST` separately for `latest-manifest` and `latest-history`. The original transfer remains a three-decision checkpoint. Only the newer copy includes all four decisions.
+
+This test uses synthetic permissions and evidence, a trial qualification record, and controlled starts through Recovery. It does not enable live decisions, exercise automatic startup or certify a different release, machine layout or vault key transfer.
+
 ### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
