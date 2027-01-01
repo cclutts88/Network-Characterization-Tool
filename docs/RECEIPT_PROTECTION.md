@@ -90,6 +90,17 @@ Use `tests/qualify_installed_recovery.py` only in a disposable, disconnected gue
 
 Keep these instructions with the recovery material. Rolling back can restore older Help wording. After machine loss, compare the installation's independent history with the latest separately recorded decision count and checksum. An outdated copy can pass its own checksum. If the latest copy cannot be established, stop and preserve all copies.
 
+### First decision and replacement checks on 1 January 2027
+
+The two offline tests used the same application and Recovery code under different build identities. These packages test handling of version changes and data persistence. They do not demonstrate migration between different protection formats.
+
+| Package | SHA-256 |
+| --- | --- |
+| Fallback 6da6c9937 | `acd61472cd08103961db01d0a37a68fd54edea65ba049ac97fa66ca524ec2ae6` |
+| Update 0c71a6b46 | `0f4ff1fa54f616b04581f01454e92e35e37896777a602a0ead1435e877659923` |
+
+Linux and local Proxmox each completed all five installation boots and three replacement boots. Both packages read the same four decisions. Recovery refused an incompatible start after the last release in both rehearsals. The trial used synthetic installation identities, four users, three grants, three receipts across two scopes and two original files. The separate source trial restored and released a hold using an earlier compatible reader. The synthetic key recovery checks used temporary keys and blocked use without matching trust. Neither the test records nor a verified machine backup can qualify a live installation on their own.
+
 ### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
