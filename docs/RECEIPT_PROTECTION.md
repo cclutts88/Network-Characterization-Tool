@@ -112,6 +112,16 @@ The disconnected rehearsal starts with the older test console and a synthetic in
 
 This checks a populated transition before the first hold. The test uses one archived copy. It cannot approve the live host, replace the comparison of both pairs of history folders or establish independent key custody.
 
+### Field console rehearsal
+
+On 1 January 2027, the running 6f5a3f1 installation matched the saved starting record. The Recovery service was enabled and running. Its on-demand console was closed with a successful exit. The installed and previous console images, service file, managed access, active history and both archive pairs passed comparison. All four linked Recovery records and their helper backup files matched. The inspection covered 141 application tables and four vault tables. Only sign-in sessions changed. All 96,064 inventoried paths and file contents matched.
+
+The administrator read the retained 4530211 software image from the host and verified its configuration and ordered layers. Only the verified software was copied to temporary Proxmox storage. The disconnected Linux guest used synthetic data, two different pairs of history folders and an archived configuration. Sample audit and reconciliation files tested preservation without recreating the original incident. The field migration manifest was `3605065402cadaf5d496f199e89f346c3a3d97ee5c6dc32ac262fd37c8b566e1`. The guest rejected a different console package, two possible active histories, a wrong binding and missing setup. No older-console override was used.
+
+Eight distinct boots and shutdowns covered installation, migration, the demonstration version, Recovery interruption and reversal, both application updates listed above, rollback and restart. The fallback kept the later retirement, both downloads and the separately recovered later file. Both archive pairs retained their contents and file timestamps.
+
+This qualifies the tested transition before enrollment. No live migration or activation was performed. The host still needs its actual package preflight, installation-specific fallback verification and independent first enrollment review. Analyst permissions alone cannot authorize a first hold. Analysts never supply the independent record.
+
 ### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
