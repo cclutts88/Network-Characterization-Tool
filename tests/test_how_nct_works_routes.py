@@ -50,6 +50,9 @@ def test_help_starts_with_available_actions():
     assert "After a restore in How NCT Works" in SHELL_SCRIPT
     recovery = full.split("<summary>After a restore", 1)[1].split("</details>", 1)[0]
     assert "latest hold or release" in recovery and "older builds" in recovery
+    assert "checksum and decision count kept separately" in recovery
+    assert "stop and keep both copies" in recovery
+    assert "receipt protection and saved accounts" in recovery and "receipt protection and saved accounts" in SHELL_SCRIPT
     assert "Save the original Arkime response" in SHELL_SCRIPT
     assert "Save just this page as JSON" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned

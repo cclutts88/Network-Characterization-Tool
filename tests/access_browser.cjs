@@ -96,7 +96,7 @@ const replies=require('node:readline').createInterface({input:proc.stdout})[Symb
    const field=key=>page.locator('input[data-id="'+key+'"]');
    await field('protect_receipt').waitFor();
    await field('protect_receipt').focus();
-   await page.waitForFunction(()=>document.querySelector('#nct-guide-description')?.innerText.includes('latest hold or release'));
+   await page.waitForFunction(()=>document.querySelector('#nct-guide-description')?.innerText.includes('verified independent history'));
    assert.ok(!await field('release_receipt').isChecked());
    await page.fill('#reason','Verify staged receipt access');
    await field('release_receipt').check();

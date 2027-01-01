@@ -27,7 +27,7 @@ GROUPS = {
     },
 }
 EXPLANATIONS = {
-    "protect_receipt": "Stage a scope permission to protect a saved Arkime Sessions receipt against retirement. Requires Arkime access. No protection is applied by granting access. Actions remain unavailable until Recovery safeguards are verified. Restoring an older backup keeps the latest hold or release.",
+    "protect_receipt": "Stage a scope permission to protect a saved Arkime Sessions receipt against retirement. Requires Arkime access. No protection is applied by granting access. Actions remain unavailable until Recovery safeguards are verified. Keeping the latest hold or release after a restore requires the current, verified independent history.",
     "release_receipt": "Stage permission to release an Arkime protection with a reason. Requires Arkime access and both permissions to release your own hold. Release does not retire evidence. Actions remain unavailable until Recovery safeguards are verified.",
     "nmap": "Start Standard scans of selected Saved Networks or all current and future eligible networks in this scope. Limit a person under Scan access. Role grants alone cover the scope. The active review and Nmap authorization must match. No manual targets, schedules or access to scan files.",
     "inventory": "Read retained hosts in the selected scope. Export requires a separate permission.",
