@@ -35,6 +35,14 @@ Run the entry point as root with assertions enabled once per boot. Require the c
 
 This test uses synthetic permissions and evidence, a trial qualification record, and controlled starts through Recovery. It does not enable live decisions, exercise automatic startup or certify a different release, machine layout or vault key transfer.
 
+### Upgrade Recovery before the first hold
+
+The transition from 6f5a3f1 is for a host administrator. Leave the running application in place and close the Recovery console. Preserve the active history, its separate archive, earlier Recovery records, an independent backup and the vault recovery material. A live installation needs a separately verified record of its original database identity. If that record was never kept, preserve all copies and arrange an independent first enrollment review. A checksum recorded today can detect later changes. It cannot establish what was on the machine before today.
+
+Use the reviewed migration package and the tested console image. Run `scripts/nct_protection_migration.py` from that package with `--manifest` for the SHA-256 checksum of the reviewed `PACKAGE-MANIFEST.sha256` file and `--binding-sha256` for the independently retained checksum of the active `lineage-binding.json`. With no action selected it only checks prerequisites. Stop on any mismatch. Never substitute the rehearsal setting or copy an old history over the current one.
+
+In a disconnected rehearsal, use `--apply` to upgrade Recovery. Use `--rollback` for an interrupted change or `--revert` to undo a completed helper upgrade while the original application is still in place. Supply the same two checksums each time. Check the saved migration status first. A failed upgrade may already have restored the previous helper. If recovery fails or the status is unclear, preserve the journal and backups and request administrator review. Stop if fallback material or protection decisions already exist. Never remove those records to make a reversal work. Use Update and Recovery separately for the application and its backup. Compare permissions, vault access, original files and the latest retirement decisions after each change. A successful helper upgrade leaves analyst actions disabled.
+
 ### Verify one installation before analyst access
 
 Use the offline check for a single quiet installation. It cannot enroll a fallback, activate analyst actions or grant permissions. A match only describes the instant checked. Leave actions off if the current independent record is unavailable, if an operation is in progress or if the check fails. Preserve the original data, independent history, fallback and all recovery copies for review.

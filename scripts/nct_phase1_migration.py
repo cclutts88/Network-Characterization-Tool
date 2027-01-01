@@ -115,6 +115,8 @@ def historical_match(observed, expected, recorded=None):
 
 class Migration(transaction["Upgrade"]):
     revert = False
+    before, after = ORIGINAL, CANDIDATE
+    changes_unit = True
     # The prepared journal atomically replaces the active path after archival.
     keep_until_prepared = True
 
@@ -228,8 +230,8 @@ class Migration(transaction["Upgrade"]):
         plan = super().preflight()
         self.check_schema()
         self.check_access(plan["app"])
-        if not plan["unit_change"] or plan["console"]["State"]["Running"]:
-            raise ValueError("Expected the previous service with Recovery console closed")
+        if plan["unit_change"] != self.changes_unit or plan["console"]["State"]["Running"]:
+            raise ValueError("Expected the supported service with Recovery console closed")
         self.finished_upgrade(plan)
         return plan
 
@@ -239,12 +241,16 @@ class Migration(transaction["Upgrade"]):
             journal["prior_receipts"] = self.history
         super().phase(journal, phase)
 
+    def previous_unit(self, journal):
+        return journal["original_unit_sha256"] if self.changes_unit else journal["unit_sha256"]
+
     def check_origin(self, journal):
         if (journal.get("migration_manifest") != self.manifest
-                or journal.get("source_hashes") != CANDIDATE
-                or any(journal["backup_hashes"].get(n) != v for n, v in ORIGINAL.items())
+                or journal.get("source_hashes") != self.after
+                or any(journal["backup_hashes"].get(n) != v for n, v in self.before.items())
                 or journal["backup_hashes"].get(self.path.name) != journal["config_sha256"]
-                or not journal.get("original_unit_sha256")):
+                or ("original_unit_sha256" in journal) != self.changes_unit
+                or (self.changes_unit and not journal["original_unit_sha256"])):
             raise ValueError("Unrelated migration history")
         self.verified_backup(journal)
         prior = journal["old_console"]
@@ -255,7 +261,7 @@ class Migration(transaction["Upgrade"]):
         if not re.fullmatch("[a-f0-9]{64}", first):
             raise ValueError("Missing original receipt identity")
         self.history = self.check_history("helper-upgrade-" + first + ".json", prior,
-                                          journal["config_sha256"], journal["original_unit_sha256"])
+                                          journal["config_sha256"], self.previous_unit(journal))
         if self.history != journal["prior_receipts"]:
             raise ValueError("Earlier Recovery receipts changed")
 
@@ -271,7 +277,7 @@ class Migration(transaction["Upgrade"]):
         if (journal.get("contract") != "nct-helper-upgrade-v1"
                 or journal.get("config_path") != str(self.path)
                 or journal["config_sha256"] != plan["config_sha256"]
-                or journal["original_unit_sha256"] != plan["unit_before"]
+                or self.previous_unit(journal) != plan["unit_before"]
                 or fingerprint(journal["old_console"]) != fingerprint(plan["console"])
                 or self.engine.exists(journal["candidate_name"])
                 or self.engine.exists(journal["retained_name"])):
@@ -282,7 +288,7 @@ class Migration(transaction["Upgrade"]):
         self.release()
         self.check_origin(journal)
         for n in FILES:
-            if digest_file(protected(self.path.parent / n)) not in {ORIGINAL[n], CANDIDATE[n]}:
+            if digest_file(protected(self.path.parent / n)) not in {self.before[n], self.after[n]}:
                 raise ValueError("Unrecognized installed helper")
         if not self.revert:
             return self.require_unfinished(journal)
@@ -299,7 +305,7 @@ class Migration(transaction["Upgrade"]):
                 or digest_file(self.path) != journal["new_config_sha256"]
                 or digest_file(self.unit) != journal["unit_sha256"]
                 or self.engine.exists(journal["candidate_name"])
-                or any(digest_file(self.path.parent / n) != CANDIDATE[n] for n in FILES)):
+                or any(digest_file(self.path.parent / n) != self.after[n] for n in FILES)):
             raise ValueError("Migration changed or console is open. Reversal refused")
 
 
