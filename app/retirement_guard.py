@@ -213,7 +213,16 @@ def provision_retirement_guard(
     return body
 
 
+def _current_provisioning(guard_dir: Path, data_identity: str) -> dict:
+    from app.receipt_protection import read
+    return read(guard_dir, data_identity)[0]
+
+
 def _provisioning(guard_dir: Path, data_identity: str) -> dict:
+    # This entry point is called from the original Recovery helper's embedded audit.
+    # Never admit the newer format through it, even in an upgraded application.
+    if os.path.lexists(guard_dir / "receipt-history"):
+        raise RetirementGuardError("A protection-aware Recovery helper is required")
     value = _read_receipt(guard_dir / PROVISIONING_FILE)
     if value.get("contract") != GUARD_CONTRACT:
         raise RetirementGuardError("retirement guard contract is unsupported")
@@ -795,7 +804,7 @@ def mark_retirement_restore_hold(
     guard = guard_dir.absolute()
     _secure_directory(guard)
     with _guard_lock(guard):
-        _provisioning(guard, data_identity)
+        _current_provisioning(guard, data_identity)
         _secure_directory(guard / "events")
         _secure_directory(guard / "audit")
         return _hold_locked(
@@ -827,7 +836,8 @@ def reconcile_retirement_restore(
     _separate_paths(data_dir, guard)
     _secure_directory(guard)
     with _guard_lock(guard):
-        provisioning = _provisioning(guard, data_identity)
+        from app.receipt_protection import read, verify_database
+        provisioning, protected, _ = read(guard, data_identity)
         _secure_directory(guard / "events")
         _secure_directory(guard / "audit")
         (guard / RECONCILIATION_DIR).mkdir(mode=0o700, exist_ok=True)
@@ -875,6 +885,7 @@ def reconcile_retirement_restore(
         mirrored = [_read_receipt(path) for path in mirrored_paths]
         mirrored.sort(key=lambda item: int(item.get("revision", -1)))
         with connect_database(db_path) as db:
+            verify_database(db, provisioning, protected)
             lineage_id, current = _event_receipts(db)
             # A verified pre-v9 backup has no retirement lineage. The candidate's
             # exact v9 migration creates an empty lineage before this function is
@@ -935,6 +946,10 @@ def reconcile_retirement_restore(
                 if int(current_head["revision"]) < int(item.get("revision", -1))
                 <= int(high_water["revision"])
             ]
+            for item in missing:
+                if (item.get("source_family") == "arkime_sessions_import"
+                        and protected.get(item.get("encounter_id"), {}).get("action") == "protect"):
+                    raise RetirementGuardError("Retirement conflicts with a protected receipt")
             if missing:
                 db.execute("BEGIN IMMEDIATE")
                 previous = current_head["event_digest"]
@@ -1033,7 +1048,7 @@ def check_retirement_guard(
         _, guard = _separate_paths(data_dir, guard_dir)
         _secure_directory(guard)
         with _guard_lock(guard):
-            provisioning = _provisioning(guard, data_identity)
+            provisioning = _current_provisioning(guard, data_identity)
             _secure_directory(guard / "events")
             _secure_directory(guard / "audit")
             authority_validated = True
@@ -1181,7 +1196,7 @@ def check_retirement_guard_head(
         _, guard = _separate_paths(data_dir, guard_dir)
         _secure_directory(guard)
         with _guard_lock(guard):
-            provisioning = _provisioning(guard, data_identity)
+            provisioning = _current_provisioning(guard, data_identity)
             _secure_directory(guard / "events")
             _secure_directory(guard / "audit")
             authority_validated = True

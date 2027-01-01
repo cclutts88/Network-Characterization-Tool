@@ -494,6 +494,18 @@ class Upgrade:
         if digest_file(protected(self.unit)) not in {journal["unit_sha256"], journal.get("original_unit_sha256")}:
             raise ValueError("Helper service configuration changed; preserve the upgrade journal")
         backup = self.verified_backup(journal)
+        host = Host(self.config, self.engine, initialize_state=False)
+        if host.protection_required():
+            # The reviewed application fallback is independent of helper rollback.
+            # Until other helper versions are qualified, pin these exact helpers.
+            saved = json.loads((backup / self.path.name).read_text())
+            if (any(saved.get(k) != self.config.get(k) for k in (
+                    "retirement_guard_dir", "retirement_guard_required", "container", "data_dir", "state_dir"))
+                    or any(digest_file(self.source / n) != journal["backup_hashes"][n]
+                           for n in FILES)):
+                raise ValueError("Receipt protection blocks rollback to an unverified Recovery helper")
+            target = self.engine.inspect(self.config["container"])
+            host.require_protection_runtime(target["Image"], target=target, check_data=True)
         self.check_manager(restoring_unit="original_unit_sha256" in journal)
         self.phase(journal, "rollback_intent")
         self.service("stop")

@@ -48,6 +48,8 @@ def test_help_starts_with_available_actions():
     assert "After a restore" in full and "File modification time" in full
     assert "matching protected key from outside" in full and "matching protected key" not in assigned
     assert "After a restore in How NCT Works" in SHELL_SCRIPT
+    recovery = full.split("<summary>After a restore", 1)[1].split("</details>", 1)[0]
+    assert "latest hold or release" in recovery and "older builds" in recovery
     assert "Save the original Arkime response" in SHELL_SCRIPT
     assert "Save just this page as JSON" in SHELL_SCRIPT
     assert "Start SSH and collect" not in assigned and "What each permission allows" in assigned

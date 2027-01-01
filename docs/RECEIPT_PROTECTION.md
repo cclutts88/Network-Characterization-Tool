@@ -6,7 +6,19 @@ Administrators can prepare two separate permissions in Accounts and custom roles
 
 ## Conditions for enabling actions
 
-The first supported source is an Arkime Sessions receipt. The rules below are acceptance criteria. The action buttons, decision history and recovery safeguards are still pending.
+Arkime Sessions receipts are the first supported source. The decision service and Recovery checks are available for isolated trials. The live action buttons remain disabled. Before rollout, qualify the exact packaged application, separately retained fallback and Recovery helper against the intended storage and replacement machine.
+
+### What to keep through a restore
+
+Preserve the independent retirement history alongside the installation. It holds the permanent compatibility requirement and a numbered record of protections and releases. Keep it separate from data backups. Never replace it with the copy from an older backup. Preserve the verified fallback and its qualification record separately from the restored data. A missing or damaged history requires recovery review.
+
+A restored receipt keeps its newest decision. If the receipt is absent from an older backup, its history stays attached to its original identity. A different receipt sharing the same file is unaffected. Releasing a hold leaves the original in place and requires a fresh retirement review. The compatibility requirement remains even when there are no current holds.
+
+### Offline rehearsal
+
+Run `python tests/qualify_receipt_fallback.py` in a disconnected copy with two trusted source archives, each containing `app` and `scripts` at its root. Use the earlier compatible application for `fallback.tar` and the pre-protection version for `legacy.tar`. The rehearsal uses temporary data and a separate application process for each stage. It tests the fallback before recording a trial qualification and checks both older application and helper refusal. Trial records cannot authorize a live installation. Keep the tested archives and their checksums with the test results.
+
+### Acceptance criteria
 
 1. Verify the exact fallback build on isolated data. It must start with protected and released receipts, block retirement of protected receipts, carry forward newer decisions after restore and reject conflicting history. Check that the same tested build is still available when the first hold is requested. A version label alone is insufficient.
 2. Before committing the first hold, make the installation's minimum recovery capability durable outside the restored files. Once set, it must survive restarts, releases and older backups. Older incompatible software must never regain write access. Check ordinary updates, helper downgrade, application rollback, restore, interrupted startup, restart without a data swap and replacement-machine recovery. Verify compatibility before database initialization or migration.

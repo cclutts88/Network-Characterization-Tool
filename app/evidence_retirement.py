@@ -105,6 +105,14 @@ def _canonical_text(value: object, name: str, *, maximum: int = 500) -> str:
     return text
 
 
+def _check_receipt_protection(db, family, encounter, impact):
+    from app.receipt_protection import FAMILY, retirement_revision
+    if family == FAMILY:
+        revision = retirement_revision(db, encounter)
+        if revision:
+            impact.append(f"Protection released at decision {revision}. Review retirement separately.")
+
+
 def _retirement_impact(
     source_family: str,
     encounter_id: str,
@@ -457,6 +465,7 @@ def retire_evidence(
             identity_count=len(identities),
             identity_snapshot_sha256=snapshot_sha256,
         )
+        _check_receipt_protection(db, source_family, encounter_id, impact)
         if (
             expected_impact_sha256 is not None
             and expected_impact_sha256 != _digest(impact)
@@ -556,13 +565,11 @@ def preview_evidence_retirement(
             "WHERE sealed=1 ORDER BY revision DESC LIMIT 1"
         ).fetchone()
         authority_revision = int(head[0]) if head else 0
-    impact = _retirement_impact(
-        source_family,
-        encounter_id,
-        authority_revision=authority_revision,
-        identity_count=len(identities),
-        identity_snapshot_sha256=snapshot_sha256,
-    )
+        impact = _retirement_impact(
+            source_family, encounter_id, authority_revision=authority_revision,
+            identity_count=len(identities), identity_snapshot_sha256=snapshot_sha256,
+        )
+        _check_receipt_protection(db, source_family, encounter_id, impact)
     confirmation = (
         f"RETIRE {source_family} {encounter_id} AT {authority_revision} "
         f"{snapshot_sha256[:12]}"

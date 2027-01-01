@@ -548,6 +548,27 @@ class SliceReader:
 
 # Run against the *installed* application's receipts and schema. Startup and normal
 # health checks may advance a mirror or persist a hold. This check must do neither.
+PROTECTION_AUDIT = """
+import json,sys
+from pathlib import Path
+from app import receipt_protection, retirement_guard
+root = Path(sys.argv[1])
+retirement_guard._secure_directory(root)
+authority, latest, _ = receipt_protection.read(root, sys.argv[2], inspect_pending=True)
+if authority["installation_id"] != sys.argv[3] or authority["contract"] != receipt_protection.CONTRACT:
+    raise ValueError("Incompatible receipt protection")
+if len(sys.argv) > 4:
+    path = Path(sys.argv[4])
+    # A cleanly stopped WAL database cannot create sidecars on a read-only mount.
+    # Never bypass a journal that could contain more recent decisions.
+    import os
+    clean = not any(os.path.lexists(str(path) + suffix) for suffix in ("-wal", "-journal"))
+    with receipt_protection.connect_database(path, read_only=True, immutable=clean) as db:
+        receipt_protection.verify_database(db, authority, latest)
+print(json.dumps([authority["contract"], root.stat().st_dev, root.stat().st_ino]))
+"""
+
+
 RETIREMENT_AUDIT = """
 import json, os, sqlite3, sys
 from pathlib import Path
@@ -560,7 +581,7 @@ if os.path.lexists(root / guard.HOLD_FILE):
     hold = guard._read_receipt(root / guard.HOLD_FILE)
     if not restore or hold.get("operation_id") != restore[0] or hold.get("reason") != "restore requires retirement reconciliation":
         raise ValueError("Retirement protection is on hold")
-provisioning = guard._provisioning(root, identity)
+provisioning = getattr(guard, "_current_provisioning", guard._provisioning)(root, identity)
 binding = guard._read_binding(root, provisioning)
 water = guard._read_high_water(root, provisioning)
 if provisioning["installation_id"] != owner or not binding or not water:
@@ -1022,6 +1043,50 @@ class Host:
             raise ValueError(message)
         return True
 
+    def protection_required(self):
+        root = self.retirement_guard
+        path = root / "provisioning.json"
+        if not os.path.lexists(root / "receipt-history"):
+            if not os.path.lexists(path):
+                if self.config.get("retirement_guard_required"):
+                    raise ValueError("Required retirement history is missing")
+                return False
+            if not path.is_symlink() and path.is_file():
+                if json.loads(path.read_bytes()).get("contract") == "nct-retirement-guard-v1":
+                    return False
+        return True
+
+    def require_protection_runtime(self, image, *, target=None, check_data=False):
+        """A stopped writer may finish an intact pending decision after read-only admission."""
+        if not self.protection_required():
+            return
+        root = self.retirement_guard
+        self.ensure_retirement_guard_storage(create=False)
+        if target is not None:
+            self.guard_declared(target, required=True)
+            mounts = [m for m in target["Mounts"] if m["Destination"] == "/data"]
+            if (len(mounts) != 1 or mounts[0]["Type"] != "bind"
+                    or Path(mounts[0]["Source"]).resolve() != self.data.resolve()
+                    or any(m["Destination"].startswith("/data/") for m in target["Mounts"])):
+                raise ValueError("Protected writer requires the exact evidence folder")
+        options = ["--read-only", "--mount", f"type=bind,src={root},dst=/retirement-guard,readonly"]
+        command = ["-B", "-c", PROTECTION_AUDIT, "/retirement-guard", self.retirement_data_identity,
+                   self.config["container"]]
+        if check_data:
+            options.extend(["--mount", f"type=bind,src={self.data},dst=/data,readonly"])
+            command.append("/data/analyzer.db")
+        try:
+            output = self.run_helper(image, options, command)
+            if json.loads(output) != ["nct-receipt-protection-v1", root.stat().st_dev, root.stat().st_ino]:
+                raise ValueError("Wrong protection contract")
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Receipt protection requires a verified compatible build and history") from exc
+
+    def start_writer(self, container_id):
+        target = self.engine.inspect(container_id)
+        self.require_protection_runtime(target["Image"], target=target, check_data=True)
+        self.engine.command("start", container_id)
+
     def verify_guard_source(self, target):
         """Reject partial or split protection before a new transfer or stop."""
         message = ("NCT and Recovery must use one verified retirement history. "
@@ -1126,6 +1191,7 @@ class Host:
 
     def migrate_restored_retirement_schema(self, image):
         """Apply the candidate's exact migration after a verified backup swap."""
+        self.require_protection_runtime(image, check_data=True)
         self.retirement_helper(
             image,
             [
@@ -1626,6 +1692,7 @@ class Host:
             return {**self.public(), "archived_uploads": archived}
 
     def checkpoint(self, image):
+        self.require_protection_runtime(image, check_data=True)
         self.run_helper(image, ["--mount", f"type=bind,src={self.data},dst=/data"], ["-c",
             "import sqlite3; d=sqlite3.connect('/data/analyzer.db'); r=d.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone(); d.close(); assert r[0]==0, 'Checkpoint busy'"])
 
@@ -1654,7 +1721,11 @@ class Host:
                 raise ValueError("Collection pause identity changed; finalization halted")
         elif not state.get("release_restart_started"):
             raise ValueError("Verified collection pause is missing before finalization")
+        if not state.get("release_restart_started"):
+            self.require_protection_runtime(expected_image, target=target)
         try:
+            if state.get("release_restart_started"):
+                self.require_protection_runtime(expected_image, target=target)
             if path.exists():
                 self.stop_exact(target)
                 lock = self.writer_lock()
@@ -1669,7 +1740,7 @@ class Host:
             self.activity(state, "final_restart", "Account verified — finishing NCT's restart and checking readiness", force=True)
             target = self.target(expected_id=state["verified_runtime_id"])
             if not target["State"]["Running"]:
-                self.engine.command("start", target["Id"])
+                self.start_writer(target["Id"])
             self.verify_health(
                 state,
                 original=state.get(
@@ -1702,6 +1773,7 @@ class Host:
             })
 
     def stop_exact(self, target):
+        # Fencing a failed writer or orphaned helper must work even with damaged history.
         self.engine.command("update", "--restart=no", target["Id"])
         self.engine.command("stop", "--time", "60", target["Id"])
         if self.engine.inspect(target["Id"])["State"]["Running"]:
@@ -2142,7 +2214,7 @@ class Host:
         finally:
             os.close(lock)
         self.activity(state, "evidence", "Evidence matched — restarting NCT with collection paused", force=True)
-        self.engine.command("start", candidate)
+        self.start_writer(candidate)
         self.activity(state, "evidence", "Checking that NCT is ready for sign-in", force=True)
         self.verify_health(state)
 
@@ -2162,6 +2234,7 @@ class Host:
             if digest_file(self.root / state["id"] / "release" / "image.tar") != state["manifest"]["image_sha256"]:
                 raise ValueError("Staged image changed after validation")
             existing_guard = self.verify_guard_source(current)
+            self.require_protection_runtime(state["candidate_image_id"], target=current)
             self.replacement(state)  # Refuse unsupported deployments before stopping.
             state["actor"] = actor
             self.phase(state, "fence_intent", detail="Stopping the original writer before checking and backing up evidence.")
@@ -2207,7 +2280,7 @@ class Host:
                 self.activity(state, "start", "Starting the installed release with collection paused", force=True)
                 os.close(lock)
                 lock = None
-                self.engine.command("start", candidate)
+                self.start_writer(candidate)
                 self.activity(state, "start", "Checking the installed build and health", force=True)
                 self.verify_health(state)
                 self.check_installed_release(state, candidate)
@@ -2277,6 +2350,7 @@ class Host:
             if current["Config"].get("Labels", {}).get("org.nct.update-operation") != state["id"]:
                 raise ValueError("An unrelated replacement occupies the NCT name; restore halted")
         history = self.check_restore_guards(state, original, current)
+        self.require_protection_runtime(original["Image"], target=original)
         if current and current["Id"] != original["Id"]:
             self.stop_exact(current)
         self.stop_exact(original)
@@ -2379,7 +2453,7 @@ class Host:
             )
             return
         try:
-            self.engine.command("start", original["Id"])
+            self.start_writer(original["Id"])
             self.verify_health(state, original=True)
         except Exception:
             self.stop_exact(original)
@@ -2498,7 +2572,7 @@ class Host:
                     state, "compatible_recovery_start_intent",
                     detail="Starting the exact preflighted runtime against the verified restored evidence.",
                 )
-                self.engine.command("start", target["Id"])
+                self.start_writer(target["Id"])
                 self.verify_health(state)
                 self.stop_exact(self.engine.inspect(target["Id"]))
                 lock = self.writer_lock()
@@ -2507,7 +2581,7 @@ class Host:
                     self.verify_evidence(state)
                 finally:
                     os.close(lock)
-                self.engine.command("start", target["Id"])
+                self.start_writer(target["Id"])
                 self.verify_health(state)
             except Exception as exc:
                 if target is not None:
@@ -2810,13 +2884,15 @@ class Host:
                 raise ValueError("Resolve the interrupted update before controlling NCT")
             target = self.target()
             if action == "start":
-                self.engine.command("start", target["Id"])
+                self.start_writer(target["Id"])
             else:
                 if action not in {"stop", "restart"}:
                     raise ValueError("Unsupported recovery action")
+                if action == "restart":
+                    self.require_protection_runtime(target["Image"], target=target)
                 self.stop_exact(target)
                 if action == "restart":
-                    self.engine.command("start", target["Id"])
+                    self.start_writer(target["Id"])
                 self.engine.command("update", "--restart=" + restart_policy(target), target["Id"])
             receipt = {"action": action, "actor": actor, "container_id": target["Id"], "at": time.time()}
             save(self.root / ("control-" + secrets.token_hex(12) + ".json"), receipt)
@@ -2852,6 +2928,7 @@ class Host:
             if self.read()["phase"] not in {"idle", "validated", "complete", "restored", "failed"}:
                 raise ValueError("Resolve the current recovery before preparing an unfinished-work repair")
             original = self.target()
+            self.require_protection_runtime(original["Image"], target=original)
             env = dict(item.split("=", 1) for item in original["Config"].get("Env", []) if "=" in item)
             operation_id = secrets.token_hex(16)
             (self.root / operation_id).mkdir(mode=0o700)
@@ -2895,6 +2972,7 @@ class Host:
             lock = self.writer_lock()
             self.phase(state, "repair_intent", actor=actor, candidate_may_have_written=True)
             try:
+                self.require_protection_runtime(original["Image"], target=original, check_data=True)
                 result = self.work_tool(state, "apply", "--plan-digest", plan_digest, "--actor", actor,
                     "--backup-path", state["backup_path"], "--backup-sha256", state["backup_sha256"])
                 save(self.root / state["id"] / "work-result.json", result)
@@ -2910,7 +2988,7 @@ class Host:
                 os.close(lock)
             try:
                 self.hold_collection(state)
-                self.engine.command("start", original["Id"])
+                self.start_writer(original["Id"])
                 self.verify_health(state, original=True)
             except Exception:
                 self.stop_exact(original)
@@ -2928,7 +3006,7 @@ class Host:
             original = self.target(expected_id=state["original"]["Id"])
             self.phase(state, "repair_cancel_intent", actor=actor)
             try:
-                self.engine.command("start", original["Id"])
+                self.start_writer(original["Id"])
                 self.verify_health(state, original=True)
                 self.engine.command("update", "--restart=" + restart_policy(state["original"]), original["Id"])
                 self.phase(state, "restored", completion_kind="preview_cancel", detail="Unfinished-work preview closed without repair. NCT resumed its previous queue and automation settings.")

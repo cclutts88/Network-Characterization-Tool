@@ -2488,7 +2488,7 @@ def test_runtime_drift_refused_before_fence(tmp_path, change):
     assert not any(call[0] in {"stop", "rename", "start"} for call in engine.calls)
 
 
-@pytest.mark.parametrize("crash_at", ["unlink", "normal_start"])
+@pytest.mark.parametrize("crash_at", ["unlink", "normal_start", "damaged_history"])
 def test_final_restart_replays_without_losing_new_normal_outputs(tmp_path, monkeypatch, crash_at):
     class Crash(BaseException):
         pass
@@ -2505,7 +2505,7 @@ def test_final_restart_replays_without_losing_new_normal_outputs(tmp_path, monke
         return result
     def command(*args):
         result = original_command(*args)
-        if args == ("start", "new") and crash_at == "normal_start":
+        if args == ("start", "new") and crash_at != "unlink":
             (host.data / "new-normal-output.txt").write_text("retained after release")
             raise Crash()
         return result
@@ -2515,6 +2515,14 @@ def test_final_restart_replays_without_losing_new_normal_outputs(tmp_path, monke
         with pytest.raises(Crash):
             host.finalize(state)
     assert host.read()["release_restart_started"] is True
+    if crash_at == "damaged_history":
+        assert not marker.exists() and engine.inspect("new")["State"]["Running"]
+        (host.retirement_guard / "receipt-history").mkdir(mode=0o700, parents=True)
+        resumed = StorageHost(host.config, engine, reconcile=True)
+        assert resumed.read()["phase"] == "interrupted"
+        assert marker.exists() and not engine.inspect("new")["State"]["Running"]
+        assert (host.data / "new-normal-output.txt").read_text() == "retained after release"
+        return
     stops = sum(call[0] == "stop" for call in engine.calls)
     resumed = StorageHost(host.config, engine, reconcile=True)
     assert resumed.read()["phase"] == "complete"
@@ -2524,12 +2532,35 @@ def test_final_restart_replays_without_losing_new_normal_outputs(tmp_path, monke
         assert sum(call[0] == "stop" for call in engine.calls) == stops
 
 
-def test_failed_final_restart_proves_stop_before_reinstating_pause(tmp_path):
+def test_protection_orphan_fencing_and_restart(tmp_path):
+    config = configuration(tmp_path)
+    engine = Engine(config)
+    host = host_module.Host(config, engine)
+    (host.retirement_guard / "receipt-history").mkdir(mode=0o700, parents=True)
+    worker = engine.items["worker"] = copy.deepcopy(engine.items["old"])
+    worker.update(Id="worker", Name="/worker", Mounts=[])
+    note = host.root / "nct-maintenance-helper-test.json"
+    host_module.save(note, dict(name="worker", image=worker["Image"], phase="running"))
+    host_module.Host(config, engine, reconcile=True)
+    assert not worker["State"]["Running"]
+    assert ("rm", "worker") in engine.calls
+    assert json.loads(note.read_text())["phase"] == "stopped"
+    with pytest.raises(ValueError):
+        host.lifecycle("restart", "lead")
+    assert engine.inspect("old")["State"]["Running"]
+    host.lifecycle("stop", "lead")
+    assert not engine.inspect("old")["State"]["Running"]
+
+
+def test_failed_final_restart_proves_stop_before_reinstating_pause(tmp_path, monkeypatch):
     host, engine = planned_host(tmp_path)
     host.apply("d" * 64, "analyst")
     state = host.read()
     host.phase(state, "release_intent", verified_runtime_id="new", verified_result_phase="complete", controller_sign_in_verified=True)
-    host.fail_candidate = True
+    def damaged(*args, **kwargs):
+        (host.retirement_guard / "receipt-history").mkdir(mode=0o700, parents=True)
+        raise ValueError("Candidate failed")
+    monkeypatch.setattr(host, "verify_health", damaged)
     with pytest.raises(ValueError, match="Candidate failed"):
         host.finalize(state)
     assert host.read()["phase"] == "interrupted"

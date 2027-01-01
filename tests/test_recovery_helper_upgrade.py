@@ -226,6 +226,25 @@ def test_crash_after_create_before_id_receipt_recovers_owned_orphan(tmp_path,mon
     assert not any('-upgrade-' in name for name in engine.items)
 
 
+def test_receipt_history_blocks_old_helper_before_stop(tmp_path, monkeypatch):
+    upgrade, engine, calls = fixture(tmp_path, monkeypatch)
+    phase = upgrade.phase
+    def crash(journal, value):
+        phase(journal, value)
+        if value == "files_intent":
+            raise PowerLoss()
+    with monkeypatch.context() as changes:
+        changes.setattr(upgrade, "phase", crash)
+        with pytest.raises(PowerLoss):
+            upgrade.apply()
+    root = upgrade.state.parent / "retirement-guard"
+    (root / "receipt-history").mkdir(parents=True)
+    before = list(calls), list(engine.commands), upgrade.path.read_bytes(), upgrade.journal_path.read_bytes()
+    with pytest.raises(ValueError, match="Receipt protection blocks"):
+        upgrade.rollback()
+    assert before == (calls, engine.commands, upgrade.path.read_bytes(), upgrade.journal_path.read_bytes())
+
+
 def test_missing_backup_hash_refuses_rollback_without_replacing_files(tmp_path,monkeypatch):
     upgrade,engine,_=fixture(tmp_path,monkeypatch)
     phase=upgrade.phase

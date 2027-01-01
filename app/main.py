@@ -1907,6 +1907,8 @@ async def lifespan(_: FastAPI):
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         collection_enabled = active_collection_enabled()
+        from app.receipt_protection import startup as check_receipt_history
+        check_receipt_history(DB_PATH, DATA_DIR)
         writer_guard = acquire_application_writer_guard(DB_PATH)
         configure_database(DB_PATH)
         schema_migration = begin_schema_migration(DB_PATH)
