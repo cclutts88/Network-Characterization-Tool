@@ -547,12 +547,15 @@ If the wait expired, resolve the Docker failure and confirm no upgrade or mainte
 ### First upgrade with waiting scans
 
 The isolated transition from 6f5a3f1 uses a separately verified Recovery upgrade
-and the exact 487dfaf45 intermediate image. Keep the independent Nmap pause in
+and the exact 487dfaf45 intermediate image. Only this verified first pair
+can use this procedure to carry waiting scans. Keep the independent Nmap pause in
 place. Check the waiting count before applying. If it differs, stop and review
 unfinished work. Never cancel jobs or lift the pause to get past validation.
 
 The first step carries waiting work forward without approving any ranges. In
-Mission Environment, choose **Review approval and exceptions**. Check each scope,
+Mission Environment, select **Compare saved work**. Check the matches and
+exceptions, then select **Save comparison only**. This records the comparison
+without activating limits. Choose **Review approval and exceptions**. Check each scope,
 approve with a reason and validate the next compatible release in Recovery.
 After sign-in, check the active ranges and held exceptions before considering
 a separate resume of Nmap. Releasing a pause can start eligible work.
@@ -562,3 +565,51 @@ limits is unsafe after adoption. Recovery refuses to overwrite changes to the
 original paused queue or a new approval during the first transition. Keep the
 current installation and investigate the difference. An incompatible build
 must never serve as the fallback for protected receipts.
+
+#### First adoption rehearsal, 1 January 2027
+
+Use the first-upgrade sequence above. The separate `--scan-transition`
+selection in migration tooling at `f6e94cd` binds the new helper and
+console. Keep the earlier installer and its checks unchanged. Verify each
+installation's own binding and current evidence history independently.
+The two packages below are specific to this rehearsal.
+
+| Component | SHA-256 |
+| --- | --- |
+| Migration manifest identity | `9f1edc49e4a569caec9b0fc9c1107e7e24a594de9510fd36381e7383a6b852b6` |
+| Recovery helper | `da36ee115b4a7c6c50f19bc89a576083e351bb495028f7ee6305df70ddafdcfa` |
+| Recovery console archive | `c6e99a3b0f9fe8070d4a34dfcd57d37b02f3a7ba3fbfcd8af3dbd2c072ca0739` |
+| First upgrade and compatible return, `487dfaf45` | `5421954aac27c897c63ca644dd8381970a7ad4a72c5032e35a505bc2a3dfe1a1` |
+| Limit activation, `d300ed543` | `7d87f8a18fc9632f3fe46d57cdc26a8ef8138e0aac3956bafc5126a10550132d` |
+
+Disconnected Linux and local Proxmox guests started the transition on
+`6f5a3f1` with synthetic records. The Proxmox rehearsal also recreated the
+earlier Recovery installation from its retained software. The helper
+survived an interruption during replacement, rollback and reapplication.
+The signed-in Recovery workflow was exercised through its API. Both
+upgrades, the compatible return and a cold restart passed. All nine
+Proxmox boots shut down cleanly. The run finished at 19:12 CST with
+12 successful vault comparisons, seven comparisons of the two downloads
+and four checks of the active decision. The queue and pause comparison
+matched throughout each rehearsal. Each guest had its own test records.
+
+- Three user records, individual grants, linked roles, defaults and saved
+  account assignments matched. The assigned vault entry opened to its original
+  value. Device trust remained empty.
+- Both original downloads matched by content. The evidence registry, archive
+  contents and archive times matched. Both retirement decisions survived.
+  Later work remained available in the separate rollback copy.
+- Two queued scans, two prepared runs, two schedules and the independent
+  pause matched throughout. The administrator reviewed six items and
+  approved the ranges on the intermediate release. Activation kept one of
+  each kind eligible and held one of each outside the limits. The same
+  decision and exceptions survived rollback and restart.
+- A separate Linux check rejected a stale resume and accepted the reviewed
+  one while retaining all three exceptions. Dispatch was simulated. No
+  device contact was needed.
+
+This qualifies the scan-limit transition on disposable installations only.
+Before live use, verify the installed runtime identities, Recovery binding,
+vault access, current queue and administrator decisions on the target.
+First enrollment for evidence protection requires its own verified fallback
+and history check. Do not use this rehearsal to approve that enrollment.
