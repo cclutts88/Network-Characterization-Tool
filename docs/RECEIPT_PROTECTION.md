@@ -103,7 +103,27 @@ Use `tests/qualify_installed_recovery.py` only in a disposable, disconnected gue
 | Restored | Check the same three decisions after automatic startup. Release the remaining hold. |
 | Released | Confirm all four decisions after another boot. The installed helper must still refuse an incompatible image. |
 
+**Check scan limits after rollback** · A restore can return the data to backup time while keeping the approved scan limits and their exceptions active. In Mission Environment open **Preview scan limits** and choose **Review approval and exceptions**. Check the active ranges and each exception against the pre-upgrade list. Inspect **Nmap scans** in the header pause details separately. Resuming one exception leaves independent pauses in place. Keep collection paused if the results differ.
+
+Use two builds that both understand scan limits for this rehearsal. On the first boot, set a separate scan pause before adding synthetic work. Compare two queued scans, two schedules and two prepared runs before and after the update. Require three matches and three exceptions. Verify identical saved plans, order, prepared portions and pause after rollback and at each restart. Do not start a scan or lift the pause during this test.
+
 Keep these instructions with the recovery material. Rolling back can restore older Help wording. After machine loss, compare the installation's independent history with the latest separately recorded decision count and checksum. An outdated copy can pass its own checksum. If the latest copy cannot be established, stop and preserve all copies.
+
+
+#### Compatible scan limits rehearsal, 1 January 2027
+
+The installed service ran five boots on each of two disconnected machines. Both used the same offline test image. Recovery accepted the administrator approval, installed the other build, verified the backup and returned to the original application. The three exceptions matched by kind and ID. Each machine recorded seven identical comparisons of its own waiting work and scan pause. The guest checked four accounts, three individual grants, three receipts and two original files by content, size and timestamp. Later work remained separate. Both machines refused the incompatible control after the final evidence release.
+
+| Verified item | SHA-256 |
+| --- | --- |
+| Installed fallback update 487dfaf45 | 4adf59603999589d129a767d7b0452731345b8b7d11f1b087b1b2c6fd69431b1 |
+| Update 3367e6979 | aff3d1f0ebb857ecd10a5dcda9c4311a55d3c80f4213aa358c3e026f668ce88a |
+| Recovery helper | 88521427d6bd6038d02508229b4a84e7009e9e84a60a36cbd581c0eecc9914d3 |
+| Offline test image | 494842613e3e7a50a367d2d41883dc5a60a05b441d0fd35d682925d58178eb8b |
+| Final Linux checkpoint | 64b1b069ebdd09d405613680b8c4c307e98ad6487a82d18bc01a79c25f1b74ff |
+| Final local Proxmox checkpoint | 9b3e26e69b48a8b46ddbd4f65125afb9e7209c2d5dd09a652d0658cc3193512a |
+
+These two revisions differ in the test and roadmap only. They exercise packaged Recovery between compatible versions. The separate scan pause prevented dispatch. The synthetic protection record cannot establish live enrollment or authorize migration from an earlier helper.
 
 ### First decision and replacement checks on 1 January 2027
 
