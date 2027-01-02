@@ -29,6 +29,25 @@ def test_legacy_stage_rejects_new_scripts(tmp_path, monkeypatch, legacy):
         m.stage(tmp_path / "rejected")
 
 
+def test_separate_scan_release(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "protected", lambda p, directory=False: p)
+    release = tmp_path / "new"
+    manifest = m.stage(release, scan_transition=True)
+    folder = release / "scripts"
+    record = m.verify_package(folder, manifest, scan_transition=True)
+    assert record["commit"] == m.ScanTransition.target != m.TARGET
+    assert record["console_image"] == m.ScanTransition.tag != m.TAG
+    with pytest.raises(ValueError, match="tested protection-aware"):
+        m.verify_package(folder, manifest)
+    for name in DEVELOPMENT_FILES:
+        path = folder / name
+        original = path.read_bytes()
+        path.write_bytes(original + b" ")
+        with pytest.raises(ValueError):
+            m.declaration(folder, scan_transition=True)
+        path.write_bytes(original)
+
+
 def test_no_general_or_older_admission():
     trial = m.Migration.__new__(m.Migration)
     assert m.SOURCE not in m.old.transaction["BASELINES"]

@@ -32,31 +32,34 @@ GUARD = Path("/var/lib/nct/deployment/retirement-guard")
 protected = old.protected
 
 
-def declaration(folder):
+def declaration(folder, *, scan_transition=False):
     hashes = {n: digest_file(folder / n) for n in NAMES}
-    if any(hashes[n] != v for n, v in PAYLOAD.items()):
+    payload = ScanTransition.after if scan_transition else PAYLOAD
+    if any(hashes[n] != v for n, v in payload.items()):
         raise ValueError("Use the tested protection-aware helper")
-    return dict(contract="nct-pre-protection-recovery-v1", commit=TARGET, build_id=BUILD,
-                console_image=TAG, images={TAG: dict(archive_config_digest=IMAGE)},
+    target, build, tag, image = ((ScanTransition.target, ScanTransition.build, ScanTransition.tag, ScanTransition.image)
+                                 if scan_transition else (TARGET, BUILD, TAG, IMAGE))
+    return dict(contract="nct-pre-protection-recovery-v1", commit=target, build_id=build,
+                console_image=tag, images={tag: dict(archive_config_digest=image)},
                 helper_upgrade_source=dict(build_id=SOURCE[0], build_commit=SOURCE[1],
                                            host_sha256=old.CANDIDATE["nct_update_host.py"],
                                            app_image_id=APP, console_image_id=old.IMAGE),
                 source_bindings=[dict(package="scripts/" + n, sha256=v) for n, v in hashes.items()])
 
 
-def stage(root):
+def stage(root, *, scan_transition=False):
     """Seal an exact export. Compare the manifest to the reviewed build separately."""
     folder = root / "scripts"
     root.mkdir(mode=0o700)
     folder.mkdir()
     for n in NAMES:
         shutil.copyfile(old.HERE / n, folder / n)
-    (root / "release.json").write_text(json.dumps(declaration(folder), sort_keys=True) + "\n")
+    (root / "release.json").write_text(json.dumps(declaration(folder, scan_transition=scan_transition), sort_keys=True) + "\n")
     old.write_manifest(root)
     return old.verify_manifest(root)
 
 
-def verify_package(folder, expected):
+def verify_package(folder, expected, *, scan_transition=False):
     root = folder.parent
     paths = {"scripts", "release.json", "PACKAGE-MANIFEST.sha256", *("scripts/" + n for n in NAMES)}
     if {p.relative_to(root).as_posix() for p in root.rglob("*")} != paths:
@@ -65,7 +68,7 @@ def verify_package(folder, expected):
         protected(root / name, name == "scripts")
     if old.verify_manifest(root) != expected:
         raise ValueError("Migration manifest changed")
-    release = declaration(folder)
+    release = declaration(folder, scan_transition=scan_transition)
     if json.loads((root / "release.json").read_bytes()) != release:
         raise ValueError("Unexpected migration release")
     return release
@@ -194,9 +197,26 @@ class Migration(old.Migration):
         super().restore(journal, lock)
 
 
+class ScanTransition(Migration):
+    """A different sealed release. Neither route accepts the other payload."""
+
+    target = "d300ed543b773cdbb0743e304fadb71ece0c330b"
+    build = "0.16.0-e3-d300ed543"
+    tag = "nct-recovery-console:" + build
+    image = "sha256:45c8e295e6abbf4dc2689dda2a2e84f3ec7f9e735ddbbc9345d56ca4e5abb03f"
+    after = {**old.CANDIDATE,
+             "nct_update_host.py": "da36ee115b4a7c6c50f19bc89a576083e351bb495028f7ee6305df70ddafdcfa",
+             "nct-range-data-check.py": "5ac769d15836bf179945c6de39b08fe3910633be776a7c38c056f92cb0ae44fb"}
+
+    def release(self):
+        return verify_package(self.source, self.manifest, scan_transition=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest")
+    parser.add_argument("--scan-transition", action="store_true",
+                        help="Use the separately verified first scan-limit migration")
     parser.add_argument("--binding-sha256")
     parser.add_argument("--rehearse-older-console", action="store_true",
                         help="Disconnected guest with the older rehearsal console only")
@@ -207,14 +227,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     os.umask(0o077)
     if args.stage:
-        print(stage(args.stage))
+        print(stage(args.stage, scan_transition=args.scan_transition))
         sys.exit()
     if not args.manifest or not args.binding_sha256:
         parser.error("Supply the package and independent lineage binding checksums")
     if os.geteuid() != 0:
         parser.error("Run the verified package as administrator")
-    verify_package(old.HERE, args.manifest)
-    bridge = Migration(protected("/opt/nct-recovery/config.json"), old.HERE, TAG)
+    verify_package(old.HERE, args.manifest, scan_transition=args.scan_transition)
+    migration = ScanTransition if args.scan_transition else Migration
+    bridge = migration(protected("/opt/nct-recovery/config.json"), old.HERE,
+                       ScanTransition.tag if args.scan_transition else TAG)
     bridge.manifest, bridge.binding, bridge.revert = args.manifest, args.binding_sha256, args.revert
     if args.rehearse_older_console:
         if "nct.isolated=1" not in Path("/proc/cmdline").read_text().split():
