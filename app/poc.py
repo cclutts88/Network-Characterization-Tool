@@ -95,6 +95,7 @@ from app.saved_networks import (
     update_saved_network_record,
 )
 from app.network_scopes import list_network_scopes
+from app import scan_limits
 from app.collection_safety_setup import (
     bind_collection_scope_context_on_connection,
     CollectionSafetySetupIncomplete,
@@ -3058,6 +3059,7 @@ def _create_scan_schedule_on_connection(
         context=context,
         saved_network_ids=definition["saved_network_ids"],
     )
+    scan_limits.require(db, "Schedule", None, context, definition["targets"])
     definition["collection_safety_setup"] = _setup["review"]
     definition["network_scope_context"] = context
     definition["network_scope_status"] = (
@@ -3601,6 +3603,7 @@ def _insert_reviewed_scan_run_on_connection(
         # it does not create a new decision when every reviewed input is
         # unchanged. Keep the original evidence-context time stable.
         context["recorded_at"] = prior_context["recorded_at"]
+    scan_limits.require(db, "Scan", manifest["run_id"], context, manifest["targets"])
     manifest["network_scope_context"] = context
     manifest["network_scope_status"] = (
         "inherited" if context is not None else "unscoped"
@@ -4381,6 +4384,8 @@ def certify_scan_contact_phase(
 ) -> list[str]:
     """Re-certify the safety boundary immediately before active contact."""
     context = manifest.get("network_scope_context") or {}
+    with connect_database(db_path, read_only=True) as db:
+        scan_limits.require(db, "Scan", manifest.get("run_id"), context, manifest["targets"])
     setup = require_collection_safety_ready(
         db_path, expected_scope_id=context.get("scope_id")
     )
@@ -7049,13 +7054,17 @@ def claim_next_queued_scan(db_path: Path = DB_PATH) -> dict | None:
     owner_id = f"scan-worker:{uuid.uuid4().hex}"
     with connect_database(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute(
-            """SELECT manifest_json FROM scan_runs
-                 WHERE status = 'queued' ORDER BY rowid LIMIT 1"""
-        ).fetchone()
-        if row is None:
+        rules = scan_limits.policy(db)
+        for identity, raw in db.execute(
+            "SELECT run_id,manifest_json FROM scan_runs WHERE status = 'queued' ORDER BY rowid"
+        ):
+            manifest = json.loads(raw)
+            if manifest.get("run_id") == identity and scan_limits.permits(
+                rules, "Scan", identity, manifest.get("network_scope_context"), manifest.get("targets")
+            ):
+                break
+        else:
             return None
-        manifest = json.loads(row[0])
         scheduled_claim = manifest.get("work_claim")
         if isinstance(scheduled_claim, dict):
             try:
@@ -7356,6 +7365,7 @@ def prepare_schedule_occurrence(
             context=live_scope,
             saved_network_ids=list(schedule.get("saved_network_ids") or []),
         )
+        scan_limits.require(connection, "Schedule", schedule_id, live_scope, schedule["targets"])
         if content_digest(live_scope) != frozen_scope_digest:
             raise RuntimeError(
                 "The Network Scope context changed while this occurrence was prepared"
@@ -7473,6 +7483,9 @@ def _execute_durable_schedule_occurrence(
     schedule = get_scan_schedule(schedule_id, db_path)
     if occurrence is None or schedule is None:
         return
+    with connect_database(db_path, read_only=True) as db:
+        if not scan_limits.waiting_permitted(db, scan_limits.policy(db), occurrence_id):
+            return
     chunks = [item["targets"] for item in occurrence["chunks"]]
     total = len(chunks)
     batch_hosts_total = sum(target_address_count(chunk) for chunk in chunks)
@@ -8232,6 +8245,16 @@ def dispatch_due_schedules(
     with ACTIVE_SCHEDULE_BATCHES_LOCK:
         active_schedule_ids = set(ACTIVE_SCHEDULE_BATCHES)
     schedules = list_scan_schedules(db_path)
+    with connect_database(db_path, read_only=True) as db:
+        db.execute("BEGIN")
+        rules = scan_limits.policy(db)
+        if rules:
+            # Evaluate prepared portions independently of any newer schedule definition.
+            schedules = [
+                s for s in schedules
+                if (s.get("latest_occurrence") or {}).get("state") != "waiting"
+                or scan_limits.waiting_permitted(db, rules, s["latest_occurrence"]["occurrence_id"])
+            ]
     waiting = [
         schedule for schedule in schedules
         if (schedule.get("latest_occurrence") or {}).get("state") == "waiting"
@@ -8303,6 +8326,8 @@ def dispatch_due_schedules(
         if schedule.get("enabled") and schedule.get("next_run_at")
         and schedule["schedule_id"] not in active_schedule_ids
         and _as_utc(schedule["next_run_at"]) <= moment
+        and scan_limits.permits(rules, "Schedule", schedule["schedule_id"],
+                                schedule.get("network_scope_context"), schedule.get("targets"))
     ]
     due.sort(key=lambda item: item["next_run_at"])
     for schedule in due:

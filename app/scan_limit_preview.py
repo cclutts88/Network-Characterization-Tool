@@ -324,11 +324,14 @@ def _row_digest(row):
                            for k, v in dict(row).items()})
 
 
-def _snapshot(db, proposal):
+def _snapshot(db, proposal, *, active=False):
     """Bind the review to the original plan and mutable state, never just the visible labels."""
     scopes = {key: (label, version) for key, label, version in db.execute(
         "SELECT scope_id, label, version FROM network_scopes WHERE active=1"
     )}
+    if active:
+        # A changed scope must not invalidate matching work in a different scope.
+        proposal.scopes = [s for s in proposal.scopes if scopes.get(s.scope_id, (None,None))[1] == s.version]
     limits = _limits(proposal, scopes)
     items, work, networks = [], [], {}
     for row in _work(db):

@@ -72,12 +72,15 @@ def choices(db, who, scope):
         return [], "Collection requires an enabled analyzer with one available interface."
     excluded = list(ipaddress.collapse_addresses(
         ipaddress.IPv4Network(cidr, strict=False) for cidr in setup["no_strike"]["entries"]))
+    from app import scan_limits
+    rules = scan_limits.policy(db)
     allowed = None if grant["networks"] is None else set(grant["networks"])
     items = [dict(item, scope=scope, user=who["username"], grant=grant["revision"],
                   mission=mission[0], interface=next(iter(interfaces)),
                   review=setup["review"]["revision"], safety=setup["no_strike"]["revision"])
              for item in _unambiguous(db, scope)
              if allowed is None or _binding(scope, item) in allowed
+             if scan_limits.permits(rules, "Scan", None, setup["review"], [item["cidr"]])
              if not any(ipaddress.IPv4Network(item["cidr"]).subnet_of(n) for n in excluded)]
     return items, "" if items else "No eligible Saved Networks. Ask an administrator to check assignments, exclusions and overlaps."
 
@@ -126,6 +129,9 @@ def restricted(db, run_id, manifest):
 
 def check_launch(db, run_id, manifest):
     """Runs inside the same write lock as cancellation and each process start."""
+    from app import scan_limits
+    source = manifest or {}
+    scan_limits.require(db, "Scan", run_id, source.get("network_scope_context"), source.get("targets"))
     if not restricted(db, run_id, manifest):
         # Retained work must not inherit an account's former role after conversion.
         if auth.auth_enabled() and manifest:

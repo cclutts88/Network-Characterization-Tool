@@ -1609,6 +1609,11 @@ SHELL_SCRIPT = r"""
       }
       if(control.hasAttribute('data-review-hold')||control.closest('#dialog')?.querySelector('[name="receiptReason"]'))
         return ['Review receipt protection','Check the scope, capture window and receipt ID. Choose Protect receipt to block retirement or Release protection to remove the block. Enter a reason or cancel.','Each action requires its own permission. Releasing your own hold requires both. The original stays active and scan access does not change.'];
+      if(control.id==='readDecision'||control.closest('#limitDecision')){
+        if(control.dataset.limitAction==='resume')return ['Resume an exception','Confirm the record ID and reason. Resume only after its targets fit the active limits. Eligible work may start immediately.','This clears only the scan limit hold. Other holds and Global No-Strike still apply.'];
+        if(control.dataset.limitAction==='withdraw')return ['Withdraw approval','Cancel the pending approval before changing a proposal. Save a new comparison and approve it if needed.','Existing active limits remain in force.'];
+        return ['Review approval and exceptions','Review the saved ranges and expand each exception. Enter a reason to approve the next upgrade. Unlisted scopes are blocked. Validate the package in Recovery after approving.','Applies only to scans. Existing permissions, device choices and Global No-Strike remain independent.'];
+      }
       if(control.id==='saveLimitReview')return ['Save comparison only','Check each exception first. Save a dated review of this proposal. If work changed, compare it again.','This adds a record only. No limits take effect and no work starts or resumes.'];
       if(control.id==='readLimitReview'||control.closest('#savedLimitReview'))return ['Check the latest review','Expand the result to see the proposed ranges, reviewer, date and exceptions. Compare again if outdated.','A match describes the last check only. The saved review cannot approve contact or release a hold.'];
       if(control.closest('#limitPreview')&&!['addLimitScope','compareLimits'].includes(control.id)){

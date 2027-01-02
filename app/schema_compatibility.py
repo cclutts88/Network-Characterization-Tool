@@ -690,7 +690,13 @@ def begin_schema_migration(db_path: Path) -> MigrationAttempt | None:
                 raise SchemaCompatibilityError(
                     "The saved data schema is not readable by this image."
                 )
-            if layout != DATA_LAYOUT_CONTRACT:
+            if int(schema_version) == WRITABLE_SCHEMA_VERSION:
+                from app.scan_limits import verify_layout
+                try:
+                    verify_layout(connection, layout)
+                except (ValueError, RuntimeError, sqlite3.Error) as exc:
+                    raise SchemaCompatibilityError("The saved evidence layout or scan limits cannot be verified.") from exc
+            elif layout != DATA_LAYOUT_CONTRACT:
                 raise SchemaCompatibilityError(
                     "The saved evidence layout is not compatible with this image."
                 )

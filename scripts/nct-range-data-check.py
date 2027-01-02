@@ -229,10 +229,19 @@ def main() -> int:
         action="store_true",
         help="Use only after the database is stopped and its WAL was checkpointed.",
     )
+    parser.add_argument("--reviewed-waiting")
     args = parser.parse_args()
     progress = CheckProgress() if args.immutable and os.getenv("NCT_CHECK_PROGRESS") == "1" else None
     if args.mode == "active":
         active = active_work(args.root, immutable=args.immutable, progress=progress)
+        if args.reviewed_waiting and args.immutable:
+            from app.scan_limits import transition
+            proof = json.loads(args.reviewed_waiting)
+            transition(args.root / "analyzer.db", proof["operation"], proof, immutable=True)
+            # Recovery independently certified the stopped database in both images.
+            # Keep every manifest, lease and unrelated blocker.
+            active = [r for r in active if not (r["source"] == "database" and r["table"] in
+                      {"scan_runs", "scan_schedule_chunks", "scan_schedule_occurrences"})]
         print(json.dumps(active, sort_keys=True))
         return 42 if active else 0
     print(json.dumps(snapshot(args.root, immutable=args.immutable, progress=progress), sort_keys=True))

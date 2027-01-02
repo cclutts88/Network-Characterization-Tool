@@ -62,7 +62,7 @@ def mission_environment_page() -> HTMLResponse:
 <div id="noStrikeScopeContext" class="readonly"></div><p><a href="/settings/mission-environment#missionScopePanel">Review Network Scope</a></p>
 <label>Add addresses or CIDRs<textarea id="safetyEntries" placeholder="10.0.0.0/8&#10;192.0.2.25"></textarea></label><button id="safetyAdd" type="button">Add exclusions</button><div id="safetyNoStrikeList"></div><div id="safetyReadiness" class="readiness">Loading collection planning readiness…</div><label id="safetyEmptyRow" class="empty-review" hidden><input id="safetyEmpty" type="checkbox"><span>For this review, I confirm that no Global No-Strike exclusions are currently required.</span></label><label>Reason for this review<textarea id="safetyReason" maxlength="500" placeholder="Example: Initial review for this environment"></textarea></label><div class="actions"><button class="primary" id="safetyRecord" type="button">Record Mission Environment review</button></div><p id="safetyStatus" role="status" aria-live="polite"></p>
 <details class="setup-card" id="limitPreview" data-guide-context hidden>
-<summary data-guide-heading="Preview scan limits" data-guide-note="Before upgrading, compare proposed IPv4 ranges against the saved queue. Nothing here changes a limit or starts work.">Preview scan limits before upgrade</summary>
+<summary data-guide-heading="Preview scan limits" data-guide-note="Before upgrading, compare proposed IPv4 ranges against the saved queue. Save a comparison first. Approval applies only at the next compatible upgrade.">Preview scan limits before upgrade</summary>
 <p>Enter proposed allowed ranges by scope. This comparison changes nothing.</p>
 <form id="limitForm">
 <div id="limitScopes"></div>
@@ -72,6 +72,8 @@ def mission_environment_page() -> HTMLResponse:
 <div class="actions"><button type="button" id="saveLimitReview" hidden>Save comparison only</button>
 <button type="button" id="readLimitReview">Check latest saved review</button></div>
 <div id="savedLimitReview" role="status" aria-live="polite"></div>
+<button type="button" id="readDecision">Review approval and exceptions</button>
+<div id="limitDecision" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
 </details>
 </section><section class="panel" id="toolPanel"><h2>Available tools and access</h2><p data-guide-heading="Automatic tool checks" data-guide-note="NCT automatically reports the installed Nmap version and its own bundled Device Configuration capability. Availability never means an active scan is authorized. Record access-path notes for these and the reviewed availability and versions of external tools without entering passwords, tokens, or keys.">Review detected tools and record any additional tools available to the team.</p><div id="tools" class="tool-grid"><p>Loading…</p></div>
 <div id="toolEditor" class="editor" hidden><h3 id="toolTitle">Edit tool</h3><p id="toolRuntimeStatus" class="readonly" hidden></p><form id="toolForm"><input id="toolKey" type="hidden"><input id="toolVersion" type="hidden"><div class="grid">
@@ -468,8 +470,72 @@ function showProhibited(){$('prohibitedNote').hidden=$('nmapAuthorization').valu
 function updateRoleEvidenceStatus(){$('roleEvidenceStatus').textContent='Refreshed '+new Date().toLocaleTimeString()}
 let pageRevision=0,pendingOffset=offset;
 const reviewUrl='/api/mission-environment/scan-limit-review';
+const decisionUrl='/api/mission-environment/scan-limit-decision';
+let decisionRevision=0;
+function resetDecision(){
+  decisionRevision++;
+  $('limitDecision').replaceChildren();
+  $('readDecision').disabled=false;
+}
+async function loadDecision(body){
+  resetDecision();
+  const version=decisionRevision,root=$('limitDecision');
+  $('readDecision').disabled=true;
+  root.textContent='Checking scan limits…';
+  try{
+    const data=await api(decisionUrl,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+    if(version!==decisionRevision)return;
+    root.replaceChildren();
+    const line=(text,tag='p')=>{
+      const node=document.createElement(tag);node.textContent=text;root.append(node);return node;
+    };
+    if(body)line({approve:'Approved for the next compatible upgrade.',withdraw:'Pending approval withdrawn.',resume:'Scan limit hold lifted. Other holds still apply.'}[body.action]);
+    const action=(title,kind,item)=>{
+      const button=line(title,'button');button.type='button';button.dataset.limitAction=kind;
+      button.onclick=()=>{
+        const reason=window.prompt(title+'? '+(item?item.kind+' · '+item.id+'. Eligible work may start. ':kind==='approve'?'Only listed ranges will be allowed after the upgrade. ':'')+'Enter a reason.');
+        if(reason?.trim())loadDecision({action:kind,token:data.token,reason:reason.trim(),...(item?{kind:item.kind,id:item.id}:{})});
+      };
+      return button;
+    };
+    function ranges(entry){
+      for(const s of entry.proposal.scopes){
+        const label=scopeRecords.find(r=>r.scope_id===s.scope_id&&r.version===s.version)?.label||s.scope_id;
+        line(label+' · version '+s.version+' · '+s.ranges.trim().split(/\r?\n/).join(', '));
+      }
+    }
+    line(data.active?'Active limits · review '+data.active.revision:'No upgrade limits active','h4');
+    if(data.active)ranges(data.active);
+    if(data.pending){
+      line('Approved for next upgrade · review '+data.pending.revision+' · '+data.pending.actor);
+      if(!data.current||data.pending.revision!==data.review)line('Outdated. Withdraw approval and compare again.');
+      action('Withdraw approval','withdraw');
+    }
+    if(data.saved){
+      line('Saved review '+data.review+' · '+data.saved.actor+' · '+data.saved.holds.length+(data.saved.holds.length===1?' exception':' exceptions'),'h4');
+      ranges(data.saved);
+      for(const item of data.saved.holds)root.append(limitResult(item));
+      if(!data.pending&&data.review!==(data.active?.revision)){
+        if(data.current){
+          line('Unlisted scopes will be blocked. Exceptions stay held until explicitly resumed.');
+          action('Approve review '+data.review+' for next upgrade','approve');
+        }else line('Outdated. Compare saved work again.');
+      }
+    }else line('Save a comparison to review it for approval.');
+    if(data.holds.length)line('Waiting for explicit resume','h4');
+    for(const item of data.holds){
+      const row=limitResult(item);root.append(row);
+      if(item.resumable&&!data.pending){
+        row.append(action('Resume '+item.kind+' · '+item.id,'resume',item));
+      }else line(data.pending?'Finish or withdraw the pending approval first.':'The work must fit active limits before resume.');
+    }
+  }catch(error){if(version===decisionRevision)root.textContent=error.message}
+  finally{if(version===decisionRevision)$('readDecision').disabled=false}
+}
+$('readDecision').onclick=()=>loadDecision();
 let savedRevision=0;
 function resetSavedReview(){
+  resetDecision();
   savedRevision++;
   $('savedLimitReview').replaceChildren();
   $('readLimitReview').disabled=false;
@@ -488,9 +554,9 @@ function showSavedReview(saved){
   root.replaceChildren();
   if(!saved){root.textContent='No comparison saved yet.';return}
   const heading=document.createElement('summary');
-  heading.textContent='Review '+saved.revision+' · '+(saved.current?'Matched at last check':'Outdated · compare again')+' · No limits applied';
+  heading.textContent='Review '+saved.revision+' · '+(saved.current?'Matched at last check':'Outdated · compare again')+' · Check approval and exceptions for active limits';
   const record=document.createElement('details'),note=document.createElement('p');
-  note.textContent=saved.actor+' · '+saved.recorded_at+' · '+saved.holds.length+' exceptions at review';
+  note.textContent=saved.actor+' · '+saved.recorded_at+' · '+saved.holds.length+(saved.holds.length===1?' exception':' exceptions')+' at review';
   record.append(heading,note);
   for(const scope of saved.proposal.scopes){
     const p=document.createElement('p');

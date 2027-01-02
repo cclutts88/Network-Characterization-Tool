@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 import sqlite3
@@ -48,7 +49,7 @@ def work(tmp_path, monkeypatch):
 
 
 def snapshot(path):
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db:
         return list(db.iterdump())
 
 
@@ -363,3 +364,287 @@ def test_review_restricted_to_admin(lab):
     assert result.status_code == 200, result.text
     assert result.json()["actor"] == "lead"
     assert lab.admin.get(REVIEW).json()["review"] == result.json()
+
+
+DECISION = "/api/mission-environment/scan-limit-decision"
+
+
+def decide(client, action="approve", **kwargs):
+    status = client.get(DECISION).raise_for_status().json()
+    return client.post(DECISION, json=dict(token=status["token"], action=action,
+                                           reason="Reviewed waiting work", **kwargs))
+
+
+def activate(client, path, scope, ranges, operation):
+    from app import scan_limits
+    client.post(REVIEW, json=compare(client, scope, ranges)).raise_for_status()
+    decide(client).raise_for_status()
+    before = snapshot(path)
+    receipt = scan_limits.transition(path, operation)
+    assert snapshot(path) == before
+    pause = path.parent / "recovery" / "update-maintenance.json"
+    pause.parent.mkdir(exist_ok=True)
+    pause.write_text(json.dumps(dict(contract="nct-update-pause-v1", operation=operation)))
+    assert scan_limits.transition(path, operation, receipt, activate=True) == receipt
+    assert scan_limits.transition(path, operation, receipt, activate=True) == receipt
+    pause.unlink()
+    return receipt
+
+
+@pytest.fixture
+def approved_work(work, monkeypatch):
+    from app import main, auth
+    from fastapi.testclient import TestClient
+    import os
+
+    local, path, scope = work
+    assert local.get(DECISION).status_code == 403
+    monkeypatch.setenv("NCT_AUTH_MODE", "disabled")
+    monkeypatch.setattr(main, "auth_enabled", lambda: True)
+    monkeypatch.setattr(auth, "PASSWORD_ROUNDS", 1000)
+    auth.init_auth_storage(path)
+    monkeypatch.setenv("NCT_AUTH_MODE", "local")
+    auth.create_user(path, username="lead", display_name="Lead", role="admin",
+                     password=os.urandom(32).hex()+"!Az7", created_by="lead")
+    client = TestClient(main.app, base_url="https://testserver")
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(path, "lead")[0])
+    return client, path, scope
+
+
+def test_upgrade_exceptions(approved_work):
+    from app import poc
+    from app.schema_compatibility import begin_schema_migration
+    client, path, scope = approved_work
+    assert activate(client,path,scope,"192.0.2.0/29","first")["exceptions"] == 3
+    assert begin_schema_migration(path) is None
+    assert poc.claim_next_queued_scan(path) is None
+    assert len(client.get(DECISION).json()["holds"]) == 3
+    assert activate(client,path,scope,"192.0.2.0/24","second")["exceptions"] == 3
+    assert poc.claim_next_queued_scan(path) is None
+    for item in client.get(DECISION).json()["holds"]:
+        assert item["resumable"]
+        decide(client,"resume",kind=item["kind"],id=item["id"]).raise_for_status()
+    assert poc.claim_next_queued_scan(path)
+
+
+def test_eligible(approved_work):
+    from app import poc
+    client,path,scope=approved_work
+    assert activate(client,path,scope,"192.0.2.0/24","allowed")["exceptions"] == 0
+    assert poc.claim_next_queued_scan(path)
+
+
+def test_eligible_behind_exception(approved_work):
+    from app import poc
+    client, path, scope = approved_work
+    poc.prepare_scan_run(poc.ScanRunRequest(
+        operator="analyst.one", originating_host="nct-test", interface="eth0",
+        targets=["192.0.2.1"], manual_targets=["192.0.2.1"], capture=True,
+    ), path, interfaces={"eth0"})
+    assert activate(client, path, scope, "192.0.2.0/29", "mixed")["exceptions"] == 3
+    claimed = poc.claim_next_queued_scan(path)
+    assert claimed["targets"] == ["192.0.2.1/32"]
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT count(*) FROM scan_runs WHERE status='queued'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("change", ["owner", "session", "expiry", "pause", "broken_pause"])
+def test_stale_resume(approved_work, monkeypatch, change):
+    from datetime import timedelta
+    from app import auth, scan_limits
+    client, path, scope = approved_work
+    activate(client, path, scope, "192.0.2.0/29", "first")
+    activate(client, path, scope, "192.0.2.0/24", "second")
+    review = client.get(DECISION).json()
+    item = next(row for row in review["holds"] if row["kind"] == "Scan")
+    marker = path.parent / "recovery" / "update-maintenance.json"
+    if change == "session":
+        client.cookies.set(auth.SESSION_COOKIE, auth.create_session(path, "lead")[0])
+    if change == "owner":
+        with sqlite3.connect(path) as db:
+            db.execute("""UPDATE scan_runs SET manifest_json=json_set(manifest_json,
+                '$.operator','other','$.queue_assignment_revision',1)""")
+
+    original = scan_limits._snapshot
+
+    def delayed_review(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if change == "expiry":
+            later = auth.utc_now() + timedelta(days=100)
+            monkeypatch.setattr(auth, "utc_now", lambda: later)
+        if change == "pause":
+            marker.write_text("{}")
+        if change == "broken_pause" and not marker.is_symlink():
+            marker.symlink_to(marker.with_name("missing"))
+        return result
+
+    monkeypatch.setattr(scan_limits, "_snapshot", delayed_review)
+    before = snapshot(path)
+    response = client.post(DECISION, json=dict(action="resume", kind="Scan", id=item["id"],
+                                               token=review["token"], reason="Old review"))
+    assert response.status_code in (403, 409)
+    assert snapshot(path) == before
+
+
+@pytest.mark.parametrize("missing", ["head", "decision", "both"])
+def test_missing_limit_history(approved_work, missing):
+    from app import poc, schema_compatibility
+    from app.collection_safety_setup import CollectionSafetySetupIncomplete
+    client, path, scope = approved_work
+    activate(client, path, scope, "192.0.2.0/24", "first")
+    with sqlite3.connect(path) as db:
+        if missing != "decision":
+            db.execute("DELETE FROM app_settings WHERE key='scan_limit_head_v1'")
+        if missing == "decision":
+            db.execute("""DELETE FROM app_settings WHERE key=(SELECT max(key) FROM app_settings
+                WHERE key GLOB 'scan_limit_decision:*')""")
+        if missing == "both":
+            db.execute("DELETE FROM app_settings WHERE key GLOB 'scan_limit_decision:*'")
+    with pytest.raises(CollectionSafetySetupIncomplete):
+        poc.claim_next_queued_scan(path)
+    with pytest.raises(schema_compatibility.SchemaCompatibilityError):
+        schema_compatibility.begin_schema_migration(path)
+    assert client.get(DECISION).status_code == 409
+
+
+@pytest.mark.parametrize("fault", ["none", "older", "stale", "withdrawn", "started", "status_file",
+                                   "chunk", "after_release", "late_file", "rename", "retry"])
+def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
+    """Exercise the real Recovery controller and backup with only container execution simulated."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from test_update_recovery_console import StorageHost, host_module, planned_host
+    from app import scan_limits, poc
+    from app.schema_compatibility import begin_schema_migration
+
+    class Host(StorageHost):
+        compatibility = host_module.Host.compatibility
+        helper = host_module.Host.helper
+
+        def checkpoint(self, image):
+            with closing(sqlite3.connect(self.data / "analyzer.db")) as db:
+                assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+
+        def run_helper(self, image, options, command, **kwargs):
+            source = next(x.split("src=")[1].split(",")[0] for x in options if "dst=/data" in x)
+            if fault == "older" and image == state["candidate_image_id"] and "scan_limits" in str(command):
+                raise ValueError("This image lacks limit support")
+            checker = Path(__file__).resolve().parents[1] / "scripts/nct-range-data-check.py"
+            args = [s.replace("/nct-check.py", str(checker)).replace("/data", source) for s in command]
+            result = subprocess.run([sys.executable, *args], capture_output=True, text=True, timeout=45)
+            if result.returncode:
+                raise ValueError(result.stderr or result.stdout)
+            return result.stdout
+
+    client, path, scope = approved_work
+    client.post(REVIEW, json=compare(client, scope)).raise_for_status()
+    decide(client).raise_for_status()
+    from app.auth import SESSION_COOKIE
+    session = client.cookies.get(SESSION_COOKIE)
+    host, engine = planned_host(tmp_path, Host)
+    state = host.read()
+    with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(host.data / "analyzer.db")) as dst:
+        src.backup(dst)
+    db_path = host.data / "analyzer.db"
+    host.checkpoint(None)
+    initial = snapshot(db_path)
+    if fault == "older":
+        with pytest.raises(ValueError, match="Cannot verify scan limits"):
+            host.compatibility(state, preview=True)
+        assert snapshot(db_path) == initial
+        return
+    host.compatibility(state, preview=True)
+    host.phase(state, "validated")
+    if fault == "withdrawn":
+        token = scan_limits.decisions(db_path, "lead", session=session)["token"]
+        scan_limits.decisions(db_path, "lead", scan_limits.Decision(
+            action="withdraw", reason="Reconsider", token=token), session=session)
+    if fault == "status_file":
+        with closing(sqlite3.connect(db_path)) as db, db:
+            run = db.execute("SELECT run_id FROM scan_runs").fetchone()[0]
+        folder = host.data / "scan-runs" / run
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps(dict(run_id=run, status="completed")))
+    if fault == "chunk":
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE scan_schedule_chunks SET completed_at='unexpected'")
+    if fault == "started":
+        assert poc.claim_next_queued_scan(db_path)
+    host.apply(state["plan_digest"], "lead")
+    state = host.read()
+    if fault in {"withdrawn", "status_file", "chunk", "started"}:
+        assert not state.get("backup_verified") and not state.get("candidate_may_have_written")
+        assert engine.inspect("old")["State"]["Running"]
+        return
+    assert state["phase"] == "awaiting_sign_in", state.get("apply_failure")
+    assert state["backup_verified"] and state["evidence_verified"]
+    assert snapshot(db_path) == initial
+    if fault == "stale":
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE scan_runs SET manifest_json=json_set(manifest_json,'$.reason','Edited')")
+    host.phase(state, "release_intent", verified_runtime_id="new", verified_result_phase="complete",
+               controller_sign_in_verified=True)
+    if fault == "stale":
+        with pytest.raises(ValueError, match="Cannot verify scan limits"):
+            host.finalize(state)
+    elif fault in ("rename", "retry"):
+        phase = host.phase
+
+        def interrupt(record, name, **updates):
+            if updates.get("release_restart_started"):
+                raise ValueError("Interrupted after activation")
+            phase(record, name, **updates)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(host, "phase", interrupt)
+            with pytest.raises(ValueError, match="Interrupted after activation"):
+                host.finalize(state)
+        assert host.read()["limits_activation_intent"]
+        assert not host.read().get("release_restart_started")
+        if fault == "rename":
+            rename = host_module.os.rename
+
+            def first_swap(src, dst, *args, **kwargs):
+                rename(src, dst, *args, **kwargs)
+                if src == host.data:
+                    raise ValueError("Interrupted swap")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(host_module.os, "rename", first_swap)
+                with pytest.raises(ValueError, match="Interrupted swap"):
+                    host.rollback("lead")
+            assert not host.data.exists()
+            host = Host(host.config, engine, reconcile=True)
+    else:
+        host.finalize(state)
+        assert host.read()["phase"] == "complete"
+        assert begin_schema_migration(db_path) is None
+        assert len(scan_limits.decisions(db_path, "lead", session=session)["holds"]) == 3
+    if fault in ("after_release", "late_file"):
+        with closing(sqlite3.connect(db_path)) as db, db:
+            if fault == "after_release":
+                db.execute("UPDATE scan_runs SET manifest_json=json_set(manifest_json,'$.reason','New work')")
+            else:
+                run = db.execute("SELECT run_id FROM scan_runs").fetchone()[0]
+                (host.data / "scan-runs" / run).mkdir(parents=True)
+        with pytest.raises(ValueError, match="Cannot verify scan limits"):
+            host.rollback("lead")
+        assert engine.inspect("new")["State"]["Running"]
+        return
+    host.rollback("lead")
+    if fault == "retry":
+        assert host.read()["phase"] == "awaiting_restore_sign_in"
+        host.rollback("lead")
+    state = host.read()
+    assert state["phase"] == "awaiting_restore_sign_in", state.get("detail")
+    host.phase(state, "release_intent", verified_runtime_id="old", verified_result_phase="restored",
+               controller_sign_in_verified=True)
+    host.finalize(state)
+    assert host.read()["phase"] == "restored"
+    assert len(scan_limits.decisions(db_path, "lead", session=session)["holds"]) == (0 if fault == "stale" else 3)
+    assert (host.data / "evidence.xml").read_text() == "original exact bytes"
+    def originals(lines):
+        return [line for line in lines if "scan_limit_" not in line and "nct_schema_state" not in line]
+    assert originals(snapshot(db_path)) == originals(initial)

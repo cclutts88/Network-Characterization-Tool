@@ -11,6 +11,24 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import nct_protection_migration as m
 
 
+# Separate the packaging tests from the historical c4cb1d8 field identity.
+# No development payload can be staged under the real legacy declaration.
+DEVELOPMENT_FILES = {
+    "nct_update_host.py": "88521427d6bd6038d02508229b4a84e7009e9e84a60a36cbd581c0eecc9914d3",
+    "nct-range-data-check.py": "e50ec111e03b6bfb378643a9d47698714fad8c4d901df16e463af86e97a5a650",
+}
+
+
+@pytest.mark.parametrize("legacy", [None, *DEVELOPMENT_FILES])
+def test_legacy_stage_rejects_new_scripts(tmp_path, monkeypatch, legacy):
+    if legacy:
+        for name, digest in DEVELOPMENT_FILES.items():
+            if name != legacy:
+                monkeypatch.setitem(m.PAYLOAD, name, digest)
+    with pytest.raises(ValueError, match="tested protection-aware helper"):
+        m.stage(tmp_path / "rejected")
+
+
 def test_no_general_or_older_admission():
     trial = m.Migration.__new__(m.Migration)
     assert m.SOURCE not in m.old.transaction["BASELINES"]
@@ -23,6 +41,7 @@ def test_no_general_or_older_admission():
 
 @pytest.mark.parametrize("damage", ["none", "extra", "change", "manifest", "target"])
 def test_package(tmp_path, monkeypatch, damage):
+    monkeypatch.setattr(m, "PAYLOAD", {**m.PAYLOAD, **DEVELOPMENT_FILES})
     monkeypatch.setattr(m, "protected", lambda p, directory=False: p)
     root = tmp_path / "release"
     manifest = m.stage(root)

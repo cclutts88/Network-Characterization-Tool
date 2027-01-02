@@ -846,7 +846,7 @@ class Host:
             self.activity(state, step, f"{title} — {detail}", force=fresh, **measured)
         return receive
 
-    def helper(self, image, mode, *, root=None, immutable=True, receipt_dir=None, progress=None):
+    def helper(self, image, mode, *, root=None, immutable=True, receipt_dir=None, progress=None, reviewed=None):
         tool = str(Path(__file__).with_name("nct-range-data-check.py").resolve())
         # A live mode=ro SQLite reader may need WAL/SHM housekeeping even when
         # there is no current sidecar. Stopped immutable checks remain mount-RO.
@@ -855,7 +855,8 @@ class Host:
             raw = self.run_helper(image, ["--read-only",
                 "--mount", f"type=bind,src={root or self.data},dst=/data{mount_mode}",
                 "--mount", f"type=bind,src={tool},dst=/nct-check.py,readonly"],
-                ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else [])],
+                ["/nct-check.py", mode, "--root", "/data", *(["--immutable"] if immutable else []),
+                 *(["--reviewed-waiting", json.dumps(reviewed)] if reviewed else [])],
                 receipt_dir=receipt_dir, immutable_snapshot=immutable and mode == "snapshot",
                 **({"progress": progress} if progress and immutable else {}))
             if mode != "active":
@@ -1688,7 +1689,10 @@ class Host:
             self.prepare_compatible_recovery_proof(state)
             state["plan_digest"] = hashlib.sha256(canonical(state)).hexdigest()
             state["checklist_completed_at"] = {"upload": uploaded_at}
-            self.phase(state, "validated", detail="Package and exact source build match. Apply takes a cold backup before replacing NCT. Checksums verify integrity; use a trusted release source.")
+            limits = state.get("scan_limits")
+            note = (f" Approved scan limits, review {limits['revision']}. {limits['exceptions']} exceptions will require explicit resume."
+                    if limits else "")
+            self.phase(state, "validated", detail="Package and exact source build match. Apply takes a cold backup before replacing NCT. Checksums verify integrity; use a trusted release source." + note)
             return {**self.public(), "archived_uploads": archived}
 
     def checkpoint(self, image):
@@ -1731,6 +1735,12 @@ class Host:
                 lock = self.writer_lock()
                 try:
                     self.checkpoint(expected_image)
+                    if state.get("scan_limits") and (state["verified_result_phase"] == "complete"
+                                                     or state.get("limits_activation_intent")):
+                        self.phase(state, "release_intent", limits_activation_intent=True,
+                                   detail="Rechecking waiting work and applying approved scan limits under pause.")
+                        self.scan_limit_transition(expected_image, self.data, state, "activate")
+                        self.checkpoint(expected_image)
                     self.phase(state, "release_intent", release_restart_started=True,
                         detail="Account verified. Restarting the exact version to activate its normal background services.")
                     path.unlink()
@@ -1927,6 +1937,53 @@ class Host:
         self.activity(state, "backup_extract", label, completed=completed if type(total) is int else None, total=total, unit="bytes", force=True)
         return destination
 
+    def scan_limit_transition(self, image, root, state, action):
+        """Use the exact local image. It alone knows the work and policy formats."""
+        writable = action == "activate"
+        command = (
+            "import json,sys; from pathlib import Path; from app.scan_limits import transition; "
+            "print(json.dumps(transition(Path('/data/analyzer.db'),sys.argv[1],json.loads(sys.argv[2]),"
+            "activate=sys.argv[3]=='activate',immutable=sys.argv[3]!='activate')))"
+        )
+        options = ["--read-only", "--mount", f"type=bind,src={root},dst=/data" + ("" if writable else ",readonly")]
+        try:
+            value = json.loads(self.run_helper(image, options, [
+                "-B", "-c", command, state["id"], json.dumps(state.get("scan_limits")), action,
+            ]))
+            if (value.get("contract") != "nct-scan-limits-v1" or value.get("operation") != state["id"]
+                    or not all(re.fullmatch("[0-9a-f]{64}", value.get(k, "")) for k in ("decision", "snapshot"))
+                    or type(value.get("revision")) is not int or type(value.get("exceptions")) is not int
+                    or (state.get("scan_limits") and value != state["scan_limits"])):
+                raise ValueError("Mismatched review")
+            return value
+        except (ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Cannot verify scan limits. Check both builds, waiting work and the administrator approval in Mission Environment.") from exc
+
+    @staticmethod
+    def has_scan_limits(root):
+        with contextlib.closing(sqlite3.connect((root / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").fetchone():
+                return False
+            return bool(db.execute("SELECT 1 FROM app_settings WHERE key GLOB 'scan_limit_decision:*' LIMIT 1").fetchone())
+
+    def check_scan_limits(self, state, copied, preview):
+        if not self.has_scan_limits(copied):
+            if state.get("scan_limits"):
+                raise ValueError("Scan limits changed. Validate the update again.")
+            return
+        # A withdrawn first approval leaves an audit trail but no policy.
+        with contextlib.closing(sqlite3.connect((copied / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
+            record = db.execute("SELECT value_json FROM app_settings WHERE key GLOB 'scan_limit_decision:*' ORDER BY key DESC LIMIT 1").fetchone()
+            decision = json.loads(record[0])
+            if not decision["active"] and not decision["pending"]:
+                if state.get("scan_limits") or decision["action"] != "withdraw":
+                    raise ValueError("Scan limits changed. Validate the update again.")
+                return
+        if not preview and not state.get("scan_limits"):
+            raise ValueError("Scan limits changed. Validate the update again.")
+        state["scan_limits"] = self.scan_limit_transition(state["original"]["Image"], copied, state, "check")
+        self.scan_limit_transition(state["candidate_image_id"], copied, state, "check")
+
     def compatibility(self, state, preview=False):
         # The image-owned schema gate runs on a disposable consistent SQLite backup.
         # It may write that copy; it never opens retained evidence for writing.
@@ -1934,7 +1991,7 @@ class Host:
         copied.mkdir(mode=0o700)
         source = sqlite3.connect(self.data.joinpath("analyzer.db").as_uri() + "?mode=ro", uri=True, timeout=15)
         try:
-            with sqlite3.connect(copied / "analyzer.db") as destination:
+            with contextlib.closing(sqlite3.connect(copied / "analyzer.db")) as destination:
                 deadline = time.monotonic() + 60
                 def progress(*_):
                     if time.monotonic() > deadline:
@@ -1942,6 +1999,7 @@ class Host:
                 source.backup(destination, pages=256, progress=progress)
         finally:
             source.close()
+        self.check_scan_limits(state, copied, preview)
         result = self.run_helper(state["candidate_image_id"], ["--read-only", "--mount", f"type=bind,src={copied},dst=/data"], ["-c",
             "import json; from pathlib import Path; from app.scan_work_recovery import UPDATE_PAUSE_CONTRACT; assert UPDATE_PAUSE_CONTRACT=='nct-update-pause-v1'; from app.schema_compatibility import begin_schema_migration; begin_schema_migration(Path('/data/analyzer.db')); print(json.dumps({'status':'pass'}))"])
         report = json.loads(result)
@@ -2000,7 +2058,9 @@ class Host:
             or value.get("build_commit") != original_build["build_commit"]
             or value.get("guard_contract") != "nct-retirement-guard-v1"
             or not saved or saved[0] not in schema.get("readable_schema_versions", [])
-            or (schema.get("writable_schema_version"), schema.get("data_layout_contract")) != saved
+            or schema.get("writable_schema_version") != saved[0]
+            or (schema.get("data_layout_contract") != saved[1]
+                and not (saved[1] == "nct-scan-limits-v1" and state.get("scan_limits")))
         ):
             raise ValueError("Original image cannot reconcile this backup without changing its schema")
 
@@ -2246,10 +2306,14 @@ class Host:
                 self.activity(state, "saved_data", "NCT stopped — preparing the database for backup", force=True)
                 self.checkpoint(state["original"]["Image"])
                 self.activity(state, "saved_data", "Database ready — starting the unfinished-work check", force=True)
+                if state.get("scan_limits"):
+                    self.compatibility(state)
                 self.helper(state["original"]["Image"], "active",
-                            progress=self.check_progress(state, "saved_data", "Checking unfinished work"))
+                            progress=self.check_progress(state, "saved_data", "Checking unfinished work"),
+                            **({"reviewed": state["scan_limits"]} if state.get("scan_limits") else {}))
                 self.activity(state, "saved_data", "Checking compatibility with the update", force=True)
-                self.compatibility(state)
+                if not state.get("scan_limits"):
+                    self.compatibility(state)
                 # Provision independent authority before backup without opening or
                 # changing the live database. The candidate performs the exact
                 # schema migration and binds that authority only after the verified
@@ -2349,6 +2413,22 @@ class Host:
         if current and current["Id"] != original["Id"]:
             if current["Config"].get("Labels", {}).get("org.nct.update-operation") != state["id"]:
                 raise ValueError("An unrelated replacement occupies the NCT name; restore halted")
+        if (state.get("limits_activation_intent") and not state.get("release_restart_started")
+                and not state.get("swap")):
+            # After the swap starts the path may be absent or belong to the
+            # restored backup. Never reinterpret that as the candidate's state.
+            # An intent is durable before the transaction. A failed final recheck
+            # has no committed policy to transfer to the restored backup.
+            path = self.data / "recovery" / "update-maintenance.json"
+            if path.is_symlink() or json.loads(path.read_text()).get("operation") != state["id"]:
+                raise ValueError("Cannot establish ownership of the update pause")
+            with contextlib.closing(sqlite3.connect((self.data / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
+                head = db.execute("SELECT value_json FROM app_settings WHERE key='scan_limit_head_v1'").fetchone()
+            if head and json.loads(head[0]) == state["scan_limits"]["decision"]:
+                state["limits_activation_intent"] = False
+        if state.get("limits_activation_intent") and not state.get("swap"):
+            # Refuse a destructive rewind before stopping a healthy replacement.
+            self.compatible_limit_restore(state)
         history = self.check_restore_guards(state, original, current)
         self.require_protection_runtime(original["Image"], target=original)
         if current and current["Id"] != original["Id"]:
@@ -2363,7 +2443,22 @@ class Host:
             if lock[0] is not None:
                 os.close(lock[0])
 
+    def compatible_limit_restore(self, state):
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            with contextlib.closing(sqlite3.connect((self.data / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
+                with contextlib.closing(sqlite3.connect(Path(folder) / "analyzer.db")) as copy:
+                    db.backup(copy)
+                    runs = self.data / "scan-runs"
+                    for (run_id,) in copy.execute("SELECT run_id FROM scan_runs WHERE status='queued'"):
+                        folder_path = runs / run_id
+                        if (folder_path.parent != runs or runs.is_symlink()
+                                or folder_path.is_symlink() or folder_path.exists()):
+                            raise ValueError("Cannot verify scan limits. Queued work has retained files.")
+            self.scan_limit_transition(state["candidate_image_id"], Path(folder), state, "check")
+
     def restore_locked(self, state, actor, original, current, lock):
+        if state.get("limits_activation_intent") and not state.get("swap"):
+            self.compatible_limit_restore(state)
         restoring = bool(state.get("candidate_may_have_written"))
         outcome = "backup_restore" if restoring else "original_reconciliation" if state.get("candidate_may_have_written") is False else "original_restart_unknown_history"
         self.phase(state, "restore_intent", actor=actor, controller_sign_in_verified=False, evidence_verified=False, completion_kind=outcome,

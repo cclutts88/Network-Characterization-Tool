@@ -417,7 +417,10 @@ def _validate_schema(connection: sqlite3.Connection) -> list[str]:
     contract, version, layout, plan, recorded = state
     if int(contract) != SCHEMA_CONTRACT_VERSION or int(version) != WRITABLE_SCHEMA_VERSION:
         blockers.append("The saved schema version is not the exact recovery-tool version")
-    if str(layout) != "nct-data-layout-v1":
+    from app.scan_limits import verify_layout
+    try:
+        verify_layout(connection, layout)
+    except (ValueError, RuntimeError, sqlite3.Error):
         blockers.append("The saved evidence layout is unfamiliar")
     if str(plan) != migration_plan_digest(MIGRATION_PLAN):
         blockers.append("The saved migration plan is unfamiliar")

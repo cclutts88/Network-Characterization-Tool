@@ -4,6 +4,7 @@ from enum import Enum
 
 from app.evidence_time import scan_time
 from app.database import configure_database, connect_database
+from app.scan_limits import Decision as ScanLimitDecision, decisions as scan_limit_decisions
 from app.scan_limit_preview import (
     ChangedReview, SaveLimitReview, ScanLimitProposal, latest_limit_review,
     preview_limits, save_limit_review,
@@ -3124,6 +3125,24 @@ def read_scan_limit_review(request: Request):
 def record_scan_limit_review(request: Request, change: SaveLimitReview):
     return _limit_response(request, lambda actor: save_limit_review(
         DB_PATH, change, actor, authenticated=auth_enabled(),
+    ))
+
+
+@app.get("/api/mission-environment/scan-limit-decision")
+def read_scan_limit_decision(request: Request):
+    if not auth_enabled():
+        raise HTTPException(status_code=403, detail="Sign in as an administrator to manage scan limits.")
+    return _limit_response(request, lambda actor: scan_limit_decisions(
+        DB_PATH, actor, session=request.cookies.get(SESSION_COOKIE),
+    ))
+
+
+@app.post("/api/mission-environment/scan-limit-decision")
+def decide_scan_limits(request: Request, change: ScanLimitDecision):
+    if not auth_enabled():
+        raise HTTPException(status_code=403, detail="Sign in as an administrator to manage scan limits.")
+    return _limit_response(request, lambda actor: scan_limit_decisions(
+        DB_PATH, actor, change, session=request.cookies.get(SESSION_COOKIE),
     ))
 
 

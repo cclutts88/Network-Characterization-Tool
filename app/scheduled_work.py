@@ -596,6 +596,9 @@ def claim_next_chunk(
             raise WorkRecoveryRequired("This occurrence requires administrator review")
         if occurrence[0] in {"complete", "cancelled", "missed"}:
             return None
+        from app import scan_limits
+        if not scan_limits.waiting_permitted(connection, scan_limits.policy(connection), occurrence_id):
+            raise WorkRecoveryRequired("Check this prepared run against active scan limits.")
         row = connection.execute(
             """SELECT chunk_number, targets_json, state, contact_phase, scan_run_id
                  FROM scan_schedule_chunks

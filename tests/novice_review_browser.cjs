@@ -192,6 +192,36 @@ async function checkLimitPreview(page,go,width){
    assert.match(await stored.innerText(),/192\.0\.2\.0\/28 · ID s/);
    assert.equal(await stored.locator('b').count(),0);
    assert.equal(await ranges.first().inputValue(),'192.0.2.1');
+   const actions=[];
+   await mock('**/api/mission-environment/scan-limit-decision',async route=>{
+     if(route.request().method()==='POST')actions.push(route.request().postDataJSON());
+     const n=actions.length;
+     await route.fulfill({json:{token:'a'.repeat(64),review:2,current:true,saved:{...saved,revision:2},
+       active:{...saved,revision:1,proposal:{scopes:[{scope_id:'s0',version:1,ranges:'192.0.2.0/24'}]}},
+       pending:n===1?{...saved,revision:2}:null,
+       holds:n<3?[{...saved.holds[0],resumable:true,outcome:'Inside active limits',reason:'Existing holds still apply'}]:[]}});
+   });
+   await checkHint(page.locator('#readDecision'),'Review approval and exceptions');
+   await page.click('#readDecision');
+   const approve=page.locator('[data-limit-action=approve]');
+   await approve.waitFor({timeout:3000});
+   page.once('dialog',d=>d.dismiss());
+   await approve.click();
+   assert.equal(actions.length,0);
+   for(const kind of ['approve','withdraw','resume']){
+     const control=page.locator('[data-limit-action='+kind+']');
+     if(kind==='resume'){
+       await control.waitFor({state:'attached',timeout:4000});
+       await page.locator('#limitDecision details').last().locator('summary').click();
+       assert.match(await page.locator('#limitDecision').innerText(),/Inside active limits/);
+     }
+     page.once('dialog',d=>d.accept('Checked waiting work'));
+     await control.click({timeout:3500});
+   }
+   await page.locator('#limitDecision').filter({hasText:'Other holds still apply'}).waitFor({timeout:3000});
+   assert.deepEqual(actions.map(a=>a.action),['approve','withdraw','resume']);
+   assert.equal(actions[2].id,'s');
+   assert.ok(await page.locator('#limitDecision').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.locator('#limitScopes button:visible').click();
    assert.equal(await result.count(),0);
    await submit.click();
