@@ -427,6 +427,35 @@ def test_upgrade_exceptions(approved_work):
     assert poc.claim_next_queued_scan(path)
 
 
+def test_reviewed_resume_after_first_adoption(approved_work, monkeypatch):
+    from app import main, scan_work_recovery as recovery
+
+    client, path, scope = approved_work
+    calls = []
+    monkeypatch.setattr(main, "DATA_DIR", path.parent)
+    monkeypatch.setattr(main, "dispatch_next_queued_run", lambda **kwargs: calls.append(True))
+    digest = recovery.diagnose_scan_work(path)["plan_digest"]
+    recovery.write_recovery_pause(path.parent, dict(
+        contract=recovery.PAUSE_CONTRACT, state="review_required", reason="Independent review",
+        plan_digest=digest, scan_contact_paused=True, passive_contact_paused=False,
+        device_contact_paused=False, local_processing_paused=False, storage_maintenance_paused=False))
+    assert activate(client, path, scope, "192.0.2.0/29", "first")["exceptions"] == 3
+    assert recovery.scan_contact_paused(path.parent) and not calls
+    before = client.get(DECISION).raise_for_status().json()
+    route = "/api/system/scan-work-recovery/resume"
+    body = dict(confirmation="RESUME PRESERVED SCANS", plan_digest=digest)
+    assert client.post(route, json=dict(body, plan_digest="0" * 64)).status_code == 409
+    assert recovery.scan_contact_paused(path.parent) and not calls
+    response = client.post(route, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["resumed_by"] == "lead" and result["dispatched_run_id"] is None
+    assert not recovery.scan_contact_paused(path.parent) and calls == [True]
+    after = client.get(DECISION).raise_for_status().json()
+    assert after["holds"] == before["holds"] and len(after["holds"]) == 3
+    assert after["active"] == before["active"]
+
+
 def test_eligible(approved_work):
     from app import poc
     client,path,scope=approved_work
