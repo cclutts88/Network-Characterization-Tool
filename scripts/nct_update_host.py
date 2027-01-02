@@ -1692,6 +1692,9 @@ class Host:
             limits = state.get("scan_limits")
             note = (f" Approved scan limits, review {limits['revision']}. {limits['exceptions']} exceptions will require explicit resume."
                     if limits else "")
+            if state.get("paused_upgrade"):
+                note = (f" Keep {state['paused_upgrade']['waiting']} waiting runs paused. "
+                        "This step does not approve limits. Review limits in Mission Environment before resuming scans.")
             self.phase(state, "validated", detail="Package and exact source build match. Apply takes a cold backup before replacing NCT. Checksums verify integrity; use a trusted release source." + note)
             return {**self.public(), "archived_uploads": archived}
 
@@ -1735,6 +1738,8 @@ class Host:
                 lock = self.writer_lock()
                 try:
                     self.checkpoint(expected_image)
+                    if state.get("paused_upgrade") and state.get("candidate_may_have_written"):
+                        self.helper(state["candidate_image_id"], "active", reviewed=state["paused_upgrade"])
                     if state.get("scan_limits") and (state["verified_result_phase"] == "complete"
                                                      or state.get("limits_activation_intent")):
                         self.phase(state, "release_intent", limits_activation_intent=True,
@@ -1966,6 +1971,35 @@ class Host:
                 return False
             return bool(db.execute("SELECT 1 FROM app_settings WHERE key GLOB 'scan_limit_decision:*' LIMIT 1").fetchone())
 
+    PAUSED_PAIR = ("sha256:7b897fa1add6157ab7a432198817227ae9b07576ce29544961e9ebd10a518f77",
+                   "sha256:f59697bc3a34d73b6fb61a8b3d567d18d7bcd176ec5dc44de00319394ce90d34")
+
+    def check_paused_upgrade(self, state, copied):
+        # Only the exact pre-limit release and its reviewed intermediate image.
+        # The original cannot certify or activate policy. Keep its independent pause.
+        if (state.get("original", {}).get("Image"), state.get("candidate_image_id")) != self.PAUSED_PAIR:
+            return
+        with contextlib.closing(sqlite3.connect((copied / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
+            waiting = db.execute("SELECT 1 FROM scan_runs WHERE status='queued' UNION ALL "
+                                 "SELECT 1 FROM scan_schedule_occurrences WHERE state='waiting' UNION ALL "
+                                 "SELECT 1 FROM scan_schedule_chunks WHERE state='waiting' LIMIT 1").fetchone()
+        if not waiting:
+            if state.get("paused_upgrade"):
+                raise ValueError("The paused queue changed. Keep the current installation.")
+            return
+        pause = self.data / "recovery/scan-work-paused.json"
+        if pause.parent.is_symlink() or pause.is_symlink() or not pause.is_file():
+            raise ValueError("Waiting work requires an independent Nmap pause before this first upgrade.")
+        (copied / "recovery").mkdir(mode=0o700)
+        (copied / "recovery" / pause.name).write_bytes(pause.read_bytes())
+        proof = self.helper(state["candidate_image_id"], "paused-upgrade", root=copied)
+        if (proof.get("contract") != "paused-upgrade-v1" or not re.fullmatch("[0-9a-f]{64}", proof.get("snapshot", ""))
+                or type(proof.get("waiting")) is not int or proof["waiting"] <= 0):
+            raise ValueError("Cannot verify the paused queue.")
+        if state.get("paused_upgrade") and state["paused_upgrade"] != proof:
+            raise ValueError("The paused queue changed. Keep the current installation.")
+        state["paused_upgrade"] = proof
+
     def check_scan_limits(self, state, copied, preview):
         if not self.has_scan_limits(copied):
             if state.get("scan_limits"):
@@ -2000,6 +2034,8 @@ class Host:
         finally:
             source.close()
         self.check_scan_limits(state, copied, preview)
+        if preview and not state.get("scan_limits"):
+            self.check_paused_upgrade(state, copied)
         result = self.run_helper(state["candidate_image_id"], ["--read-only", "--mount", f"type=bind,src={copied},dst=/data"], ["-c",
             "import json; from pathlib import Path; from app.scan_work_recovery import UPDATE_PAUSE_CONTRACT; assert UPDATE_PAUSE_CONTRACT=='nct-update-pause-v1'; from app.schema_compatibility import begin_schema_migration; begin_schema_migration(Path('/data/analyzer.db')); print(json.dumps({'status':'pass'}))"])
         report = json.loads(result)
@@ -2308,9 +2344,11 @@ class Host:
                 self.activity(state, "saved_data", "Database ready — starting the unfinished-work check", force=True)
                 if state.get("scan_limits"):
                     self.compatibility(state)
-                self.helper(state["original"]["Image"], "active",
+                review = state.get("paused_upgrade") or state.get("scan_limits")
+                image = state["candidate_image_id"] if state.get("paused_upgrade") else state["original"]["Image"]
+                self.helper(image, "active",
                             progress=self.check_progress(state, "saved_data", "Checking unfinished work"),
-                            **({"reviewed": state["scan_limits"]} if state.get("scan_limits") else {}))
+                            **({"reviewed": review} if review else {}))
                 self.activity(state, "saved_data", "Checking compatibility with the update", force=True)
                 if not state.get("scan_limits"):
                     self.compatibility(state)
@@ -2426,7 +2464,8 @@ class Host:
                 head = db.execute("SELECT value_json FROM app_settings WHERE key='scan_limit_head_v1'").fetchone()
             if head and json.loads(head[0]) == state["scan_limits"]["decision"]:
                 state["limits_activation_intent"] = False
-        if state.get("limits_activation_intent") and not state.get("swap"):
+        if not state.get("swap") and (state.get("limits_activation_intent") or (
+                state.get("paused_upgrade") and state.get("candidate_may_have_written"))):
             # Refuse a destructive rewind before stopping a healthy replacement.
             self.compatible_limit_restore(state)
         history = self.check_restore_guards(state, original, current)
@@ -2454,10 +2493,14 @@ class Host:
                         if (folder_path.parent != runs or runs.is_symlink()
                                 or folder_path.is_symlink() or folder_path.exists()):
                             raise ValueError("Cannot verify scan limits. Queued work has retained files.")
-            self.scan_limit_transition(state["candidate_image_id"], Path(folder), state, "check")
+            if state.get("paused_upgrade"):
+                self.check_paused_upgrade(state, Path(folder))
+            else:
+                self.scan_limit_transition(state["candidate_image_id"], Path(folder), state, "check")
 
     def restore_locked(self, state, actor, original, current, lock):
-        if state.get("limits_activation_intent") and not state.get("swap"):
+        if not state.get("swap") and (state.get("limits_activation_intent") or (
+                state.get("paused_upgrade") and state.get("candidate_may_have_written"))):
             self.compatible_limit_restore(state)
         restoring = bool(state.get("candidate_may_have_written"))
         outcome = "backup_restore" if restoring else "original_reconciliation" if state.get("candidate_may_have_written") is False else "original_restart_unknown_history"

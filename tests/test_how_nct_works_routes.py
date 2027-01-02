@@ -30,6 +30,8 @@ def test_update_guide_distinguishes_rollback_from_machine_loss():
 
 def test_scan_limit_preview_explains_saved_work_and_holds():
     full = how_nct_works_page().body.decode()
+    assert "keep Nmap paused during the first upgrade" in full
+    assert "It does not approve any ranges" in full
     assert "Preview scan limits" in full and "cannot release a hold" in full
     assert "Save comparison only" in full and "Check latest saved review" in full
     assert "A match describes the last check only" in SHELL_SCRIPT

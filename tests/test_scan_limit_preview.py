@@ -508,7 +508,8 @@ def test_missing_limit_history(approved_work, missing):
 
 
 @pytest.mark.parametrize("fault", ["none", "older", "stale", "withdrawn", "started", "status_file",
-                                   "chunk", "after_release", "late_file", "rename", "retry"])
+                                   "chunk", "after_release", "late_file", "rename", "retry",
+                                   "bridge_cancel", "bridge_decision", "bridge_edit", "bridge_return"])
 def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
     """Exercise the real Recovery controller and backup with only container execution simulated."""
     import subprocess
@@ -539,8 +540,10 @@ def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
             return result.stdout
 
     client, path, scope = approved_work
-    client.post(REVIEW, json=compare(client, scope)).raise_for_status()
-    decide(client).raise_for_status()
+    bridge = fault.startswith("bridge_")
+    if not bridge:
+        client.post(REVIEW, json=compare(client, scope)).raise_for_status()
+        decide(client).raise_for_status()
     from app.auth import SESSION_COOKIE
     session = client.cookies.get(SESSION_COOKIE)
     host, engine = planned_host(tmp_path, Host)
@@ -548,6 +551,14 @@ def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
     with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(host.data / "analyzer.db")) as dst:
         src.backup(dst)
     db_path = host.data / "analyzer.db"
+    if bridge:
+        from app import scan_work_recovery as recovery
+        host.PAUSED_PAIR = (state["original"]["Image"], state["candidate_image_id"])
+        recovery.write_recovery_pause(host.data, dict(
+            contract=recovery.PAUSE_CONTRACT, state="review_required", reason="Rehearsal",
+            plan_digest=recovery.diagnose_scan_work(db_path)["plan_digest"],
+            scan_contact_paused=True, passive_contact_paused=False, device_contact_paused=False,
+            local_processing_paused=False, storage_maintenance_paused=False))
     host.checkpoint(None)
     initial = snapshot(db_path)
     if fault == "older":
@@ -572,8 +583,42 @@ def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
             db.execute("UPDATE scan_schedule_chunks SET completed_at='unexpected'")
     if fault == "started":
         assert poc.claim_next_queued_scan(db_path)
+    if fault == "bridge_edit":
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE scan_runs SET manifest_json=manifest_json || ' '")
     host.apply(state["plan_digest"], "lead")
     state = host.read()
+    if bridge:
+        assert state["paused_upgrade"]["waiting"] > 0
+        if fault != "bridge_edit":
+            assert state["phase"] == "awaiting_sign_in", state.get("apply_failure")
+            host.phase(state, "release_intent", verified_runtime_id="new", verified_result_phase="complete",
+                       controller_sign_in_verified=True)
+            host.finalize(state)
+            if fault in ("bridge_cancel", "bridge_decision"):
+                if fault == "bridge_cancel":
+                    with closing(sqlite3.connect(db_path)) as db, db:
+                        db.execute("UPDATE scan_runs SET status='cancelled' WHERE status='queued'")
+                else:
+                    from app.scan_limit_preview import save_limit_review, SaveLimitReview
+                    save_limit_review(db_path, SaveLimitReview(**compare(client, scope)), "lead", authenticated=True)
+                    token = scan_limits.decisions(db_path, "lead", session=session)["token"]
+                    scan_limits.decisions(db_path, "lead", scan_limits.Decision(
+                        action="approve", reason="Approved", token=token), session=session)
+                with pytest.raises(ValueError):
+                    host.rollback("lead")
+                assert engine.inspect("new")["State"]["Running"]
+                return
+            host.rollback("lead")
+        state = host.read()
+        assert state["phase"] == "awaiting_restore_sign_in", state.get("detail")
+        host.phase(state, "release_intent", verified_runtime_id="old", verified_result_phase="restored",
+                   controller_sign_in_verified=True)
+        host.finalize(state)
+        assert host.read()["phase"] == "restored"
+        assert recovery.scan_contact_paused(host.data)
+        assert engine.inspect("old")["State"]["Running"]
+        return
     if fault in {"withdrawn", "status_file", "chunk", "started"}:
         assert not state.get("backup_verified") and not state.get("candidate_may_have_written")
         assert engine.inspect("old")["State"]["Running"]
@@ -648,3 +693,68 @@ def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
     def originals(lines):
         return [line for line in lines if "scan_limit_" not in line and "nct_schema_state" not in line]
     assert originals(snapshot(db_path)) == originals(initial)
+
+
+@pytest.mark.parametrize("fault", ["clean", "pause", "started", "change", "file", "lease", "source", "target"])
+def test_paused_first_upgrade(work, fault, monkeypatch):
+    import runpy
+    from pathlib import Path
+    from contextlib import closing
+    from test_update_recovery_console import host_module
+    from app import scan_work_recovery as recovery
+
+    _, path, _ = work
+    root = path.parent
+    guard = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/nct-range-data-check.py"))
+    pause = dict(contract=recovery.PAUSE_CONTRACT, state="review_required", reason="Paused",
+                 scan_contact_paused=True, passive_contact_paused=False, device_contact_paused=False,
+                 local_processing_paused=False, storage_maintenance_paused=False)
+    pause["plan_digest"] = recovery.diagnose_scan_work(path)["plan_digest"]
+    recovery.write_recovery_pause(root, pause)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        run_id = db.execute("SELECT run_id FROM scan_runs").fetchone()[0]
+        copy = root / "preview"
+        copy.mkdir()
+        with closing(sqlite3.connect(copy / "analyzer.db")) as saved:
+            db.backup(saved)
+    host = host_module.Host.__new__(host_module.Host)
+    host.data = root
+    state = dict(original=dict(Image="sha256:7b897fa1add6157ab7a432198817227ae9b07576ce29544961e9ebd10a518f77"),
+                 candidate_image_id="sha256:f59697bc3a34d73b6fb61a8b3d567d18d7bcd176ec5dc44de00319394ce90d34")
+    host.helper = lambda image, mode, root: guard["paused_upgrade"](root)
+    if fault == "source":
+        state["original"]["Image"] += "x"
+    if fault == "target":
+        state["candidate_image_id"] += "x"
+    host.check_paused_upgrade(state, copy)
+    if fault in ("source", "target"):
+        assert "paused_upgrade" not in state
+        return
+    proof = state["paused_upgrade"]
+    assert proof["waiting"] == 2
+    if fault == "pause":
+        recovery.pause_path(root).unlink()
+    if fault == "file":
+        (root / "scan-runs" / run_id).mkdir(parents=True)
+    if fault in ("change", "started", "lease"):
+        with closing(sqlite3.connect(path)) as db:
+            if fault == "started":
+                db.execute("UPDATE scan_schedule_chunks SET attempt_count=1")
+            elif fault == "lease":
+                db.execute("UPDATE scan_runs SET status='dispatching'")
+            else:
+                db.execute("UPDATE scan_runs SET manifest_json=manifest_json || ' '")
+            db.commit()
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    monkeypatch.setattr("sys.argv", ["checker", "active", "--immutable", "--root", str(root),
+                                     "--reviewed-waiting", json.dumps(proof)])
+    if fault == "clean":
+        assert guard["main"]() == 0
+        assert recovery.scan_contact_paused(root)
+        assert guard["paused_upgrade"](root) == proof
+        assert recovery.clear_recovery_pause(root, pause["plan_digest"])
+        assert not recovery.scan_contact_paused(root)
+    else:
+        with pytest.raises(ValueError):
+            guard["main"]()

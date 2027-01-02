@@ -151,6 +151,8 @@ Another 432 Linux regression checks and four browser runs passed. The existing i
 
 Operator note · After rollback, check Mission Environment → Review approval and exceptions and the Nmap scans pause separately. Backup time alone does not tell you which limits apply. See the [installed rehearsal](docs/RECEIPT_PROTECTION.md#full-installation-and-rollback-rehearsal). Windows reported an interrupt warning during guest startup. All five guest shutdowns were verified in each environment. No live changes to 301.
 
+**Current** · 2027-01-01 18:33 CST · Rehearse the first upgrade from the VM 301 software generation on disposable Linux and local Proxmox. Check Recovery, fallback, limits, waiting work, permissions, vault access and original evidence before and after rollback. No live changes.
+
 **ToDo** · Before live adoption, qualify the first transition from software without scan limits, including the installation-specific helper, protected fallback and existing vault access. The earlier installer still rejects substituted scripts. Synthetic evidence protection history is a rehearsal only. Clarify the Recovery confirmation before rollout so administrators know which limits and exceptions remain in force.
 
 **Preview** · E2 identity design · Started 13:01 Chicago. Six synthetic cases confirmed that a changed name can leave the older approved name first even with a conflict. A changed MAC alone can leave no conflict flag. Preview separate observations by source time and scope, keep earlier approvals in history and hold disputed periods for review. All 18 preview cases and 33 sample source checks passed. No change to identity approvals or automatic matching.

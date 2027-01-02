@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import hashlib
 import json
 from pathlib import Path
@@ -220,9 +221,53 @@ def snapshot(root: Path, *, immutable: bool = False, progress=None) -> dict:
     return result
 
 
+def paused_upgrade(root: Path):
+    """Fingerprint an unstarted queue without granting permission to run it."""
+    from app.scan_limits import _waiting_only, verify_layout
+    from app.scan_work_recovery import PAUSE_CONTRACT, pause_path
+    from contextlib import closing
+
+    marker = pause_path(root)
+    if marker.parent.is_symlink() or marker.is_symlink() or not marker.is_file():
+        raise ValueError("Keep the independent Nmap pause in place.")
+    raw = marker.read_bytes()
+    pause = json.loads(raw)
+    if (pause.get("contract") != PAUSE_CONTRACT or pause.get("state") != "review_required"
+            or not re.fullmatch("[a-f0-9]{64}", pause.get("plan_digest", ""))
+            or pause.get("scan_contact_paused") is not True
+            or any(type(pause.get(key + "_paused")) is not bool for key in (
+                "passive_contact", "device_contact", "local_processing", "storage_maintenance"))):
+        raise ValueError("Verify the independent Nmap pause before upgrading.")
+    digest = hashlib.sha256(raw)
+    with closing(_read_only_connection(root / "analyzer.db", immutable=True)) as db:
+        db.execute("BEGIN")
+        db.row_factory = sqlite3.Row
+        if db.execute("SELECT 1 FROM app_settings WHERE key GLOB 'scan_limit_decision:*'").fetchone():
+            raise ValueError("Use the approved scan limit review.")
+        verify_layout(db, db.execute("SELECT data_layout_contract FROM nct_schema_state WHERE singleton=1").fetchone()[0])
+        _waiting_only(db, root)
+        for table, column, allowed in (("scan_runs", "status", "queued"),
+                                       ("scan_schedule_chunks", "state", "waiting"),
+                                       ("scan_schedule_occurrences", "state", "waiting")):
+            states = next(r[2] for r in ACTIVE_DATABASE_STATES if r[0] == table)
+            if db.execute(f"SELECT 1 FROM {table} WHERE {column} IN ({','.join('?' for _ in states)}) "
+                          f"AND {column} != ?", (*states, allowed)).fetchone():
+                raise ValueError("Resolve unfinished work before upgrading.")
+        for table in ("scan_runs", "scan_run_scope_contexts", "scan_schedule_occurrences",
+                      "scan_schedule_chunks", "scan_schedule_scope_contexts",
+                      "scan_schedule_definitions", "scan_schedules"):
+            digest.update(table.encode())
+            for row in db.execute("SELECT * FROM " + table + " ORDER BY rowid"):
+                digest.update(json.dumps(list(row), separators=(",", ":")).encode())
+        count = sum(db.execute(sql).fetchone()[0] for sql in (
+            "SELECT count(*) FROM scan_runs WHERE status='queued'",
+            "SELECT count(*) FROM scan_schedule_occurrences WHERE state='waiting'"))
+    return dict(contract="paused-upgrade-v1", snapshot=digest.hexdigest(), waiting=count)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("active", "snapshot"))
+    parser.add_argument("mode", choices=("active", "snapshot", "paused-upgrade"))
     parser.add_argument("--root", type=Path, default=Path("/data"))
     parser.add_argument(
         "--immutable",
@@ -232,13 +277,19 @@ def main() -> int:
     parser.add_argument("--reviewed-waiting")
     args = parser.parse_args()
     progress = CheckProgress() if args.immutable and os.getenv("NCT_CHECK_PROGRESS") == "1" else None
+    if args.mode == "paused-upgrade" and args.immutable:
+        print(json.dumps(paused_upgrade(args.root)))
+        return 0
     if args.mode == "active":
         active = active_work(args.root, immutable=args.immutable, progress=progress)
         if args.reviewed_waiting and args.immutable:
-            from app.scan_limits import transition
             proof = json.loads(args.reviewed_waiting)
-            transition(args.root / "analyzer.db", proof["operation"], proof, immutable=True)
-            # Recovery independently certified the stopped database in both images.
+            if proof.get("contract") == "paused-upgrade-v1":
+                if paused_upgrade(args.root) != proof:
+                    raise ValueError("The paused queue changed. Validate the update again.")
+            else:
+                from app.scan_limits import transition
+                transition(args.root / "analyzer.db", proof["operation"], proof, immutable=True)
             # Keep every manifest, lease and unrelated blocker.
             active = [r for r in active if not (r["source"] == "database" and r["table"] in
                       {"scan_runs", "scan_schedule_chunks", "scan_schedule_occurrences"})]

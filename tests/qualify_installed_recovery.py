@@ -59,7 +59,7 @@ def install():
     print("PASS fresh offline installer, two hidden prompts")
 
 
-def scan_work(app, request, ref, *, initialize=False, active=False):
+def scan_work(app, request, ref, *, initialize=False, active=False, before_limits=False, approve=False):
     """Use the installed app's admin session. Never clear the independent scan pause."""
     route = "/api/mission-environment/scan-limit-"
 
@@ -86,6 +86,7 @@ if sys.argv[1] == "init":
     assert not recovery.recovery_pause(root)
     recovery.write_recovery_pause(root, dict(
         contract=recovery.PAUSE_CONTRACT, state="review_required", reason="Disconnected rehearsal",
+        plan_digest=recovery.diagnose_scan_work(db)["plan_digest"],
         scan_contact_paused=True, passive_contact_paused=False, device_contact_paused=False,
         local_processing_paused=False, storage_maintenance_paused=False))
     assert recovery.scan_contact_paused(root)
@@ -117,7 +118,10 @@ with sqlite3.connect("file:/data/analyzer.db?mode=ro", uri=True) as conn:
         assert len(result) == 64 and result == ref.setdefault("queue", result)
 
     check("init" if initialize else "read")
-    if initialize:
+    if before_limits:
+        print("PASS independent pause and original queue", ref["queue"])
+        return
+    if initialize or approve:
         preview = api("preview", ref["proposal"])
         assert len(preview["items"]) == 6
         ref["exceptions"] = sorted([[i["kind"], i["id"]] for i in preview["items"]

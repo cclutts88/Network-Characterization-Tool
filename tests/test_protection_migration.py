@@ -14,8 +14,8 @@ import nct_protection_migration as m
 # Separate the packaging tests from the historical c4cb1d8 field identity.
 # No development payload can be staged under the real legacy declaration.
 DEVELOPMENT_FILES = {
-    "nct_update_host.py": "88521427d6bd6038d02508229b4a84e7009e9e84a60a36cbd581c0eecc9914d3",
-    "nct-range-data-check.py": "e50ec111e03b6bfb378643a9d47698714fad8c4d901df16e463af86e97a5a650",
+    "nct_update_host.py": "3adc60564c4920e7b51dde47a4e28d63dd14a120e66e5e6f038b23cc3f79afe5",
+    "nct-range-data-check.py": "5ac769d15836bf179945c6de39b08fe3910633be776a7c38c056f92cb0ae44fb",
 }
 
 

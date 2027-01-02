@@ -543,3 +543,22 @@ The helper starts with the host. Docker must already be enabled. If Docker fails
 Check `systemctl status docker.service nct-recovery-host.service` and the Recovery service journal. Use `systemctl stop nct-recovery-host.service` to cancel a wait. Linux can report the canceled condition as failed even when the stop worked. Verify the helper has no running process. For a persistent hold, place a root-owned marker at `/etc/nct-recovery.hold` and explicitly stop the helper. The marker alone does not stop an active process. Review the hold with its owner before removing it.
 
 If the wait expired, resolve the Docker failure and confirm no upgrade or maintenance is pending before starting the helper explicitly. Preserve unfinished journals and use the reviewed rollback procedure. Never clear operation records to make a service start. Verify both service status and the signed-in handoff. A helper upgrade is required for this behavior on older installations.
+
+### First upgrade with waiting scans
+
+The isolated transition from 6f5a3f1 uses a separately verified Recovery upgrade
+and the exact 487dfaf45 intermediate image. Keep the independent Nmap pause in
+place. Check the waiting count before applying. If it differs, stop and review
+unfinished work. Never cancel jobs or lift the pause to get past validation.
+
+The first step carries waiting work forward without approving any ranges. In
+Mission Environment, choose **Review approval and exceptions**. Check each scope,
+approve with a reason and validate the next compatible release in Recovery.
+After sign-in, check the active ranges and held exceptions before considering
+a separate resume of Nmap. Releasing a pause can start eligible work.
+
+A compatible rollback keeps the limits and holds. A return to software without
+limits is unsafe after adoption. Recovery refuses to overwrite changes to the
+original paused queue or a new approval during the first transition. Keep the
+current installation and investigate the difference. An incompatible build
+must never serve as the fallback for protected receipts.
