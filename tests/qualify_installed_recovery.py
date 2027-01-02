@@ -59,6 +59,90 @@ def install():
     print("PASS fresh offline installer, two hidden prompts")
 
 
+def scan_work(app, request, ref, *, initialize=False, active=False):
+    """Use the installed app's admin session. Never clear the independent scan pause."""
+    route = "/api/mission-environment/scan-limit-"
+
+    def api(name, data=None):
+        return request(route + name, data, False)
+
+    if initialize:
+        scope = request("/api/network-scopes", {"label": "Drill"}, False)
+        request("/api/collection-safety-setup/reviews", dict(
+            scope_id=scope["scope_id"], expected_scope_version=scope["version"],
+            expected_no_strike_revision=0, empty_no_strike_reviewed=True,
+            reason="Disconnected rehearsal"), False)
+        ref["proposal"] = {"scopes": [dict(scope_id=scope["scope_id"],
+                                           version=scope["version"], ranges="192.0.2.0/29")]}
+    script = """
+from datetime import datetime, timezone
+from pathlib import Path
+import hashlib, json, sqlite3, sys
+from app import poc, scan_work_recovery as recovery
+root = Path("/data")
+db = root / "analyzer.db"
+assert not (root / "recovery/update-maintenance.json").exists()
+if sys.argv[1] == "init":
+    assert not recovery.recovery_pause(root)
+    recovery.write_recovery_pause(root, dict(
+        contract=recovery.PAUSE_CONTRACT, state="review_required", reason="Disconnected rehearsal",
+        scan_contact_paused=True, passive_contact_paused=False, device_contact_paused=False,
+        local_processing_paused=False, storage_maintenance_paused=False))
+    assert recovery.scan_contact_paused(root)
+    when = datetime(2090, 1, 1, tzinfo=timezone.utc)
+    for index, targets in enumerate((["192.0.2.0/28"], ["192.0.2.1/32"])):
+        schedule = poc.create_scan_schedule(poc.ScanScheduleCreate(
+            name="Drill " + str(index), enabled=True, created_by="admin", profile_id="builtin-standard",
+            profile_version=2, targets=targets, manual_targets=targets, interface="eth0",
+            first_run_at=when), db)
+        poc.prepare_schedule_occurrence(schedule["schedule_id"], advance_schedule=False,
+            trigger_key="drill", actor="admin", now=when, db_path=db)
+        poc.prepare_scan_run(poc.ScanRunRequest(operator="admin", originating_host="nct-drill",
+            interface="eth0", targets=targets, manual_targets=targets, capture=True), db, interfaces={"eth0"})
+assert recovery.scan_contact_paused(root)
+with sqlite3.connect("file:/data/analyzer.db?mode=ro", uri=True) as conn:
+    conn.execute("BEGIN")
+    rows = {table: list(conn.execute("SELECT * FROM " + table + " ORDER BY rowid")) for table in
+            ("scan_runs", "scan_run_scope_contexts", "scan_schedule_occurrences", "scan_schedule_chunks",
+             "scan_schedule_scope_contexts", "scan_schedule_definitions", "scan_schedules")}
+    assert len(rows["scan_runs"]) == len(rows["scan_schedules"]) == len(rows["scan_schedule_occurrences"]) == 2
+    assert conn.execute("SELECT count(*) FROM scan_runs WHERE status='queued'").fetchone()[0] == 2
+    assert conn.execute("SELECT count(*) FROM scan_schedule_chunks WHERE state='waiting'").fetchone()[0] == 2
+    assert not list((root / "scan-runs").glob("*/manifest.json"))
+    rows["pause"] = recovery.pause_path(root).read_text()
+    print(hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest())
+"""
+    def check(mode):
+        result = run("docker", "exec", "-i", app, "python", "-B", "-", mode, stdin=script)
+        assert len(result) == 64 and result == ref.setdefault("queue", result)
+
+    check("init" if initialize else "read")
+    if initialize:
+        preview = api("preview", ref["proposal"])
+        assert len(preview["items"]) == 6
+        ref["exceptions"] = sorted([[i["kind"], i["id"]] for i in preview["items"]
+                                     if i["outcome"] == "Outside proposed limits"])
+        assert [row[0] for row in ref["exceptions"]] == ["Prepared run", "Scan", "Schedule"]
+        assert sum(i["outcome"] == "Inside proposed limits" for i in preview["items"]) == 3
+        api("review", dict(proposal=ref["proposal"], comparison=preview["comparison"]))
+        api("decision", dict(action="approve", token=api("decision")["token"], reason="Drill approval"))
+        check("read")
+    status = api("decision")
+    assert status["current"] and status["review"] == 1
+    assert status["saved"]["proposal"] == ref["proposal"]
+    assert status["saved"]["actor"] == "admin"
+    if active:
+        assert not status["pending"] and status["active"] == dict(
+            proposal=ref["proposal"], revision=1, actor="admin")
+        assert sorted([[i["kind"], i["id"]] for i in status["holds"]]) == ref["exceptions"]
+        assert not any(i["resumable"] for i in status["holds"])
+    else:
+        assert not status["active"] and not status["holds"]
+        assert status["pending"] == ref.setdefault("pending", status["pending"])
+        assert status["pending"]["actor"] == "admin" and status["pending"]["revision"] == 1
+    print("PASS scan limits", "active" if active else "approved", "three matches, three exceptions, pause and queue", ref["queue"])
+
+
 def main():
     if not __debug__ or os.getuid() != 0 or "nct.isolated=1" not in Path("/proc/cmdline").read_text().split():
         raise RuntimeError("Requires an isolated test guest with assertions enabled")
@@ -250,6 +334,8 @@ def main():
         print("PASS automatic startup", stage, cid[:12])
         verify_checkpoint(ref["history"], mismatch=stage == "released")
         assert stamp(authority) == ref["stamp"]
+    if step:
+        scan_work(app, request, ref, active=step >= 2)
     if stage == "fresh":
         close(request)
         assert host.read()["verification_mode"] == "fresh_normal_sign_in"
@@ -270,6 +356,7 @@ def main():
         verify_checkpoint([], mismatch=True)
         assert before == stamp(authority)
         inspect("early", 1)
+        scan_work(app, request, ref, initialize=True)
     elif stage == "upgrade":
         inspect("read", 1)
         plan = request("/api/upload", KIT / "new.tgz")
@@ -282,6 +369,7 @@ def main():
         assert all(op[k] for k in ("backup_verified", "evidence_verified", "controller_sign_in_verified"))
         request, cid = session(new, "complete")
         assert cid != ref["original"]
+        scan_work(app, request, ref, active=True)
         close(request)
         inspect("read", 1)
         inspect("late", 2)
@@ -300,6 +388,7 @@ def main():
         assert host.read()["verified_runtime_uses_original"] and not marker.exists()
         request, cid = session(old, "restored")
         assert cid == ref["original"]
+        scan_work(app, request, ref, active=True)
         close(request)
         inspect("read", 3)
     elif stage == "restored":
