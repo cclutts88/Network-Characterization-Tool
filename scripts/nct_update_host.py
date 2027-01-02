@@ -1974,10 +1974,29 @@ class Host:
     PAUSED_PAIR = ("sha256:7b897fa1add6157ab7a432198817227ae9b07576ce29544961e9ebd10a518f77",
                    "sha256:f59697bc3a34d73b6fb61a8b3d567d18d7bcd176ec5dc44de00319394ce90d34")
 
+    def verify_transition_image(self, image, expected):
+        # The classic store exposes the configuration digest as Id. The newer
+        # store exposes a manifest digest. Resolve that exact image locally.
+        if image == expected:
+            return
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+            raise ValueError("Invalid transition image identity")
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            archive = Path(folder) / "image.tar"
+            self.engine.command("save", "-o", str(archive), image)
+            with tarfile.open(archive) as stream:
+                manifest, = json.load(stream.extractfile("manifest.json"))
+                config = stream.getmember(manifest["Config"])
+                if (not config.isfile() or config.size > 1024**2 or
+                        "sha256:" + hashlib.sha256(stream.extractfile(config).read()).hexdigest() != expected):
+                    raise ValueError("The installed or proposed software differs from the verified first upgrade.")
+
     def check_paused_upgrade(self, state, copied):
         # Only the exact pre-limit release and its reviewed intermediate image.
         # The original cannot certify or activate policy. Keep its independent pause.
-        if (state.get("original", {}).get("Image"), state.get("candidate_image_id")) != self.PAUSED_PAIR:
+        pair = (state.get("original", {}).get("Image"), state.get("candidate_image_id"))
+        if (pair != self.PAUSED_PAIR and state.get("original_build", {}).get("build_commit") !=
+                "6f5a3f1fdf0ae40f7a8934a78f845092c0fa4f0e"):
             return
         with contextlib.closing(sqlite3.connect((copied / "analyzer.db").as_uri() + "?mode=ro", uri=True)) as db:
             waiting = db.execute("SELECT 1 FROM scan_runs WHERE status='queued' UNION ALL "
@@ -1987,6 +2006,8 @@ class Host:
             if state.get("paused_upgrade"):
                 raise ValueError("The paused queue changed. Keep the current installation.")
             return
+        for image, expected in zip(pair, self.PAUSED_PAIR):
+            self.verify_transition_image(image, expected)
         pause = self.data / "recovery/scan-work-paused.json"
         if pause.parent.is_symlink() or pause.is_symlink() or not pause.is_file():
             raise ValueError("Waiting work requires an independent Nmap pause before this first upgrade.")

@@ -14,7 +14,7 @@ from app.scan_work_recovery import storage_maintenance_paused
 REVIEW = "receipt-enrollment.json"
 CONTRACT = "nct-receipt-enrollment-v1"
 # The host attests to the installed helper. NCT never receives Docker access.
-HELPER_SHA256 = "3adc60564c4920e7b51dde47a4e28d63dd14a120e66e5e6f038b23cc3f79afe5"
+HELPER_SHA256 = "da36ee115b4a7c6c50f19bc89a576083e351bb495028f7ee6305df70ddafdcfa"
 require = audit.require
 
 

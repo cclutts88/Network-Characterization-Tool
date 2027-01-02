@@ -695,6 +695,33 @@ def test_upgrade_recovery_path(approved_work, tmp_path, fault, monkeypatch):
     assert originals(snapshot(db_path)) == originals(initial)
 
 
+def test_manifest_store_requires_exact_transition_config(tmp_path):
+    import hashlib
+    import io
+    import tarfile
+    from types import SimpleNamespace
+    from test_update_recovery_console import host_module
+
+    image = "sha256:" + "a" * 64
+    body = b'{"test":"sealed"}'
+
+    def save(command, option, path, identifier):
+        assert (command, option, identifier) == ("save", "-o", image)
+        with tarfile.open(path, "w") as archive:
+            for name, data in (("manifest.json", b'[{"Config":"config.json"}]'), ("config.json", body)):
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+
+    host = host_module.Host.__new__(host_module.Host)
+    host.root = tmp_path
+    host.engine = SimpleNamespace(command=save)
+    host.verify_transition_image(image, "sha256:" + hashlib.sha256(body).hexdigest())
+    with pytest.raises(ValueError, match="differs"):
+        host.verify_transition_image(image, host.PAUSED_PAIR[0])
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("fault", ["clean", "pause", "started", "change", "file", "lease", "source", "target"])
 def test_paused_first_upgrade(work, fault, monkeypatch):
     import runpy
